@@ -10,6 +10,11 @@ export const MAX_SCALAR_BYTES = 2048;
 /** PolicyRef/CatalogRef digest and provider version: opaque, visible ASCII, bounded. */
 export const MAX_OPAQUE_LENGTH = 256;
 
+/** Roles of one principal in an authorization request (unregistered ones included). */
+export const MAX_PRINCIPAL_ROLES = 256;
+/** Keys of resource.attributes. The catalog allows at most 64 attributes per resource type. */
+export const MAX_RESOURCE_ATTRIBUTES = 64;
+
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype', 'all', 'manage']);
 const OPAQUE = /^[\x21-\x7e]+$/;

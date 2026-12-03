@@ -116,9 +116,29 @@ export interface AuthorizationRequest {
   expectedAccessEpoch: string;
 }
 
+/**
+ * Delta from contracts/11 §1 (ADR-022): the third member is the minimal error evidence that the
+ * contract text asks for when the request or the compiled policy cannot be validated (§1.2 ranks
+ * 1-2). Every other decision carries the complete DecisionEvidence.
+ */
 export type AuthorizationDecision =
   | { outcome: 'allow'; fields: readonly string[]; evidence: DecisionEvidence }
-  | { outcome: 'deny' | 'error'; reasonCode: ReasonCode; evidence: DecisionEvidence };
+  | { outcome: 'deny' | 'error'; reasonCode: ReasonCode; evidence: DecisionEvidence }
+  | { outcome: 'error'; reasonCode: ErrorEvidence['reasonCode']; evidence: ErrorEvidence };
+
+/**
+ * ADR-022. Evidence of an error found before the request and the compiled policy were both
+ * validated. Holds nothing taken from the request. The refs and provider version are present
+ * only when the CompiledPolicy was returned by compilePolicy (they are never copied from a
+ * forged object).
+ */
+export interface ErrorEvidence {
+  outcome: 'error';
+  reasonCode: 'INVALID_INPUT' | 'LIMIT_EXCEEDED' | 'INVALID_POLICY' | 'UNSUPPORTED';
+  policyRef?: PolicyRef;
+  catalogRef?: CatalogRef;
+  providerVersion?: string;
+}
 
 export type ReasonCode =
   | 'TENANT_MISMATCH'

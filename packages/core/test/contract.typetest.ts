@@ -1,5 +1,6 @@
 // Type-level test (tsc --noEmit): every exported contract type is identical to the type of the
-// same name in contracts/11 §1 (extracted verbatim into contract-11.generated.ts).
+// same name in contracts/11 §1 (extracted verbatim into contract-11.generated.ts), except for the
+// deltas recorded in ADRs, which are checked here against their exact intended shape.
 import type * as Core from '../src/index.js';
 import type * as C from './contract-11.generated.js';
 
@@ -23,13 +24,29 @@ export type Checks = [
   Assert<Equal<Core.PrincipalSnapshot, C.PrincipalSnapshot>>,
   Assert<Equal<Core.ResourceSnapshot, C.ResourceSnapshot>>,
   Assert<Equal<Core.AuthorizationRequest, C.AuthorizationRequest>>,
-  Assert<Equal<Core.AuthorizationDecision, C.AuthorizationDecision>>,
+  // ADR-022: the contract's decision plus a member with the minimal error evidence.
+  Assert<Equal<Core.ErrorEvidence, Adr022ErrorEvidence>>,
+  Assert<Equal<Core.AuthorizationDecision, C.AuthorizationDecision | Adr022ErrorDecision>>,
+  Assert<C.AuthorizationDecision extends Core.AuthorizationDecision ? true : false>,
   Assert<Equal<Core.ReasonCode, C.ReasonCode>>,
   Assert<Equal<Core.DecisionEvidence, C.DecisionEvidence>>,
   Assert<Equal<Core.RuleMatchProvider, C.RuleMatchProvider>>,
   // Functions (A1-02 onward): the exported signature is the contract's declaration.
   Assert<Equal<typeof Core.compilePolicy, typeof C.compilePolicy>>,
+  // authorize: the contract's parameters; the result is the ADR-022 decision type.
+  Assert<Equal<Parameters<typeof Core.authorize>, Parameters<typeof C.authorize>>>,
+  Assert<Equal<ReturnType<typeof Core.authorize>, C.AuthorizationDecision | Adr022ErrorDecision>>,
 ];
+
+/** ADR-022 as written in the ADR (docs/adr/ADR-022-minimal-error-evidence.md). */
+type Adr022ErrorEvidence = {
+  outcome: 'error';
+  reasonCode: 'INVALID_INPUT' | 'LIMIT_EXCEEDED' | 'INVALID_POLICY' | 'UNSUPPORTED';
+  policyRef?: C.PolicyRef;
+  catalogRef?: C.CatalogRef;
+  providerVersion?: string;
+};
+type Adr022ErrorDecision = { outcome: 'error'; reasonCode: Adr022ErrorEvidence['reasonCode']; evidence: Adr022ErrorEvidence };
 
 // Sanity check that Equal can fail (keeps the test honest).
 // @ts-expect-error - Rule and Grant differ.
