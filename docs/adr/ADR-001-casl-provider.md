@@ -13,6 +13,15 @@
 
 @casl/ability 7.1.3を公開API（createMongoAbility、subject、can）だけで使うRuleMatchProviderを実装する。Fork・内部import・patchはしない。
 
+## Note（A1-04）
+
+`packages/provider-casl`（`@accesskit/provider-casl`）として実装した（`docs/measurements/A1-04-provider-casl.md`）。
+
+- 1 rule = 1 abilityで、常に実体のsubjectで判定する。
+- 生成する条件は`$eq`と`$in`だけ。CASL 7.1.3では`$and`がすべて一致してもfalseになるため使わない。
+- 同じfieldに同じ演算子を2回使うruleは表現できないので、`unsupported`（compileは`UNSUPPORTED`）にする。
+- CASLは`package.json`の厳密pinで7.1.3に固定する。版を上げるときは、挙動を固定した試験と参照providerとの差分試験を通すことを条件にする。
+
 ## Alternatives
 
 Fork（追随負荷）、完全自作（正しさの責任増加）、Casbin/Cedar/Cerbos（現時点で不適合が出ていない）。

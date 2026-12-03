@@ -1,7 +1,10 @@
-// Dependency-boundary check (01 §5, Q03). A1-01 covers @accesskit/core:
-// - no runtime dependencies of any kind in package.json;
+// Dependency-boundary check (01 §5, Q03). Each package under packages/ needs a rule here.
+// @accesskit/core (A1-01) has no dependencies at all; @accesskit/provider-casl (A1-04) may use
+// only @casl/ability and the core contract types. Every package is checked for:
+// - no dependencies in package.json beyond its allow-list;
 // - compiler settings expose neither DOM nor Node types (lib without DOM, types: []);
-// - sources import only relative modules inside the package (no bare, node:, URL specifiers);
+// - sources import relative modules inside the package, or the allow-listed packages only
+//   (no other bare, node: or URL specifiers);
 // - no ambient escapes (/// <reference>, declare global/module) and no clock or randomness
 //   (the pure core never generates time or random values: contracts/11 §1);
 // - emitted .d.ts files reference no external type packages.
@@ -15,6 +18,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** Packages and the workspace dependencies each may use. Anything else is a violation. */
 export const BOUNDARIES = Object.freeze({
   core: { pure: true, allowedDependencies: [] },
+  'provider-casl': { pure: true, allowedDependencies: ['@casl/ability', '@accesskit/core'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
