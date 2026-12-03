@@ -1,8 +1,8 @@
 # ADR-013 | 判定優先順位と未登録入力の扱いを固定する
 
-- Status: draft（G0-05で採否。PO判断）
+- Status: accepted（G0-05 D2、2026-12-03 PO決定）
 - Date: 2026-12-03
-- Owner: 未定
+- Owner: PO（G0-05 D9。体制ができたら見直す）
 
 ## Context
 
