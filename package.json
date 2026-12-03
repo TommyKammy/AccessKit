@@ -1,0 +1,20 @@
+{
+  "name": "accesskit-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26"
+  },
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && node scripts/extract-contract-types.mjs && tsc -p packages/core/tsconfig.typetest.json",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "test": "pnpm run typecheck && pnpm run check:boundaries && node --test \"packages/*/test/**/*.test.mjs\" \"test/**/*.test.mjs\""
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}

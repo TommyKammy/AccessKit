@@ -7,3 +7,4 @@ coverage/
 .env.*
 *.log
 poc/g0/out/
+packages/*/test/*.generated.ts

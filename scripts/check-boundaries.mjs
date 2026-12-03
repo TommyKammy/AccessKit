@@ -1,0 +1,90 @@
+// Dependency-boundary check (01 §5, Q03). A1-01 covers @accesskit/core:
+// - no runtime dependencies of any kind in package.json;
+// - compiler settings expose neither DOM nor Node types (lib without DOM, types: []);
+// - sources import only relative modules inside the package (no bare, node:, URL specifiers);
+// - no ambient escapes (/// <reference>, declare global/module) and no clock or randomness
+//   (the pure core never generates time or random values: contracts/11 §1);
+// - emitted .d.ts files reference no external type packages.
+// Usage: node scripts/check-boundaries.mjs   (exit 1 and one line per violation on failure)
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Packages and the workspace dependencies each may use. Anything else is a violation. */
+export const BOUNDARIES = Object.freeze({
+  core: { pure: true, allowedDependencies: [] },
+});
+
+const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
+const DOM_LIBS = /^(dom|dom\..*|webworker.*|scripthost)$/i;
+const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*|\bexport\s*\*\s*from\s*)(['"`])([^'"`]+)\1/g;
+const FORBIDDEN_SOURCE = [
+  [/\/\/\/\s*<reference\b/, 'triple-slash reference'],
+  [/\bdeclare\s+global\b/, 'declare global'],
+  [/\bdeclare\s+module\b/, 'declare module'],
+  [/\bDate\s*\.\s*now\b|\bnew\s+Date\s*\(/, 'clock access (Date)'],
+  [/\bperformance\s*\.\s*now\b/, 'clock access (performance.now)'],
+  [/\bMath\s*\.\s*random\b|\bcrypto\s*\.\s*(getRandomValues|randomUUID)\b/, 'randomness'],
+];
+
+const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
+const walk = (dir, ext) => (existsSync(dir) ? readdirSync(dir, { recursive: true }) : [])
+  .map((f) => join(dir, String(f))).filter((f) => f.endsWith(ext) && statSync(f).isFile());
+
+/** Effective compilerOptions after following relative `extends` chains (tsconfig files are plain JSON here). */
+export function effectiveCompilerOptions(tsconfigPath) {
+  const cfg = readJson(tsconfigPath);
+  const base = cfg.extends ? effectiveCompilerOptions(resolve(dirname(tsconfigPath), cfg.extends)) : {};
+  return { ...base, ...(cfg.compilerOptions ?? {}) };
+}
+
+/** Returns violation strings for one package directory. */
+export function checkPackage(pkgDir, { pure = true, allowedDependencies = [] } = {}) {
+  const v = [];
+  const rel = (p) => relative(root, p).split(sep).join('/');
+  const pkg = readJson(join(pkgDir, 'package.json'));
+  for (const field of DEP_FIELDS) {
+    const deps = pkg[field] ?? {};
+    for (const name of Array.isArray(deps) ? deps : Object.keys(deps)) {
+      if (!allowedDependencies.includes(name)) v.push(`${rel(pkgDir)}/package.json: ${field} "${name}" is not allowed`);
+    }
+  }
+  if (pure) {
+    const tsconfig = join(pkgDir, 'tsconfig.json');
+    if (!existsSync(tsconfig)) v.push(`${rel(pkgDir)}: tsconfig.json missing`);
+    else {
+      const o = effectiveCompilerOptions(tsconfig);
+      if (!Array.isArray(o.lib) || o.lib.some((l) => DOM_LIBS.test(l))) v.push(`${rel(tsconfig)}: lib must be set and exclude DOM (${JSON.stringify(o.lib)})`);
+      if (!Array.isArray(o.types) || o.types.length !== 0) v.push(`${rel(tsconfig)}: types must be [] (${JSON.stringify(o.types)})`);
+    }
+  }
+  const src = join(pkgDir, 'src');
+  for (const file of walk(src, '.ts')) {
+    const text = readFileSync(file, 'utf8');
+    for (const [, , spec] of text.matchAll(SPECIFIER)) {
+      if (!spec.startsWith('./') && !spec.startsWith('../')) {
+        if (!allowedDependencies.some((d) => spec === d || spec.startsWith(`${d}/`))) v.push(`${rel(file)}: import "${spec}" is outside the package`);
+      } else if (!resolve(dirname(file), spec).startsWith(src + sep)) {
+        v.push(`${rel(file)}: import "${spec}" leaves src/`);
+      }
+    }
+    if (pure) for (const [re, what] of FORBIDDEN_SOURCE) if (re.test(text)) v.push(`${rel(file)}: ${what} is not allowed in a pure package`);
+  }
+  for (const file of walk(join(pkgDir, 'dist'), '.d.ts')) {
+    if (/\/\/\/\s*<reference\s+(types|lib)=/.test(readFileSync(file, 'utf8'))) v.push(`${rel(file)}: emitted declaration references external types`);
+  }
+  return v;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const violations = Object.entries(BOUNDARIES).flatMap(([name, rule]) => checkPackage(join(root, 'packages', name), rule));
+  const unknown = readdirSync(join(root, 'packages')).filter((d) => !(d in BOUNDARIES) && !d.startsWith('.'));
+  for (const d of unknown) violations.push(`packages/${d}: no boundary rule (add it to BOUNDARIES)`);
+  if (violations.length) {
+    for (const line of violations) console.error(line);
+    process.exit(1);
+  }
+  console.log(`boundaries ok: ${Object.keys(BOUNDARIES).join(', ')}`);
+}
