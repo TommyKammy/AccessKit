@@ -18,6 +18,11 @@ fixtureの期待値にreasonCodeが含まれるのに、複数違反が同時に
   - resource attributesの未登録キー: error。登録済み属性の型違反は候補か否かにかかわらずerror。欠落は候補が参照する場合のみerror。
   - `UNSUPPORTED`は契約上正しいが実装/Providerが扱えない場合に限る。
 
+## Note（A1-03）
+
+- 順位1・2のerrorの証跡はADR-022で決めた（request由来の値を含まない最小のerror evidence）。
+- 順位1の具体的な形・上限と、順位1の中での判定順はA1-03で決めた（`docs/measurements/A1-03-authorize.md` §2）。reasonCodeがキーや要素の順序に依存しないよう、形（`INVALID_INPUT`）→件数（`LIMIT_EXCEEDED`）→要素（`INVALID_INPUT`）→文字列のbyte数（`LIMIT_EXCEEDED`）の順に検査する。
+
 ## Alternatives
 
 - 未登録roleをerror: 安全側だが、IdPとcatalogの更新順序に強く依存し、全面停止を招く。却下。

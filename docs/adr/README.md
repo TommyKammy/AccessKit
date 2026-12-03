@@ -1,6 +1,6 @@
 # ADR一覧
 
-採否はPOが決める。G0-05のPO決定（2026-12-03、D1〜D9）とA1-02のPO決定（ADR-021）を反映済み。Ownerは当面すべてPO。statusは `proposed` / `draft` / `accepted` / `deferred` / `rejected` / `superseded`。G0の証跡は `docs/measurements/` を参照。
+採否はPOが決める。G0-05のPO決定（2026-12-03、D1〜D9）と、A1-02・A1-03のPO決定（ADR-021、ADR-022）を反映済み。Ownerは当面すべてPO。statusは `proposed` / `draft` / `accepted` / `deferred` / `rejected` / `superseded`。G0の証跡は `docs/measurements/` を参照。
 
 | ID | 決定 | status | G0の証跡 |
 |---|---|---|---|
@@ -16,7 +16,7 @@
 | [010](ADR-010-host-outbox-retraced.md) | Host outbox→Retraced | proposed | I1で検証 |
 | [011](ADR-011-pinned-versions-tarball-consumer.md) | バージョン固定・実tarball consumer | proposed | A1-06で検証 |
 | [012](ADR-012-host-catalog-contract.md) | ホストcatalogを独立した契約・fixtureに | accepted（D2） | G0-03（catalogでfixture全件一致） |
-| [013](ADR-013-evaluation-precedence-and-unknown-inputs.md) | 判定優先順位と未登録入力の扱い | accepted（D2） | G0-03（F25〜F32） |
+| [013](ADR-013-evaluation-precedence-and-unknown-inputs.md) | 判定優先順位と未登録入力の扱い | accepted（D2） | G0-03（F25〜F32）、A1-03（全組合せ試験） |
 | [014](ADR-014-principal-kinds-and-id-namespace.md) | `principalKinds`とID名前空間 | accepted（D2） | G0-03（F15/F19/F20、性質試験） |
 | [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | accepted（D2） | G0-03, G0-04（compile 256 rules 約1.5ms） |
 | [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定） | I1-04で実測 |
@@ -25,3 +25,4 @@
 | [019](ADR-019-supply-chain-install-policy.md) | 依存導入の供給網ポリシー（14日待機、scriptなし） | accepted（D4） | G0-02 |
 | [020](ADR-020-test-runner-node-test.md) | テストランナーに`node:test` | accepted（D5） | G0-03 |
 | [021](ADR-021-validators-inside-core.md) | 生成validatorをcoreに内包し、Ajv helperを自前実装に置換 | accepted（A1-02） | A1-02（差分試験、core 8.2 KiB gzip） |
+| [022](ADR-022-minimal-error-evidence.md) | 検証できない入力のerrorに最小のerror evidenceを返す（契約の型の差分） | accepted（A1-03） | A1-03（順位1・2の試験、型試験） |
