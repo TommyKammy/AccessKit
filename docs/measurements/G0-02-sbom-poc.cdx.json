@@ -1,0 +1,794 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:f47296dc-d59d-42a2-8fc5-f986a654b2c9",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-03T03:38:05.005Z",
+    "lifecycles": [
+      {
+        "phase": "build"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "pnpm",
+          "version": "12.23.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "library",
+      "name": "poc-g0",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/poc-g0@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/poc-g0@0.0.0",
+      "group": "@accesskit",
+      "description": "G0 isolated proof of concept. Not a product package; never imported from packages/.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "redact",
+      "version": "0.4.0",
+      "purl": "pkg:npm/%40pinojs/redact@0.4.0",
+      "bom-ref": "pkg:npm/%40pinojs/redact@0.4.0",
+      "group": "@pinojs",
+      "description": "Redact JS objects",
+      "authors": [
+        {
+          "name": "Matteo Collina <hello@matteocollina.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pinojs/redact/-/redact-0.4.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "93610d9e606e804febcd07c471d58770263efc533754bcc7f5c604b1b76ca2aaefcc029185465e44d84066f07c3a2b502754c179ddf2a96b5d8f34bac09281c2"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/pinojs/redact#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/pinojs/redact.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/pinojs/redact/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ajv",
+      "version": "8.20.0",
+      "purl": "pkg:npm/ajv@8.20.0",
+      "bom-ref": "pkg:npm/ajv@8.20.0",
+      "description": "Another JSON Schema Validator",
+      "authors": [
+        {
+          "name": "Evgeny Poberezkin"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4e16e58be3a53a3fa230f60505505f2773a60809da4b2367e0cd6fcfd4fa1a46b926df5b6bf1c8479ea3a32eb9b58ea4c7f142179557341f35f58eff194ac118"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://ajv.js.org"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/ajv-validator/ajv.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/ajv-validator/ajv/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "purl": "pkg:npm/fast-uri@3.1.9",
+      "bom-ref": "pkg:npm/fast-uri@3.1.9",
+      "description": "Dependency-free RFC 3986 URI toolbox",
+      "authors": [
+        {
+          "name": "Vincent Le Goff <vince.legoff@gmail.com> (https://github.com/zekth)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "852ff45addd86b4e37a0a5ecd2c231acca4a4084d784c2c8ad500a2978b8828cc60bdbfb6115959d7219ce334f4ced3633d05dc4b096a8ad7245780dce257225"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/fastify/fast-uri"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/fastify/fast-uri.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/fastify/fast-uri/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "purl": "pkg:npm/fast-deep-equal@3.1.3",
+      "bom-ref": "pkg:npm/fast-deep-equal@3.1.3",
+      "description": "Fast deep equal",
+      "authors": [
+        {
+          "name": "Evgeny Poberezkin"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7f7a90f68432f63d808417bf1fd542f75c0b98a042094fe00ce9ca340606e61b303bb04b2a3d3d1dce4760dcfd70623efb19690c22200da8ad56cd3701347ce1"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/epoberezkin/fast-deep-equal#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/epoberezkin/fast-deep-equal.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/epoberezkin/fast-deep-equal/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "purl": "pkg:npm/require-from-string@2.0.2",
+      "bom-ref": "pkg:npm/require-from-string@2.0.2",
+      "description": "Require module from string",
+      "authors": [
+        {
+          "name": "Vsevolod Strukchinsky"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5dfd2759ee91b1ece214cbbe029f5b8a251b9a996ae92f7fa7eef0ed85cffc904786b5030d48706bebc0372b9bbaa7d9593bde53ffc36151ac0c6ed128bfef13"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/floatdrop/require-from-string.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "purl": "pkg:npm/json-schema-traverse@1.0.0",
+      "bom-ref": "pkg:npm/json-schema-traverse@1.0.0",
+      "description": "Traverse JSON Schema passing each schema object to callback",
+      "authors": [
+        {
+          "name": "Evgeny Poberezkin"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "34cf3f3fd9f75e35e12199f594b86415a0024ce5114178d6855e0103f4673aff31be0aadaa9017f483b89914314b1d51968e2dab37aa6f4b0e96bb9a3b2dddba"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/epoberezkin/json-schema-traverse#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/epoberezkin/json-schema-traverse.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/epoberezkin/json-schema-traverse/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ability",
+      "version": "7.1.3",
+      "purl": "pkg:npm/%40casl/ability@7.1.3",
+      "bom-ref": "pkg:npm/%40casl/ability@7.1.3",
+      "group": "@casl",
+      "description": "CASL is an isomorphic authorization JavaScript library which restricts what resources a given user is allowed to access",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@gmail.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@casl/ability/-/ability-7.1.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e15ec447543baf46def5dc29250b9203df426b393a827144a58a62095d4c092901a0b03270c82ba578ecac5474e8e1c1b5695378628084045740a83ea70ddf6e"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://casl.js.org"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/stalniy/casl.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/casl/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mongo2js",
+      "version": "2.0.0",
+      "purl": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "bom-ref": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "group": "@ucast",
+      "description": "git@github.com:stalniy/ucast.git",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@gmail.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/mongo2js/-/mongo2js-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "bcd059cd19ec7cbaff4d2c44a31cfa5ba847439b665ac7c4782d270aae73f117b30b502a211cb771f1e6f001af946b5c9fe71348541c66b7a67ea9f3eb09be9d"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/stalniy/ucast/tree/master/packages/mongo2js#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/stalniy/ucast.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/ucast/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "js",
+      "version": "4.0.1",
+      "purl": "pkg:npm/%40ucast/js@4.0.1",
+      "bom-ref": "pkg:npm/%40ucast/js@4.0.1",
+      "group": "@ucast",
+      "description": "git@github.com:stalniy/ucast.git",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@freaksidea.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/js/-/js-4.0.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f4ee713c1bf0116424d96bceebd121d96241f10963559daf455745bdf9ca8e5670597718c69d65a8b061c17054d40b6e4a00af2a124f91776328982052602641"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/stalniy/ucast#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/stalniy/ucast.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/ucast/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "core",
+      "version": "2.0.0",
+      "purl": "pkg:npm/%40ucast/core@2.0.0",
+      "bom-ref": "pkg:npm/%40ucast/core@2.0.0",
+      "group": "@ucast",
+      "description": "git@github.com:stalniy/ucast.git",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@freaksidea.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/core/-/core-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e17571e8bccf5d91af9d93b98e9dfd726fc6e14beec2f11db6683ef7ee3ece5eae16409c07b50969cbed318781139e862554fdf59ab2e8f8a2edd189ab72b3f5"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/stalniy/ucast#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/stalniy/ucast.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/ucast/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mongo",
+      "version": "3.0.0",
+      "purl": "pkg:npm/%40ucast/mongo@3.0.0",
+      "bom-ref": "pkg:npm/%40ucast/mongo@3.0.0",
+      "group": "@ucast",
+      "description": "git@github.com:stalniy/ucast.git",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@freaksidea.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/mongo/-/mongo-3.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "930b921fe91d0781824742c6872fcf1039b83c27e5babf3d0252bcda4362603d05bec03c03fa7ed2cc7b9befd1f263050259a5900777557a7bb0cfdc2cb61662"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/stalniy/ucast#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/stalniy/ucast.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/ucast/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-check",
+      "version": "4.10.3",
+      "purl": "pkg:npm/fast-check@4.10.3",
+      "bom-ref": "pkg:npm/fast-check@4.10.3",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Property based testing framework for JavaScript (like QuickCheck)",
+      "authors": [
+        {
+          "name": "Nicolas DUBIEN <github@dubien.org>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-check/-/fast-check-4.10.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "481694ea7861fac5f16f4e6bd881c029fc6747fd4fbba32ab4761a7b0335058e95e71ccec4e93ee32a163bb59f79ec991b5880ac513afc33bfee22d8314b8e26"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://fast-check.dev/"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/dubzzz/fast-check.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/dubzzz/fast-check/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pure-rand",
+      "version": "8.4.2",
+      "purl": "pkg:npm/pure-rand@8.4.2",
+      "bom-ref": "pkg:npm/pure-rand@8.4.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": " Pure random number generator written in TypeScript",
+      "authors": [
+        {
+          "name": "Nicolas DUBIEN <github@dubien.org>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pure-rand/-/pure-rand-8.4.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "befb8e1a072e3c9022ae51efb90c354eb3a2c3ba6d6885d79886cdba234e63a94d189247e3d3d0d4a8f89ddefcde73dd42141d89c80e8d5236c88ffd043ebf36"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/dubzzz/pure-rand#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/dubzzz/pure-rand.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/dubzzz/pure-rand/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "esbuild",
+      "version": "0.28.2",
+      "purl": "pkg:npm/esbuild@0.28.2",
+      "bom-ref": "pkg:npm/esbuild@0.28.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "An extremely fast JavaScript and CSS bundler and minifier.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1ca54b4bc76f208fb1a0a5bd926ab16d12ab9d61177c926bfc56618499a2a880747b4e7740d605a8e068b9330efe4e6c203e0cbc28940afbfc6fd338877db020"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/evanw/esbuild.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "darwin-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "The macOS ARM 64-bit binary for esbuild, a JavaScript bundler.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9f82aa90e42badac4725c82333546fc1b8a07d028828956933bc69f8ab318b2512ad17485e7b7bdd586b3c0c747d5e388607e62152a3c4c37d275b798f249593"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/evanw/esbuild.git"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/%40accesskit/poc-g0@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40casl/ability@7.1.3",
+        "pkg:npm/%40pinojs/redact@0.4.0",
+        "pkg:npm/ajv@8.20.0",
+        "pkg:npm/esbuild@0.28.2",
+        "pkg:npm/fast-check@4.10.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40casl/ability@7.1.3",
+      "dependsOn": [
+        "pkg:npm/%40ucast/mongo2js@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pinojs/redact@0.4.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40ucast/core@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40ucast/js@4.0.1",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0",
+        "pkg:npm/%40ucast/js@4.0.1",
+        "pkg:npm/%40ucast/mongo@3.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40ucast/mongo@3.0.0",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/ajv@8.20.0",
+      "dependsOn": [
+        "pkg:npm/fast-deep-equal@3.1.3",
+        "pkg:npm/fast-uri@3.1.9",
+        "pkg:npm/json-schema-traverse@1.0.0",
+        "pkg:npm/require-from-string@2.0.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/esbuild@0.28.2",
+      "dependsOn": [
+        "pkg:npm/%40esbuild/darwin-arm64@0.28.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/fast-check@4.10.3",
+      "dependsOn": [
+        "pkg:npm/pure-rand@8.4.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/fast-deep-equal@3.1.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/fast-uri@3.1.9",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/json-schema-traverse@1.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pure-rand@8.4.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/require-from-string@2.0.2",
+      "dependsOn": []
+    }
+  ]
+}

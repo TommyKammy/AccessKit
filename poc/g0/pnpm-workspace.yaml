@@ -1,0 +1,6 @@
+# G0 PoC is its own isolated root (not part of the product workspace).
+packages: []
+# Supply-chain guard: only resolve versions published at least 14 days ago.
+minimumReleaseAge: 20160
+# No dependency lifecycle scripts are allowed to run.
+onlyBuiltDependencies: []

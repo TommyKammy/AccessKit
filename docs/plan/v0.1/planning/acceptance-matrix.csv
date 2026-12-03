@@ -1,0 +1,52 @@
+﻿acceptance_id,phase,subject,expected,method,status
+Q01,G0,供給網・license・固定version,解決依存全件のSBOM・license・advisory・lockを記録,review,NOT_RUN
+Q02,G0,実consumer比較・環境,CASL独立fixture一致・参照matcherとの差分とCASL責務評価・Ajv生成物・redact適合性・環境と初期測定,PoC,NOT_RUN
+A01,A1,許可なし・provider未設定,deny/error、allow不可,unit/property,NOT_RUN
+A02,A1,tenant不一致,管理者も拒否,unit/property,NOT_RUN
+A03,A1,主体・所属無効・旧epoch,拒否、外部I/Oなし,unit/property,NOT_RUN
+A04,A1,強制禁止と通常grant競合,順序にかかわらずdeny,unit/property,NOT_RUN
+A05,A1,複数ロール,一致grantのfield集合だけ,unit/property,NOT_RUN
+A06,A1,実体subject・owner,型だけの判定を最終認可に使わない,unit/property,NOT_RUN
+A07,A1,属性欠落・型違反・in/eq演算,適用候補のみ検証し、不正はerror、in（string）とeq（integer/string）が仕様どおり,unit/property,NOT_RUN
+A08,A1,上限・unknown・危険key,拒否、部分成功なし（policy-invalid-casesのschema段）,unit/property,NOT_RUN
+A09,A1,不変policyとsemantic検証,未登録要素・重複ID・型不一致・byte上限・版不一致を拒否（policy-invalid-casesのsemantic段）,unit/property,NOT_RUN
+A10,A1,主体種別,serviceはhuman向けgrantとeqPrincipalId一致で権限を得ない、service向けgrantのみ候補,unit/property,NOT_RUN
+A11,A1,判定優先順位と未登録入力,contracts/11 §1.2の順位どおりのreasonCode、未登録roleは無視して件数記録、未登録属性キー/type/actionはerror,unit/property,NOT_RUN
+A12,A1,compileとevaluateの分離,CompiledPolicyは不変・policy/catalog digestとprovider版に束縛、同一入力で同一判定、compile失敗は部分有効化なし,unit/property,NOT_RUN
+Q03,A1,配布境界,coreの外部依存0、実tarball consumer、未使用機能非混入,package,NOT_RUN
+I00,I0,薄い縦切り,参照ホストの単体GETでcore+providerを実利用し、発見した契約の不備をD1/E1着手前にADR/Issueへ反映,integration/review,NOT_RUN
+D01,D1,許可field投影,未許可keyも値も非公開,unit/property,NOT_RUN
+D02,D1,未知field、配列、型・Unicode,登録外は拒否、マスク後Schema適合,unit/property,NOT_RUN
+D03,D1,参照共有・serializer・検査後変更,確定bytesにraw参照なし,unit/property,NOT_RUN
+D04,D1,write DTO,read許可と分離、未知/禁止fieldは全体拒否,unit/property,NOT_RUN
+E01,E1,検査と配送の同一性,保護済みbytes以外を返さない,unit/model,NOT_RUN
+E02,E1,失効と古い非同期結果,epoch/version変化で破棄,unit/model,NOT_RUN
+E03,E1,証跡と例外,raw本文・tokenなし、commitとは別,unit/model,NOT_RUN
+E04,E1,cancel/abort再入とtimeout,旧処理が新stateを上書きしない、解放,unit/model,NOT_RUN
+E05,E1,運用指標,reasonCode別件数・provider error・stale再試行・Detector結果を原文/ID/属性値なしで出力、送出失敗が判定に影響しない,unit/model,NOT_RUN
+I01,I1,実DBでtenant分離,別tenant行/存在を開示しない,integration,NOT_RUN
+I02,I1,一覧とLIMIT/count,単体判定と一致、非公開行は件数/continuationに影響しない,integration,NOT_RUN
+I03,I1,更新対失効の競合,DBで順序が確定、旧epoch更新不可,integration,NOT_RUN
+I04,I1,cursor scope,別actor/filter/epoch/期限で拒否,integration,NOT_RUN
+I05,I1,write禁止field,tenant/owner/role等を変更不可,integration,NOT_RUN
+I06,I1,audit event,原文なし、不変scope、outbox原子性,integration,NOT_RUN
+I07,I1,commit応答喪失と再送,同一operation同内容は確定結果、異内容conflict,integration,NOT_RUN
+I08,I1,policy有効化,権限・CAS・epoch bump・監査,integration,NOT_RUN
+I09,I1,Retraced実結合・第二業務,実配送と閲覧scope確認、mockと区別（I1-09。未実施ならI1はConditional Go）,integration,NOT_RUN
+I10,I1,epoch粒度,他主体のrole変更で無関係主体の読取・cursorが失効しない、対象主体は失効する,integration,NOT_RUN
+G01,G1,JWT検証,署名/iss/aud/exp/用途不正を拒否,integration,NOT_RUN
+G02,G1,JWKS URLと鍵更新,許可先固定、不明鍵・期限切れを拒否,integration,NOT_RUN
+G03,G1,HTTP byteとUTF-8,実chunk累積、上限境界、fatal decode、cleanup,integration,NOT_RUN
+G04,G1,非同期失効・deadline,旧応答を返さない、abort無視も破棄,integration,NOT_RUN
+G05,G1,route・upstream,未登録routeとdirect経路不可、許可先のみ,integration,NOT_RUN
+G06,G1,content type,stream/添付/未知形式を素通ししない,integration,NOT_RUN
+L01,D2,正常ゼロと検査失敗,区別、必須失敗block,contract/property,NOT_RUN
+L02,D2,検出・effectの競合,block優先、未検査出力なし,contract/property,NOT_RUN
+L03,D2,位置offset・重複・Unicode,誤った範囲はblock、正当な範囲のみ置換,contract/property,NOT_RUN
+L04,D2,入力/Detector予算,時間・件数・bytes上限、listener解放,contract/property,NOT_RUN
+L05,D2,診断・検出評価,原文なし、分類別precision/recallと残余明示,contract/property,NOT_RUN
+O01,I2,Onyx正規API認証・隔離,CEで正規に利用できること、直接入口を閉鎖,integration,NOT_RUN
+O02,I2,公開corpusと権限,管理者資料を検索・生成に渡さない、引用も検査,integration,NOT_RUN
+O03,I2,Tool無効・入力/出力DLP,管理操作なし、必須検査fail closed,integration,NOT_RUN
+O04,I2,回答投稿と復旧,同一operation二重投稿なし、timeout/旧revisionで移管,integration,NOT_RUN
+X01,Optional,外部Detector・UI,モデルlicense、精度、失敗閉鎖、PAP認可、UI非最終判定,integration,NOT_RUN
