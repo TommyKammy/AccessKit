@@ -1,0 +1,66 @@
+// Tests for scripts/check-boundaries.mjs: the real workspace passes, and each kind of
+// violation is reported on a synthetic package.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BOUNDARIES, checkPackage } from '../../scripts/check-boundaries.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+
+function fakePackage({ pkg = {}, tsconfig = { compilerOptions: { lib: ['es2023'], types: [] } }, src = {}, dist = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'ak-boundary-'));
+  const write = (p, s) => { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), s); };
+  write('package.json', JSON.stringify({ name: 'fake', ...pkg }));
+  if (tsconfig) write('tsconfig.json', JSON.stringify(tsconfig));
+  for (const [p, s] of Object.entries(src)) write(join('src', p), s);
+  for (const [p, s] of Object.entries(dist)) write(join('dist', p), s);
+  return dir;
+}
+const violations = (opts) => { const dir = fakePackage(opts); try { return checkPackage(dir, { pure: true, allowedDependencies: [] }); } finally { rmSync(dir, { recursive: true }); } };
+
+test('the workspace packages satisfy their boundaries', () => {
+  for (const [name, rule] of Object.entries(BOUNDARIES)) assert.deepEqual(checkPackage(join(root, 'packages', name), rule), [], name);
+});
+
+test('a clean pure package has no violations', () => {
+  assert.deepEqual(violations({ src: { 'index.ts': "export * from './a.js';\nimport type { X } from './b.js';\n" } }), []);
+});
+
+test('runtime dependencies are rejected', () => {
+  for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
+    const v = violations({ pkg: { [field]: { ajv: '8.20.0' } } });
+    assert.equal(v.length, 1); assert.match(v[0], new RegExp(`${field} "ajv"`));
+  }
+  assert.match(violations({ pkg: { bundleDependencies: ['x'] } })[0], /bundleDependencies "x"/);
+});
+
+test('DOM libs or ambient types are rejected', () => {
+  assert.match(violations({ tsconfig: { compilerOptions: { lib: ['es2023', 'DOM'], types: [] } } })[0], /lib must be set and exclude DOM/);
+  assert.match(violations({ tsconfig: { compilerOptions: { types: [] } } })[0], /lib must be set/);
+  assert.match(violations({ tsconfig: { compilerOptions: { lib: ['es2023'], types: ['node'] } } })[0], /types must be \[\]/);
+  assert.match(violations({ tsconfig: { compilerOptions: { lib: ['es2023'] } } })[0], /types must be \[\]/);
+  assert.match(violations({ tsconfig: null })[0], /tsconfig.json missing/);
+});
+
+test('imports outside the package are rejected', () => {
+  for (const line of ["import x from 'ajv';", "import { readFileSync } from 'node:fs';", "export * from '@casl/ability';",
+    "const m = await import('node:crypto');", "const r = require('fs');", "import 'https://example.test/x.js';", "import y from '../../other/src/y.js';"]) {
+    const v = violations({ src: { 'index.ts': line } });
+    assert.equal(v.length, 1, line); assert.match(v[0], /outside the package|leaves src/, line);
+  }
+});
+
+test('ambient escapes, clock and randomness are rejected in a pure package', () => {
+  for (const [code, what] of [
+    ['/// <reference types="node" />', /triple-slash/], ['declare global { var x: 1 }', /declare global/],
+    ["declare module 'x' {}", /declare module/], ['const t = Date.now();', /clock/], ['const d = new Date();', /clock/],
+    ['const p = performance.now();', /performance/], ['const r = Math.random();', /randomness/], ['crypto.randomUUID();', /randomness/],
+  ]) assert.match(violations({ src: { 'a.ts': code } }).join('\n'), what, code);
+});
+
+test('emitted declarations must not reference external types', () => {
+  assert.match(violations({ dist: { 'index.d.ts': '/// <reference types="node" />\nexport {};' } })[0], /emitted declaration/);
+});
