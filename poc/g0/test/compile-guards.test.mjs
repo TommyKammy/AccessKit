@@ -154,3 +154,21 @@ test('provider results with non-string or getter-based IDs are rejected', () => 
     assert.equal(authorize(compileWith(p), f01()).reasonCode, 'PROVIDER_ERROR');
   }
 });
+
+// Reference checks (PR #1 review): evidence names the catalog actually compiled.
+test('catalogRef id or revision that differs from the supplied catalog is a semantic compile error', () => {
+  for (const ref of [{ ...catalogRef, id: 'different-catalog' }, { ...catalogRef, revision: catalogRef.revision + 1 }, { ...catalogRef, id: 'different-catalog', revision: 2 }]) {
+    const r = compilePolicy(policy, policyRef, catalog, ref, referenceProvider, validators);
+    assert.deepEqual([r.status, r.reasonCode, r.stage, r.compiled], ['error', 'INVALID_POLICY', 'semantic', undefined]);
+  }
+});
+
+test('matching refs compile and evidence carries them; non-object refs are compile errors, not throws', () => {
+  const { compiled } = compilePolicy(policy, policyRef, catalog, catalogRef, referenceProvider, validators);
+  const d = authorize(compiled, f01());
+  assert.deepEqual([d.evidence.catalogRef.id, d.evidence.catalogRef.revision], [catalog.id, catalog.revision]);
+  for (const [pr, cr] of [[null, catalogRef], [policyRef, null], [policyRef, 'ref'], [[], catalogRef]]) {
+    const r = compilePolicy(policy, pr, catalog, cr, referenceProvider, validators);
+    assert.deepEqual([r.status, r.reasonCode, r.stage], ['error', 'INVALID_POLICY', 'semantic']);
+  }
+});

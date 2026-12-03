@@ -77,8 +77,12 @@ export function compilePolicy(policy, policyRef, catalog, catalogRef, provider, 
   if (policyBytes > MAX_POLICY_BYTES) return fail('LIMIT_EXCEEDED', 'semantic');
   if (!validators.validateCatalog(catalog)) return fail('INVALID_POLICY', 'schema');
   if (!validators.validatePolicy(policy)) return fail('INVALID_POLICY', 'schema');
+  if (!isPlainObject(policyRef) || !isPlainObject(catalogRef)) return fail('INVALID_POLICY', 'semantic');
   if (policy.semanticsVersion !== 'strict/1' || policyRef.semanticsVersion !== 'strict/1') return fail('UNSUPPORTED', 'semantic');
+  // References must name the definitions actually compiled: evidence reports them for every decision.
+  // Digest verification stays with the host (contracts/11 §1); id and revision are checked here.
   if (policyRef.id !== policy.id || policyRef.revision !== policy.revision) return fail('INVALID_POLICY', 'semantic');
+  if (catalogRef.id !== catalog.id || catalogRef.revision !== catalog.revision) return fail('INVALID_POLICY', 'semantic');
   const cat = indexCatalog(catalog);
   if (!cat) return fail('INVALID_POLICY', 'semantic');
   if (policy.mandatoryDenies.length + policy.grants.length > MAX_RULES) return fail('LIMIT_EXCEEDED', 'semantic');

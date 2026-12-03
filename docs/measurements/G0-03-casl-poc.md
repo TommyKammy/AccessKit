@@ -19,7 +19,7 @@
 
 ## 2. 結果
 
-`pnpm test`: **131 tests / pass 131 / fail 0**（2026-12-03、PR #1レビュー対応後）。
+`pnpm test`: **133 tests / pass 133 / fail 0**（2026-12-03、PR #1レビュー対応後）。
 
 | 項目 | 結果 |
 |---|---|
@@ -28,6 +28,7 @@
 | provider障害（例外、候補外ID、重複ID、不正戻り値、unsupported） | 全てerror（`PROVIDER_ERROR`/`UNSUPPORTED`）。allowなし |
 | providerの`prepare`の例外・不正戻り値、rule一覧の改変 | rule一覧はprovider呼出し前にfreeze。改変・例外・不正値は全てprovider段のcompile error（部分compileなし）。F05/F14のmandatory denyは維持（`test/compile-guards.test.mjs`） |
 | authorize時のprovider（候補ID配列の改変、候補外IDの追加、requestの改変、getter） | 候補ID配列とrequestはfreezeしたコピーをproviderに渡し、検証用の集合はprovider呼出し前に作る。F01で`agent-read`を追加するproviderは`PROVIDER_ERROR`（`internalNote`は出ない）。requestのgetterは1回だけ読む |
+| policyRef・catalogRefと定義の対応 | id・revisionが渡した定義と違えばsemantic段の`INVALID_POLICY`（evidenceが別のcatalogを名乗らない）。digestの照合はホストの責務のまま（contracts/11 §1） |
 | policy全体のbyte予算（04 §5、64 KiB） | compact JSONで64 KiBちょうどはcompile可、+1 byteは`LIMIT_EXCEEDED`。schemaだけでは総量を制限できないことも確認 |
 | 不正なrequest（null、未知kind、`__proto__`キー、非整数、byte超過、rolesが文字列） | 全て`error / INVALID_INPUT` |
 | 差分試験（CASL vs 参照） | seed 20261203。広域生成器と有効文脈の生成器でそれぞれ2,000件（既定）、追加で20,000件実行し不一致0 |
