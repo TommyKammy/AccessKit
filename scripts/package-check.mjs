@@ -1,4 +1,5 @@
-// Distribution check with real tarballs (Q03, ADR-011, 07 §4 "配布"). Run after `tsc -b`.
+// Distribution check with real tarballs (Q03, ADR-011, 07 §4 "配布"). Run through
+// `pnpm run package:check`, which first removes old build outputs (scripts/clean.mjs) and rebuilds.
 //
 // 1. `pnpm pack` each product package into a temporary directory and inspect the tarball:
 //    only package.json, LICENSE and dist/*.js|*.d.ts; no workspace: specifiers; the dependency

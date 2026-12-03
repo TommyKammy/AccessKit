@@ -14,7 +14,7 @@
 | `test/support/`（移動） | fixture、参照provider、参照評価器を`packages/core/test/support/`から移した。core・provider-casl・ルートの試験から共通に使う（A1-04 §6の残課題） |
 | `test/support/arbitraries.mjs`（新規） | fast-checkの生成器。例のcatalogに対する正しいpolicyと、順位1を通るrequestを作る |
 | `test/property/authorize.property.test.mjs`（新規、21件） | 差分propertyが1件。A02〜A12のpropertyが10件で、これをCASL providerと参照providerの両方で実行する（10件×2） |
-| `scripts/package-check.mjs`（新規）、`test/consumer/`（新規） | 実tarball consumer（Q03、ADR-011）。`pnpm run package:check` |
+| `scripts/package-check.mjs`・`scripts/clean.mjs`（新規）、`test/consumer/`（新規） | 実tarball consumer（Q03、ADR-011）。`pnpm run package:check` |
 | `.github/workflows/ci.yml`（新規） | PRとmainへのpushで実行するCI、夜間20,000件 |
 | ルート`package.json` | devDependenciesを追加した。fast-check 4.10.3、esbuild 0.28.2、`@accesskit/core`・`@accesskit/provider-casl`（`workspace:*`。ルートの試験から使う）。`package:check` scriptも追加した |
 | `tsconfig.base.json` | `sourceMap`と`declarationMap`をfalseにした（§4.3） |
@@ -88,7 +88,7 @@ seedは`AK_SEED`（既定20261203）、件数は`AK_RUNS`（既定2,000）で、
 
 ## 4. 実tarball consumer（Q03、ADR-011）
 
-`pnpm run package:check`は、`tsc -b`のあとで`scripts/package-check.mjs`を実行する。一時ディレクトリで作業し、終われば削除する（`--keep`で残す）。
+`pnpm run package:check`は、まず`scripts/clean.mjs`で各パッケージの`dist`と`tsconfig.tsbuildinfo`を消し、`tsc -b`でbuildし直してから`scripts/package-check.mjs`を実行する。以前の設定でbuildした出力（A1-06より前のsource mapなど）がtarballに入らないようにするためである（PRレビューの指摘）。一時ディレクトリで作業し、終われば削除する（`--keep`で残す）。
 
 ### 4.1 tarball
 
