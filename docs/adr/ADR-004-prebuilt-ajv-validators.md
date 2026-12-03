@@ -13,6 +13,10 @@
 
 Ajv 8.20.0（`ajv/dist/2020`、strict、`$data`無効）でstandalone ESMを生成し、consumerは生成物だけをimportする。生成物に残る`require()`はbuild scriptで許可した2種のhelperだけ静的importへ書き換え、残ればbuild失敗とする。byte上限などSchemaで表せない検査はsemantic validationで行う。
 
+## Note（A1-02）
+
+生成物の置き場所と`require()`の扱いはADR-021で決めた。生成物は`@accesskit/core`の中に置き、2つのhelperは静的importではなくcoreの自前実装へ置き換える。
+
 ## Alternatives
 
 runtime compile（codegenとeval相当）、Valibot（Schemaとruntimeの二重正本）。

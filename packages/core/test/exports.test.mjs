@@ -14,10 +14,13 @@ const unionOf = (name) => {
   return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
 };
 
-test('runtime exports are exactly the A1-01 constants (no evaluator yet)', () => {
+test('runtime exports are exactly the constants and compilePolicy (A1-02; authorize not yet)', () => {
   assert.deepEqual(Object.keys(core).sort(), [
     'ATTRIBUTE_TYPES', 'CATALOG_VERSION', 'CONDITION_OPS', 'PRINCIPAL_KINDS', 'REASON_CODES', 'SCHEMA_VERSION', 'SEMANTICS_VERSION',
+    'compilePolicy',
   ]);
+  assert.equal(typeof core.compilePolicy, 'function');
+  assert.equal(core.compilePolicy.length, 5);
 });
 
 test('closed value sets match contracts/11 §1 exactly', () => {
@@ -45,7 +48,9 @@ test('exported lists are frozen', () => {
 });
 
 test('only the declared entry points are exported', async () => {
-  await assert.rejects(import('@accesskit/core/dist/constants.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
+  for (const internal of ['dist/constants.js', 'dist/compiled-registry.js', 'dist/generated/schema-validators.js']) {
+    await assert.rejects(import(`@accesskit/core/${internal}`), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, internal);
+  }
   const pkg = (await import('@accesskit/core/package.json', { with: { type: 'json' } })).default;
   assert.deepEqual(Object.keys(pkg.exports), ['.', './package.json']);
   assert.deepEqual(pkg.files, ['dist']);

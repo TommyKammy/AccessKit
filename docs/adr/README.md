@@ -1,13 +1,13 @@
 # ADR一覧
 
-採否はPOが決める。G0-05のPO決定（2026-12-03、D1〜D9）を反映済み。Ownerは当面すべてPO。statusは `proposed` / `draft` / `accepted` / `deferred` / `rejected` / `superseded`。G0の証跡は `docs/measurements/` を参照。
+採否はPOが決める。G0-05のPO決定（2026-12-03、D1〜D9）とA1-02のPO決定（ADR-021）を反映済み。Ownerは当面すべてPO。statusは `proposed` / `draft` / `accepted` / `deferred` / `rejected` / `superseded`。G0の証跡は `docs/measurements/` を参照。
 
 | ID | 決定 | status | G0の証跡 |
 |---|---|---|---|
 | [001](ADR-001-casl-provider.md) | CASLを無改造Providerで採用 | accepted（D1） | G0-03, G0-04 |
 | [002](ADR-002-pure-core-and-adapters.md) | 純粋coreとadapter分離 | proposed | G0-04（core依存0、2.5 KiB） |
 | [003](ADR-003-mandatory-deny-separate.md) | mandatory deny独立、通常はallow-only | proposed | G0-03 |
-| [004](ADR-004-prebuilt-ajv-validators.md) | 固定Schema＋事前生成Ajv | proposed（`require()`書換え条件付き） | G0-04 |
+| [004](ADR-004-prebuilt-ajv-validators.md) | 固定Schema＋事前生成Ajv | proposed（`require()`書換え条件付き。配置はADR-021） | G0-04, A1-02 |
 | [005](ADR-005-allow-list-projection-first.md) | 許可リスト投影→任意マスク→封印（redactは延期推奨） | proposed（redact延期はD8で決定） | G0-04 |
 | [006](ADR-006-host-is-source-of-truth.md) | Hostの権限版・業務DBを正本 | proposed | I1で検証 |
 | [007](ADR-007-restricted-query-plan.md) | I1の一覧は限定query plan | proposed | I1で検証 |
@@ -24,3 +24,4 @@
 | [018](ADR-018-operational-metrics.md) | 運用指標port | accepted（D3） | E1-03で実装 |
 | [019](ADR-019-supply-chain-install-policy.md) | 依存導入の供給網ポリシー（14日待機、scriptなし） | accepted（D4） | G0-02 |
 | [020](ADR-020-test-runner-node-test.md) | テストランナーに`node:test` | accepted（D5） | G0-03 |
+| [021](ADR-021-validators-inside-core.md) | 生成validatorをcoreに内包し、Ajv helperを自前実装に置換 | accepted（A1-02） | A1-02（差分試験、core 8.2 KiB gzip） |

@@ -15,7 +15,8 @@ Node 26以上、pnpm 12.23.0。依存のlifecycle scriptは実行しない（ADR
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm test   # build、契約との型一致、依存境界、node:test
+pnpm test   # build、契約との型一致、生成validatorの同一性、依存境界、node:test
+pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021。生成物はコミットする）
 ```
 
 `poc/g0/`はG0の検証用コード（凍結、別のpnpm root）で、製品パッケージからは参照しない。

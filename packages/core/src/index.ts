@@ -1,5 +1,5 @@
-// @accesskit/core public entry. A1-01: contract types and constants only.
-// compilePolicy / authorize arrive in A1-02..A1-05.
+// @accesskit/core public entry: contract types, constants and compilePolicy (A1-02).
+// authorize arrives in A1-03..A1-05.
 export type {
   Scalar,
   JsonValue,
@@ -31,3 +31,4 @@ export {
   ATTRIBUTE_TYPES,
   REASON_CODES,
 } from './constants.js';
+export { compilePolicy } from './compile.js';
