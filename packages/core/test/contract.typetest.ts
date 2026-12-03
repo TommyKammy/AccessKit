@@ -27,6 +27,8 @@ export type Checks = [
   Assert<Equal<Core.ReasonCode, C.ReasonCode>>,
   Assert<Equal<Core.DecisionEvidence, C.DecisionEvidence>>,
   Assert<Equal<Core.RuleMatchProvider, C.RuleMatchProvider>>,
+  // Functions (A1-02 onward): the exported signature is the contract's declaration.
+  Assert<Equal<typeof Core.compilePolicy, typeof C.compilePolicy>>,
 ];
 
 // Sanity check that Equal can fail (keeps the test honest).
