@@ -19,13 +19,15 @@
 
 ## 2. 結果
 
-`node --test test/`: **119 tests / pass 119 / fail 0**（2026-12-03）。
+`pnpm test`: **126 tests / pass 126 / fail 0**（2026-12-03、PR #1レビュー対応後）。
 
 | 項目 | 結果 |
 |---|---|
 | authorization-cases F01〜F32 | CASL provider・参照matcherとも全件期待値どおり |
 | policy-invalid-cases P01〜P16 | 両providerで全件期待値どおり（stage・reasonCode一致、部分compileなし） |
 | provider障害（例外、候補外ID、重複ID、不正戻り値、unsupported） | 全てerror（`PROVIDER_ERROR`/`UNSUPPORTED`）。allowなし |
+| providerの`prepare`の例外・不正戻り値、rule一覧の改変 | rule一覧はprovider呼出し前にfreeze。改変・例外・不正値は全てprovider段のcompile error（部分compileなし）。F05/F14のmandatory denyは維持（`test/compile-guards.test.mjs`） |
+| policy全体のbyte予算（04 §5、64 KiB） | compact JSONで64 KiBちょうどはcompile可、+1 byteは`LIMIT_EXCEEDED`。schemaだけでは総量を制限できないことも確認 |
 | 不正なrequest（null、未知kind、`__proto__`キー、非整数、byte超過、rolesが文字列） | 全て`error / INVALID_INPUT` |
 | 差分試験（CASL vs 参照） | seed 20261203。広域生成器と有効文脈の生成器でそれぞれ2,000件（既定）、追加で20,000件実行し不一致0 |
 | 性質 | tenant不一致・無効主体・旧epochでallowなし／mandatory deny追加でallowが増えない／出力fields⊆action catalog／serviceはservice向けgrantのみ／同一入力で同一判定 |

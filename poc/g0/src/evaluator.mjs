@@ -6,6 +6,7 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype', 'all', 'manage']);
 const MAX_RULES = 256;
 const MAX_SCALAR_BYTES = 2048;
+export const MAX_POLICY_BYTES = 64 * 1024;
 const encoder = new TextEncoder();
 
 const isId = (s) => typeof s === 'string' && ID_RE.test(s) && !RESERVED.has(s);
@@ -69,6 +70,11 @@ function semanticCheckRule(rule, isGrant, cat) {
  */
 export function compilePolicy(policy, policyRef, catalog, catalogRef, provider, validators) {
   const fail = (reasonCode, stage) => ({ status: 'error', reasonCode, stage });
+  // Aggregate budget (04 §5: policy UTF-8 ≤ 64 KiB), checked before schema validation and cloning.
+  // Measured on the compact JSON serialisation of the given policy object.
+  let policyBytes;
+  try { policyBytes = encoder.encode(JSON.stringify(policy)).byteLength; } catch { return fail('INVALID_POLICY', 'schema'); }
+  if (policyBytes > MAX_POLICY_BYTES) return fail('LIMIT_EXCEEDED', 'semantic');
   if (!validators.validateCatalog(catalog)) return fail('INVALID_POLICY', 'schema');
   if (!validators.validatePolicy(policy)) return fail('INVALID_POLICY', 'schema');
   if (policy.semanticsVersion !== 'strict/1' || policyRef.semanticsVersion !== 'strict/1') return fail('UNSUPPORTED', 'semantic');
@@ -87,15 +93,21 @@ export function compilePolicy(policy, policyRef, catalog, catalogRef, provider, 
       rules.push(deepFreeze(structuredClone({ ...r, kind })));
     }
   }
-  const prepared = provider.prepare(rules);
+  // Freeze the rule list BEFORE the provider sees it: preparation must not be able to drop or
+  // reorder rules (e.g. mandatory denies) that AccessKit later uses for candidate selection.
+  Object.freeze(rules);
+  let prepared;
+  try { prepared = provider.prepare(rules); } catch { return fail('INVALID_POLICY', 'provider'); }
+  if (prepared === null || typeof prepared !== 'object' || !Object.hasOwn(prepared, 'status')) return fail('INVALID_POLICY', 'provider');
   if (prepared.status !== 'ok') return fail(prepared.code === 'unsupported' ? 'UNSUPPORTED' : 'INVALID_POLICY', 'provider');
+  if (!Object.hasOwn(prepared, 'handle')) return fail('INVALID_POLICY', 'provider');
   const compiled = Object.freeze({
     policyRef: Object.freeze({ ...policyRef }),
     catalogRef: Object.freeze({ ...catalogRef }),
     tenantId: policy.tenantId,
     providerVersion: provider.version,
     // internal
-    _cat: cat, _rules: Object.freeze(rules), _byId: new Map(rules.map((r) => [r.id, r])),
+    _cat: cat, _rules: rules, _byId: new Map(rules.map((r) => [r.id, r])),
     _provider: provider, _handle: prepared.handle,
   });
   return { status: 'ok', compiled };
