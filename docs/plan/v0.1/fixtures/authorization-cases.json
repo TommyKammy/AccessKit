@@ -1,0 +1,1140 @@
+{
+  "schemaVersion": 1,
+  "policyFile": "policy.example.json",
+  "catalogFile": "catalog.example.json",
+  "notes": "合成fixture。policyRef/digest/catalogRefはホストで設定。fields順は集合として比較。reasonCodeの優先順位はcontracts/11 §1.2。expected.evidenceは記載したキーのみ比較。実行結果ではない。",
+  "cases": [
+    {
+      "id": "F01",
+      "description": "本人のチケット",
+      "acceptance": [
+        "A06"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "title",
+          "status"
+        ]
+      }
+    },
+    {
+      "id": "F02",
+      "description": "他人のチケット",
+      "acceptance": [
+        "A06"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "other",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "F03",
+      "description": "担当者は同一tenantで内部メモ閲覧可",
+      "acceptance": [
+        "A05"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "agent"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "title",
+          "status",
+          "internalNote"
+        ]
+      }
+    },
+    {
+      "id": "F04",
+      "description": "adminでも別tenantは不可",
+      "acceptance": [
+        "A02"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "admin"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-b",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "TENANT_MISMATCH"
+      }
+    },
+    {
+      "id": "F05",
+      "description": "mandatory denyはadminにも優先",
+      "acceptance": [
+        "A04"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "admin"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": true
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "MANDATORY_DENY"
+      }
+    },
+    {
+      "id": "F06",
+      "description": "無効ユーザー",
+      "acceptance": [
+        "A03"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": false,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "INACTIVE"
+      }
+    },
+    {
+      "id": "F07",
+      "description": "所属失効",
+      "acceptance": [
+        "A03"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": false,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "INACTIVE"
+      }
+    },
+    {
+      "id": "F08",
+      "description": "旧権限版",
+      "acceptance": [
+        "A03"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-2",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "STALE_CONTEXT"
+      }
+    },
+    {
+      "id": "F09",
+      "description": "適用候補の条件属性欠落",
+      "acceptance": [
+        "A07"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "F10",
+      "description": "登録済み属性の型違反（catalogはboolean）",
+      "acceptance": [
+        "A07"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "restricted": "false",
+          "ownerId": "user-a"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "F11",
+      "description": "複数ロールの許可field和集合",
+      "acceptance": [
+        "A05"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee",
+          "agent"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "title",
+          "status",
+          "internalNote"
+        ]
+      }
+    },
+    {
+      "id": "F12",
+      "description": "read許可はupdate許可でない",
+      "acceptance": [
+        "A05"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "update",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "F13",
+      "description": "担当者updateのfieldはtitle/statusのみ",
+      "acceptance": [
+        "A05"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "agent"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "update",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "title",
+          "status"
+        ]
+      }
+    },
+    {
+      "id": "F14",
+      "description": "更新も強制拒否",
+      "acceptance": [
+        "A04"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "agent"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "restricted": true,
+          "ownerId": "user-a"
+        }
+      },
+      "action": "update",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "MANDATORY_DENY"
+      }
+    },
+    {
+      "id": "F15",
+      "description": "service主体はhuman向けgrant（employee・eqPrincipalId）を継承しない",
+      "acceptance": [
+        "A10"
+      ],
+      "principal": {
+        "id": "svc-l1",
+        "kind": "service",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "svc-l1",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "F16",
+      "description": "未登録action",
+      "acceptance": [
+        "A11"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "export",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "F17",
+      "description": "policy tenant不一致",
+      "acceptance": [
+        "A02"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-b",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "admin"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-b",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "TENANT_MISMATCH"
+      }
+    },
+    {
+      "id": "F18",
+      "description": "agentはowner条件候補を持たないためownerId欠落でも評価可",
+      "acceptance": [
+        "A07"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "agent"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "title",
+          "status",
+          "internalNote"
+        ]
+      }
+    },
+    {
+      "id": "F19",
+      "description": "service向けgrant（eq string）",
+      "acceptance": [
+        "A10"
+      ],
+      "principal": {
+        "id": "svc-l1",
+        "kind": "service",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "l1-responder"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false,
+          "status": "open"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "title"
+        ]
+      }
+    },
+    {
+      "id": "F20",
+      "description": "service向けgrantの条件不一致",
+      "acceptance": [
+        "A10"
+      ],
+      "principal": {
+        "id": "svc-l1",
+        "kind": "service",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "l1-responder"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false,
+          "status": "resolved"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "F21",
+      "description": "in（string）とeq（integer）のAND一致",
+      "acceptance": [
+        "A07"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "auditor"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "other",
+          "restricted": false,
+          "status": "resolved",
+          "priority": 1
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "title",
+          "status"
+        ]
+      }
+    },
+    {
+      "id": "F22",
+      "description": "in不一致",
+      "acceptance": [
+        "A07"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "auditor"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "other",
+          "restricted": false,
+          "status": "open",
+          "priority": 1
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "F23",
+      "description": "integer属性に文字列（型違反）",
+      "acceptance": [
+        "A07"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "auditor"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "other",
+          "restricted": false,
+          "status": "resolved",
+          "priority": "1"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "F24",
+      "description": "AND条件の片方の属性欠落",
+      "acceptance": [
+        "A07"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "auditor"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "other",
+          "restricted": false,
+          "status": "resolved"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "F25",
+      "description": "優先順位: tenant不一致 > 無効主体",
+      "acceptance": [
+        "A11"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": false,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-b",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "TENANT_MISMATCH"
+      }
+    },
+    {
+      "id": "F26",
+      "description": "優先順位: 旧権限版 > 無効主体",
+      "acceptance": [
+        "A11"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": false,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-2",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "STALE_CONTEXT"
+      }
+    },
+    {
+      "id": "F27",
+      "description": "優先順位: tenant不一致では候補属性を検査しない",
+      "acceptance": [
+        "A11"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-b",
+        "version": "r1",
+        "attributes": {
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "TENANT_MISMATCH"
+      }
+    },
+    {
+      "id": "F28",
+      "description": "優先順位: 入力不正（未登録action） > tenant不一致",
+      "acceptance": [
+        "A11"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-b",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "export",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "F29",
+      "description": "優先順位: 候補属性欠落 > mandatory deny（短絡で隠さない）",
+      "acceptance": [
+        "A11"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "restricted": true
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "F30",
+      "description": "主体の未登録roleは無視し権限を増やさない",
+      "acceptance": [
+        "A11"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee",
+          "ghost-role"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "title",
+          "status"
+        ],
+        "evidence": {
+          "ignoredRoleCount": 1
+        }
+      }
+    },
+    {
+      "id": "F31",
+      "description": "resource attributesの未登録キー",
+      "acceptance": [
+        "A11"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Ticket",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false,
+          "category": "x"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "F32",
+      "description": "未登録resource type",
+      "acceptance": [
+        "A11"
+      ],
+      "principal": {
+        "id": "user-a",
+        "kind": "human",
+        "tenantId": "org-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "employee"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "ticket-1",
+        "tenantId": "org-a",
+        "version": "r1",
+        "attributes": {
+          "ownerId": "user-a",
+          "restricted": false
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    }
+  ]
+}

@@ -1,0 +1,325 @@
+{
+  "schemaVersion": 1,
+  "basePolicyFile": "policy.example.json",
+  "catalogFile": "catalog.example.json",
+  "notes": "各caseはbase policyにRFC 6902 JSON Patchを適用したものをcompilePolicyへ渡す。stage=schemaはpolicy.schema.json、semanticはcontracts/11 §1.3の検証で拒否されること。部分成功（一部ruleだけ有効）は不可。合成fixtureであり実行結果ではない。",
+  "cases": [
+    {
+      "id": "P01",
+      "description": "rule IDの重複（deny/grant横断）",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/1/id",
+          "value": "restricted-read"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P02",
+      "description": "未登録role",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/0/roles",
+          "value": [
+            "ghost-role"
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P03",
+      "description": "readの未登録field",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/1/fields",
+          "value": [
+            "id",
+            "secret"
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P04",
+      "description": "write catalogにないfieldをupdate grantに付与",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/2/fields",
+          "value": [
+            "title",
+            "internalNote"
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P05",
+      "description": "inの値の型が混在",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/3/conditions/0/values",
+          "value": [
+            "resolved",
+            1
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P06",
+      "description": "条件値とcatalog属性型の不一致",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/mandatoryDenies/0/conditions/0/value",
+          "value": "true"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P07",
+      "description": "eqPrincipalIdをstring以外の属性に適用",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/0/conditions/0/field",
+          "value": "restricted"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P08",
+      "description": "未登録属性を条件に使用",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/4/conditions/0/field",
+          "value": "category"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P09",
+      "description": "未登録subjectType",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/1/subjectType",
+          "value": "Project"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P10",
+      "description": "未登録action",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/1/action",
+          "value": "export"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P11",
+      "description": "grantのroles空配列",
+      "acceptance": [
+        "A08"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/1/roles",
+          "value": []
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "schema",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P12",
+      "description": "予約語action manage",
+      "acceptance": [
+        "A08"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/1/action",
+          "value": "manage"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "schema",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P13",
+      "description": "principalKinds欠落",
+      "acceptance": [
+        "A08"
+      ],
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/grants/0/principalKinds"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "schema",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P14",
+      "description": "未定義プロパティ（CASL inverted等の持込み）",
+      "acceptance": [
+        "A08"
+      ],
+      "patch": [
+        {
+          "op": "add",
+          "path": "/grants/0/inverted",
+          "value": true
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "schema",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P15",
+      "description": "inの重複値",
+      "acceptance": [
+        "A08"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/3/conditions/0/values",
+          "value": [
+            "resolved",
+            "resolved"
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "schema",
+        "reasonCode": "INVALID_POLICY"
+      }
+    },
+    {
+      "id": "P16",
+      "description": "scalar文字列が683文字・2,049 UTF-8 bytes（schemaは通過、byte上限で拒否）",
+      "acceptance": [
+        "A09"
+      ],
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/grants/4/conditions/0/value",
+          "value": "あああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "stage": "semantic",
+        "reasonCode": "LIMIT_EXCEEDED"
+      }
+    }
+  ]
+}

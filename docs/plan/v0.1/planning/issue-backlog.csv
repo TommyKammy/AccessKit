@@ -1,0 +1,42 @@
+﻿issue_id,phase,title,depends_on,scope,acceptance_ids,priority,status
+G0-01,G0,環境と作業領域確認,,Mac/Node 24・26の選択/node:sqlite stability/Colima/既存repoの読み取り記録・パック取込み方針（07 §3）,Q02,P0,TODO
+G0-02,G0,依存候補の採否・供給網,G0-01,公式release・license・advisory・SBOM・Retraced保守状況,Q01,P0,TODO
+G0-03,G0,CASL最小適合PoC,G0-02,fixture（catalog・invalid含む）と独立期待値・mandatory/field・参照matcherとの差分とCASL責務評価（ADR-017）,Q02,P0,TODO
+G0-04,G0,Ajv/redact/配布PoC,G0-02,ajv/dist/2020の生成validator・byte上限の意味検証・参照共有・bundle基準,Q02,P0,TODO
+G0-05,G0,ADRとGate確定,G0-03;G0-04,G0判断・API・lock・見積・ADR-012〜018採否・役割（09 §1）確定,Q01;Q02,P0,TODO
+A1-01,A1,monorepoとpure契約,G0-05,core types/exports・catalog型・境界試験,Q03,P0,TODO
+A1-02,A1,Policy/catalog validatorとcompile,A1-01,固定Schema・semantic validation・byte上限・compilePolicy（ADR-012/015）,A08;A09;A12,P0,TODO
+A1-03,A1,mandatory制約と判定優先順位,A1-02,tenant/active/epoch・principalKinds・未登録入力・deny precedence（ADR-013/014）,A01;A02;A03;A04;A10;A11,P0,TODO
+A1-04,A1,CASL Provider,A1-03,実体subject・strict条件・prepare/match,A04;A06;A07,P0,TODO
+A1-05,A1,field結果と証跡,A1-04,一致grant和集合・reason code・ignoredRoleCount,A05;A01,P0,TODO
+A1-06,A1,契約とproperty試験,A1-05,fixture全件・境界・参照matcher差分・独立consumer,A01;A02;A03;A04;A05;A06;A07;A08;A09;A10;A11;A12;Q03,P0,TODO
+I0-01,I0,参照ホスト薄い縦切り,A1-06,最小loopback hostの単体GET 1本・SQLite 1表・契約の不備をADR/Issueへ反映,I00,P0,TODO
+D1-01,D1,平坦DTO allow-list,A1-06;I0-01,新規tree・schema,D01;D02,P0,TODO
+D1-02,D1,固定mask adapter,D1-01,redactの採否・参照防御,D03,P0,TODO
+D1-03,D1,write DTO検証,D1-01,別action・field禁止,D04,P0,TODO
+E1-01,E1,Enforcement composition,D1-02;D1-03,順序・protected bytes,E01,P0,TODO
+E1-02,E1,世代とcancel ownership,E1-01,epoch/late completion/reentry,E02;E04,P0,TODO
+E1-03,E1,最小監査evidenceと運用指標,E1-01,安全な内部結果・rawなし・MetricsPort（ADR-018）,E03;E05,P0,TODO
+E1-04,E1,統合Gate,E1-02;E1-03,配布・negative test・性能,E01;E02;E03;E04;E05,P0,TODO
+I1-01,I1,参照SQLite host,E1-04,tenant/role snapshot・単体read（I0-01を拡張）,I01,P0,TODO
+I1-02,I1,限定query plan,I1-01,parameter binding・同値性・LIMIT前,I02,P0,TODO
+I1-03,I1,opaque cursor,I1-02,scope/epoch/期限,I04,P0,TODO
+I1-04,I1,更新・失効transaction,I1-01,version・二層epoch（ADR-016）・write constraints,I03;I05;I10,P0,TODO
+I1-05,I1,operation receipt/outbox,I1-04,原子的更新・再送と結果,I06;I07,P0,TODO
+I1-06,I1,PAP公開とversion,I1-05,不変revision・認可・epoch,I08,P0,TODO
+I1-07,I1,監査portとRetraced adapter（mock契約）,I1-05,固定scope・retry・mockでの契約試験,I06,P0,TODO
+I1-08,I1,既存業務ホスト相当第二fixture・Gate,I1-03;I1-06;I1-07,Projectモデル・shadow比較計画（AND合成）,I01;I02;I03;I04;I05;I06;I07;I08;I10,P0,TODO
+I1-09,I1,Retraced実結合,I1-07,digest固定コンテナ・実配送・閲覧scope。未実施ならI1はConditional Go,I09,P1,TODO
+G1-01,G1,jose identity adapter,E1-04,固定token profile・JWKS,G01;G02,P1,TODO
+G1-02,G1,Hono routeとbounded HTTP,G1-01,allow-list・実bytes・UTF-8,G03;G05;G06,P1,TODO
+G1-03,G1,Gateway非同期境界,G1-02,最終認可・deadline・mock,G04;G05,P1,TODO
+D2-01,D2,Detector portと統合,E1-04,必須検査状態・effects,L01;L02,P1,TODO
+D2-02,D2,定型Detector採否,D2-01,Secretlint/電話等・最小plugin,L03;L05,P1,TODO
+D2-03,D2,budget/timeout/精度Gate,D2-02,合成コーパス・position・cleanup,L01;L02;L03;L04;L05,P1,TODO
+I2-01,I2,Onyx正規認証・隔離PoC,I1-08;G1-03;D2-03,実版・license・公開corpus,O01;O02,P1,TODO
+I2-02,I2,L1 Facade adapter,I2-01,入力・引用・出力検査・Tool禁止,O02;O03,P1,TODO
+I2-03,I2,ホスト返信と冪等・移管,I2-02,operation・revision・fallback,O04,P1,TODO
+I2-04,I2,実Onyx結合Gate,I2-03,隔離・API・DLP・障害・独立レビュー,O01;O02;O03;O04,P1,TODO
+D3-01,Optional,Presidio外部Detector,I2-04,日本語評価・license・通信,X01,P2,TODO
+D4-01,Optional,NeMo追加検査評価,I2-04,必要性・モデル・Tool制御,X01,P2,TODO
+U1-01,Optional,PAP Simulator,I1-08,Web Component・draft/公開認可,X01,P2,TODO

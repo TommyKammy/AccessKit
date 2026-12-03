@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:accesskit:policy:v1",
+  "title": "AccessKit restricted policy v1 (proposal, rev. v0.1.1)",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "semanticsVersion": {
+      "const": "strict/1"
+    },
+    "id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "tenantId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "mandatoryDenies": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/deny"
+      }
+    },
+    "grants": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/grant"
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "semanticsVersion",
+    "id",
+    "tenantId",
+    "revision",
+    "mandatoryDenies",
+    "grants"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+      "not": {
+        "enum": [
+          "__proto__",
+          "constructor",
+          "prototype",
+          "all",
+          "manage"
+        ]
+      }
+    },
+    "scalar": {
+      "oneOf": [
+        {
+          "type": "string",
+          "maxLength": 2048
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      ],
+      "$comment": "maxLengthはcode point数。UTF-8 byte上限2,048はsemantic validationで別途検査する（日本語は1文字最大3〜4 bytes）。"
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/identifier"
+            },
+            "op": {
+              "const": "eq"
+            },
+            "value": {
+              "$ref": "#/$defs/scalar"
+            }
+          },
+          "required": [
+            "field",
+            "op",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/identifier"
+            },
+            "op": {
+              "const": "in"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar"
+              },
+              "minItems": 1,
+              "maxItems": 64,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "field",
+            "op",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/identifier"
+            },
+            "op": {
+              "const": "eqPrincipalId"
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "deny": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "principalKinds": {
+          "$ref": "#/$defs/principalKinds"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true,
+          "maxItems": 64
+        },
+        "action": {
+          "$ref": "#/$defs/identifier"
+        },
+        "subjectType": {
+          "$ref": "#/$defs/identifier"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "id",
+        "principalKinds",
+        "roles",
+        "action",
+        "subjectType",
+        "conditions"
+      ],
+      "additionalProperties": false,
+      "$comment": "roles: [] は（principalKindsに含まれる）全主体を意味する。grantでは空配列不可。"
+    },
+    "grant": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "principalKinds": {
+          "$ref": "#/$defs/principalKinds"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true,
+          "maxItems": 64,
+          "minItems": 1
+        },
+        "action": {
+          "$ref": "#/$defs/identifier"
+        },
+        "subjectType": {
+          "$ref": "#/$defs/identifier"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "maxItems": 16
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "id",
+        "principalKinds",
+        "roles",
+        "action",
+        "subjectType",
+        "conditions",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "principalKinds": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "human",
+          "service"
+        ]
+      },
+      "$comment": "ADR-014。ルールを適用する主体種別。serviceにhuman向けgrantを暗黙適用しない。"
+    }
+  },
+  "$comment": "形の検証のみ。catalog照合、rule ID一意性、型一致、byte上限（scalar文字列は2,048 UTF-8 bytes）などはsemantic validation（contracts/11 §1）で検査する。"
+}

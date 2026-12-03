@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "semanticsVersion": "strict/1",
+  "id": "ticket-policy",
+  "tenantId": "org-a",
+  "revision": 1,
+  "mandatoryDenies": [
+    {
+      "id": "restricted-read",
+      "principalKinds": ["human", "service"],
+      "roles": [],
+      "action": "read",
+      "subjectType": "Ticket",
+      "conditions": [
+        { "field": "restricted", "op": "eq", "value": true }
+      ]
+    },
+    {
+      "id": "restricted-update",
+      "principalKinds": ["human", "service"],
+      "roles": [],
+      "action": "update",
+      "subjectType": "Ticket",
+      "conditions": [
+        { "field": "restricted", "op": "eq", "value": true }
+      ]
+    }
+  ],
+  "grants": [
+    {
+      "id": "employee-own-read",
+      "principalKinds": ["human"],
+      "roles": ["employee"],
+      "action": "read",
+      "subjectType": "Ticket",
+      "conditions": [
+        { "field": "ownerId", "op": "eqPrincipalId" }
+      ],
+      "fields": ["id", "title", "status"]
+    },
+    {
+      "id": "agent-read",
+      "principalKinds": ["human"],
+      "roles": ["agent", "admin"],
+      "action": "read",
+      "subjectType": "Ticket",
+      "conditions": [],
+      "fields": ["id", "title", "status", "internalNote"]
+    },
+    {
+      "id": "agent-update",
+      "principalKinds": ["human"],
+      "roles": ["agent", "admin"],
+      "action": "update",
+      "subjectType": "Ticket",
+      "conditions": [],
+      "fields": ["title", "status"]
+    },
+    {
+      "id": "auditor-closed-read",
+      "principalKinds": ["human"],
+      "roles": ["auditor"],
+      "action": "read",
+      "subjectType": "Ticket",
+      "conditions": [
+        { "field": "status", "op": "in", "values": ["resolved", "closed"] },
+        { "field": "priority", "op": "eq", "value": 1 }
+      ],
+      "fields": ["id", "title", "status"]
+    },
+    {
+      "id": "l1-open-read",
+      "principalKinds": ["service"],
+      "roles": ["l1-responder"],
+      "action": "read",
+      "subjectType": "Ticket",
+      "conditions": [
+        { "field": "status", "op": "eq", "value": "open" }
+      ],
+      "fields": ["id", "title"]
+    }
+  ]
+}
