@@ -27,7 +27,7 @@
 | ADR-012〜018の採否 | **未完**（PO判断） | §3 |
 | mandatory invariantの不成立 | なし | G0-03 §2（性質試験） |
 
-性能・サイズの暫定目標（08 §2）は全て余裕を持って満たした（core 2.3 KiB、AuthZ 16.1 KiB gzip、hot p95 14〜32µs、compile 256 rules 約1.8ms）。
+性能・サイズの暫定目標（08 §2）は全て余裕を持って満たした（core 2.5 KiB、AuthZ 16.4 KiB gzip、hot p95 14〜33µs、compile 256 rules 約1.5ms。PR #1レビュー対応後の再計測）。
 
 ## 3. POの判断事項（A1着手の条件）
 

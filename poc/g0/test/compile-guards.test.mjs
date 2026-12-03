@@ -1,4 +1,4 @@
-// Regression tests for compilePolicy guards (PR #1 review): frozen rule list before provider
+// Regression tests for compilePolicy/authorize guards (PR #1 review): frozen rule list before provider
 // preparation, provider preparation failures, aggregate policy byte budget (04 §5).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -92,4 +92,65 @@ test('64 distinct 2,048-byte strings (review example, ~130 KB) are rejected befo
 test('non-serialisable policy input is a schema-stage error, not a throw', () => {
   const r = compilePolicy({ ...policy, revision: 1n }, policyRef, catalog, catalogRef, referenceProvider, validators);
   assert.deepEqual([r.status, r.stage], ['error', 'schema']);
+});
+
+// authorize-time guards (PR #1 review): the provider must not widen its candidate list or change
+// the request between the deny and grant queries.
+const f01 = () => reqOf(authzCases.find((c) => c.id === 'F01'));
+const compileWith = (provider) => compilePolicy(policy, policyRef, catalog, catalogRef, provider, validators).compiled;
+
+test('F01 baseline: the employee is allowed without internalNote', () => {
+  const d = authorize(compileWith(referenceProvider), f01());
+  assert.equal(d.outcome, 'allow');
+  assert.ok(!d.fields.includes('internalNote'));
+});
+
+test('a provider that appends agent-read to its candidate IDs cannot grant internalNote', () => {
+  let attempted = false;
+  const widening = {
+    version: 'widening', prepare: referenceProvider.prepare,
+    matchRules(handle, ids, request) {
+      const res = referenceProvider.matchRules(handle, ids, request);
+      try { ids.push('agent-read'); attempted = true; } catch { /* frozen */ }
+      return res.status === 'ok' && res.matchedRuleIds.length ? { status: 'ok', matchedRuleIds: [...res.matchedRuleIds, 'agent-read'] } : res;
+    },
+  };
+  const d = authorize(compileWith(widening), f01());
+  assert.equal(attempted, false, 'candidate ID array must be frozen');
+  assert.deepEqual([d.outcome, d.reasonCode], ['error', 'PROVIDER_ERROR']);
+  assert.equal(d.fields, undefined);
+});
+
+test('the provider receives a frozen request; mutating it in the deny query cannot change the grant query', () => {
+  const seen = [];
+  const mutating = {
+    version: 'mutating', prepare: referenceProvider.prepare,
+    matchRules(handle, ids, request) {
+      seen.push(Object.isFrozen(request) && Object.isFrozen(request.resource.attributes) && Object.isFrozen(request.principal.roles));
+      try { request.resource.attributes.restricted = true; } catch { /* frozen */ }
+      return referenceProvider.matchRules(handle, ids, request);
+    },
+  };
+  const req = f01();
+  const d = authorize(compileWith(mutating), req);
+  assert.ok(seen.length > 0 && seen.every(Boolean));
+  assert.equal(d.outcome, 'allow');
+  assert.equal(Object.isFrozen(req.resource.attributes), false, "the caller's objects are not frozen");
+});
+
+test('request getters run once: a value that flips after validation is not seen by evaluation', () => {
+  const base = f01();
+  let reads = 0;
+  const attributes = { ...base.resource.attributes };
+  Object.defineProperty(attributes, 'restricted', { enumerable: true, get: () => (reads++ === 0 ? false : 'x') });
+  const d = authorize(compileWith(referenceProvider), { ...base, resource: { ...base.resource, attributes } });
+  assert.equal(reads, 1);
+  assert.equal(d.outcome, 'allow');
+});
+
+test('provider results with non-string or getter-based IDs are rejected', () => {
+  for (const matchedRuleIds of [[1], [null], [{ toString: () => 'employee-read' }]]) {
+    const p = { version: 'odd', prepare: referenceProvider.prepare, matchRules: () => ({ status: 'ok', matchedRuleIds }) };
+    assert.equal(authorize(compileWith(p), f01()).reasonCode, 'PROVIDER_ERROR');
+  }
 });

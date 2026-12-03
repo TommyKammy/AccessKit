@@ -1,6 +1,6 @@
 # G0-04 | Ajv生成validator・redact・配布物と性能の初期計測
 
-- 実施日: 2026-12-03 JST
+- 実施日: 2026-12-03 JST（PR #1レビュー対応後に再計測）
 - 受入: Q02
 - コード: `poc/g0/scripts/build-validators.mjs`、`poc/g0/scripts/measure.mjs`、`poc/g0/test/redact-validators.test.mjs`
 - 生データ: `poc/g0/out/measure.json`（`pnpm measure`で再生成。gitignore対象）
@@ -33,11 +33,11 @@
 
 | profile | min bytes | gzip | 目標（08 §2） | 判定 |
 |---|---:|---:|---|---|
-| core only（evaluator） | 6,408 | **2.3 KiB** | ≤20 KiB、外部依存0 | 目標内（依存0） |
+| core only（evaluator） | 7,299 | **2.5 KiB** | ≤20 KiB、外部依存0 | 目標内（依存0） |
 | validators only | 63,835 | 7.4 KiB | — | |
 | CASL provider only | 18,640 | 6.6 KiB | — | |
-| AuthZ（core + validators + CASL） | 89,078 | **16.1 KiB** | ≤60 KiB | 目標内 |
-| AuthZ + redact | 94,204 | **17.7 KiB** | ≤100 KiB（投影・enforcement込み） | 参考値（投影・enforcement未実装） |
+| AuthZ（core + validators + CASL） | 89,978 | **16.4 KiB** | ≤60 KiB | 目標内 |
+| AuthZ + redact | 95,104 | **17.9 KiB** | ≤100 KiB（投影・enforcement込み） | 参考値（投影・enforcement未実装） |
 
 ## 4. 性能（3回の独立プロセス、各warm-up 1,000回＋計測10,000回）
 
@@ -45,16 +45,18 @@ hot authorize（compile済み、32 rules、各4条件、主体のroleは3つ）�
 
 | provider / ルール構成 | p50 | p95 | p99 | 目標 |
 |---|---:|---:|---:|---|
-| CASL / eqPrincipalIdなし | 10.7〜11.8 | **14.1〜15.0** | 41.3〜45.7 | p95 ≤1,000µs |
-| CASL / 半数がeqPrincipalId | 23.2〜23.5 | **29.7〜31.9** | 65.5〜66.9 | p95 ≤1,000µs |
-| 参照matcher / 半数がeqPrincipalId | 7.3〜7.4 | 8.9〜9.9 | 11.5〜13.6 | （比較用） |
+| CASL / eqPrincipalIdなし | 11.7〜11.9 | **13.9〜15.0** | 42.5〜43.3 | p95 ≤1,000µs |
+| CASL / 半数がeqPrincipalId | 24.5〜24.8 | **28.8〜32.6** | 64.3〜68.4 | p95 ≤1,000µs |
+| 参照matcher / 半数がeqPrincipalId | 8.3〜8.4 | 9.6〜10.1 | 13.0〜13.1 | （比較用） |
 
-compile（256 rules、schema + semantic + catalog照合 + provider変換）。単位ms。
+compile（256 rules = mandatory deny 1 + grant 255、各grant 2条件で半数がeqPrincipalId、policy 62,989 bytes。schema + semantic + catalog照合 + provider変換）。単位ms。
+
+256 rulesと64 KiB（04 §5）は同時に満たす必要がある。hot authorizeと同じ4条件のruleを256件並べると約89 KB になり `LIMIT_EXCEEDED` になるため、compile用の構成は条件数を減らした（PR #1レビュー対応。それ以前の記録はこの上限の実装前の値）。
 
 | provider | 初回 | warm p50 | warm p95 |
 |---|---:|---:|---:|
-| CASL | 3.48〜3.55 | 1.79〜1.83 | 2.03〜2.13 |
-| 参照matcher | 1.64〜1.69 | 1.40〜1.42 | 1.68〜1.69 |
+| CASL | 2.67〜2.70 | 1.40〜1.53 | 1.57〜1.80 |
+| 参照matcher | 1.27〜1.30 | 1.11〜1.13 | 1.34〜1.37 |
 
 所見: 目標に対して2桁近い余裕がある。CASLでeqPrincipalIdを含むと、リクエストごとのability生成で約2倍になる。p99の外れはGC等と推定（未分析）。
 

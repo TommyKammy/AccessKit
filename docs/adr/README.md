@@ -5,7 +5,7 @@
 | ID | 決定 | status | G0の証跡 |
 |---|---|---|---|
 | [001](ADR-001-casl-provider.md) | CASLを無改造Providerで採用 | proposed（ADR-017と同時に判断） | G0-03, G0-04 |
-| [002](ADR-002-pure-core-and-adapters.md) | 純粋coreとadapter分離 | proposed | G0-04（core依存0、2.3 KiB） |
+| [002](ADR-002-pure-core-and-adapters.md) | 純粋coreとadapter分離 | proposed | G0-04（core依存0、2.5 KiB） |
 | [003](ADR-003-mandatory-deny-separate.md) | mandatory deny独立、通常はallow-only | proposed | G0-03 |
 | [004](ADR-004-prebuilt-ajv-validators.md) | 固定Schema＋事前生成Ajv | proposed（`require()`書換え条件付き） | G0-04 |
 | [005](ADR-005-allow-list-projection-first.md) | 許可リスト投影→任意マスク→封印（redactは延期推奨） | proposed | G0-04 |
@@ -18,7 +18,7 @@
 | [012](ADR-012-host-catalog-contract.md) | ホストcatalogを独立した契約・fixtureに | draft | G0-03（catalogでfixture全件一致） |
 | [013](ADR-013-evaluation-precedence-and-unknown-inputs.md) | 判定優先順位と未登録入力の扱い | draft | G0-03（F25〜F32） |
 | [014](ADR-014-principal-kinds-and-id-namespace.md) | `principalKinds`とID名前空間 | draft | G0-03（F15/F19/F20、性質試験） |
-| [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | draft | G0-03, G0-04（compile 256 rules 約1.8ms） |
+| [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | draft | G0-03, G0-04（compile 256 rules 約1.5ms） |
 | [016](ADR-016-composite-access-epoch.md) | epochの二層化 | draft | I1-04で実測 |
 | [017](ADR-017-casl-responsibility-and-reference-oracle.md) | CASL責務評価と参照matcher | draft | G0-03 §4 |
 | [018](ADR-018-operational-metrics.md) | 運用指標port | draft | E1-03で実装 |

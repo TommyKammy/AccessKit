@@ -26,7 +26,7 @@ async function bundle(name, contents) {
 function percentile(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))]; }
 
 async function perfOnce() {
-  const { compilePolicy, authorize } = await import('../src/evaluator.mjs');
+  const { compilePolicy, authorize, MAX_POLICY_BYTES } = await import('../src/evaluator.mjs');
   const { caslProvider } = await import('../src/provider-casl.mjs');
   const { referenceProvider } = await import('../test/support/reference-provider.mjs');
   const { catalog, policyRef, catalogRef, validators } = await import('../test/support/fixtures.mjs');
@@ -41,6 +41,19 @@ async function perfOnce() {
         { field: 'priority', op: 'eq', value: i % 3 },
         { field: 'restricted', op: 'eq', value: false },
         withPrincipal && i % 2 === 0 ? { field: 'ownerId', op: 'eqPrincipalId' } : { field: 'ownerId', op: 'in', values: ['user-a', 'user-b'] },
+      ],
+      fields: ['id', 'title', 'status'],
+    })),
+  });
+  // 256-rule compile fixture: the rule-count limit (256) and the policy byte budget (64 KiB) both
+  // hold, so each grant carries 2 conditions (half eqPrincipalId). 4 conditions x 256 rules exceed 64 KiB.
+  const mkCompilePolicy = (n) => ({
+    ...mkPolicy(1, false),
+    grants: Array.from({ length: n - 1 }, (_, i) => ({
+      id: `g${i}`, principalKinds: ['human'], roles: [roles[i % roles.length]], action: 'read', subjectType: 'Ticket',
+      conditions: [
+        { field: 'status', op: 'in', values: ['open', `s${i}`] },
+        i % 2 === 0 ? { field: 'ownerId', op: 'eqPrincipalId' } : { field: 'ownerId', op: 'in', values: ['user-a'] },
       ],
       fields: ['id', 'title', 'status'],
     })),
@@ -62,10 +75,16 @@ async function perfOnce() {
     result[`hotAuthorize_32rules_us/${label}`] = { p50: +percentile(s, 50).toFixed(2), p95: +percentile(s, 95).toFixed(2), p99: +percentile(s, 99).toFixed(2), n: s.length };
   }
   // compile 256 rules (cold-ish: first compile in this process, then warm repeats)
+  const p256 = mkCompilePolicy(256);
+  const p256Bytes = new TextEncoder().encode(JSON.stringify(p256)).byteLength;
+  if (p256.grants.length + p256.mandatoryDenies.length !== 256 || p256Bytes > MAX_POLICY_BYTES) throw new Error(`compile256 fixture out of limits (${p256Bytes} bytes)`);
+  result.compile_256rules_policyBytes = p256Bytes;
   for (const [label, provider] of [['casl', caslProvider], ['reference', referenceProvider]]) {
-    const p256 = mkPolicy(256, true);
     const times = [];
-    for (let i = 0; i < 30; i++) { const t = performance.now(); const r = compilePolicy(p256, ref, catalog, catalogRef, provider, validators); times.push(performance.now() - t); if (r.status !== 'ok') throw new Error('compile256'); }
+    for (let i = 0; i < 30; i++) {
+      const t = performance.now(); const r = compilePolicy(p256, ref, catalog, catalogRef, provider, validators); times.push(performance.now() - t);
+      if (r.status !== 'ok') throw new Error(`compile256 ${label}: ${r.reasonCode}/${r.stage}`);
+    }
     const s = [...times].slice(1).sort((a, b) => a - b);
     result[`compile_256rules_ms/${label}`] = { first: +times[0].toFixed(3), warmP50: +percentile(s, 50).toFixed(3), warmP95: +percentile(s, 95).toFixed(3) };
   }

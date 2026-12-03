@@ -23,7 +23,7 @@ INV-19
 
 ## Verification evidence
 
-G0-04: core onlyのbundleは上流パッケージ0、gzip 2.3 KiB。
+G0-04: core onlyのbundleは上流パッケージ0、gzip 2.5 KiB。
 
 ## Rollback
 

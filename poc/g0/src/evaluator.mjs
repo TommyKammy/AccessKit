@@ -131,6 +131,24 @@ function validRequestShape(q) {
   return true;
 }
 
+// Two-level data copy of a request (the only nesting the shape allows), frozen. Non-objects
+// pass through unchanged so validRequestShape rejects them.
+function snapshotRequest(q) {
+  if (!isPlainObject(q)) return q;
+  const s = { ...q };
+  if (isPlainObject(s.principal)) {
+    s.principal = { ...s.principal };
+    if (Array.isArray(s.principal.roles)) s.principal.roles = Object.freeze([...s.principal.roles]);
+    Object.freeze(s.principal);
+  }
+  if (isPlainObject(s.resource)) {
+    s.resource = { ...s.resource };
+    if (isPlainObject(s.resource.attributes)) s.resource.attributes = Object.freeze({ ...s.resource.attributes });
+    Object.freeze(s.resource);
+  }
+  return Object.freeze(s); // only the copies are frozen; the caller's objects are left untouched
+}
+
 /** authorize(compiled, request) -> AuthorizationDecision, precedence per contracts/11 §1.2 */
 export function authorize(compiled, q) {
   const evidence = (outcome, reasonCode, matched = [], ignoredRoleCount = 0) => Object.freeze({
@@ -142,7 +160,9 @@ export function authorize(compiled, q) {
   });
   const out = (outcome, reasonCode, extra = {}) => Object.freeze({ outcome, reasonCode, evidence: evidence(outcome, reasonCode, extra.matched, extra.ignored) });
 
-  // 1. shape / limits
+  // 1. shape / limits. Validate and evaluate a frozen data-only snapshot: getters run once, and
+  // neither the caller nor the provider can change the request between checks (review PR #1).
+  try { q = snapshotRequest(q); } catch { q = undefined; }
   if (!validRequestShape(q)) return out('error', 'INVALID_INPUT');
   const { principal: p, resource: r, action } = q;
   // 3. registered action/type/attribute keys/types
@@ -170,13 +190,19 @@ export function authorize(compiled, q) {
   // 8. mandatory deny (separate query; never mixed with grants)
   const match = (cands) => {
     if (cands.length === 0) return { status: 'ok', matchedRuleIds: [] };
-    const ids = cands.map((x) => x.id);
-    let res;
-    try { res = compiled._provider.matchRules(compiled._handle, ids, q); } catch { return { status: 'error', code: 'provider_error' }; }
-    if (!res || res.status !== 'ok' || !Array.isArray(res.matchedRuleIds)) return { status: 'error', code: res?.code ?? 'provider_error' };
+    // The validation set is fixed before the provider runs, and the provider gets a frozen copy,
+    // so it cannot widen its own candidate list (review PR #1). Its result is copied, not trusted.
+    const ids = Object.freeze(cands.map((x) => x.id));
     const allowedIds = new Set(ids);
-    if (new Set(res.matchedRuleIds).size !== res.matchedRuleIds.length || !res.matchedRuleIds.every((id) => allowedIds.has(id))) return { status: 'error', code: 'invalid' };
-    return res;
+    let matched;
+    try {
+      const res = compiled._provider.matchRules(compiled._handle, ids, q);
+      if (!res || res.status !== 'ok') return { status: 'error', code: res?.code === 'unsupported' ? 'unsupported' : 'provider_error' };
+      if (!Array.isArray(res.matchedRuleIds)) return { status: 'error', code: 'invalid' };
+      matched = [...res.matchedRuleIds];
+    } catch { return { status: 'error', code: 'provider_error' }; }
+    if (new Set(matched).size !== matched.length || !matched.every((id) => typeof id === 'string' && allowedIds.has(id))) return { status: 'error', code: 'invalid' };
+    return { status: 'ok', matchedRuleIds: Object.freeze(matched) };
   };
   const d = match(denies);
   if (d.status !== 'ok') return out('error', d.code === 'unsupported' ? 'UNSUPPORTED' : 'PROVIDER_ERROR', { ignored });
