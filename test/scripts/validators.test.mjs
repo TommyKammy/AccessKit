@@ -12,7 +12,7 @@ import ajvUcs2length from 'ajv/dist/runtime/ucs2length.js';
 import { generate, OUT_FILE, AJV_OPTIONS, loadSchema } from '../../scripts/build-validators.mjs';
 import { validatePolicy, validateCatalog } from '../../packages/core/dist/generated/schema-validators.js';
 import { jsonEqual, codePointLength, utf8ByteLength } from '../../packages/core/dist/schema-runtime.js';
-import { policy, catalog, invalidCases, applyPatch, prng, SEED, RUNS } from '../../packages/core/test/support/fixtures.mjs';
+import { policy, catalog, invalidCases, applyPatch, prng, SEED, RUNS } from '../support/fixtures.mjs';
 
 const equal = ajvEqual.default;
 const ucs2length = ajvUcs2length.default;

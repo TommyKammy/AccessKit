@@ -1,0 +1,58 @@
+# A1-06 CI (07 §4, 08 §1). Fixed lockfile, no lifecycle scripts (ADR-019), Node pinned to the
+# local patch version (G0-05 D6). Actions are pinned by commit and chosen by the same 14-day rule
+# as npm dependencies. Read-only token; no secrets are used.
+#
+# Every PR and push to main: build, contract types, generated validators, boundaries, all tests
+# (randomized tests with the fixed seed and 2,000 runs), the real tarball consumer and pnpm audit.
+# Nightly: the same with 20,000 runs (ADR-017, G0-05 §5).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: verify (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      AK_SEED: '20261203'
+      AK_RUNS: ${{ github.event_name == 'schedule' && '20000' || '2000' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (version from packageManager)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.0
+          package-manager-cache: false
+      - name: Environment
+        run: |
+          node -p "'node ' + process.version + ' ' + process.platform + '-' + process.arch"
+          echo "pnpm $(pnpm --version)"
+          echo "AK_SEED=$AK_SEED AK_RUNS=$AK_RUNS"
+      - name: Install (frozen lockfile, no scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Test
+        run: pnpm test
+      - name: Package check (real tarball consumer)
+        run: pnpm run package:check
+      - name: Audit
+        run: pnpm audit

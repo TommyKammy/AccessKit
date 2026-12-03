@@ -1,10 +1,11 @@
-// Test support: the frozen plan-pack fixtures, synthetic refs and a stub provider.
+// Shared test support (A1-06: moved from packages/core/test/support): the frozen plan-pack fixtures,
+// synthetic refs and a stub provider. Used by the core, provider-casl and root tests; not product code.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const ROOT = join(here, '../../../..');
+export const ROOT = join(here, '../..');
 const fx = join(ROOT, 'docs/plan/v0.1/fixtures');
 export const load = (f) => JSON.parse(readFileSync(join(fx, f), 'utf8'));
 

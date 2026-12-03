@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCaslProvider, PROVIDER_VERSION } from '@accesskit/provider-casl';
-import { policy } from '../../core/test/support/fixtures.mjs';
+import { policy } from '../../../test/support/fixtures.mjs';
 
 const rules = Object.freeze([...policy.mandatoryDenies, ...policy.grants]);
 const rule = (id, conditions) => ({ id, principalKinds: ['human'], roles: ['employee'], action: 'read', subjectType: 'Ticket', conditions });

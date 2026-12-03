@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { authorize, compilePolicy } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
-import { policy, catalog, policyRef, catalogRef, invalidCases, authzCases, applyPatch, prng, SEED, RUNS } from '../../core/test/support/fixtures.mjs';
-import { referenceProvider } from '../../core/test/support/reference-provider.mjs';
-import { referenceDecision } from '../../core/test/support/reference-evaluator.mjs';
+import { policy, catalog, policyRef, catalogRef, invalidCases, authzCases, applyPatch, prng, SEED, RUNS } from '../../../test/support/fixtures.mjs';
+import { referenceProvider } from '../../../test/support/reference-provider.mjs';
+import { referenceDecision } from '../../../test/support/reference-evaluator.mjs';
 
 const refOf = (p) => ({ id: p.id, revision: p.revision, digest: 'sha256:test-policy', semanticsVersion: 'strict/1' });
 const compileCasl = (p = policy) => compilePolicy(p, refOf(p), catalog, catalogRef, createCaslProvider());

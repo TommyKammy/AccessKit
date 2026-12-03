@@ -22,6 +22,12 @@
 - CASL providerとの差分試験は`packages/provider-casl/test/authorize-casl.test.mjs`にある。ランダムなpolicyとrequestで、既定2,000件・20,000件とも不一致0だった。
 - CIでの常時実行と夜間20,000件はA1-06で設定する。
 
+## Note（A1-06）
+
+- 参照providerと参照評価器を、ルートの`test/support/`へ移した。core・provider-casl・ルートの試験から共通に使う。
+- fast-checkの差分property（CASL provider = 参照provider = 参照評価器）を`test/property/authorize.property.test.mjs`に追加した。生成器は、同じfieldで同じ演算子を2回使う条件を作らない（CASL providerが表現できる範囲）。
+- CI（`.github/workflows/ci.yml`）では、PRとmainへのpushで既定2,000件、夜間のscheduleで20,000件を実行する。
+
 ## Alternatives
 
 - 評価なしでCASL採用を確定: 費用対効果が説明できない。却下。

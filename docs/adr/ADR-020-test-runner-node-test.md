@@ -25,6 +25,8 @@ Vitest（機能は豊富だがdev依存とadvisory面が大きい）。
 
 G0-03: 119 tests pass。
 
+A1-06: fast-check 4.10.3をdev依存に入れ、property試験（`test/property/`）で使い始めた。seedは`AK_SEED`、件数は`AK_RUNS`で、A1-02〜A1-05の自前PRNGの試験と同じ値を使う。失敗時は、fast-checkがseed・path・縮小した反例を出力する。
+
 ## Rollback
 
 Vitestへの移行はテストAPIの差分が小さいうちなら容易。

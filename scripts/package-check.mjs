@@ -1,0 +1,177 @@
+// Distribution check with real tarballs (Q03, ADR-011, 07 §4 "配布"). Run after `tsc -b`.
+//
+// 1. `pnpm pack` each product package into a temporary directory and inspect the tarball:
+//    only package.json, LICENSE and dist/*.js|*.d.ts; no workspace: specifiers; the dependency
+//    sets are exactly the allowed ones (the core has none).
+// 2. Install the tarballs into an empty consumer outside the workspace (ADR-019 settings, no
+//    lifecycle scripts) and, from there:
+//    - run test/consumer/app.mjs: imports resolve inside the consumer, the export surface, no deep
+//      imports, the authorization-cases fixtures through the CASL provider;
+//    - type-check test/consumer/app.ts against the published .d.ts files (strict, skipLibCheck off);
+//    - bundle entry points with esbuild for a neutral platform (no Node built-ins) and check which
+//      modules each bundle pulls in, the gzip budgets (08 §2) and the third-party licenses.
+//
+// Usage: node scripts/package-check.mjs [--keep] [--json <file>]   (exit 1 on any failure)
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import * as esbuild from 'esbuild';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const keep = args.includes('--keep');
+const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : undefined;
+
+/** Product packages, the runtime dependencies each tarball may declare, and its peers. */
+export const PACKAGES = Object.freeze({
+  core: { name: '@accesskit/core', dependencies: {}, peerDependencies: {} },
+  'provider-casl': { name: '@accesskit/provider-casl', dependencies: { '@casl/ability': '7.1.3' }, peerDependencies: { '@accesskit/core': '0.0.0' } },
+});
+
+/**
+ * Bundles a consumer could build, and what each may contain (08 §2 budgets, gzip -9 bytes).
+ * `modules` limits which package files the bundle pulls in: unused features must not be mixed in.
+ */
+export const BUNDLES = Object.freeze({
+  'core-constants': {
+    source: "export { REASON_CODES } from '@accesskit/core';",
+    modules: (p) => p === '@accesskit/core/dist/index.js' || p === '@accesskit/core/dist/constants.js',
+  },
+  'core-authz': {
+    source: "export { compilePolicy, authorize } from '@accesskit/core';",
+    modules: (p) => p.startsWith('@accesskit/core/'),
+    gzipBudget: 20 * 1024, // pure core
+  },
+  'provider-casl': {
+    source: "export { createCaslProvider } from '@accesskit/provider-casl';",
+    modules: (p) => /^(@accesskit\/provider-casl|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
+  },
+  'authz-profile': {
+    source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';",
+    modules: (p) => /^(@accesskit\/(core|provider-casl)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
+    gzipBudget: 60 * 1024, // AuthZ standard profile (provisional)
+  },
+});
+
+// Static and dynamic import/export specifiers (as in check-boundaries.mjs).
+const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)(['"`])([^'"`]+)\1/g;
+
+const failures = [];
+const check = (ok, message) => { if (!ok) failures.push(message); return ok; };
+const run = (cmd, argv, cwd) => execFileSync(cmd, argv, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+/** "node_modules/.pnpm/x/node_modules/@scope/name/dist/a.js" -> "@scope/name/dist/a.js". */
+export function packagePath(input) {
+  const i = input.lastIndexOf('node_modules/');
+  return i < 0 ? undefined : input.slice(i + 'node_modules/'.length);
+}
+const packageOf = (p) => p.split('/').slice(0, p.startsWith('@') ? 2 : 1).join('/');
+
+const work = mkdtempSync(join(tmpdir(), 'ak-package-check-'));
+const report = { packages: {}, consumer: {}, bundles: {} };
+try {
+  // 1. Tarballs.
+  const tarballs = join(work, 'tarballs');
+  mkdirSync(tarballs);
+  for (const [dir, spec] of Object.entries(PACKAGES)) {
+    const before = new Set(readdirSync(tarballs));
+    run('pnpm', ['pack', '--pack-destination', tarballs], join(root, 'packages', dir));
+    const file = readdirSync(tarballs).find((f) => !before.has(f));
+    const entries = run('tar', ['-tzf', join(tarballs, file)]).trim().split('\n').sort();
+    for (const e of entries) {
+      check(/^package\/(package\.json|LICENSE|dist\/[A-Za-z0-9/_-]+(\.d\.ts|\.js))$/.test(e), `${spec.name}: unexpected file in tarball: ${e}`);
+    }
+    check(entries.includes('package/dist/index.js') && entries.includes('package/dist/index.d.ts'), `${spec.name}: entry point missing`);
+    const manifest = JSON.parse(run('tar', ['-xzOf', join(tarballs, file), 'package/package.json']));
+    check(!JSON.stringify(manifest).includes('workspace:'), `${spec.name}: workspace: specifier left in the packed package.json`);
+    check(JSON.stringify(manifest.dependencies ?? {}) === JSON.stringify(spec.dependencies), `${spec.name}: dependencies ${JSON.stringify(manifest.dependencies ?? {})}`);
+    check(JSON.stringify(manifest.peerDependencies ?? {}) === JSON.stringify(spec.peerDependencies), `${spec.name}: peerDependencies ${JSON.stringify(manifest.peerDependencies ?? {})}`);
+    check(manifest.private === true, `${spec.name}: must stay private (no publish before PO approval)`);
+    // Every import in the packed files: relative, or a declared package. Runtime code may use the
+    // dependencies only; declarations may also name the peers (provider-casl uses core for types).
+    const unpacked = join(work, 'unpacked', dir);
+    mkdirSync(unpacked, { recursive: true });
+    run('tar', ['-xzf', join(tarballs, file), '-C', unpacked]);
+    for (const e of entries.filter((x) => /\.(js|d\.ts)$/.test(x))) {
+      const allowed = Object.keys(spec.dependencies).concat(e.endsWith('.d.ts') ? Object.keys(spec.peerDependencies) : []);
+      for (const [, , s] of readFileSync(join(unpacked, e), 'utf8').matchAll(SPECIFIER)) {
+        check(s.startsWith('./') || s.startsWith('../') || allowed.includes(s), `${spec.name}: ${e.slice('package/'.length)} imports "${s}"`);
+      }
+    }
+    report.packages[spec.name] = { tarball: file, files: entries.length, bytes: readFileSync(join(tarballs, file)).length };
+  }
+
+  // 2. An empty consumer outside the workspace.
+  const consumer = join(work, 'consumer');
+  mkdirSync(consumer);
+  const tarballOf = (name) => `file:../tarballs/${report.packages[name].tarball}`;
+  writeFileSync(join(consumer, 'package.json'), JSON.stringify({
+    name: 'accesskit-consumer', private: true, type: 'module',
+    dependencies: { '@accesskit/core': tarballOf('@accesskit/core'), '@accesskit/provider-casl': tarballOf('@accesskit/provider-casl') },
+  }, null, 2));
+  writeFileSync(join(consumer, 'pnpm-workspace.yaml'), 'minimumReleaseAge: 20160\nonlyBuiltDependencies: []\n');
+  for (const f of ['app.mjs', 'app.ts', 'tsconfig.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
+  run('pnpm', ['install', '--ignore-scripts', '--prefer-offline', '--config.confirmModulesPurge=false'], consumer);
+  check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
+
+  report.consumer.runtime = JSON.parse(run(process.execPath, ['app.mjs', join(root, 'docs/plan/v0.1/fixtures')], consumer).trim().split('\n').pop());
+  try {
+    run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'], consumer);
+    report.consumer.typecheck = 'ok';
+  } catch (e) {
+    check(false, `consumer: tsc failed\n${e.stdout}${e.stderr}`);
+  }
+
+  // Third-party packages in the consumer's install tree, with their licenses.
+  const installed = {};
+  const store = join(consumer, 'node_modules/.pnpm');
+  for (const entry of readdirSync(store)) {
+    const nm = join(store, entry, 'node_modules');
+    if (!existsSync(nm)) continue;
+    for (const top of readdirSync(nm)) {
+      for (const name of top.startsWith('@') ? readdirSync(join(nm, top)).map((n) => `${top}/${n}`) : [top]) {
+        const dir = join(nm, name);
+        const pkgFile = join(dir, 'package.json');
+        if (!existsSync(pkgFile) || name.startsWith('@accesskit/')) continue;
+        const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'));
+        installed[name] = { version: pkg.version, license: pkg.license, notice: readdirSync(dir).some((f) => /^NOTICE/i.test(f)) };
+      }
+    }
+  }
+  report.consumer.thirdParty = installed;
+
+  // 3. Bundles.
+  for (const [name, spec] of Object.entries(BUNDLES)) {
+    const entry = join(consumer, `${name}.entry.mjs`);
+    writeFileSync(entry, `${spec.source}\n`);
+    const result = await esbuild.build({
+      entryPoints: [entry], bundle: true, minify: true, format: 'esm', platform: 'neutral',
+      mainFields: ['module', 'main'], write: false, metafile: true, logLevel: 'silent', absWorkingDir: consumer,
+    });
+    const code = result.outputFiles[0].contents;
+    // Inputs that contribute bytes to the output (the metafile also lists tree-shaken inputs).
+    const [output] = Object.values(result.metafile.outputs);
+    const modules = Object.entries(output.inputs).filter(([, i]) => i.bytesInOutput > 0).map(([p]) => packagePath(p)).filter(Boolean).sort();
+    for (const m of modules) check(spec.modules(m), `bundle ${name}: pulls in ${m}`);
+    const gzip = gzipSync(code, { level: 9 }).length;
+    if (spec.gzipBudget !== undefined) check(gzip <= spec.gzipBudget, `bundle ${name}: gzip ${gzip} > budget ${spec.gzipBudget}`);
+    const packages = [...new Set(modules.map(packageOf))];
+    report.bundles[name] = {
+      bytes: code.length, gzip, budget: spec.gzipBudget ?? null, modules: modules.length, packages,
+      licenses: Object.fromEntries(packages.filter((p) => installed[p]).map((p) => [p, installed[p].license + (installed[p].notice ? ' (NOTICE)' : '')])),
+    };
+  }
+} catch (e) {
+  failures.push(`${e.message}\n${e.stdout ?? ''}${e.stderr ?? ''}`);
+} finally {
+  if (keep) console.error(`kept: ${work}`);
+  else rmSync(work, { recursive: true, force: true });
+}
+
+const out = JSON.stringify({ ok: failures.length === 0, failures, ...report }, null, 2);
+if (jsonOut) writeFileSync(jsonOut, `${out}\n`);
+console.log(out);
+process.exitCode = failures.length === 0 ? 0 : 1;

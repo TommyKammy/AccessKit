@@ -4,9 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { authorize, compilePolicy, REASON_CODES } from '@accesskit/core';
-import { policy, catalog, policyRef, catalogRef, authzCases, prng, SEED, RUNS } from './support/fixtures.mjs';
-import { referenceProvider } from './support/reference-provider.mjs';
-import { referenceDecision } from './support/reference-evaluator.mjs';
+import { policy, catalog, policyRef, catalogRef, authzCases, prng, SEED, RUNS } from '../../../test/support/fixtures.mjs';
+import { referenceProvider } from '../../../test/support/reference-provider.mjs';
+import { referenceDecision } from '../../../test/support/reference-evaluator.mjs';
 
 const compileWith = (provider, p = policy) => {
   const r = compilePolicy(p, { ...policyRef }, catalog, catalogRef, provider);
