@@ -2,7 +2,7 @@
 
 - Status: proposed（G0-04で条件付き裏付け）
 - Date: 2026-12-03
-- Owner: 未定（G0-05で決定）
+- Owner: PO（G0-05 D9。体制ができたら見直す）
 - 出典: docs/plan/v0.1/docs/02_OSS_Selection_and_ADR.md §3
 
 ## Context

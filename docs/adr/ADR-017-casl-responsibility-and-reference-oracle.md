@@ -1,8 +1,8 @@
 # ADR-017 | CASLの責務を明示し、参照matcherとの差分試験で採否を判断する
 
-- Status: draft（G0-03の結果でG0-05に採否。ADR-001の採用条件を補う）
+- Status: accepted（G0-05 D1、2026-12-03 PO決定。ADR-001の採用条件）
 - Date: 2026-12-03
-- Owner: 未定
+- Owner: PO（G0-05 D9。体制ができたら見直す）
 
 ## Context
 

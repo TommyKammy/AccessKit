@@ -1,26 +1,26 @@
 # ADR一覧
 
-採否はPOが決める。statusは `proposed` / `draft` / `accepted` / `deferred` / `rejected` / `superseded`。G0の証跡は `docs/measurements/` を参照。
+採否はPOが決める。G0-05のPO決定（2026-12-03、D1〜D9）を反映済み。Ownerは当面すべてPO。statusは `proposed` / `draft` / `accepted` / `deferred` / `rejected` / `superseded`。G0の証跡は `docs/measurements/` を参照。
 
 | ID | 決定 | status | G0の証跡 |
 |---|---|---|---|
-| [001](ADR-001-casl-provider.md) | CASLを無改造Providerで採用 | proposed（ADR-017と同時に判断） | G0-03, G0-04 |
+| [001](ADR-001-casl-provider.md) | CASLを無改造Providerで採用 | accepted（D1） | G0-03, G0-04 |
 | [002](ADR-002-pure-core-and-adapters.md) | 純粋coreとadapter分離 | proposed | G0-04（core依存0、2.5 KiB） |
 | [003](ADR-003-mandatory-deny-separate.md) | mandatory deny独立、通常はallow-only | proposed | G0-03 |
 | [004](ADR-004-prebuilt-ajv-validators.md) | 固定Schema＋事前生成Ajv | proposed（`require()`書換え条件付き） | G0-04 |
-| [005](ADR-005-allow-list-projection-first.md) | 許可リスト投影→任意マスク→封印（redactは延期推奨） | proposed | G0-04 |
+| [005](ADR-005-allow-list-projection-first.md) | 許可リスト投影→任意マスク→封印（redactは延期推奨） | proposed（redact延期はD8で決定） | G0-04 |
 | [006](ADR-006-host-is-source-of-truth.md) | Hostの権限版・業務DBを正本 | proposed | I1で検証 |
 | [007](ADR-007-restricted-query-plan.md) | I1の一覧は限定query plan | proposed | I1で検証 |
 | [008](ADR-008-async-detector-port.md) | 外部Detectorは非同期port・明示budget | proposed | D2で検証 |
 | [009](ADR-009-headless-facade-onyx.md) | Headless Facade、Onyx公開コーパス隔離 | proposed | I2で検証 |
 | [010](ADR-010-host-outbox-retraced.md) | Host outbox→Retraced | proposed | I1で検証 |
 | [011](ADR-011-pinned-versions-tarball-consumer.md) | バージョン固定・実tarball consumer | proposed | A1-06で検証 |
-| [012](ADR-012-host-catalog-contract.md) | ホストcatalogを独立した契約・fixtureに | draft | G0-03（catalogでfixture全件一致） |
-| [013](ADR-013-evaluation-precedence-and-unknown-inputs.md) | 判定優先順位と未登録入力の扱い | draft | G0-03（F25〜F32） |
-| [014](ADR-014-principal-kinds-and-id-namespace.md) | `principalKinds`とID名前空間 | draft | G0-03（F15/F19/F20、性質試験） |
-| [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | draft | G0-03, G0-04（compile 256 rules 約1.5ms） |
-| [016](ADR-016-composite-access-epoch.md) | epochの二層化 | draft | I1-04で実測 |
-| [017](ADR-017-casl-responsibility-and-reference-oracle.md) | CASL責務評価と参照matcher | draft | G0-03 §4 |
-| [018](ADR-018-operational-metrics.md) | 運用指標port | draft | E1-03で実装 |
-| [019](ADR-019-supply-chain-install-policy.md) | 依存導入の供給網ポリシー（14日待機、scriptなし） | proposed（G0で新規） | G0-02 |
-| [020](ADR-020-test-runner-node-test.md) | テストランナーに`node:test` | proposed（G0で新規） | G0-03 |
+| [012](ADR-012-host-catalog-contract.md) | ホストcatalogを独立した契約・fixtureに | accepted（D2） | G0-03（catalogでfixture全件一致） |
+| [013](ADR-013-evaluation-precedence-and-unknown-inputs.md) | 判定優先順位と未登録入力の扱い | accepted（D2） | G0-03（F25〜F32） |
+| [014](ADR-014-principal-kinds-and-id-namespace.md) | `principalKinds`とID名前空間 | accepted（D2） | G0-03（F15/F19/F20、性質試験） |
+| [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | accepted（D2） | G0-03, G0-04（compile 256 rules 約1.5ms） |
+| [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定） | I1-04で実測 |
+| [017](ADR-017-casl-responsibility-and-reference-oracle.md) | CASL責務評価と参照matcher | accepted（D1） | G0-03 §4 |
+| [018](ADR-018-operational-metrics.md) | 運用指標port | accepted（D3） | E1-03で実装 |
+| [019](ADR-019-supply-chain-install-policy.md) | 依存導入の供給網ポリシー（14日待機、scriptなし） | accepted（D4） | G0-02 |
+| [020](ADR-020-test-runner-node-test.md) | テストランナーに`node:test` | accepted（D5） | G0-03 |

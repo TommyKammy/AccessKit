@@ -1,8 +1,8 @@
 # ADR-001 | CASLを無改造のProviderとして採用する
 
-- Status: proposed（G0-03の責務評価を受けてPO判断。ADR-017と同時）
+- Status: accepted（G0-05 D1、2026-12-03 PO決定。ADR-017と同時）
 - Date: 2026-12-03
-- Owner: 未定（G0-05で決定）
+- Owner: PO（G0-05 D9。体制ができたら見直す）
 - 出典: docs/plan/v0.1/docs/02_OSS_Selection_and_ADR.md §3
 
 ## Context

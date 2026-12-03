@@ -1,8 +1,8 @@
 # ADR-019 | 依存導入の供給網ポリシー
 
-- Status: proposed（G0で新規）
+- Status: accepted（G0-05 D4、2026-12-03 PO決定）
 - Date: 2026-12-03
-- Owner: 未定（G0-05で決定）
+- Owner: PO（G0-05 D9。体制ができたら見直す）
 - 出典: docs/plan/v0.1/docs/02_OSS_Selection_and_ADR.md §3（G0で追加）
 
 ## Context

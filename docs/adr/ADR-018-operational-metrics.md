@@ -1,8 +1,8 @@
 # ADR-018 | 運用指標portを設ける
 
-- Status: draft（G0-05で採否。E1-03で実装）
+- Status: accepted（G0-05 D3、2026-12-03 PO決定。E1-03で実装）
 - Date: 2026-12-03
-- Owner: 未定
+- Owner: PO（G0-05 D9。体制ができたら見直す）
 
 ## Context
 
