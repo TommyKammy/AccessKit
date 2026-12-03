@@ -185,7 +185,14 @@ AccessKitのtarballは依存を宣言するだけで、これらを同梱しな�
 | actions/setup-node | v7.1.0（v7.2.0は14日未満） | 2026-10-08 | `949feb2413d6458794dcd2491c4babbbce0c15c1` |
 | pnpm/action-setup | v6.1.1 | 2026-11-03 | `73e46992e05b19abd31f2f3c20e0e7370d762115` |
 
-**未検証:** CIはまだ一度も実行していない。workflowの文法はローカルで検査していない（actionlint等は未導入）。PRで初めて実行され、結果はPRのcheckで確認する。
+**結果（PR #9、`pull_request`）:** commit `26e2a3a`と`39e801c`で、両OSとも成功した。
+
+| job | 環境 | `pnpm test` | `package:check` | `pnpm audit` |
+|---|---|---|---|---|
+| verify (ubuntu-24.04) | node v26.13.0 linux-x64、pnpm 12.23.0 | 127 / pass 127 | ok（型検査ok） | No known vulnerabilities found |
+| verify (macos-15) | node v26.13.0 darwin-arm64、pnpm 12.23.0 | 127 / pass 127 | ok（型検査ok） | No known vulnerabilities found |
+
+**未検証:** 夜間のschedule（20,000件）は、mainにマージされるまで動かない。workflowの文法はローカルで検査していない（actionlint等は未導入）。
 
 ## 6. 依存差分
 
@@ -210,7 +217,7 @@ AccessKitのtarballは依存を宣言するだけで、これらを同梱しな�
 
 ## 7. 安全上の残余リスク・未検証
 
-- **CIは未実行:** §5のとおり。PRで初回の結果を確認するまで、Linux x64での成功は未確認である。
+- **夜間CIは未実行:** PRのCIは、Linux x64とmacOS arm64の両方で成功した（§5）。夜間のschedule（20,000件）は、mainへのマージ後に初めて動く。
 - **生成器の範囲:** policyの生成器は、例のcatalog（Ticketの1型、4属性、2 action）に限る。複数の型、`hardProhibitedFields`のあるcatalogは、A1-03・A1-05の個別の試験で扱っている。同じfieldで同じ演算子を2回使う条件は、CASL providerで`UNSUPPORTED`になるため生成しない。参照providerだけの試験（A1-03）では扱っている。
 - **参照評価器との共通の誤り:** 参照評価器と参照providerは、契約の本文から独立に書いたものである。ただし、本文の解釈を同じように誤れば、差分試験では検出できない。fixture（独立期待値）と個別試験で補う。
 - **`pnpm audit`による失敗:** 新しいadvisoryが出ると、変更と無関係のPRでもCIが失敗する。未検証をpassにしない方針（07 §4）として、このままにする。
