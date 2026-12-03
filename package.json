@@ -14,10 +14,16 @@
     "typecheck": "tsc -b && node scripts/extract-contract-types.mjs && tsc -p packages/core/tsconfig.typetest.json",
     "check:generated": "node scripts/build-validators.mjs --check",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "test": "pnpm run typecheck && pnpm run check:generated && pnpm run check:boundaries && node --test \"packages/*/test/**/*.test.mjs\" \"test/**/*.test.mjs\""
+    "test": "pnpm run typecheck && pnpm run check:generated && pnpm run check:boundaries && node --test \"packages/*/test/**/*.test.mjs\" \"test/**/*.test.mjs\"",
+    "package:check": "node scripts/clean.mjs && tsc -b && node scripts/package-check.mjs",
+    "clean": "node scripts/clean.mjs"
   },
   "devDependencies": {
+    "@accesskit/core": "workspace:*",
+    "@accesskit/provider-casl": "workspace:*",
     "ajv": "8.20.0",
+    "esbuild": "0.28.2",
+    "fast-check": "4.10.3",
     "typescript": "6.0.3"
   }
 }

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compilePolicy } from '@accesskit/core';
-import { policy, catalog, policyRef, catalogRef, invalidCases, stubProvider, applyPatch } from './support/fixtures.mjs';
+import { policy, catalog, policyRef, catalogRef, invalidCases, stubProvider, applyPatch } from '../../../test/support/fixtures.mjs';
 
 const bytesOf = (v) => Buffer.byteLength(JSON.stringify(v), 'utf8');
 const compile = (p = policy, pr = policyRef, c = catalog, cr = catalogRef, provider = stubProvider().provider) =>

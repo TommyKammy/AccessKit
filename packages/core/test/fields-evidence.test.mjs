@@ -4,8 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { authorize, compilePolicy } from '@accesskit/core';
-import { policy, catalog, catalogRef, prng, SEED, RUNS } from './support/fixtures.mjs';
-import { referenceProvider } from './support/reference-provider.mjs';
+import { policy, catalog, catalogRef, prng, SEED, RUNS } from '../../../test/support/fixtures.mjs';
+import { referenceProvider } from '../../../test/support/reference-provider.mjs';
 
 const refOf = (p) => ({ id: p.id, revision: p.revision, digest: 'sha256:test-policy', semanticsVersion: 'strict/1' });
 const crefOf = (c) => ({ id: c.id, revision: c.revision, digest: 'sha256:test-catalog' });

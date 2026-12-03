@@ -1,0 +1,52 @@
+// Type check run inside the throwaway consumer of scripts/package-check.mjs (Q03): the published
+// .d.ts files, resolved from the installed tarballs with the consumer's own strict settings.
+// Not executed; `tsc --noEmit` must pass with zero errors (the @ts-expect-error lines included).
+import {
+  authorize,
+  compilePolicy,
+  REASON_CODES,
+  type AuthorizationDecision,
+  type AuthorizationRequest,
+  type CatalogDefinition,
+  type CompiledPolicy,
+  type PolicyDefinition,
+  type ReasonCode,
+  type RuleMatchProvider,
+} from '@accesskit/core';
+import { createCaslProvider, PROVIDER_VERSION } from '@accesskit/provider-casl';
+
+declare const policy: PolicyDefinition;
+declare const catalog: CatalogDefinition;
+declare const request: AuthorizationRequest;
+
+const provider: RuleMatchProvider = createCaslProvider();
+const version: string = PROVIDER_VERSION;
+
+const result = compilePolicy(
+  policy,
+  { id: 'p', revision: 1, digest: 'sha256:x', semanticsVersion: 'strict/1' },
+  catalog,
+  { id: 'c', revision: 1, digest: 'sha256:y' },
+  provider,
+);
+
+export function fieldsOf(compiled: CompiledPolicy): readonly string[] {
+  const d: AuthorizationDecision = authorize(compiled, request);
+  if (d.outcome === 'allow') return d.fields;
+  const reason: ReasonCode = d.reasonCode;
+  // @ts-expect-error fields exist only on an allow
+  void d.fields;
+  return REASON_CODES.includes(reason) ? [] : [version];
+}
+
+if (result.status === 'ok') fieldsOf(result.compiled);
+// @ts-expect-error a failed compile has no compiled policy
+else void result.compiled;
+
+// @ts-expect-error the internal modules are not exported
+import('@accesskit/core/dist/authorize.js');
+// @ts-expect-error the internal modules are not exported
+import('@accesskit/provider-casl/dist/provider.js');
+
+// @ts-expect-error semanticsVersion is a literal
+compilePolicy(policy, { id: 'p', revision: 1, digest: 'd', semanticsVersion: 'strict/2' }, catalog, { id: 'c', revision: 1, digest: 'd' }, provider);
