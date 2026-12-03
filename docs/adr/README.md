@@ -4,7 +4,7 @@
 
 | ID | 決定 | status | G0の証跡 |
 |---|---|---|---|
-| [001](ADR-001-casl-provider.md) | CASLを無改造Providerで採用 | accepted（D1） | G0-03, G0-04 |
+| [001](ADR-001-casl-provider.md) | CASLを無改造Providerで採用 | accepted（D1） | G0-03, G0-04, A1-04（provider実装、差分試験） |
 | [002](ADR-002-pure-core-and-adapters.md) | 純粋coreとadapter分離 | proposed | G0-04（core依存0、2.5 KiB） |
 | [003](ADR-003-mandatory-deny-separate.md) | mandatory deny独立、通常はallow-only | proposed | G0-03 |
 | [004](ADR-004-prebuilt-ajv-validators.md) | 固定Schema＋事前生成Ajv | proposed（`require()`書換え条件付き。配置はADR-021） | G0-04, A1-02 |
@@ -20,7 +20,7 @@
 | [014](ADR-014-principal-kinds-and-id-namespace.md) | `principalKinds`とID名前空間 | accepted（D2） | G0-03（F15/F19/F20、性質試験） |
 | [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | accepted（D2） | G0-03, G0-04（compile 256 rules 約1.5ms） |
 | [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定） | I1-04で実測 |
-| [017](ADR-017-casl-responsibility-and-reference-oracle.md) | CASL責務評価と参照matcher | accepted（D1） | G0-03 §4 |
+| [017](ADR-017-casl-responsibility-and-reference-oracle.md) | CASL責務評価と参照matcher | accepted（D1） | G0-03 §4、A1-04（差分試験） |
 | [018](ADR-018-operational-metrics.md) | 運用指標port | accepted（D3） | E1-03で実装 |
 | [019](ADR-019-supply-chain-install-policy.md) | 依存導入の供給網ポリシー（14日待機、scriptなし） | accepted（D4） | G0-02 |
 | [020](ADR-020-test-runner-node-test.md) | テストランナーに`node:test` | accepted（D5） | G0-03 |

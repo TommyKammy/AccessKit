@@ -19,6 +19,11 @@ pnpm test   # build、契約との型一致、生成validatorの同一性、依�
 pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021。生成物はコミットする）
 ```
 
+パッケージ:
+
+- `packages/core`（`@accesskit/core`）: 契約の型、`compilePolicy`、`authorize`。外部依存0。
+- `packages/provider-casl`（`@accesskit/provider-casl`）: CASLを使う`RuleMatchProvider`（ADR-001）。
+
 `poc/g0/`はG0の検証用コード（凍結、別のpnpm root）で、製品パッケージからは参照しない。
 
 License: [MIT](LICENSE)

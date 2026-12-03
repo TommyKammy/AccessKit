@@ -16,6 +16,12 @@
   - 費用: bundle増分、mongo-query意味論（配列の`$eq`、型の扱い）との差を埋める変換層、上流のmajor更新の追随。
 - 結論の候補: (a) CASL providerを継続採用、(b) Provider portは残しCASL採用を保留。いずれもPO判断で、認可エンジンの自作（製品コードへの参照matcher昇格）を自動で決めない。
 
+## Note（A1-04）
+
+- 参照providerと、contracts/11 §1.2を直接書いた参照評価器は、`packages/core/test/support/`に置いた（試験専用で、製品パッケージには含めない）。
+- CASL providerとの差分試験は`packages/provider-casl/test/authorize-casl.test.mjs`にある。ランダムなpolicyとrequestで、既定2,000件・20,000件とも不一致0だった。
+- CIでの常時実行と夜間20,000件はA1-06で設定する。
+
 ## Alternatives
 
 - 評価なしでCASL採用を確定: 費用対効果が説明できない。却下。
