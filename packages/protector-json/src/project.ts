@@ -15,8 +15,8 @@
 //                                                                 INVALID_SOURCE
 // An allowed field the source does not have is left out (the output schema makes every field
 // optional); a field that is not allowed is never read, never typed and never output.
-import type { AttributeType, AuthorizationDecision, CatalogRef, CompiledPolicy, PolicyRef } from '@accesskit/core';
-import { describeAction } from '@accesskit/core';
+import type { AttributeType, AuthorizationDecision, CompiledPolicy } from '@accesskit/core';
+import { bindDecision } from './binding.js';
 import { dataRecord, LONE_SURROGATE } from './record.js';
 
 /** The values the host read for one resource: catalog field name -> value (no other keys). */
@@ -60,28 +60,10 @@ export function projectRead(compiled: CompiledPolicy, decision: AuthorizationDec
 }
 
 function project(compiled: CompiledPolicy, decision: AuthorizationDecision, source: FieldSource): ProjectionResult {
-  // 1. Allow only.
-  if (typeof decision !== 'object' || decision === null || decision.outcome !== 'allow') return fail('NOT_ALLOWED');
-  const allowedIn: unknown = decision.fields;
-  const ev = decision.evidence;
-  if (!Array.isArray(allowedIn) || typeof ev !== 'object' || ev === null || ev.outcome !== 'allow') return fail('NOT_ALLOWED');
-
-  // 2. Same compiled policy (refs, provider, tenant) and a registered read action of its catalog.
-  if (
-    !samePolicyRef(ev.policyRef, compiled.policyRef) ||
-    !sameCatalogRef(ev.catalogRef, compiled.catalogRef) ||
-    ev.providerVersion !== compiled.providerVersion ||
-    ev.tenantId !== compiled.tenantId
-  ) {
-    return fail('BINDING_MISMATCH');
-  }
-  const desc = describeAction(compiled, ev.resourceType, ev.action);
-  if (desc === undefined || desc.direction !== 'read') return fail('BINDING_MISMATCH');
-  const allowed = new Set<string>();
-  for (const f of allowedIn as unknown[]) {
-    if (typeof f !== 'string' || allowed.has(f) || !desc.actionFields.includes(f)) return fail('BINDING_MISMATCH');
-    allowed.add(f);
-  }
+  // 1-2. An allow of this compiled policy (refs, provider, tenant) for a registered read action.
+  const bound = bindDecision(compiled, decision, 'read');
+  if (typeof bound === 'string') return fail(bound);
+  const { evidence: ev, desc, allowed } = bound;
 
   // 3. The source and its values: plain records of own, enumerable data properties only. Accessors
   //    are rejected without being called; keys outside the type's catalog fields reject the whole.
@@ -114,7 +96,7 @@ function project(compiled: CompiledPolicy, decision: AuthorizationDecision, sour
 }
 
 /** The value as an output scalar of `type`, or undefined. No conversion other than -0 to 0. */
-function scalarOf(v: unknown, type: AttributeType): string | number | boolean | undefined {
+export function scalarOf(v: unknown, type: AttributeType): string | number | boolean | undefined {
   switch (type) {
     case 'string':
       return typeof v === 'string' && !LONE_SURROGATE.test(v) ? v : undefined;
@@ -125,12 +107,4 @@ function scalarOf(v: unknown, type: AttributeType): string | number | boolean | 
     default:
       return undefined;
   }
-}
-
-function samePolicyRef(a: PolicyRef | undefined, b: PolicyRef): boolean {
-  return typeof a === 'object' && a !== null && a.id === b.id && a.revision === b.revision && a.digest === b.digest && a.semanticsVersion === b.semanticsVersion;
-}
-
-function sameCatalogRef(a: CatalogRef | undefined, b: CatalogRef): boolean {
-  return typeof a === 'object' && a !== null && a.id === b.id && a.revision === b.revision && a.digest === b.digest;
 }

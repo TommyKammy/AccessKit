@@ -19,12 +19,18 @@ import {
   outputSchemaOf,
   projectRead,
   protectRead,
+  validateWrite,
+  writeSchemaOf,
   type CompiledProtection,
   type FieldSource,
   type FlatDto,
   type ProjectionResult,
   type ProtectedResponse,
   type ProtectionErrorCode,
+  type WriteErrorCode,
+  type WriteSchema,
+  type WriteTarget,
+  type WriteValidationResult,
 } from '@accesskit/protector-json';
 import { describeAction, type ActionDescription } from '@accesskit/core';
 
@@ -82,6 +88,20 @@ export function bytesOf(compiled: CompiledPolicy): Uint8Array | ProtectionErrorC
   const response: ProtectedResponse = r.response;
   return response.copyBytes();
 }
+declare const target: WriteTarget;
+export function changesOf(compiled: CompiledPolicy, input: unknown): FlatDto | WriteErrorCode | undefined {
+  const d = authorize(compiled, request);
+  if (d.outcome !== 'allow') return undefined;
+  const w: WriteValidationResult = validateWrite(compiled, d, target, input);
+  if (w.status === 'ok') return w.changes;
+  // @ts-expect-error a refused write has no changes
+  void w.changes;
+  const schema: WriteSchema | undefined = writeSchemaOf(compiled, 'Ticket', 'update');
+  return schema?.minProperties === 1 ? w.reasonCode : undefined;
+}
+// @ts-expect-error the target names the action
+export const noAction: WriteTarget = { type: 'Ticket', id: 't', tenantId: 'o', version: '1' };
+
 // @ts-expect-error effects are a closed set
 compileProtectionProfile({} as CompiledPolicy, { profileId: 'p', revision: 1, resourceType: 'T', action: 'read', rules: [{ field: 'f', effect: 'hide' }] });
 
