@@ -1,0 +1,209 @@
+// I0-01 (acceptance I00): the reference host serves GET /v1/tickets/:id over real loopback HTTP,
+// from a real SQLite file, deciding with @accesskit/core + @accesskit/provider-casl and the frozen
+// example policy and catalog. Synthetic principals and tickets only.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { authorize } from '@accesskit/core';
+import { createDatabase, openTicketStore } from '../src/db.mjs';
+import { createDirectory } from '../src/directory.mjs';
+import { activatePolicy, readDocument, hasDuplicateKeys } from '../src/policy.mjs';
+import { createHost } from '../src/host.mjs';
+import { resourceOf } from '../src/snapshot.mjs';
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
+
+const PRINCIPALS = [
+  { id: 'u-emp-a', kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: ['employee'] },
+  { id: 'u-emp-b', kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: ['employee'] },
+  { id: 'u-agent', kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: ['agent'] },
+  { id: 'u-admin', kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: ['admin', 'ghost-role'] },
+  { id: 'u-auditor', kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: ['auditor'] },
+  { id: 'svc-l1', kind: 'service', tenantId: 'org-a', active: true, membershipActive: true, roles: ['l1-responder'] },
+  { id: 'u-left', kind: 'human', tenantId: 'org-a', active: true, membershipActive: false, roles: ['agent'] },
+  { id: 'u-other', kind: 'human', tenantId: 'org-b', active: true, membershipActive: true, roles: ['admin'] },
+];
+
+const row = (tenant_id, id, o) => ({
+  tenant_id, id, version: 1, owner_id: 'u-emp-a', restricted: 0, status: 'open', priority: 2,
+  title: `title ${tenant_id}/${id}`, internal_note: `NOTE-SECRET ${tenant_id}/${id}`, ...o,
+});
+const ROWS = [
+  row('org-a', 't-1', {}),
+  row('org-a', 't-2', { owner_id: 'u-emp-b', status: 'resolved', priority: 1 }),
+  row('org-a', 't-3', { restricted: 1 }),
+  row('org-a', 't-4', { owner_id: null }), // NULL attribute: missing in the snapshot
+  row('org-a', 't-5', { priority: 2 ** 60 }), // beyond the safe-integer range
+  row('org-a', 't-6', { status: 'closed', priority: 1, owner_id: 'u-other' }),
+  row('org-b', 't-1', { owner_id: 'u-other' }), // same ID in another tenant
+  row('org-b', 't-9', { owner_id: 'u-other' }),
+];
+
+let dir, store, directory, host, base, logs, policy;
+const tokens = {};
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'ak-reference-host-'));
+  createDatabase(join(dir, 'tickets.sqlite'), ROWS);
+  store = openTicketStore(join(dir, 'tickets.sqlite'));
+  directory = createDirectory(PRINCIPALS, { 'org-a': 1, 'org-b': 1 });
+  policy = activatePolicy(join(fixtures, 'policy.example.json'), join(fixtures, 'catalog.example.json'));
+  logs = [];
+  host = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), store, directory, log: (e) => logs.push(e) });
+  base = await host.listen();
+  for (const p of PRINCIPALS) tokens[p.id] = directory.createSession(p.id);
+});
+
+after(async () => {
+  await host.close();
+  store.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function get(path, who, init = {}) {
+  const headers = who === undefined ? {} : { authorization: `Bearer ${tokens[who] ?? who}` };
+  const res = await fetch(`${base}${path}`, { ...init, headers: { ...headers, ...(init.headers ?? {}) } });
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, text, body: text === '' ? undefined : JSON.parse(text) };
+}
+
+test('the host listens on the IPv4 loopback address only', () => {
+  assert.equal(host.server.address().address, '127.0.0.1');
+});
+
+test('allow: the response holds exactly the allowed fields, never attributes', async () => {
+  const own = await get('/v1/tickets/t-1', 'u-emp-a');
+  assert.equal(own.status, 200);
+  assert.deepEqual(own.body, { id: 't-1', title: 'title org-a/t-1', status: 'open' });
+  assert.equal(own.headers.get('cache-control'), 'no-store');
+  assert.match(own.headers.get('content-type'), /^application\/json/);
+
+  const agent = await get('/v1/tickets/t-2', 'u-agent');
+  assert.deepEqual(Object.keys(agent.body), ['id', 'title', 'status', 'internalNote']);
+
+  const auditor = await get('/v1/tickets/t-2', 'u-auditor'); // status in (resolved, closed), priority = 1
+  assert.equal(auditor.status, 200);
+
+  const service = await get('/v1/tickets/t-1', 'svc-l1'); // service: open tickets, id and title
+  assert.deepEqual(service.body, { id: 't-1', title: 'title org-a/t-1' });
+
+  for (const r of [own, agent, auditor, service]) {
+    assert.doesNotMatch(r.text, /ownerId|owner_id|restricted|priority|u-emp/);
+  }
+});
+
+test('deny, error, unknown row and other tenant all give the same 404 body', async () => {
+  const cases = [
+    ['/v1/tickets/t-2', 'u-emp-a'], // NO_GRANT: not the owner
+    ['/v1/tickets/t-3', 'u-admin'], // MANDATORY_DENY: restricted
+    ['/v1/tickets/t-9', 'u-admin'], // row exists only in org-b: not read at all
+    ['/v1/tickets/t-404', 'u-admin'], // no such row
+    ['/v1/tickets/t-4', 'u-emp-a'], // NULL owner: INVALID_INPUT
+    ['/v1/tickets/t-5', 'u-agent'], // priority beyond the safe range: INVALID_INPUT
+    ['/v1/tickets/t-1', 'u-left'], // INACTIVE membership
+    ['/v1/tickets/t-1', 'u-other'], // org-b session: no org-b policy on this host
+    ['/v1/tickets/%E0%A4%A', 'u-admin'], // malformed escape
+    ['/v1/tickets/%20', 'u-admin'], // not an opaque token
+  ];
+  for (const [path, who] of cases) {
+    const r = await get(path, who);
+    assert.equal(r.status, 404, `${path} ${who}`);
+    assert.deepEqual(Object.keys(r.body), ['code', 'correlationId'], path);
+    assert.equal(r.body.code, 'not_found');
+    assert.doesNotMatch(r.text, /NOTE-SECRET|title|MANDATORY|NO_GRANT|INVALID|INACTIVE/);
+  }
+});
+
+test('the host log records outcome and reason code by correlation ID, without request values', async () => {
+  logs.length = 0;
+  const r = await get('/v1/tickets/t-3', 'u-admin');
+  const entry = logs.find((e) => e.correlationId === r.body.correlationId);
+  assert.deepEqual(entry, { correlationId: r.body.correlationId, route: 'GET /v1/tickets/:id', outcome: 'deny', reasonCode: 'MANDATORY_DENY', staleRetry: false });
+  await get('/v1/tickets/t-4', 'u-emp-a');
+  assert.equal(logs.at(-1).reasonCode, 'INVALID_INPUT');
+  await get('/v1/tickets/t-5', 'u-agent');
+  assert.equal(logs.at(-1).reasonCode, 'INVALID_INPUT');
+  // The SQL lookup is tenant-scoped: another tenant's row is never read, so never decided on.
+  await get('/v1/tickets/t-9', 'u-admin');
+  assert.equal(logs.at(-1).result, 'no_row');
+  assert.doesNotMatch(JSON.stringify(logs), /NOTE-SECRET|title org|u-emp|t-3|t-4|ghost-role/);
+});
+
+test('authentication, routes and methods: nothing outside the one route passes', async () => {
+  assert.equal((await get('/v1/tickets/t-1')).status, 401);
+  assert.equal((await get('/v1/tickets/t-1', 'not-a-session')).status, 401);
+  assert.equal((await get('/v1/tickets/t-1', undefined, { headers: { authorization: `Basic ${tokens['u-admin']}` } })).status, 401);
+  for (const path of ['/v1/tickets', '/v1/tickets/', '/v1/tickets/t-1/', '/v1/tickets/t-1?fields=internalNote', '/v1/tickets/t-1/x', '/v2/tickets/t-1', '/']) {
+    assert.equal((await get(path, 'u-admin')).status, 404, path);
+  }
+  for (const method of ['POST', 'PATCH', 'DELETE', 'PUT']) {
+    const r = await get('/v1/tickets/t-1', 'u-admin', { method });
+    assert.equal(r.status, 405, method);
+    assert.equal(r.headers.get('allow'), 'GET');
+  }
+  assert.equal((await get(`/v1/tickets/${'a'.repeat(3000)}`, 'u-admin')).status, 414);
+});
+
+test('a role change after login: the stale snapshot is refreshed, never used for the answer', async () => {
+  const token = directory.createSession('u-emp-b');
+  tokens.late = token;
+  assert.equal((await get('/v1/tickets/t-1', 'late')).status, 404); // employee, not the owner
+  directory.update('u-emp-b', { roles: ['agent'] }); // bumps the principal epoch
+  logs.length = 0;
+  const promoted = await get('/v1/tickets/t-1', 'late');
+  assert.equal(promoted.status, 200);
+  assert.ok('internalNote' in promoted.body);
+  assert.equal(logs.at(-1).staleRetry, true);
+  directory.update('u-emp-b', { roles: [] }); // revoked
+  assert.equal((await get('/v1/tickets/t-1', 'late')).status, 404);
+  assert.equal((await get('/v1/tickets/t-2', 'late')).status, 404);
+});
+
+test('a tenant policy epoch bump makes every cached snapshot of that tenant stale', async () => {
+  directory.bumpTenantPolicyEpoch('org-a');
+  logs.length = 0;
+  assert.equal((await get('/v1/tickets/t-1', 'u-emp-a')).status, 200);
+  assert.equal(logs.at(-1).staleRetry, true);
+  assert.equal((await get('/v1/tickets/t-1', 'u-emp-a')).status, 200);
+  assert.equal(logs.at(-1).staleRetry, false);
+});
+
+test('parity: for every session and row of its tenant, HTTP equals authorize on the same snapshots', async () => {
+  const seen = { allow: 0, other: 0 };
+  for (const p of PRINCIPALS.filter((x) => x.tenantId === 'org-a')) {
+    for (const r of ROWS.filter((x) => x.tenant_id === 'org-a')) {
+      const principal = directory.refreshSession(tokens[p.id]);
+      const stored = store.find('org-a', r.id);
+      const d = authorize(policy.compiled, { principal, resource: resourceOf(stored), action: 'read', expectedAccessEpoch: directory.currentAccessEpoch(p.id) });
+      const res = await get(`/v1/tickets/${r.id}`, p.id);
+      seen[d.outcome === 'allow' ? 'allow' : 'other']++;
+      if (d.outcome === 'allow') {
+        assert.equal(res.status, 200, `${p.id} ${r.id}`);
+        assert.deepEqual(Object.keys(res.body), [...d.fields]);
+        for (const f of d.fields) assert.equal(res.body[f], { id: r.id, title: r.title, status: r.status, internalNote: r.internal_note }[f]);
+      } else {
+        assert.equal(res.status, 404, `${p.id} ${r.id} ${d.reasonCode}`);
+      }
+    }
+  }
+  assert.ok(seen.allow >= 10 && seen.other >= 10, JSON.stringify(seen));
+});
+
+test('policy activation (ADR-024): digests are over the stored bytes; duplicate keys, BOM and invalid UTF-8 are refused', () => {
+  const doc = readDocument(join(fixtures, 'policy.example.json'));
+  assert.match(doc.digest, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(policy.compiled.policyRef.digest, doc.digest);
+  assert.equal(hasDuplicateKeys('{"a":1,"b":{"a":2},"c":[{"a":1,"b":2}]}'), false);
+  assert.equal(hasDuplicateKeys('{"a":1,"b":{"x":"\\"a\\"","x":2}}'), true);
+  assert.equal(hasDuplicateKeys('{"grants":[],"grants":[{"id":"x"}]}'), true);
+  const dup = join(dir, 'dup.json');
+  writeFileSync(dup, '{"id":"ticket-policy","grants":[],"grants":[]}');
+  assert.throws(() => readDocument(dup), /duplicate keys/);
+  writeFileSync(dup, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"id":"x"}')]));
+  assert.throws(() => readDocument(dup), /BOM/);
+  writeFileSync(dup, Buffer.concat([Buffer.from('{"id":"'), Buffer.from([0xc3, 0x28]), Buffer.from('"}')]));
+  assert.throws(() => readDocument(dup), TypeError); // invalid UTF-8, not replaced with U+FFFD
+});

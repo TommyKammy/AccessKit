@@ -24,6 +24,7 @@ pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021�
 
 - `packages/core`（`@accesskit/core`）: 契約の型、`compilePolicy`、`authorize`。外部依存0。
 - `packages/provider-casl`（`@accesskit/provider-casl`）: CASLを使う`RuleMatchProvider`（ADR-001）。
+- `examples/reference-host`（I0、private）: 参照ホスト。loopbackだけで待ち受けるNodeの`http`、`GET /v1/tickets/:id`の1本、`node:sqlite`の1表で、coreとCASL providerを実際に使う。製品パッケージではない。
 
 試験は各パッケージの`test/`と、ルートの`test/`（`support/`: fixture・参照provider・参照評価器・生成器、`property/`: fast-checkのproperty試験、`consumer/`: tarball consumerの中身、`scripts/`: scriptの試験）にある。ランダムな試験のseedと件数は`AK_SEED`（既定20261203）と`AK_RUNS`（既定2000）で変えられる。CIは`.github/workflows/ci.yml`。
 
