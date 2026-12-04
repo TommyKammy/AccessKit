@@ -36,6 +36,10 @@ export const PACKAGES = Object.freeze({
   core: { name: '@accesskit/core', dependencies: {}, peerDependencies: {} },
   'provider-casl': { name: '@accesskit/provider-casl', dependencies: { '@casl/ability': '7.1.3' }, peerDependencies: { '@accesskit/core': '0.0.0' } },
   'protector-json': { name: '@accesskit/protector-json', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0' }, runtimePeers: ['@accesskit/core'] },
+  enforcement: {
+    name: '@accesskit/enforcement', dependencies: {},
+    peerDependencies: { '@accesskit/core': '0.0.0', '@accesskit/protector-json': '0.0.0' }, runtimePeers: ['@accesskit/core', '@accesskit/protector-json'],
+  },
 });
 
 /**
@@ -65,10 +69,14 @@ export const BUNDLES = Object.freeze({
     source: "export { projectRead, outputSchemaOf, compileProtectionProfile, protectRead, protectedSchemaOf, validateWrite, writeSchemaOf } from '@accesskit/protector-json';",
     modules: (p) => /^@accesskit\/(core|protector-json)\//.test(p),
   },
+  enforcement: {
+    source: "export { enforceRead, enforceWrite } from '@accesskit/enforcement';",
+    modules: (p) => /^@accesskit\/(core|protector-json|enforcement)\//.test(p),
+  },
   'json-protection-profile': {
-    source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';\nexport { projectRead, compileProtectionProfile, protectRead, validateWrite } from '@accesskit/protector-json';",
-    modules: (p) => /^(@accesskit\/(core|provider-casl|protector-json)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
-    gzipBudget: 100 * 1024, // AuthZ + projection (+ redact + enforcement later), provisional (08 §2)
+    source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';\nexport { compileProtectionProfile } from '@accesskit/protector-json';\nexport { enforceRead, enforceWrite } from '@accesskit/enforcement';",
+    modules: (p) => /^(@accesskit\/(core|provider-casl|protector-json|enforcement)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
+    gzipBudget: 100 * 1024, // AuthZ + projection + protection + enforcement (redact not adopted: ADR-026), provisional (08 §2)
   },
 });
 

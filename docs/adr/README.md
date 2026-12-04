@@ -31,3 +31,4 @@
 | [025](ADR-025-flat-dto-projection.md) | 平坦DTOの投影を判定と同じcompiled policy・同じ行に束縛、field型はcoreの`describeAction`から（契約の型の差分） | proposed（D1-01。D1-02でADR-026が`writableFields`を追加） | D1-01（単体・性質試験、実tarball consumer、参照ホスト） |
 | [026](ADR-026-fixed-mask-and-sealed-response.md) | JSON保護profile（固定文字列mask・remove・block）、UTF-8 bytesに確定し防御コピーだけを渡す、`writableFields`（ADR-025への追加）、redact不採用 | proposed（D1-02） | D1-02（単体・性質試験、§3型試験、実tarball consumer、参照ホスト） |
 | [027](ADR-027-write-dto-validation.md) | write DTOはwriteの判定と同じcompiled policy・resource version・actionに束縛し、許可fieldだけを受け付ける（未知・禁止fieldは全体拒否、`writeSchemaOf`） | proposed（D1-03） | D1-03（単体・性質試験、Ajvとの照合、実tarball consumer、欠陥注入） |
+| [028](ADR-028-enforcement-composition.md) | Enforcementはホストのcallbackを04 §4の順に合成し、配送できるのは確定bytesだけ（`enforceRead`・`enforceWrite`、判定と封印は同じ同期の処理、STALE_CONTEXTは1回、commitは検証済みの変更だけ） | proposed（E1-01） | E1-01（単体・性質試験、実tarball consumer、参照ホスト、欠陥注入） |

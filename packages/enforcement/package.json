@@ -1,0 +1,30 @@
+{
+  "name": "@accesskit/enforcement",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AccessKit enforcement (E1, ADR-028): composes authorization, projection, protection and the host's read or guarded command in a fixed order, and delivers only sealed bytes. No runtime dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "@accesskit/core": "workspace:*",
+    "@accesskit/protector-json": "workspace:*"
+  },
+  "devDependencies": {
+    "@accesskit/core": "workspace:*",
+    "@accesskit/protector-json": "workspace:*"
+  }
+}

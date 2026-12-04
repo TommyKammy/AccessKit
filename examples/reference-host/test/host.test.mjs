@@ -124,7 +124,7 @@ test('the host log records outcome and reason code by correlation ID, without re
   logs.length = 0;
   const r = await get('/v1/tickets/t-3', 'u-admin');
   const entry = logs.find((e) => e.correlationId === r.body.correlationId);
-  assert.deepEqual(entry, { correlationId: r.body.correlationId, route: 'GET /v1/tickets/:id', outcome: 'deny', reasonCode: 'MANDATORY_DENY', staleRetry: false, protection: null });
+  assert.deepEqual(entry, { correlationId: r.body.correlationId, route: 'GET /v1/tickets/:id', result: 'refused', stage: 'authorize', reasonCode: 'MANDATORY_DENY', staleRetry: false, protection: null });
   await get('/v1/tickets/t-1', 'u-emp-a');
   assert.equal(logs.at(-1).protection, 'allow');
   await get('/v1/tickets/t-4', 'u-emp-a');
@@ -133,7 +133,8 @@ test('the host log records outcome and reason code by correlation ID, without re
   assert.equal(logs.at(-1).reasonCode, 'INVALID_INPUT');
   // The SQL lookup is tenant-scoped: another tenant's row is never read, so never decided on.
   await get('/v1/tickets/t-9', 'u-admin');
-  assert.equal(logs.at(-1).result, 'no_row');
+  assert.equal(logs.at(-1).stage, 'load');
+  assert.equal(logs.at(-1).reasonCode, 'NOT_FOUND');
   assert.doesNotMatch(JSON.stringify(logs), /NOTE-SECRET|title org|u-emp|t-3|t-4|ghost-role/);
 });
 
@@ -216,7 +217,7 @@ test('a row the projection rejects is answered with the same 404, and the reason
       const body = await res.json();
       assert.equal(res.status, 404, id);
       assert.deepEqual(Object.keys(body), ['code', 'correlationId']);
-      assert.equal(logs.at(-1).outcome, 'allow');
+      assert.equal(logs.at(-1).stage, 'protect'); // allowed, then refused by the projection
       assert.equal(logs.at(-1).protection, 'INVALID_SOURCE');
     }
     // The owner (employee) is allowed id/title/status only: the bad internal_note is never read.

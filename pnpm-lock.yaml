@@ -188,6 +188,9 @@ importers:
       '@accesskit/core':
         specifier: workspace:*
         version: link:packages/core
+      '@accesskit/enforcement':
+        specifier: workspace:*
+        version: link:packages/enforcement
       '@accesskit/protector-json':
         specifier: workspace:*
         version: link:packages/protector-json
@@ -212,6 +215,9 @@ importers:
       '@accesskit/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@accesskit/enforcement':
+        specifier: workspace:*
+        version: link:../../packages/enforcement
       '@accesskit/protector-json':
         specifier: workspace:*
         version: link:../../packages/protector-json
@@ -220,6 +226,15 @@ importers:
         version: link:../../packages/provider-casl
 
   packages/core: {}
+
+  packages/enforcement:
+    devDependencies:
+      '@accesskit/core':
+        specifier: workspace:*
+        version: link:../core
+      '@accesskit/protector-json':
+        specifier: workspace:*
+        version: link:../protector-json
 
   packages/protector-json:
     devDependencies:

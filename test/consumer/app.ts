@@ -33,6 +33,7 @@ import {
   type WriteValidationResult,
 } from '@accesskit/protector-json';
 import { describeAction, type ActionDescription } from '@accesskit/core';
+import { enforceRead, enforceWrite, type ReadEnforcement, type ReadPlan, type WriteEnforcement, type WritePlan } from '@accesskit/enforcement';
 
 declare const policy: PolicyDefinition;
 declare const catalog: CatalogDefinition;
@@ -105,6 +106,29 @@ export const noAction: WriteTarget = { type: 'Ticket', id: 't', tenantId: 'o', v
 // @ts-expect-error effects are a closed set
 compileProtectionProfile({} as CompiledPolicy, { profileId: 'p', revision: 1, resourceType: 'T', action: 'read', rules: [{ field: 'f', effect: 'hide' }] });
 
+declare const readPlan: ReadPlan;
+export async function deliverable(): Promise<Uint8Array | undefined> {
+  const r: ReadEnforcement = await enforceRead(readPlan);
+  if (r.status === 'deliver') return r.response.copyBytes();
+  // @ts-expect-error only a delivered read has a response
+  void r.response;
+  return r.stage === 'load' && r.reasonCode === 'NOT_FOUND' ? undefined : new Uint8Array();
+}
+declare const writePlan: WritePlan;
+export async function written(): Promise<boolean> {
+  const w: WriteEnforcement = await enforceWrite(writePlan);
+  if (w.status !== 'committed') {
+    // @ts-expect-error only a committed write may carry a response
+    void w.response;
+    return false;
+  }
+  return w.response !== undefined || w.responseRefused !== undefined;
+}
+// @ts-expect-error a read plan needs a protection (the read's type and action)
+export const noProtection: ReadPlan = { compiled: {} as CompiledPolicy, resourceId: 't', principal: {} as never, expectedAccessEpoch: 'e', load: () => undefined };
+
+// @ts-expect-error the internal modules are not exported
+import('@accesskit/enforcement/dist/common.js');
 // @ts-expect-error the internal modules are not exported
 import('@accesskit/core/dist/authorize.js');
 // @ts-expect-error the internal modules are not exported
