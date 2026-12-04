@@ -56,10 +56,10 @@ E1-01（ADR-028）の`enforceRead`・`enforceWrite`は、ホストのcallbackを
 | 段階 | abortの扱い |
 |---|---|
 | read: load・refresh・final_check | その段階の`refused`（`ABORTED`／`DEADLINE_EXCEEDED`）。後のcallbackは呼ばない |
-| read: 封印の後 | 最終チェックがなくても、配送の直前にsignalを見る。abortしていれば配送しない |
+| read: 封印の後 | 結果を作る直前（最後のawaitの後、間にawaitなし）にsignalを見る。最終チェックの後のawaitの間に届いたabortでも、配送しない |
 | write: commitの前 | `refused`。commitが次の段階だったときは、段階を`commit`にする（commitは呼んでいない） |
 | write: commitの最中 | `commit_unknown`（`reasonCode`は`ABORTED`／`DEADLINE_EXCEEDED`）。待つのをやめ、後で届いた結果は捨てる |
-| write: commitの結果が届いた後 | 届いた`committed`・`rejected`は、そのまま採用する（commitはホストのtransactionの結果）。commitした後のabortでは、応答だけを出さない（`responseRefused`） |
+| write: commitの結果が届いた後 | 届いた`committed`・`rejected`は、そのまま採用する（commitはホストのtransactionの結果）。commitした後のabortでは、応答だけを出さない（`responseRefused`）。応答も、結果を作る直前にsignalを見る |
 
 `commit_unknown`に`reasonCode`（`HOST_ERROR`、`ABORTED`、`DEADLINE_EXCEEDED`）を加える。ホストが、operation resultを照会する理由を記録できるようにするためである。
 
@@ -70,7 +70,7 @@ E1-01（ADR-028）の`enforceRead`・`enforceWrite`は、ホストのcallbackを
   - `true`: 配送する。
   - `'stale'`: epoch・version・policyが変わった。
   - それ以外（`false`を含む）: 配送しない（`FINAL_CHECK_FAILED`）。
-- **readの`'stale'`:** 確定bytesを捨てる（03 §2「バッファ破棄」）。再試行がまだ使われていなければ、ホストのprincipalを更新し、loadからもう1回だけ行う。2回目も`'stale'`なら、`final_check`の`STALE_CONTEXT`で拒否する。再試行は、判定時のSTALE_CONTEXTと合わせて1回までである（03 §2「原則1回まで」）。
+- **readの`'stale'`:** 確定bytesを捨てる（03 §2「バッファ破棄」）。再試行がまだ使われていなければ、ホストのprincipalを更新し、loadからもう1回だけ行う。更新のcallbackが`undefined`（principalがない）を返したら、古いprincipalには戻らず、`final_check`の`STALE_CONTEXT`で拒否する。2回目も`'stale'`なら、`final_check`の`STALE_CONTEXT`で拒否する。再試行は、判定時のSTALE_CONTEXTと合わせて1回までである（03 §2「原則1回まで」）。
 - **writeの応答の`'stale'`:** commitは繰り返せないので、応答だけを出さない（`responseRefused: final_check / STALE_CONTEXT`）。
 - **`WriteCommand.accessEpoch`:** writeの判定に使ったepochを、commandに入れる。ホストは、transaction内で、これと現在のepochを比べる（03 §4）。STALE_CONTEXTで再試行した後は、更新したepochになる。
 
@@ -135,7 +135,7 @@ E1-01（ADR-028）の`enforceRead`・`enforceWrite`は、ホストのcallbackを
   - 最終チェックは`'stale'`を返せる。
 - **参照ホスト:**
   - リクエストごとに、切断と期限（既定5秒）のsignalを渡す。
-  - 最終チェックで、policy・epoch・version・sessionを比べる。
+  - 最終チェックで、行を読んだ後に、policy・epoch・version・sessionを比べる（行を読む間の失効も見つける）。
   - load中の期限切れは503にする。
 
 ## Verification evidence

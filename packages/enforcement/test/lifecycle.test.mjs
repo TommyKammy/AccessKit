@@ -299,3 +299,30 @@ test("E02: 'stale' at the final check discards the bytes and reads once more on 
   assert.deepEqual(JSON.parse(JSON.stringify(await enforceWrite(w.plan))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'final_check', reasonCode: 'STALE_CONTEXT' } });
   assert.deepEqual(w.calls, ['load', 'commit']);
 });
+
+test('E04: an abort queued by a synchronous final check, landing in the awaits after it: nothing is delivered', T, async () => {
+  const s1 = countingSignal();
+  const r1 = readPlan({ signal: s1, finalCheck: () => { queueMicrotask(() => s1.abort()); return true; } });
+  assert.deepEqual({ ...(await enforceRead(r1.plan)) }, { status: 'refused', stage: 'final_check', reasonCode: 'ABORTED', staleRetry: false });
+  // Without a final check: a load that queues the abort.
+  const s2 = countingSignal();
+  const r2 = readPlan({ signal: s2, finalCheck: undefined, load: () => { queueMicrotask(() => s2.abort()); return rowOf(); } });
+  assert.equal((await enforceRead(r2.plan)).status, 'refused');
+  // The write's response: withheld, the commit stands.
+  const s3 = countingSignal();
+  const w = writePlan({ signal: s3, respond: { protection, finalCheck: () => { queueMicrotask(() => s3.abort()); return true; } } });
+  assert.deepEqual(JSON.parse(JSON.stringify(await enforceWrite(w.plan))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'final_check', reasonCode: 'ABORTED' } });
+  for (const s of [s1, s2, s3]) assert.equal(s.listeners, 0);
+});
+
+test("E02: after a 'stale' final check, a refresh that gives no principal refuses; the stale one is never used", T, async () => {
+  let loads = 0;
+  const { plan, calls } = readPlan({
+    load: () => { calls.push('load'); loads++; return rowOf(String(6 + loads)); },
+    refreshPrincipal: () => { calls.push('refresh'); return undefined; },
+    // The second check would accept the new version: the read must not get there.
+    finalCheck: (c) => { calls.push('finalCheck'); return c.resourceVersion === '8' ? true : 'stale'; },
+  });
+  assert.deepEqual({ ...(await enforceRead(plan)) }, { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true });
+  assert.deepEqual(calls, ['load', 'finalCheck', 'refresh']);
+});

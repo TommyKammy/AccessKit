@@ -17,8 +17,8 @@
 | `src/common.ts` | `ENFORCEMENT_REASON_CODES`に`ABORTED`・`DEADLINE_EXCEEDED`を追加した。`CallContext`、`FinalCheckContext`、`FinalCheckVerdict`、`finalCheckContextOf`、`runFinalCheck`を加えた（`passesFinalCheck`を置き換え） |
 | `src/read.ts` | planの`signal`。callbackに`{ signal }`を渡す。最終チェックに判定の値を渡す。`'stale'`なら1回だけloadから読み直す（判定時のSTALE_CONTEXTと合わせて1回） |
 | `src/write.ts` | planの`signal`。commitの前のabortは`refused`（段階`commit`）、最中のabortは`commit_unknown`。`commit_unknown`に`reasonCode`、`WriteCommand`に`accessEpoch`を加えた |
-| 参照ホスト | リクエストごとにsignalを渡す（切断、期限`deadlineMs`、既定5秒）。最終チェックで、policy・epoch・version・sessionを比べる。load中の期限切れは503にする |
-| 試験 | 新規: `packages/enforcement/test/lifecycle.test.mjs`（7件）、`owner.test.mjs`（3件）、`test/property/lifecycle.property.test.mjs`（2件）。参照ホストに3件。E1-01の試験・性質試験・consumerを、結果の形の追加に合わせた |
+| 参照ホスト | リクエストごとにsignalを渡す（切断、期限`deadlineMs`、既定5秒）。最終チェックで、行を読んだ後に、policy・epoch・version・sessionを比べる。load中の期限切れは503にする |
+| 試験 | 新規: `packages/enforcement/test/lifecycle.test.mjs`（9件）、`owner.test.mjs`（3件）、`test/property/lifecycle.property.test.mjs`（2件）。参照ホストに4件。E1-01の試験・性質試験・consumerを、結果の形の追加に合わせた |
 | ADR | ADR-029（proposed）を追加した。一覧とREADMEを更新した |
 
 ## 2. 仕様（ADR-029）
@@ -27,16 +27,16 @@
 |---|---|
 | 始める前にabort済み | `refused`（`load`）。callbackは1つも呼ばない |
 | read: load・refresh・最終チェックの最中にabort | その段階の`refused`。待つのをやめ、callbackが後で返す値・例外は捨てる |
-| read: 封印の後、配送の前にabort | `refused`（`final_check`）。最終チェックがなくても、配送の直前に見る |
+| read: 封印の後、配送の前にabort | `refused`（`final_check`）。結果を作る直前（最後のawaitの後）に見る。最終チェックの後のawaitの間に届いたabortも含む |
 | write: commitの前にabort | `refused`。commitが次の段階だったときは、段階`commit`（commitは呼んでいない） |
 | write: commitの最中にabort | `commit_unknown`（`reasonCode`は`ABORTED`／`DEADLINE_EXCEEDED`）。後で届いた結果は捨てる |
 | write: commitの結果が届いた後にabort | 届いた`committed`・`rejected`は、そのまま採用する。応答だけを出さない |
-| 最終チェックが`'stale'` | readは、確定bytesを捨てて1回だけ読み直す（principalを更新し、loadから）。2回目は`STALE_CONTEXT`で拒否する。writeの応答では、応答だけを出さない |
+| 最終チェックが`'stale'` | readは、確定bytesを捨てて1回だけ読み直す（principalを更新し、loadから）。更新がprincipalを返さなければ、古いprincipalに戻らず`STALE_CONTEXT`で拒否する。2回目は`STALE_CONTEXT`で拒否する。writeの応答では、応答だけを出さない |
 | abortの理由 | `name`が`TimeoutError`のobjectなら`DEADLINE_EXCEEDED`、それ以外は`ABORTED` |
 
 ## 3. 検証
 
-`pnpm test`: **226 tests / pass 226 / fail 0**（E1-01の211件に15件を加えた）。
+`pnpm test`: **229 tests / pass 229 / fail 0**（E1-01の211件に18件を加えた。うち3件はPRレビューの指摘への対応）。
 
 | 受入 | 主な試験 |
 |---|---|
@@ -49,6 +49,7 @@
 | E04（ownership） | 単体: 新しいclaimは、前のclaimを切り離してから解放する（解放の中では、前のclaimはもう最新でなく、settleできない）。settleは1回だけで、`apply`の中からの再入は何もしない。解放の中からのclaim、`release()`、例外を投げる・関数でない`release`、別のownerのclaim |
 | E02・E04（モデル、read） | property: fast-checkのschedulerで、2〜4個の実行の開始とcallbackの完了の順を入れ替えた。各実行で`createOwner`を使い、新しい実行は前の実行のsignalをabortする。ホストの振舞いは、loadの例外と、最終チェックの5通り（`true`、`false`、1回だけ`'stale'`、常に`'stale'`）。次のことを確かめた。<br>・最新のclaimの実行は、abortされず、モデルの結果になり、最後に適用される。<br>・適用の順は、claimの順と同じ（古い結果が新しい結果を上書きしない）。<br>・abortされた実行は配送しない。<br>・終わった実行のcallbackは呼ばれない。<br>・listenerは0になり、unhandled rejectionは出ない |
 | E04（モデル、write） | property: 7つのabortの位置（なし、始める前、load、検証、commitの最中、同期のcommit、応答の最終チェック）と、期限かcancelか、応答の有無、後の結果（resolve・reject・なし）、commitの結果を組み合わせた。commitの回数、結果、listener、終わった後のcallbackが、モデルと一致する |
+| PRレビューの指摘 | 単体: 同期の最終チェック（とload）がmicrotaskで予約したabortは、その後のawaitの間に届いても配送しない。writeの応答も同じ。`'stale'`の後の更新が`undefined`なら、2回目の最終チェックが受け入れる行でも`STALE_CONTEXT`で拒否する。参照ホスト: 最終チェックが行を読んでいる間に役割を外すと、404（`NO_GRANT`）。3件とも、修正前のcodeでは失敗することを確かめた |
 | 参照ホスト | 次の3件を加えた。<br>・loadと応答の間に役割を外すと、最終チェックがepochの変化を見つけ、session・行を読み直して404（`NO_GRANT`、`staleRetry: true`）。<br>・loadと応答の間に行が変わると、新しい行で200。<br>・常に変わる行は404（`final_check`・`STALE_CONTEXT`）。<br>・load中に期限が切れると503。遅いloadの完了を待たず、その結果はログに出ない。<br>既存の11件も通る |
 
 - **性質試験の件数:** schedulerを使う性質試験は時間がかかるため、`AK_RUNS`の1/10（最低100件）にした。既定では200件である。
@@ -60,7 +61,7 @@
 
 `pnpm run package:check`: **ok**。
 
-- **tarball:** enforcementは14ファイル、9,472 bytes。dependencyは0、peerはcoreとprotector-jsonである。
+- **tarball:** enforcementは14ファイル、9,530 bytes。dependencyは0、peerはcoreとprotector-jsonである。
 - **consumer（実行）:**
   - F01〜F32のreadのallow 7件のそれぞれで、Node自身の`AbortController`と`AbortSignal.any([..., AbortSignal.timeout(5000)])`を使い、2つの実行を`createOwner`で競わせた。
   - 古い実行は`load`の`ABORTED`、新しい実行は`deliver`になった。settleは、新しい実行だけが成功した（`cancelled: 7`）。
@@ -77,10 +78,10 @@
 
 | bundle | 内容 | bytes | gzip | 予算 |
 |---|---|---:|---:|---|
-| enforcement | enforcement + protector-json + core | 19,838 | 6,387 | — |
-| json-protection-profile | core + provider-casl + protector-json + enforcement | 100,677 | 21,796 | 100 KiB（暫定。08 §2） |
+| enforcement | enforcement + protector-json + core | 19,892 | 6,401 | — |
+| json-protection-profile | core + provider-casl + protector-json + enforcement | 100,732 | 21,807 | 100 KiB（暫定。08 §2） |
 
-E1-01と比べて、json-protection-profileのgzipは675 bytes増えた。
+E1-01と比べて、json-protection-profileのgzipは686 bytes増えた。
 
 ## 5. 試験が欠陥を検出すること
 

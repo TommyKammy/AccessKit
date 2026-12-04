@@ -11,7 +11,7 @@
 //                   and resource version the bytes were decided on. It can withhold the sealed
 //                   bytes, never change them. 'stale' (they changed): the bytes are discarded and,
 //                   if no retry was used yet, the read starts again from 1 with a refreshed
-//                   principal; else STALE_CONTEXT
+//                   principal (a refresh that gives none refuses); else STALE_CONTEXT
 //   5 deliver       only the ProtectedResponse
 //
 // Each decision and its protectRead run in one synchronous step, with no await between them, so
@@ -19,14 +19,15 @@
 // the read: no later host callback is called. The plan's signal (cancel, deadline) is checked
 // before each callback and raced against each await: once it aborts, the read stops waiting and
 // discards what the callbacks settle with later (ABORTED, DEADLINE_EXCEEDED at that stage); the
-// bytes are delivered only if it is not aborted after the final check. Never throws; a host
+// bytes are delivered only if it is not aborted at the moment the result is made, after every
+// await. Never throws; a host
 // callback that throws is HOST_ERROR at its stage.
 import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
 import type { CompiledProtection, ProtectedResponse, ProtectionErrorCode } from '@accesskit/protector-json';
 import type { Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Subject } from './common.js';
 import { decideAndSeal, finalCheckContextOf, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
 import type { AbortSignalLike } from './lifecycle.js';
-import { guard, Halt, signalOf } from './lifecycle.js';
+import { checkHalt, guard, Halt, signalOf } from './lifecycle.js';
 
 export interface ReadPlan {
   compiled: CompiledPolicy;
@@ -100,13 +101,16 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
         if (refresh !== undefined) {
           stage = 'authorize';
           const fresh = await refresh();
-          if (fresh !== undefined) subject = { principal: fresh.principal, expectedAccessEpoch: fresh.expectedAccessEpoch };
+          // No principal now (the session ended): never fall back to the stale one.
+          if (fresh === undefined) return refuse('final_check', 'STALE_CONTEXT');
+          subject = { principal: fresh.principal, expectedAccessEpoch: fresh.expectedAccessEpoch };
         }
         continue;
       }
       if (check !== 'ok') return refuse('final_check', check);
 
-      // 5. Deliver.
+      // 5. Deliver: the signal once more, with no await between this check and the result.
+      checkHalt(signal);
       return Object.freeze({ status: 'deliver', response: p.response, staleRetry });
     }
   } catch (e) {

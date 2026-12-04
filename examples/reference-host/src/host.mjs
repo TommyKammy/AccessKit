@@ -102,13 +102,15 @@ export function createHost({ policies, protections, store, directory, log = () =
           return fresh === undefined ? undefined : { principal: fresh, expectedAccessEpoch: epochOf(fresh) };
         },
         // 03 §2: just before the answer, the decision's epoch and version against the current ones.
+        // The row is read first; the session, policy and epoch after it, with no await between
+        // them and the verdict (a revocation during the lookup is seen).
         finalCheck: async ({ policyRef, accessEpoch, resourceVersion }) => {
+          const row = await store.find(tenantId, id);
           const current = directory.session(token);
           if (current === undefined || current.snapshot === undefined) return false;
           const active = policies.get(tenantId);
           if (active === undefined || active.policyRef.digest !== policyRef.digest || active.policyRef.revision !== policyRef.revision) return 'stale';
           if (epochOf(current.snapshot) !== accessEpoch) return 'stale';
-          const row = await store.find(tenantId, id);
           return row !== undefined && resourceOf(row).version === resourceVersion ? true : 'stale';
         },
       });

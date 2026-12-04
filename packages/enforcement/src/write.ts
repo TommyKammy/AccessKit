@@ -185,6 +185,8 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
     );
     if (check === 'stale') return withheld('final_check', 'STALE_CONTEXT');
     if (check !== 'ok') return withheld('final_check', check);
+    // The signal once more, with no await between this check and the result.
+    checkHalt(signal);
     return Object.freeze({ status: 'committed', staleRetry, response: r.protected.response });
   } catch (e) {
     return withheld(rstage, e instanceof Halt ? e.reasonCode : 'HOST_ERROR');

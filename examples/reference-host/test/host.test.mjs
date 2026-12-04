@@ -391,3 +391,28 @@ test('E04: the deadline passes while loading: 503, and the late row is not used'
     assert.equal(logs.length, logged);
   }, { deadlineMs: 20 });
 });
+
+test('E02: a revocation while the final check reads the row: the check sees it after the lookup', async () => {
+  const token = directory.createSession('u-emp-b');
+  tokens.revokedLate = token;
+  directory.update('u-emp-b', { roles: ['agent'] });
+  directory.refreshSession(token);
+  let finds = 0;
+  await withHost((s) => ({
+    find: async (tenant, id) => {
+      const row = s.find(tenant, id);
+      // The second lookup is the final check's: the role is taken away while it is pending.
+      if (++finds === 2) {
+        await new Promise((resolve) => setImmediate(resolve));
+        directory.update('u-emp-b', { roles: [] });
+      }
+      return row;
+    },
+  }), async (get2) => {
+    logs.length = 0;
+    const r = await get2('/v1/tickets/t-1', 'revokedLate');
+    assert.equal(r.status, 404);
+    assert.equal(logs.at(-1).reasonCode, 'NO_GRANT');
+    assert.equal(logs.at(-1).staleRetry, true);
+  });
+});
