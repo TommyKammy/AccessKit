@@ -14,6 +14,8 @@ import {
   type RuleMatchProvider,
 } from '@accesskit/core';
 import { createCaslProvider, PROVIDER_VERSION } from '@accesskit/provider-casl';
+import { outputSchemaOf, projectRead, type FieldSource, type FlatDto, type ProjectionResult } from '@accesskit/protector-json';
+import { describeAction, type ActionDescription } from '@accesskit/core';
 
 declare const policy: PolicyDefinition;
 declare const catalog: CatalogDefinition;
@@ -40,13 +42,30 @@ export function fieldsOf(compiled: CompiledPolicy): readonly string[] {
 }
 
 if (result.status === 'ok') fieldsOf(result.compiled);
+
 // @ts-expect-error a failed compile has no compiled policy
 else void result.compiled;
+
+declare const source: FieldSource;
+export function dtoOf(compiled: CompiledPolicy): FlatDto | undefined {
+  const d = authorize(compiled, request);
+  if (d.outcome !== 'allow') return undefined;
+  const p: ProjectionResult = projectRead(compiled, d, source);
+  if (p.status === 'ok') return p.dto;
+  // @ts-expect-error a failed projection has no dto
+  void p.dto;
+  const desc: ActionDescription | undefined = describeAction(compiled, 'Ticket', 'read');
+  return desc === undefined || outputSchemaOf(compiled, 'Ticket', 'read') === undefined ? undefined : {};
+}
+// @ts-expect-error the dto is read-only
+export const frozen = (dto: FlatDto): void => { dto.title = 'x'; };
 
 // @ts-expect-error the internal modules are not exported
 import('@accesskit/core/dist/authorize.js');
 // @ts-expect-error the internal modules are not exported
 import('@accesskit/provider-casl/dist/provider.js');
+// @ts-expect-error the internal modules are not exported
+import('@accesskit/protector-json/dist/project.js');
 
 // @ts-expect-error semanticsVersion is a literal
 compilePolicy(policy, { id: 'p', revision: 1, digest: 'd', semanticsVersion: 'strict/2' }, catalog, { id: 'c', revision: 1, digest: 'd' }, provider);

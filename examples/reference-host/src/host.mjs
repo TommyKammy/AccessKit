@@ -7,13 +7,16 @@
 //   3. ResourceSnapshot from the row (snapshot.mjs); expectedAccessEpoch from the directory now.
 //   4. authorize with the tenant's CompiledPolicy. STALE_CONTEXT: refresh the session's snapshot
 //      from the directory and decide once more; never answer from the old snapshot.
-//   5. allow -> exactly the allowed fields as JSON. Anything else -> 404 (existence and permission
-//      are not distinguished, and neither are deny and error). Only the correlation ID goes out;
-//      outcome and reason code go to the host log, without request values.
+//   5. allow -> projectRead (@accesskit/protector-json, D1-01) builds a new object with exactly the
+//      allowed fields, from the same row the decision was made on. Anything else, a failed
+//      projection included -> 404 (existence and permission are not distinguished, and neither are
+//      deny and error). Only the correlation ID goes out; outcome, reason code and projection
+//      result go to the host log, without request values.
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { authorize } from '@accesskit/core';
-import { resourceOf, dtoOf } from './snapshot.mjs';
+import { projectRead } from '@accesskit/protector-json';
+import { resourceOf, fieldSourceOf } from './snapshot.mjs';
 
 const ROUTE = /^\/v1\/tickets\/([^/?#]+)$/;
 const OPAQUE = /^[\x21-\x7e]{1,256}$/; // contracts/11 §1.1: ID-like values are visible ASCII, 1-256
@@ -77,9 +80,13 @@ export function createHost({ policies, store, directory, log = () => {} }) {
         const fresh = directory.refreshSession(token);
         decision = fresh === undefined ? decision : decide(fresh);
       }
-      log({ correlationId, route: 'GET /v1/tickets/:id', outcome: decision.outcome, reasonCode: decision.reasonCode ?? null, staleRetry: retried });
-      if (decision.outcome !== 'allow') return notFound();
-      return send(200, dtoOf(row, decision.fields));
+      const projection = decision.outcome === 'allow' ? projectRead(compiled, decision, fieldSourceOf(row)) : undefined;
+      log({
+        correlationId, route: 'GET /v1/tickets/:id', outcome: decision.outcome, reasonCode: decision.reasonCode ?? null, staleRetry: retried,
+        projection: projection === undefined ? null : projection.status === 'ok' ? 'ok' : projection.reasonCode,
+      });
+      if (projection?.status !== 'ok') return notFound();
+      return send(200, projection.dto);
     } catch (e) {
       log({ correlationId, route: 'GET /v1/tickets/:id', result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
       return send(500, { code: 'internal_error', correlationId });

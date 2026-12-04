@@ -1,4 +1,4 @@
-// Row -> ResourceSnapshot and allowed fields -> DTO for the Ticket type. The host owns these
+// Row -> ResourceSnapshot and row -> field values (for the projection) for the Ticket type. The host owns these
 // mappings: AccessKit sees catalog attribute names, never column names (03 §2, contracts/11 §1).
 //
 // Conversion rules found while writing them (recorded in docs/measurements/I0-01-reference-host.md):
@@ -8,7 +8,8 @@
 //   deny (404) rather than by a lookup error that only existing rows could cause.
 // - NULL: an attribute column that is NULL is left out of attributes (missing), so a rule that
 //   needs it makes authorize return INVALID_INPUT instead of matching or not matching silently.
-// - version: INTEGER in the table, an opaque string in the snapshot.
+// - version: INTEGER in the table, an opaque string in the snapshot (and in the field source, so
+//   that the projection can check it is the version that was authorized).
 
 const SAFE = (v) => (typeof v === 'bigint' && v >= BigInt(Number.MIN_SAFE_INTEGER) && v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v);
 
@@ -35,13 +36,15 @@ export function resourceOf(row) {
   return { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), attributes };
 }
 
-/** The response body: exactly the allowed fields, read from their columns, in catalog order. */
-export function dtoOf(row, fields) {
-  const dto = {};
-  for (const f of fields) {
-    const column = TICKET_FIELDS[f];
-    if (column === undefined) throw new Error('allowed field without a column mapping');
-    dto[f] = row[column];
+/**
+ * The field values of the same row, for projectRead (@accesskit/protector-json, D1-01): every
+ * mapped column, NULL left out, under its catalog field name. Only catalog fields are passed; the
+ * projection picks the allowed ones and checks their types (no DTO is built here).
+ */
+export function fieldSourceOf(row) {
+  const values = {};
+  for (const [name, column] of Object.entries(TICKET_FIELDS)) {
+    if (row[column] !== null) values[name] = SAFE(row[column]);
   }
-  return dto;
+  return { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), values };
 }

@@ -191,3 +191,19 @@ export interface RuleMatchProvider {
     | { status: 'ok'; matchedRuleIds: readonly string[] }
     | { status: 'error'; code: 'unsupported' | 'invalid' | 'provider_error' };
 }
+
+/**
+ * ADR-025 (contract delta): the catalog entries one action can disclose or accept, as compiled.
+ * Projection (D1) and write DTO validation (D1-03) read field types from here, so that they use
+ * the very catalog the decision was made with and need no copy of it.
+ */
+export interface ActionDescription {
+  readonly catalogRef: CatalogRef;
+  readonly resourceType: string;
+  readonly action: string;
+  readonly direction: 'read' | 'write';
+  /** Every field of the resource type, in catalog order (what a host may pass to a projection). */
+  readonly typeFields: readonly { readonly name: string; readonly type: AttributeType }[];
+  /** action.fields minus hardProhibitedFields, in the action's order (the most a decision can allow). */
+  readonly actionFields: readonly string[];
+}
