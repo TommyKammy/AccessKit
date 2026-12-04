@@ -30,6 +30,8 @@ D1-01: 許可リスト投影を`@accesskit/protector-json`の`projectRead`とし
 
 D1-02: 固定文字列のマスク・remove・blockの保護profileと、UTF-8 bytesに確定した防御コピーの応答を実装した（ADR-026）。@pinojs/redactは採用しない案をADR-026に記録した（平坦DTOでは不要）。
 
+D1-03: write DTOの検証`validateWrite`を実装した。readの投影とは別の入口で、writeの判定・同じresource version・同じactionに束縛し、未知・禁止fieldは全体拒否する（ADR-027）。
+
 ## Rollback
 
 nested DTOが必要になった時点でredact採用を再評価。

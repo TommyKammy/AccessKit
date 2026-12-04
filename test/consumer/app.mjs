@@ -30,7 +30,7 @@ assert.deepEqual(Object.keys(core).sort(), [
 assert.deepEqual(Object.keys(casl).sort(), ['CASL_VERSION', 'PACKAGE_VERSION', 'PROVIDER_VERSION', 'createCaslProvider']);
 assert.deepEqual(Object.keys(protector).sort(), [
   'MAX_MASK_LENGTH', 'MAX_OUTPUT_BYTES', 'PROFILE_ERROR_DETAILS', 'PROJECTION_ERROR_CODES', 'PROTECTION_ERROR_CODES',
-  'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf',
+  'WRITE_ERROR_CODES', 'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'validateWrite', 'writeSchemaOf',
 ]);
 
 for (const deep of ['@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
@@ -46,6 +46,7 @@ assert.equal(profile.status, 'ok', JSON.stringify(profile));
 let n = 0;
 let projected = 0;
 let sealed = 0;
+let written = 0;
 for (const c of load('authorization-cases.json').cases) {
   const d = core.authorize(r.compiled, { principal: c.principal, resource: c.resource, action: c.action, expectedAccessEpoch: c.expectedAccessEpoch });
   assert.equal(d.outcome, c.expected.outcome, c.id);
@@ -66,10 +67,20 @@ for (const c of load('authorization-cases.json').cases) {
     if (d.fields.includes('internalNote')) assert.equal(body.internalNote, '***', c.id);
     sealed++;
   }
+  // Write validation through the installed package: the allowed fields pass, a read-only one does not.
+  if (d.outcome === 'allow' && c.action === 'update') {
+    const target = { type: c.resource.type, id: c.resource.id, tenantId: c.resource.tenantId, version: c.resource.version, action: 'update' };
+    const changes = Object.fromEntries(d.fields.map((f) => [f, `synthetic ${f}`]));
+    const w = protector.validateWrite(r.compiled, d, target, changes);
+    assert.equal(w.status, 'ok', `${c.id} ${JSON.stringify(w)}`);
+    assert.deepEqual({ ...protector.validateWrite(r.compiled, d, target, { ...changes, internalNote: 'x' }) }, { status: 'error', reasonCode: 'FIELD_NOT_ALLOWED' }, c.id);
+    written++;
+  }
   n++;
 }
 assert.ok(projected > 0 && sealed === projected);
 assert.ok(protector.outputSchemaOf(r.compiled, 'Ticket', 'read'));
+assert.ok(written > 0 && protector.writeSchemaOf(r.compiled, 'Ticket', 'update'));
 // No provider: compile fails closed (A01).
 assert.deepEqual({ ...core.compilePolicy(policy, policyRef, catalog, catalogRef, undefined) }, { status: 'error', reasonCode: 'INVALID_POLICY', stage: 'provider' });
-console.log(JSON.stringify({ authorizationCases: n, projected, sealed, providerVersion: r.compiled.providerVersion }));
+console.log(JSON.stringify({ authorizationCases: n, projected, sealed, written, providerVersion: r.compiled.providerVersion }));
