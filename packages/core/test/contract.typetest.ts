@@ -59,6 +59,8 @@ type Adr025ActionDescription = {
   readonly direction: 'read' | 'write';
   readonly typeFields: readonly { readonly name: string; readonly type: C.AttributeType }[];
   readonly actionFields: readonly string[];
+  /** ADR-026 */
+  readonly writableFields: readonly string[];
 };
 
 // Sanity check that Equal can fail (keeps the test honest).

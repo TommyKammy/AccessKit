@@ -1,4 +1,4 @@
-// describeAction (ADR-025): read-only view of the compiled catalog for one resource type and action.
+// describeAction (ADR-025; writableFields ADR-026): read-only view of the compiled catalog for one resource type and action.
 // Pure, never throws. Only a CompiledPolicy returned by compilePolicy has a description.
 import type { ActionDescription, CompiledPolicy } from './contract.js';
 import { internalOf } from './compiled-registry.js';
@@ -16,6 +16,9 @@ export function describeAction(compiled: CompiledPolicy, resourceType: string, a
   if (type === undefined || act === undefined) return undefined;
   const typeFields = Object.freeze([...type.fields].map(([name, t]) => Object.freeze({ name, type: t })));
   const actionFields = Object.freeze([...act.fields].filter((f) => !type.hardProhibitedFields.has(f)));
+  const written = new Set<string>();
+  for (const a of type.actions.values()) if (a.direction === 'write') for (const f of a.fields) written.add(f);
+  const writableFields = Object.freeze([...type.fields.keys()].filter((f) => written.has(f) && !type.hardProhibitedFields.has(f)));
   return Object.freeze({
     catalogRef: compiled.catalogRef,
     resourceType,
@@ -23,5 +26,6 @@ export function describeAction(compiled: CompiledPolicy, resourceType: string, a
     direction: act.direction,
     typeFields,
     actionFields,
+    writableFields,
   });
 }

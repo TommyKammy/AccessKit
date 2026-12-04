@@ -28,7 +28,10 @@ assert.deepEqual(Object.keys(core).sort(), [
   'authorize', 'compilePolicy', 'describeAction',
 ]);
 assert.deepEqual(Object.keys(casl).sort(), ['CASL_VERSION', 'PACKAGE_VERSION', 'PROVIDER_VERSION', 'createCaslProvider']);
-assert.deepEqual(Object.keys(protector).sort(), ['PROJECTION_ERROR_CODES', 'outputSchemaOf', 'projectRead']);
+assert.deepEqual(Object.keys(protector).sort(), [
+  'MAX_MASK_LENGTH', 'MAX_OUTPUT_BYTES', 'PROFILE_ERROR_DETAILS', 'PROJECTION_ERROR_CODES', 'PROTECTION_ERROR_CODES',
+  'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf',
+]);
 
 for (const deep of ['@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
@@ -36,8 +39,13 @@ for (const deep of ['@accesskit/core/dist/authorize.js', '@accesskit/core/dist/c
 
 const r = core.compilePolicy(policy, policyRef, catalog, catalogRef, casl.createCaslProvider());
 assert.equal(r.status, 'ok', JSON.stringify(r));
+const profile = protector.compileProtectionProfile(r.compiled, {
+  profileId: 'consumer', revision: 1, resourceType: 'Ticket', action: 'read', mask: '***', rules: [{ field: 'internalNote', effect: 'mask' }],
+});
+assert.equal(profile.status, 'ok', JSON.stringify(profile));
 let n = 0;
 let projected = 0;
+let sealed = 0;
 for (const c of load('authorization-cases.json').cases) {
   const d = core.authorize(r.compiled, { principal: c.principal, resource: c.resource, action: c.action, expectedAccessEpoch: c.expectedAccessEpoch });
   assert.equal(d.outcome, c.expected.outcome, c.id);
@@ -51,11 +59,17 @@ for (const c of load('authorization-cases.json').cases) {
     assert.equal(p.status, 'ok', `${c.id} ${JSON.stringify(p)}`);
     assert.deepEqual(Object.keys(p.dto).sort(), [...d.fields].sort(), c.id);
     projected++;
+    // Sealed bytes from the installed package: valid UTF-8 JSON, the mask applied.
+    const s = protector.protectRead(profile.protection, d, { type: c.resource.type, id: c.resource.id, tenantId: c.resource.tenantId, version: c.resource.version, values });
+    assert.equal(s.status, 'protected', `${c.id} ${JSON.stringify(s)}`);
+    const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(s.response.copyBytes()));
+    if (d.fields.includes('internalNote')) assert.equal(body.internalNote, '***', c.id);
+    sealed++;
   }
   n++;
 }
-assert.ok(projected > 0);
+assert.ok(projected > 0 && sealed === projected);
 assert.ok(protector.outputSchemaOf(r.compiled, 'Ticket', 'read'));
 // No provider: compile fails closed (A01).
 assert.deepEqual({ ...core.compilePolicy(policy, policyRef, catalog, catalogRef, undefined) }, { status: 'error', reasonCode: 'INVALID_POLICY', stage: 'provider' });
-console.log(JSON.stringify({ authorizationCases: n, projected, providerVersion: r.compiled.providerVersion }));
+console.log(JSON.stringify({ authorizationCases: n, projected, sealed, providerVersion: r.compiled.providerVersion }));

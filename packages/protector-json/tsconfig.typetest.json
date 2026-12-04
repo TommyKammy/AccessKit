@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "isolatedDeclarations": false,
+    "sourceMap": false,
+    "noEmit": true,
+    "noUnusedLocals": false,
+    "lib": ["es2023"],
+    "types": []
+  },
+  "include": ["test/**/*.ts"]
+}

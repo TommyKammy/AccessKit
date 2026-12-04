@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { compilePolicy } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
+import { compileProtectionProfile } from '@accesskit/protector-json';
 
 const sha256 = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 
@@ -60,4 +61,16 @@ export function hasDuplicateKeys(text) {
     i++;
   }
   return false;
+}
+
+/**
+ * Compiles the stored protection profile (D1-02) against the tenant's compiled policy. Read with
+ * the same rules as policies (ADR-024). Throws if it does not compile: no response is served
+ * without a protection profile.
+ */
+export function activateProtection(compiled, profilePath, options) {
+  const profile = readDocument(profilePath);
+  const r = compileProtectionProfile(compiled, profile.value, options);
+  if (r.status !== 'ok') throw new Error(`protection profile did not compile: ${r.detail}`);
+  return r.protection;
 }

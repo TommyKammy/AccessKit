@@ -1,6 +1,7 @@
 # ADR-025 | 平坦DTOの投影は、判定と同じcompiled policy・同じ行に束縛し、field型はcoreの`describeAction`から得る
 
 - Status: proposed（D1-01、2026-12-04。採否はPO）
+- 追加: D1-02で`ActionDescription.writableFields`を加えた（ADR-026）
 - Date: 2026-12-04
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 04 §2（JSON保護）、contracts/11 §1（`CatalogDefinition`、`AuthorizationDecision`）、ADR-005（許可リスト投影を先に）、ADR-013（未登録入力）、ADR-015（compileとevaluateの分離）、I0-01の発見#5

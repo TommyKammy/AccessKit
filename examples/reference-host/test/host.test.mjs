@@ -1,7 +1,7 @@
 // I0-01 (acceptance I00): the reference host serves GET /v1/tickets/:id over real loopback HTTP,
 // from a real SQLite file, deciding with @accesskit/core + @accesskit/provider-casl and the frozen
-// example policy and catalog. Since D1-01 the response body is built by projectRead
-// (@accesskit/protector-json). Synthetic principals and tickets only.
+// example policy and catalog. Since D1-01/D1-02 the response body is the sealed bytes of
+// protectRead (@accesskit/protector-json). Synthetic principals and tickets only.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,11 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { authorize } from '@accesskit/core';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { createDirectory } from '../src/directory.mjs';
-import { activatePolicy, readDocument, hasDuplicateKeys } from '../src/policy.mjs';
+import { activatePolicy, activateProtection, readDocument, hasDuplicateKeys } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
 import { resourceOf } from '../src/snapshot.mjs';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
+const config = join(dirname(fileURLToPath(import.meta.url)), '../config');
 
 const PRINCIPALS = [
   { id: 'u-emp-a', kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: ['employee'] },
@@ -43,7 +44,7 @@ const ROWS = [
   row('org-b', 't-9', { owner_id: 'u-other' }),
 ];
 
-let dir, store, directory, host, base, logs, policy;
+let dir, store, directory, host, base, logs, policy, protections;
 const tokens = {};
 
 before(async () => {
@@ -53,7 +54,8 @@ before(async () => {
   directory = createDirectory(PRINCIPALS, { 'org-a': 1, 'org-b': 1 });
   policy = activatePolicy(join(fixtures, 'policy.example.json'), join(fixtures, 'catalog.example.json'));
   logs = [];
-  host = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), store, directory, log: (e) => logs.push(e) });
+  protections = new Map([[policy.tenantId, activateProtection(policy.compiled, join(config, 'ticket-read.profile.json'))]]);
+  host = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections, store, directory, log: (e) => logs.push(e) });
   base = await host.listen();
   for (const p of PRINCIPALS) tokens[p.id] = directory.createSession(p.id);
 });
@@ -122,9 +124,9 @@ test('the host log records outcome and reason code by correlation ID, without re
   logs.length = 0;
   const r = await get('/v1/tickets/t-3', 'u-admin');
   const entry = logs.find((e) => e.correlationId === r.body.correlationId);
-  assert.deepEqual(entry, { correlationId: r.body.correlationId, route: 'GET /v1/tickets/:id', outcome: 'deny', reasonCode: 'MANDATORY_DENY', staleRetry: false, projection: null });
+  assert.deepEqual(entry, { correlationId: r.body.correlationId, route: 'GET /v1/tickets/:id', outcome: 'deny', reasonCode: 'MANDATORY_DENY', staleRetry: false, protection: null });
   await get('/v1/tickets/t-1', 'u-emp-a');
-  assert.equal(logs.at(-1).projection, 'ok');
+  assert.equal(logs.at(-1).protection, 'allow');
   await get('/v1/tickets/t-4', 'u-emp-a');
   assert.equal(logs.at(-1).reasonCode, 'INVALID_INPUT');
   await get('/v1/tickets/t-5', 'u-agent');
@@ -201,6 +203,7 @@ test('a row the projection rejects is answered with the same 404, and the reason
   const t2 = store.find('org-a', 't-2');
   const bad = createHost({
     policies: new Map([[policy.tenantId, policy.compiled]]),
+    protections,
     store: { find: (tenant, id) => (id === 't-2' ? { ...t2, title: 42 } : id === 't-1' ? { ...t1, internal_note: 'x\uD800' } : undefined) },
     directory,
     log: (e) => logs.push(e),
@@ -214,7 +217,7 @@ test('a row the projection rejects is answered with the same 404, and the reason
       assert.equal(res.status, 404, id);
       assert.deepEqual(Object.keys(body), ['code', 'correlationId']);
       assert.equal(logs.at(-1).outcome, 'allow');
-      assert.equal(logs.at(-1).projection, 'INVALID_SOURCE');
+      assert.equal(logs.at(-1).protection, 'INVALID_SOURCE');
     }
     // The owner (employee) is allowed id/title/status only: the bad internal_note is never read.
     const own = await fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-emp-a']}` } });
@@ -222,6 +225,71 @@ test('a row the projection rejects is answered with the same 404, and the reason
     assert.deepEqual(Object.keys(await own.json()), ['id', 'title', 'status']);
   } finally {
     await bad.close();
+  }
+});
+
+test('the 200 body is exactly the sealed bytes; a tenant profile masks and blocks (D1-02)', async () => {
+  // Default profile (no rules): the body equals the sealed bytes, byte for byte, with their length.
+  const own = await fetch(`${base}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-emp-a']}` } });
+  const raw = Buffer.from(await own.arrayBuffer());
+  assert.equal(Number(own.headers.get('content-length')), raw.length);
+  assert.equal(raw.toString('utf8'), '{"id":"t-1","title":"title org-a/t-1","status":"open"}');
+  // No metadata beyond the fixed headers (and Node's connection headers) is added to the sealed body.
+  const allowed = new Set(['content-type', 'content-length', 'cache-control', 'x-content-type-options', 'date', 'connection', 'keep-alive']);
+  for (const name of own.headers.keys()) assert.ok(allowed.has(name), name);
+
+  const profile = join(dir, 'masking.profile.json');
+  writeFileSync(profile, JSON.stringify({
+    profileId: 'ticket-read-masked', revision: 2, resourceType: 'Ticket', action: 'read', mask: '[withheld]',
+    rules: [{ field: 'internalNote', effect: 'mask' }],
+  }));
+  const blocking = join(dir, 'blocking.profile.json');
+  writeFileSync(blocking, JSON.stringify({ profileId: 'ticket-read-blocked', revision: 1, resourceType: 'Ticket', action: 'read', rules: [{ field: 'internalNote', effect: 'block' }] }));
+  for (const [file, check] of [
+    [profile, async (agentRes, empRes) => {
+      assert.equal(agentRes.status, 200);
+      assert.deepEqual(await agentRes.json(), { id: 't-1', title: 'title org-a/t-1', status: 'open', internalNote: '[withheld]' });
+      assert.equal(logs.at(-2).protection, 'redact');
+      assert.deepEqual(Object.keys(await empRes.json()), ['id', 'title', 'status']);
+      assert.equal(logs.at(-1).protection, 'allow');
+    }],
+    [blocking, async (agentRes, empRes) => {
+      assert.equal(agentRes.status, 404); // blocked: withheld like any other non-allow
+      assert.deepEqual(Object.keys(await agentRes.json()), ['code', 'correlationId']);
+      assert.equal(logs.at(-2).protection, 'BLOCKED_FIELD');
+      assert.equal(empRes.status, 200); // the employee is not allowed internalNote: nothing to block
+      await empRes.arrayBuffer();
+    }],
+  ]) {
+    const masked = createHost({
+      policies: new Map([[policy.tenantId, policy.compiled]]),
+      protections: new Map([[policy.tenantId, activateProtection(policy.compiled, file)]]),
+      store, directory, log: (e) => logs.push(e),
+    });
+    const url = await masked.listen();
+    try {
+      logs.length = 0;
+      const a = await fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-agent']}` } });
+      const e = await fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-emp-a']}` } });
+      await check(a, e);
+      assert.doesNotMatch(JSON.stringify(logs), /NOTE-SECRET|withheld/);
+    } finally {
+      await masked.close();
+    }
+  }
+
+  // A profile that does not compile is never activated; a tenant without one gets the same 404.
+  writeFileSync(profile, JSON.stringify({ profileId: 'bad', revision: 1, resourceType: 'Ticket', action: 'read', mask: '*', rules: [{ field: 'title', effect: 'mask' }] }));
+  assert.throws(() => activateProtection(policy.compiled, profile), /mask_writable/);
+  const none = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections: new Map(), store, directory, log: (e) => logs.push(e) });
+  const url = await none.listen();
+  try {
+    const r = await fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-emp-a']}` } });
+    assert.equal(r.status, 404);
+    await r.arrayBuffer();
+    assert.equal(logs.at(-1).result, 'no_policy');
+  } finally {
+    await none.close();
   }
 });
 

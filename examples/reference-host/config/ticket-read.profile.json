@@ -1,0 +1,7 @@
+{
+  "profileId": "ticket-read",
+  "revision": 1,
+  "resourceType": "Ticket",
+  "action": "read",
+  "rules": []
+}

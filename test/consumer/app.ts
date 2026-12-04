@@ -14,7 +14,18 @@ import {
   type RuleMatchProvider,
 } from '@accesskit/core';
 import { createCaslProvider, PROVIDER_VERSION } from '@accesskit/provider-casl';
-import { outputSchemaOf, projectRead, type FieldSource, type FlatDto, type ProjectionResult } from '@accesskit/protector-json';
+import {
+  compileProtectionProfile,
+  outputSchemaOf,
+  projectRead,
+  protectRead,
+  type CompiledProtection,
+  type FieldSource,
+  type FlatDto,
+  type ProjectionResult,
+  type ProtectedResponse,
+  type ProtectionErrorCode,
+} from '@accesskit/protector-json';
 import { describeAction, type ActionDescription } from '@accesskit/core';
 
 declare const policy: PolicyDefinition;
@@ -59,6 +70,20 @@ export function dtoOf(compiled: CompiledPolicy): FlatDto | undefined {
 }
 // @ts-expect-error the dto is read-only
 export const frozen = (dto: FlatDto): void => { dto.title = 'x'; };
+
+export function bytesOf(compiled: CompiledPolicy): Uint8Array | ProtectionErrorCode | undefined {
+  const c = compileProtectionProfile(compiled, { profileId: 'p', revision: 1, resourceType: 'Ticket', action: 'read', rules: [{ field: 'internalNote', effect: 'remove' }] });
+  if (c.status !== 'ok') return undefined;
+  const protection: CompiledProtection = c.protection;
+  const d = authorize(compiled, request);
+  if (d.outcome !== 'allow') return undefined;
+  const r = protectRead(protection, d, source);
+  if (r.status !== 'protected') return r.reasonCode;
+  const response: ProtectedResponse = r.response;
+  return response.copyBytes();
+}
+// @ts-expect-error effects are a closed set
+compileProtectionProfile({} as CompiledPolicy, { profileId: 'p', revision: 1, resourceType: 'T', action: 'read', rules: [{ field: 'f', effect: 'hide' }] });
 
 // @ts-expect-error the internal modules are not exported
 import('@accesskit/core/dist/authorize.js');

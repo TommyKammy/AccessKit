@@ -206,4 +206,9 @@ export interface ActionDescription {
   readonly typeFields: readonly { readonly name: string; readonly type: AttributeType }[];
   /** action.fields minus hardProhibitedFields, in the action's order (the most a decision can allow). */
   readonly actionFields: readonly string[];
+  /**
+   * ADR-026: fields that any write action of the type accepts, minus hardProhibitedFields, in
+   * catalog order. A read projection must not mask these (a client could write the mask back).
+   */
+  readonly writableFields: readonly string[];
 }

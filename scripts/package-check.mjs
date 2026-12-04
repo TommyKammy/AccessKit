@@ -62,11 +62,11 @@ export const BUNDLES = Object.freeze({
     gzipBudget: 60 * 1024, // AuthZ standard profile (provisional)
   },
   'protector-json': {
-    source: "export { projectRead, outputSchemaOf } from '@accesskit/protector-json';",
+    source: "export { projectRead, outputSchemaOf, compileProtectionProfile, protectRead, protectedSchemaOf } from '@accesskit/protector-json';",
     modules: (p) => /^@accesskit\/(core|protector-json)\//.test(p),
   },
   'json-protection-profile': {
-    source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';\nexport { projectRead, outputSchemaOf } from '@accesskit/protector-json';",
+    source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';\nexport { projectRead, compileProtectionProfile, protectRead } from '@accesskit/protector-json';",
     modules: (p) => /^(@accesskit\/(core|provider-casl|protector-json)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
     gzipBudget: 100 * 1024, // AuthZ + projection (+ redact + enforcement later), provisional (08 §2)
   },
