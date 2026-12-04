@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@accesskit/core": "workspace:*",
+    "@accesskit/protector-json": "workspace:*",
     "@accesskit/provider-casl": "workspace:*"
   }
 }

@@ -14,11 +14,13 @@ const unionOf = (name) => {
   return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
 };
 
-test('runtime exports are exactly the constants, compilePolicy and authorize (A1-03)', () => {
+test('runtime exports are exactly the constants, compilePolicy, authorize and describeAction (A1-03, D1-01)', () => {
   assert.deepEqual(Object.keys(core).sort(), [
     'ATTRIBUTE_TYPES', 'CATALOG_VERSION', 'CONDITION_OPS', 'PRINCIPAL_KINDS', 'REASON_CODES', 'SCHEMA_VERSION', 'SEMANTICS_VERSION',
-    'authorize', 'compilePolicy',
+    'authorize', 'compilePolicy', 'describeAction',
   ]);
+  assert.equal(typeof core.describeAction, 'function');
+  assert.equal(core.describeAction.length, 3);
   assert.equal(typeof core.compilePolicy, 'function');
   assert.equal(core.compilePolicy.length, 5);
   assert.equal(typeof core.authorize, 'function');
@@ -50,7 +52,7 @@ test('exported lists are frozen', () => {
 });
 
 test('only the declared entry points are exported', async () => {
-  for (const internal of ['dist/constants.js', 'dist/compiled-registry.js', 'dist/authorize.js', 'dist/generated/schema-validators.js']) {
+  for (const internal of ['dist/constants.js', 'dist/compiled-registry.js', 'dist/authorize.js', 'dist/describe.js', 'dist/generated/schema-validators.js']) {
     await assert.rejects(import(`@accesskit/core/${internal}`), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, internal);
   }
   const pkg = (await import('@accesskit/core/package.json', { with: { type: 'json' } })).default;

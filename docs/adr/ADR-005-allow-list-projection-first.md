@@ -26,6 +26,8 @@ INV-09, INV-10
 
 G0-04: redactの`serialize:false`で`restore()`と参照共有を確認。
 
+D1-01: 許可リスト投影を`@accesskit/protector-json`の`projectRead`として実装した（新しいnull-prototypeのtree、未知キー・型のwhole reject、出力schema。ADR-025）。マスクと封印はD1-02で扱う。
+
 ## Rollback
 
 nested DTOが必要になった時点でredact採用を再評価。

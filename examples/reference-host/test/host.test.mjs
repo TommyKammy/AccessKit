@@ -1,6 +1,7 @@
 // I0-01 (acceptance I00): the reference host serves GET /v1/tickets/:id over real loopback HTTP,
 // from a real SQLite file, deciding with @accesskit/core + @accesskit/provider-casl and the frozen
-// example policy and catalog. Synthetic principals and tickets only.
+// example policy and catalog. Since D1-01 the response body is built by projectRead
+// (@accesskit/protector-json). Synthetic principals and tickets only.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -121,7 +122,9 @@ test('the host log records outcome and reason code by correlation ID, without re
   logs.length = 0;
   const r = await get('/v1/tickets/t-3', 'u-admin');
   const entry = logs.find((e) => e.correlationId === r.body.correlationId);
-  assert.deepEqual(entry, { correlationId: r.body.correlationId, route: 'GET /v1/tickets/:id', outcome: 'deny', reasonCode: 'MANDATORY_DENY', staleRetry: false });
+  assert.deepEqual(entry, { correlationId: r.body.correlationId, route: 'GET /v1/tickets/:id', outcome: 'deny', reasonCode: 'MANDATORY_DENY', staleRetry: false, projection: null });
+  await get('/v1/tickets/t-1', 'u-emp-a');
+  assert.equal(logs.at(-1).projection, 'ok');
   await get('/v1/tickets/t-4', 'u-emp-a');
   assert.equal(logs.at(-1).reasonCode, 'INVALID_INPUT');
   await get('/v1/tickets/t-5', 'u-agent');
@@ -190,6 +193,36 @@ test('parity: for every session and row of its tenant, HTTP equals authorize on 
     }
   }
   assert.ok(seen.allow >= 10 && seen.other >= 10, JSON.stringify(seen));
+});
+
+test('a row the projection rejects is answered with the same 404, and the reason is logged (D1-01)', async () => {
+  // A store whose row breaks the catalog: title is not a string, internal_note holds a lone surrogate.
+  const t1 = store.find('org-a', 't-1');
+  const t2 = store.find('org-a', 't-2');
+  const bad = createHost({
+    policies: new Map([[policy.tenantId, policy.compiled]]),
+    store: { find: (tenant, id) => (id === 't-2' ? { ...t2, title: 42 } : id === 't-1' ? { ...t1, internal_note: 'x\uD800' } : undefined) },
+    directory,
+    log: (e) => logs.push(e),
+  });
+  const url = await bad.listen();
+  try {
+    for (const [id, who] of [['t-2', 'u-agent'], ['t-1', 'u-agent']]) {
+      logs.length = 0;
+      const res = await fetch(`${url}/v1/tickets/${id}`, { headers: { authorization: `Bearer ${tokens[who]}` } });
+      const body = await res.json();
+      assert.equal(res.status, 404, id);
+      assert.deepEqual(Object.keys(body), ['code', 'correlationId']);
+      assert.equal(logs.at(-1).outcome, 'allow');
+      assert.equal(logs.at(-1).projection, 'INVALID_SOURCE');
+    }
+    // The owner (employee) is allowed id/title/status only: the bad internal_note is never read.
+    const own = await fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-emp-a']}` } });
+    assert.equal(own.status, 200);
+    assert.deepEqual(Object.keys(await own.json()), ['id', 'title', 'status']);
+  } finally {
+    await bad.close();
+  }
 });
 
 test('policy activation (ADR-024): digests are over the stored bytes; duplicate keys, BOM and invalid UTF-8 are refused', () => {

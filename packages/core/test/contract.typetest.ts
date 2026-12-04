@@ -36,6 +36,9 @@ export type Checks = [
   // authorize: the contract's parameters; the result is the ADR-022 decision type.
   Assert<Equal<Parameters<typeof Core.authorize>, Parameters<typeof C.authorize>>>,
   Assert<Equal<ReturnType<typeof Core.authorize>, C.AuthorizationDecision | Adr022ErrorDecision>>,
+  // ADR-025: describeAction and its result, not in contracts/11 §1.
+  Assert<Equal<Core.ActionDescription, Adr025ActionDescription>>,
+  Assert<Equal<typeof Core.describeAction, (compiled: C.CompiledPolicy, resourceType: string, action: string) => Adr025ActionDescription | undefined>>,
 ];
 
 /** ADR-022 as written in the ADR (docs/adr/ADR-022-minimal-error-evidence.md). */
@@ -47,6 +50,16 @@ type Adr022ErrorEvidence = {
   providerVersion?: string;
 };
 type Adr022ErrorDecision = { outcome: 'error'; reasonCode: Adr022ErrorEvidence['reasonCode']; evidence: Adr022ErrorEvidence };
+
+/** ADR-025 as written in the ADR (docs/adr/ADR-025-flat-dto-projection.md). */
+type Adr025ActionDescription = {
+  readonly catalogRef: C.CatalogRef;
+  readonly resourceType: string;
+  readonly action: string;
+  readonly direction: 'read' | 'write';
+  readonly typeFields: readonly { readonly name: string; readonly type: C.AttributeType }[];
+  readonly actionFields: readonly string[];
+};
 
 // Sanity check that Equal can fail (keeps the test honest).
 // @ts-expect-error - Rule and Grant differ.

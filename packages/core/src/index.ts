@@ -1,4 +1,5 @@
-// @accesskit/core public entry: contract types, constants, compilePolicy (A1-02) and authorize (A1-03).
+// @accesskit/core public entry: contract types, constants, compilePolicy (A1-02), authorize (A1-03)
+// and describeAction (D1-01, ADR-025).
 export type {
   Scalar,
   JsonValue,
@@ -21,6 +22,7 @@ export type {
   DecisionEvidence,
   ErrorEvidence,
   RuleMatchProvider,
+  ActionDescription,
 } from './contract.js';
 export {
   SCHEMA_VERSION,
@@ -33,3 +35,4 @@ export {
 } from './constants.js';
 export { compilePolicy } from './compile.js';
 export { authorize } from './authorize.js';
+export { describeAction } from './describe.js';

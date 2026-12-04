@@ -26,10 +26,16 @@ const args = process.argv.slice(2);
 const keep = args.includes('--keep');
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : undefined;
 
-/** Product packages, the runtime dependencies each tarball may declare, and its peers. */
+/**
+ * Product packages, the runtime dependencies each tarball may declare, and its peers.
+ * `runtimePeers`: peers the runtime code imports. @accesskit/core must be one instance per
+ * application (its CompiledPolicy registry is module state), so packages that call into it take it
+ * as a peer, never as a dependency of their own.
+ */
 export const PACKAGES = Object.freeze({
   core: { name: '@accesskit/core', dependencies: {}, peerDependencies: {} },
   'provider-casl': { name: '@accesskit/provider-casl', dependencies: { '@casl/ability': '7.1.3' }, peerDependencies: { '@accesskit/core': '0.0.0' } },
+  'protector-json': { name: '@accesskit/protector-json', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0' }, runtimePeers: ['@accesskit/core'] },
 });
 
 /**
@@ -54,6 +60,15 @@ export const BUNDLES = Object.freeze({
     source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';",
     modules: (p) => /^(@accesskit\/(core|provider-casl)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
     gzipBudget: 60 * 1024, // AuthZ standard profile (provisional)
+  },
+  'protector-json': {
+    source: "export { projectRead, outputSchemaOf } from '@accesskit/protector-json';",
+    modules: (p) => /^@accesskit\/(core|protector-json)\//.test(p),
+  },
+  'json-protection-profile': {
+    source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';\nexport { projectRead, outputSchemaOf } from '@accesskit/protector-json';",
+    modules: (p) => /^(@accesskit\/(core|provider-casl|protector-json)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
+    gzipBudget: 100 * 1024, // AuthZ + projection (+ redact + enforcement later), provisional (08 §2)
   },
 });
 
@@ -92,12 +107,13 @@ try {
     check(JSON.stringify(manifest.peerDependencies ?? {}) === JSON.stringify(spec.peerDependencies), `${spec.name}: peerDependencies ${JSON.stringify(manifest.peerDependencies ?? {})}`);
     check(manifest.private === true, `${spec.name}: must stay private (no publish before PO approval)`);
     // Every import in the packed files: relative, or a declared package. Runtime code may use the
-    // dependencies only; declarations may also name the peers (provider-casl uses core for types).
+    // dependencies and its runtime peers; declarations may also name the other peers (provider-casl
+    // uses core for types only).
     const unpacked = join(work, 'unpacked', dir);
     mkdirSync(unpacked, { recursive: true });
     run('tar', ['-xzf', join(tarballs, file), '-C', unpacked]);
     for (const e of entries.filter((x) => /\.(js|d\.ts)$/.test(x))) {
-      const allowed = Object.keys(spec.dependencies).concat(e.endsWith('.d.ts') ? Object.keys(spec.peerDependencies) : []);
+      const allowed = Object.keys(spec.dependencies).concat(e.endsWith('.d.ts') ? Object.keys(spec.peerDependencies) : (spec.runtimePeers ?? []));
       for (const [, , s] of readFileSync(join(unpacked, e), 'utf8').matchAll(SPECIFIER)) {
         check(s.startsWith('./') || s.startsWith('../') || allowed.includes(s), `${spec.name}: ${e.slice('package/'.length)} imports "${s}"`);
       }
@@ -111,7 +127,7 @@ try {
   const tarballOf = (name) => `file:../tarballs/${report.packages[name].tarball}`;
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({
     name: 'accesskit-consumer', private: true, type: 'module',
-    dependencies: { '@accesskit/core': tarballOf('@accesskit/core'), '@accesskit/provider-casl': tarballOf('@accesskit/provider-casl') },
+    dependencies: Object.fromEntries(Object.values(PACKAGES).map(({ name }) => [name, tarballOf(name)])),
   }, null, 2));
   writeFileSync(join(consumer, 'pnpm-workspace.yaml'), 'minimumReleaseAge: 20160\nonlyBuiltDependencies: []\n');
   for (const f of ['app.mjs', 'app.ts', 'tsconfig.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
