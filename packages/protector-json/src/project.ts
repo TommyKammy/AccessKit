@@ -17,6 +17,7 @@
 // optional); a field that is not allowed is never read, never typed and never output.
 import type { AttributeType, AuthorizationDecision, CatalogRef, CompiledPolicy, PolicyRef } from '@accesskit/core';
 import { describeAction } from '@accesskit/core';
+import { dataRecord, LONE_SURROGATE } from './record.js';
 
 /** The values the host read for one resource: catalog field name -> value (no other keys). */
 export interface FieldSource {
@@ -41,7 +42,6 @@ export type ProjectionResult =
   | { readonly status: 'error'; readonly reasonCode: ProjectionErrorCode };
 
 const SOURCE_KEYS = ['type', 'id', 'tenantId', 'version', 'values'] as const;
-const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
 
 const fail = (reasonCode: ProjectionErrorCode): ProjectionResult => Object.freeze({ status: 'error', reasonCode });
 
@@ -111,26 +111,6 @@ function project(compiled: CompiledPolicy, decision: AuthorizationDecision, sour
     dto[name] = v;
   }
   return Object.freeze({ status: 'ok', dto: Object.freeze(dto) });
-}
-
-/**
- * Own properties of a plain object (prototype Object.prototype or null) as a Map, if every key is
- * a string and every property an enumerable data property; at most `max` keys. Else undefined.
- */
-function dataRecord(value: unknown, max: number): Map<string, unknown> | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const proto: unknown = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return undefined;
-  const keys = Reflect.ownKeys(value);
-  if (keys.length > max) return undefined;
-  const out = new Map<string, unknown>();
-  for (const key of keys) {
-    if (typeof key !== 'string') return undefined;
-    const d = Object.getOwnPropertyDescriptor(value, key);
-    if (d === undefined || !('value' in d) || d.enumerable !== true) return undefined;
-    out.set(key, d.value);
-  }
-  return out;
 }
 
 /** The value as an output scalar of `type`, or undefined. No conversion other than -0 to 0. */

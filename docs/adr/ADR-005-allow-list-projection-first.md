@@ -28,6 +28,8 @@ G0-04: redactの`serialize:false`で`restore()`と参照共有を確認。
 
 D1-01: 許可リスト投影を`@accesskit/protector-json`の`projectRead`として実装した（新しいnull-prototypeのtree、未知キー・型のwhole reject、出力schema。ADR-025）。マスクと封印はD1-02で扱う。
 
+D1-02: 固定文字列のマスク・remove・blockの保護profileと、UTF-8 bytesに確定した防御コピーの応答を実装した（ADR-026）。@pinojs/redactは採用しない案をADR-026に記録した（平坦DTOでは不要）。
+
 ## Rollback
 
 nested DTOが必要になった時点でredact採用を再評価。

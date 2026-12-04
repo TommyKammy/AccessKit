@@ -7,15 +7,17 @@
 //   3. ResourceSnapshot from the row (snapshot.mjs); expectedAccessEpoch from the directory now.
 //   4. authorize with the tenant's CompiledPolicy. STALE_CONTEXT: refresh the session's snapshot
 //      from the directory and decide once more; never answer from the old snapshot.
-//   5. allow -> projectRead (@accesskit/protector-json, D1-01) builds a new object with exactly the
-//      allowed fields, from the same row the decision was made on. Anything else, a failed
-//      projection included -> 404 (existence and permission are not distinguished, and neither are
-//      deny and error). Only the correlation ID goes out; outcome, reason code and projection
-//      result go to the host log, without request values.
+//   5. allow -> protectRead (@accesskit/protector-json, D1-01/D1-02): projection of exactly the
+//      allowed fields from the same row the decision was made on, the tenant's protection profile
+//      (remove / mask / block), and sealed UTF-8 bytes. Those bytes are the whole body, sent as
+//      they are. Anything else, a failed or blocked protection included -> 404 (existence and
+//      permission are not distinguished, and neither are deny and error). Only the correlation ID
+//      goes out; outcome, reason code and protection result go to the host log, without request
+//      values.
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { authorize } from '@accesskit/core';
-import { projectRead } from '@accesskit/protector-json';
+import { protectRead } from '@accesskit/protector-json';
 import { resourceOf, fieldSourceOf } from './snapshot.mjs';
 
 const ROUTE = /^\/v1\/tickets\/([^/?#]+)$/;
@@ -25,15 +27,17 @@ const MAX_URL = 2048;
 /**
  * @param {object} deps
  * @param {Map<string, import('@accesskit/core').CompiledPolicy>} deps.policies tenantId -> compiled
+ * @param {Map<string, import('@accesskit/protector-json').CompiledProtection>} deps.protections tenantId -> read profile
  * @param {ReturnType<typeof import('./db.mjs').openTicketStore>} deps.store
  * @param {ReturnType<typeof import('./directory.mjs').createDirectory>} deps.directory
  * @param {(entry: object) => void} [deps.log] structured host log (no request values)
  */
-export function createHost({ policies, store, directory, log = () => {} }) {
+export function createHost({ policies, protections, store, directory, log = () => {} }) {
   const server = createServer((req, res) => {
     const correlationId = randomUUID();
-    const send = (status, body, headers = {}) => {
-      const bytes = Buffer.from(JSON.stringify(body));
+    const send = (status, body, headers = {}) => sendBytes(status, Buffer.from(JSON.stringify(body)), headers);
+    // The only writer: the body is exactly these bytes (sealed ones for a 200), nothing added.
+    const sendBytes = (status, bytes, headers = {}) => {
       res.writeHead(status, {
         'content-type': 'application/json; charset=utf-8',
         'content-length': bytes.length,
@@ -64,9 +68,11 @@ export function createHost({ policies, store, directory, log = () => {} }) {
       if (!OPAQUE.test(id)) return notFound();
 
       const compiled = policies.get(session.snapshot.tenantId);
-      const row = compiled === undefined ? undefined : store.find(session.snapshot.tenantId, id);
+      const protection = protections.get(session.snapshot.tenantId);
+      const configured = compiled !== undefined && protection !== undefined;
+      const row = configured ? store.find(session.snapshot.tenantId, id) : undefined;
       if (row === undefined) {
-        log({ correlationId, route: 'GET /v1/tickets/:id', result: compiled === undefined ? 'no_policy' : 'no_row' });
+        log({ correlationId, route: 'GET /v1/tickets/:id', result: configured ? 'no_row' : 'no_policy' });
         return notFound();
       }
       const resource = resourceOf(row);
@@ -80,13 +86,13 @@ export function createHost({ policies, store, directory, log = () => {} }) {
         const fresh = directory.refreshSession(token);
         decision = fresh === undefined ? decision : decide(fresh);
       }
-      const projection = decision.outcome === 'allow' ? projectRead(compiled, decision, fieldSourceOf(row)) : undefined;
+      const p = decision.outcome === 'allow' ? protectRead(protection, decision, fieldSourceOf(row)) : undefined;
       log({
         correlationId, route: 'GET /v1/tickets/:id', outcome: decision.outcome, reasonCode: decision.reasonCode ?? null, staleRetry: retried,
-        projection: projection === undefined ? null : projection.status === 'ok' ? 'ok' : projection.reasonCode,
+        protection: p === undefined ? null : p.status === 'protected' ? p.response.evidence.outcome : p.reasonCode,
       });
-      if (projection?.status !== 'ok') return notFound();
-      return send(200, projection.dto);
+      if (p?.status !== 'protected') return notFound();
+      return sendBytes(200, p.response.copyBytes());
     } catch (e) {
       log({ correlationId, route: 'GET /v1/tickets/:id', result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
       return send(500, { code: 'internal_error', correlationId });

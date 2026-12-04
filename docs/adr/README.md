@@ -28,4 +28,5 @@
 | [022](ADR-022-minimal-error-evidence.md) | 検証できない入力のerrorに最小のerror evidenceを返す（契約の型の差分） | accepted（A1-03） | A1-03（順位1・2の試験、型試験） |
 | [023](ADR-023-host-response-for-non-allow.md) | allow以外（deny・error・行なし）は同じ404、理由はログと指標へ | proposed（I0-01） | I0-01（参照ホスト） |
 | [024](ADR-024-policy-document-digest.md) | digestは保存bytesに対して計算、重複キー・不正UTF-8はcompile前に拒否 | proposed（I0-01） | I0-01（参照ホストのpolicy有効化） |
-| [025](ADR-025-flat-dto-projection.md) | 平坦DTOの投影を判定と同じcompiled policy・同じ行に束縛、field型はcoreの`describeAction`から（契約の型の差分） | proposed（D1-01） | D1-01（単体・性質試験、実tarball consumer、参照ホスト） |
+| [025](ADR-025-flat-dto-projection.md) | 平坦DTOの投影を判定と同じcompiled policy・同じ行に束縛、field型はcoreの`describeAction`から（契約の型の差分） | proposed（D1-01。D1-02でADR-026が`writableFields`を追加） | D1-01（単体・性質試験、実tarball consumer、参照ホスト） |
+| [026](ADR-026-fixed-mask-and-sealed-response.md) | JSON保護profile（固定文字列mask・remove・block）、UTF-8 bytesに確定し防御コピーだけを渡す、`writableFields`（ADR-025への追加）、redact不採用 | proposed（D1-02） | D1-02（単体・性質試験、§3型試験、実tarball consumer、参照ホスト） |
