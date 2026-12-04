@@ -17,6 +17,7 @@ Node 26以上、pnpm 12.23.0。依存のlifecycle scriptは実行しない（ADR
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm test   # build、契約との型一致、生成validatorの同一性、依存境界、node:test（単体・契約・property）
 pnpm run package:check   # 古いbuild出力を消して再build。実tarballを空のconsumerへinstallし、実行・型検査・bundle（gzip予算、混入）を確認
+pnpm run bench   # 性能・memoryのGate（08 §2）。独立3 run・warm測定1000回で予算を判定（`--raw <file>`でraw samplesを保存）
 pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021。生成物はコミットする）
 ```
 
@@ -26,7 +27,7 @@ pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021�
 - `packages/provider-casl`（`@accesskit/provider-casl`）: CASLを使う`RuleMatchProvider`（ADR-001）。
 - `packages/protector-json`（`@accesskit/protector-json`、D1-01〜D1-03）: 平坦DTOの許可リスト投影`projectRead`、出力schema、保護profile（固定文字列mask・remove・block）と確定bytesの`protectRead`、write DTOの検証`validateWrite`と入力schema（ADR-005、ADR-025、ADR-026、ADR-027）。外部依存0、coreはpeer。
 - `packages/enforcement`（`@accesskit/enforcement`、E1-01〜E1-03）: 認可・投影・保護・ホストのreadまたはguarded commandを04 §4の順に合成する`enforceRead`・`enforceWrite`。配送できるのは確定bytesだけ（ADR-028）。リクエストのAbortSignal（cancel・期限）で遅れた結果を採用せず、最終チェックで判定のepoch・versionの変化を見つけたら1回だけ読み直す。最新の実行だけが結果を適用する`createOwner`（ADR-029）。すべての結果に、ID・原文・値のないevidenceを付け、任意の`MetricsPort`へ運用指標を送る（ADR-018、ADR-030）。外部依存0、coreとprotector-jsonはpeer。
-- `examples/reference-host`（I0、private）: 参照ホスト。loopbackだけで待ち受けるNodeの`http`、`GET /v1/tickets/:id`の1本、`node:sqlite`の1表で、coreとCASL providerを実際に使う。製品パッケージではない。GETは`enforceRead`で処理し、応答の本文は確定bytesだけ（D1-01・D1-02・E1-01）。リクエストごとに切断と期限のsignalを渡し、最終チェックでpolicy・epoch・version・sessionを比べる（E1-02）。ログは実行のevidenceで、任意の`metrics`に指標を送る（E1-03）。
+- `examples/reference-host`（I0、private）: 参照ホスト。loopbackだけで待ち受けるNodeの`http`、`GET /v1/tickets/:id`の1本、`node:sqlite`の1表で、coreとCASL providerを実際に使う。製品パッケージではない。GETは`enforceRead`で処理し、応答の本文は確定bytesだけ（D1-01・D1-02・E1-01）。リクエストごとに切断と期限のsignalを渡し、最終チェックでpolicy・epoch・version・sessionを比べる（E1-02）。ログは実行のevidenceで、任意の`metrics`に指標を送る（E1-03）。`test/gate.test.mjs`はD1/E1 Gateの負の試験（全主体×全行×3 profile×注入した障害を実HTTPで送り、手で書いたpolicyのモデルとlibraryの両方と照合。E1-04）。
 
 試験は各パッケージの`test/`と、ルートの`test/`（`support/`: fixture・参照provider・参照評価器・生成器、`property/`: fast-checkのproperty試験、`consumer/`: tarball consumerの中身、`scripts/`: scriptの試験）にある。ランダムな試験のseedと件数は`AK_SEED`（既定20261203）と`AK_RUNS`（既定2000）で変えられる。CIは`.github/workflows/ci.yml`。
 
