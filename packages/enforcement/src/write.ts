@@ -88,8 +88,10 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
   // 1-3. Before the commit: any failure refuses the write.
   let command: WriteCommand;
   let subject: Subject;
+  let compiled: CompiledPolicy;
   try {
-    const { compiled, resourceType, action, resourceId } = plan;
+    compiled = plan.compiled;
+    const { resourceType, action, resourceId } = plan;
     const resource = await plan.load();
     if (resource === undefined) return refuse('load', 'NOT_FOUND');
     if (!isResourceFor(resource, resourceType, resourceId)) return refuse('load', 'RESOURCE_MISMATCH');
@@ -123,11 +125,11 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
   } catch {
     return Object.freeze({ status: 'commit_unknown', staleRetry });
   }
+  // Only the status decides whether the commit happened; once it says committed, nothing after it
+  // (reading `after`, the response plan) can turn the result into anything but `committed`.
   let status: unknown;
-  let after: unknown;
   try {
     status = outcome.status;
-    after = status === 'committed' ? (outcome as { after?: unknown }).after : undefined;
   } catch {
     return Object.freeze({ status: 'commit_unknown', staleRetry });
   }
@@ -135,18 +137,19 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
   if (status !== 'committed') return Object.freeze({ status: 'commit_unknown', staleRetry });
 
   // 5. Response: re-authorized on the committed resource and sealed. Never undoes the commit.
-  const respond = plan.respond;
-  if (respond === undefined) return Object.freeze({ status: 'committed', staleRetry });
   const withheld = (s: ResponseStage, reasonCode: ResponseReasonCode): WriteEnforcement =>
     Object.freeze({ status: 'committed', staleRetry, responseRefused: Object.freeze({ stage: s, reasonCode }) });
   let rstage: ResponseStage = 'load';
   try {
+    const respond = plan.respond;
+    if (respond === undefined) return Object.freeze({ status: 'committed', staleRetry });
     const { protection } = respond;
+    const after = (outcome as { after?: unknown }).after;
     if (after === undefined) return withheld('load', 'NOT_FOUND');
     const loaded = takeLoaded(after, protection.resourceType, command.target.id);
     if (loaded === undefined) return withheld('load', 'RESOURCE_MISMATCH');
     rstage = 'authorize';
-    const r = decideAndSeal(plan.compiled, protection, subject, loaded);
+    const r = decideAndSeal(compiled, protection, subject, loaded);
     if (r.protected === undefined) return withheld('authorize', r.decision.reasonCode);
     if (r.protected.status !== 'protected') return withheld('protect', r.protected.reasonCode);
     rstage = 'final_check';

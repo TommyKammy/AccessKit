@@ -169,7 +169,7 @@ const wscenario = fc.record({
   load: often('row', 'none', 'throw', 'other'),
   stale: often(false, true),
   refresh: fc.constantFrom('fresh', 'fresh', 'still', 'throw', 'absent'),
-  commit: fc.constantFrom('after', 'after', 'after', 'no-after', 'rejected', 'throw'),
+  commit: fc.constantFrom('after', 'after', 'after', 'no-after', 'after-throws', 'rejected', 'throw'),
   respond: fc.boolean(),
   final: fc.constantFrom(true, true, false, 'throw'),
 });
@@ -204,6 +204,8 @@ function expectedWrite(s, input) {
   if (!s.respond) return { command, result: { status: 'committed', staleRetry } };
   const withheld = (stage, reasonCode) => ({ command, result: { status: 'committed', staleRetry, responseRefused: { stage, reasonCode } } });
   if (s.commit === 'no-after') return withheld('load', 'NOT_FOUND');
+  // A committed outcome whose `after` throws stays committed: only the response is withheld.
+  if (s.commit === 'after-throws') return withheld('load', 'HOST_ERROR');
   const rd = decideWith(subject.principal, subject.epoch, WAFTER.resource, 'read');
   if (rd.outcome !== 'allow') return withheld('authorize', rd.reasonCode);
   const p = protectRead(wprotection, rd, sourceOf(WAFTER.resource, WAFTER.values));
@@ -237,6 +239,7 @@ test(`E01/D04: enforceWrite commits only validated changes, never after a refusa
           commands.push(command);
           if (s.commit === 'throw') throw new Error('deadlock');
           if (s.commit === 'rejected') return { status: 'rejected' };
+          if (s.commit === 'after-throws') return Object.defineProperty({ status: 'committed' }, 'after', { get: () => { throw new Error('after'); } });
           return s.commit === 'no-after' ? { status: 'committed' } : { status: 'committed', after: structuredClone(WAFTER) };
         },
         ...(s.respond ? { respond: { protection: wprotection, finalCheck: async () => { if (s.final === 'throw') throw new Error('x'); return s.final; } } } : {}),

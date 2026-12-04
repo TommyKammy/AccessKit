@@ -77,6 +77,8 @@ enforceWrite({ compiled, resourceType, action, resourceId, principal, expectedAc
 - `commit_unknown`: commitが例外を投げたか、未知の結果を返した。commitしたかは分からないため、ホストはoperation resultを照会する。
 - `committed`: commitした。応答が封印できれば`response`を持つ。できなければ、`responseRefused`に段階と理由を持つ。commitは取り消さない（04 §4）。
 
+commitしたかは、commitの結果の`status`だけで決める。`status`が`committed`なら、その後の失敗（`after`や応答のplanを読むときの例外を含む）は、`committed`の`responseRefused`になる。
+
 ### 結果の規則
 
 - 例外は投げない。ホストのcallbackやplanが投げた例外は、その段階の`HOST_ERROR`になる。

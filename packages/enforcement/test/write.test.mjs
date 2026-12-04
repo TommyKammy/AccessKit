@@ -116,6 +116,24 @@ test('response: re-authorized on the committed resource; withheld (never undoing
     assert.ok(!('response' in r), name);
     assert.ok(!JSON.stringify(r).includes('SECRET'), name);
   }
+  // Once the outcome says committed, a throwing `after` or response plan withholds only the
+  // response: the result stays committed and enforceWrite still never throws.
+  const throwingAfter = () => Object.defineProperty({ status: 'committed' }, 'after', { get: () => { throw new Error('x'); } });
+  for (const [name, o] of [
+    ['an `after` getter that throws', { commit: throwingAfter }],
+    ['a `respond` getter that throws', {}],
+    ['a `protection` getter that throws', { respond: Object.defineProperty({}, 'protection', { get: () => { throw new Error('x'); } }) }],
+  ]) {
+    const { plan, calls, commands } = planOf(o);
+    const target = name.startsWith('a `respond`') ? Object.defineProperty(plan, 'respond', { get: () => { throw new Error('x'); } }) : plan;
+    const r = await enforceWrite(target);
+    assert.deepEqual(JSON.parse(JSON.stringify(r)), { status: 'committed', staleRetry: false, responseRefused: { stage: 'load', reasonCode: 'HOST_ERROR' } }, name);
+    assert.ok(!('response' in r), name);
+    if (o.commit === undefined) assert.equal(commands.length, 1, name);
+    assert.ok(!calls.includes('finalCheck'), name);
+  }
+  // Without a response plan, a throwing `after` is never read.
+  assert.deepEqual({ ...(await enforceWrite(planOf({ respond: undefined, commit: throwingAfter }).plan)) }, { status: 'committed', staleRetry: false });
   // The read is decided again on the committed snapshot, not taken over from the write decision.
   const moved = after({ resource: { ...RESOURCE, version: '8', tenantId: 'org-b' }, values: { ...AFTER_VALUES } });
   const hidden = await enforceWrite(planOf({ commit: () => ({ status: 'committed', after: moved }) }).plan);

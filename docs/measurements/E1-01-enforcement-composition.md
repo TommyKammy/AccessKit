@@ -28,6 +28,7 @@
 - 判定と`protectRead`・`validateWrite`は、awaitを挟まない1つの同期の処理で行う。
 - 拒否した段階より後のcallbackは呼ばない。
 - 例外は投げない。callbackの例外は、その段階の`HOST_ERROR`になる。commitの例外だけは`commit_unknown`になる。
+- commitしたかは、結果の`status`だけで決める。`status`が`committed`なら、その後の失敗（`after`・`respond`・`protection`のgetterの例外を含む）は、`committed`の`responseRefused`になる（PRレビューの指摘で修正）。
 
 ## 3. 検証
 
@@ -40,9 +41,9 @@
 | STALE_CONTEXT | 単体: 更新したprincipalで1回だけ判定し直す。なおstaleなら拒否し、2回目の更新はしない。更新したprincipalが権限を失っていれば拒否する。更新なし・callbackなし・例外も確かめた。staleでなければ、更新を呼ばない |
 | E01・D04（write） | 単体: commitは1回だけで、受け取るのは`target`（type・id・tenantId・version・action）とfreezeした`changes`だけ（入力とは別のobject、`-0`は`0`）。load・判定・検証の失敗（未知・必須禁止・grantなし・型違反・空、readの許可、別のwrite action）では、commitを呼ばない |
 | commitの結果 | 単体: 拒否は`rejected`。例外・reject・未知のstatus・`undefined`・getterの例外は`commit_unknown`。どれも封印しない |
-| 応答の再認可 | 単体: readのgrantがないemployeeは、commitはするが応答は`responseRefused`（`authorize`）。commitした後のresourceが別tenantなら`TENANT_MISMATCH`。commitした後のresourceがない・別のid・型違反・最終チェックの失敗も、commitを取り消さずに応答だけを出さない |
+| 応答の再認可 | 単体: readのgrantがないemployeeは、commitはするが応答は`responseRefused`（`authorize`）。commitした後のresourceが別tenantなら`TENANT_MISMATCH`。commitした後のresourceがない・別のid・型違反・最終チェックの失敗も、commitを取り消さずに応答だけを出さない。`after`・`respond`・`protection`のgetterが例外を投げても、`committed`のまま応答だけを出さない（`load`・`HOST_ERROR`）。応答のplanがなければ、`after`は読まない |
 | E01（モデル） | property（read）: policy・request・profile・行の値に、ホストの振舞いをランダムに組み合わせた。振舞いは、loadの4通り、staleかどうか、更新の5通り、最終チェックの5通り（行の書換えを含む）。結果を、合成の順序の独立のモデルと比べた。`deliver`のbytesはモデルの`protectRead`と同じで、拒否の段階と理由も一致する。結果（`response`以外）には、生成した値の印（`VALUE-`）が現れない。loadは最初に1回、更新は1回まで。最終チェックは、封印した後にだけ呼ぶ |
-| E01・D04（モデル） | property（write）: 主体・action・loadの4通り・stale・更新・commitの4通り・応答・最終チェックと、入力をランダムに作った。commitは、モデルが検証に通した場合だけ1回呼ばれ、受け取る`target`・`changes`はモデルと同じ。結果と、応答のbytesも一致する |
+| E01・D04（モデル） | property（write）: 主体・action・loadの4通り・stale・更新・commitの5通り（`after`のgetterの例外を含む）・応答・最終チェックと、入力をランダムに作った。commitは、モデルが検証に通した場合だけ1回呼ばれ、受け取る`target`・`changes`はモデルと同じ。結果と、応答のbytesも一致する |
 | 参照ホスト | 既存の11件（200の本文は確定bytes、mask・block、STALE_CONTEXTの再試行、投影の失敗の404、ログ）が、`enforceRead`の上でも通る |
 
 property試験（既定2,000件）の生成の分布は、readでは5つの結果（deliverと4つの段階）が各2%以上、writeでは7つの結果が各1%以上であることを、試験の中で確かめた。`AK_RUNS=20000`（約8秒）、`AK_SEED=7`（2,000件・20,000件）でも全件成功した。
@@ -51,7 +52,7 @@ property試験（既定2,000件）の生成の分布は、readでは5つの結�
 
 `pnpm run package:check`: **ok**。
 
-- **tarball:** enforcementは10ファイル、5,557 bytes。dependencyは0、peerはcoreとprotector-json（runtimeでimportする）。
+- **tarball:** enforcementは10ファイル、5,636 bytes。dependencyは0、peerはcoreとprotector-json（runtimeでimportする）。
 - **consumer:**
   - F01〜F32のreadのallow 7件を、installした`enforceRead`で通した。7件とも`deliver`で、bytesは`protectRead`のbytesと同じだった（3つのpackageが、coreとprotector-jsonの1つのinstanceを共有していることの確認）。
   - updateのallow 1件を`enforceWrite`で通し、commitが検証済みの`changes`だけを受け取ることを確かめた。
@@ -60,12 +61,14 @@ property試験（既定2,000件）の生成の分布は、readでは5つの結�
 
 | bundle | 内容 | bytes | gzip | 予算 |
 |---|---|---:|---:|---|
-| enforcement | enforcement + protector-json + core | 17,899 | 5,691 | — |
-| json-protection-profile | core + provider-casl + protector-json + enforcement | 98,723 | 21,118 | 100 KiB（暫定。08 §2の「AuthZ+projection+redact+enforcement累積」） |
+| enforcement | enforcement + protector-json + core | 17,869 | 5,691 | — |
+| json-protection-profile | core + provider-casl + protector-json + enforcement | 98,693 | 21,121 | 100 KiB（暫定。08 §2の「AuthZ+projection+redact+enforcement累積」） |
 
 ## 5. 試験が欠陥を検出すること
 
 common・read・writeに、29通りの欠陥を1つずつ入れた。enforcementの試験（property試験は300件）と参照ホストの試験を実行すると、**29通りすべてで失敗した**。
+
+PRレビューの指摘（`after`のgetterの例外が`commit_unknown`になる、`respond`のgetterの例外が外に出る）の修正では、修正前の`write.ts`に戻すと、追加した単体試験とproperty試験（300件）が失敗することも確かめた。
 
 | 区分 | 欠陥 |
 |---|---|
