@@ -309,3 +309,85 @@ test('policy activation (ADR-024): digests are over the stored bytes; duplicate 
   writeFileSync(dup, Buffer.concat([Buffer.from('{"id":"'), Buffer.from([0xc3, 0x28]), Buffer.from('"}')]));
   assert.throws(() => readDocument(dup), TypeError); // invalid UTF-8, not replaced with U+FFFD
 });
+
+/** A second host on the same data, whose store runs `onFind` before each lookup (E1-02). */
+async function withHost(storeOf, run, o = {}) {
+  const h = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections, store: storeOf(store), directory, log: (e) => logs.push(e), ...o });
+  const url = await h.listen();
+  try {
+    await run(async (path, who) => {
+      const res = await fetch(`${url}${path}`, { headers: { authorization: `Bearer ${tokens[who] ?? who}` } });
+      return { status: res.status, body: await res.json() };
+    });
+  } finally {
+    await h.close();
+  }
+}
+
+test('E02: a revocation between the load and the answer: the final check sees the new epoch, and the old bytes are not sent', async () => {
+  const token = directory.createSession('u-emp-b');
+  tokens.revoked = token;
+  directory.update('u-emp-b', { roles: ['agent'] });
+  directory.refreshSession(token);
+  let finds = 0;
+  await withHost((s) => ({
+    find: (tenant, id) => {
+      // Right after the first read of the row, the agent role is taken away.
+      if (finds++ === 0) queueMicrotask(() => directory.update('u-emp-b', { roles: [] }));
+      return s.find(tenant, id);
+    },
+  }), async (get2) => {
+    logs.length = 0;
+    const r = await get2('/v1/tickets/t-1', 'revoked');
+    assert.equal(r.status, 404);
+    // Decided again on the refreshed session and a new row: no grant now.
+    assert.deepEqual({ ...logs.at(-1), correlationId: undefined }, { correlationId: undefined, route: 'GET /v1/tickets/:id', result: 'refused', stage: 'authorize', reasonCode: 'NO_GRANT', staleRetry: true, protection: null });
+  });
+});
+
+test('E02: a row changed between the load and the answer is read once more, and the answer is the new row', async () => {
+  const t1 = store.find('org-a', 't-1');
+  let finds = 0;
+  await withHost(() => ({
+    // The first lookup sees version 1; every later one (the final check, the retry) version 2.
+    find: (tenant, id) => (id !== 't-1' ? undefined : finds++ === 0 ? t1 : { ...t1, version: 2, title: 'changed' }),
+  }), async (get2) => {
+    logs.length = 0;
+    const r = await get2('/v1/tickets/t-1', 'u-agent');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.title, 'changed');
+    assert.equal(logs.at(-1).staleRetry, true);
+    // Always changing: refused after the one retry.
+    let v = 10;
+    // (Bounded: a host that retried more than once would run out of versions and answer at load.)
+    await withHost(() => ({ find: (tenant, id) => (id === 't-1' && v < 20 ? { ...t1, version: v++ } : undefined) }), async (get3) => {
+      logs.length = 0;
+      assert.equal((await get3('/v1/tickets/t-1', 'u-agent')).status, 404);
+      assert.equal(logs.at(-1).stage, 'final_check');
+      assert.equal(logs.at(-1).reasonCode, 'STALE_CONTEXT');
+    });
+  });
+});
+
+test('E04: the deadline passes while loading: 503, and the late row is not used', async () => {
+  let resolved = false;
+  let lateLoad;
+  await withHost((s) => ({
+    find: (tenant, id) => (lateLoad = new Promise((resolve) => setTimeout(() => { resolved = true; resolve(s.find(tenant, id)); }, 200))),
+  }), async (get2) => {
+    logs.length = 0;
+    const started = Date.now();
+    const r = await get2('/v1/tickets/t-1', 'u-agent');
+    assert.equal(r.status, 503);
+    assert.deepEqual(Object.keys(r.body), ['code', 'correlationId']);
+    assert.ok(Date.now() - started < 180, 'answered before the slow load ends');
+    assert.equal(resolved, false);
+    assert.equal(logs.at(-1).stage, 'load');
+    assert.equal(logs.at(-1).reasonCode, 'DEADLINE_EXCEEDED');
+    // The load that ignored the deadline still ends; nothing of it reaches the answer or the log.
+    const logged = logs.length;
+    await lateLoad;
+    assert.equal(resolved, true);
+    assert.equal(logs.length, logged);
+  }, { deadlineMs: 20 });
+});

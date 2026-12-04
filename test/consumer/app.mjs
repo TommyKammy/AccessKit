@@ -34,7 +34,7 @@ assert.deepEqual(Object.keys(protector).sort(), [
   'WRITE_ERROR_CODES', 'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'validateWrite', 'writeSchemaOf',
 ]);
 
-assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'enforceRead', 'enforceWrite']);
+assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'createOwner', 'enforceRead', 'enforceWrite']);
 
 for (const deep of ['@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
@@ -51,6 +51,7 @@ let projected = 0;
 let sealed = 0;
 let written = 0;
 let enforced = 0;
+let cancelled = 0;
 for (const c of load('authorization-cases.json').cases) {
   const d = core.authorize(r.compiled, { principal: c.principal, resource: c.resource, action: c.action, expectedAccessEpoch: c.expectedAccessEpoch });
   assert.equal(d.outcome, c.expected.outcome, c.id);
@@ -79,6 +80,29 @@ for (const c of load('authorization-cases.json').cases) {
     assert.equal(e.status, 'deliver', `${c.id} ${JSON.stringify(e)}`);
     assert.deepEqual(Buffer.from(e.response.copyBytes()), Buffer.from(s.response.copyBytes()), c.id);
     enforced++;
+    // E1-02 with the platform's own AbortController and AbortSignal.timeout: the latest claim
+    // owns the result; a superseded read is aborted and delivers nothing.
+    const owner = enforcement.createOwner();
+    const runs = [0, 1].map(() => {
+      const controller = new AbortController();
+      const claim = owner.claim(() => controller.abort());
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      const running = enforcement.enforceRead({
+        compiled: r.compiled, protection: profile.protection, resourceId: c.resource.id, principal: c.principal, expectedAccessEpoch: c.expectedAccessEpoch,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        load: () => gate.then(() => ({ resource: c.resource, values })),
+        finalCheck: ({ accessEpoch, resourceVersion }) => accessEpoch === c.expectedAccessEpoch && resourceVersion === c.resource.version,
+      });
+      return { claim, release, running };
+    });
+    for (const run of runs) run.release();
+    const [old, latest] = await Promise.all(runs.map((run) => run.running));
+    assert.deepEqual({ ...old }, { status: 'refused', stage: 'load', reasonCode: 'ABORTED', staleRetry: false }, c.id);
+    assert.equal(latest.status, 'deliver', c.id);
+    assert.equal(owner.settle(runs[0].claim, () => {}), false);
+    assert.equal(owner.settle(runs[1].claim, () => {}), true);
+    cancelled++;
   }
   // Write validation through the installed package: the allowed fields pass, a read-only one does not.
   if (d.outcome === 'allow' && c.action === 'update') {
@@ -96,12 +120,13 @@ for (const c of load('authorization-cases.json').cases) {
     });
     assert.deepEqual({ ...e }, { status: 'committed', staleRetry: false }, c.id);
     assert.deepEqual({ ...commits[0].changes }, changes, c.id);
+    assert.equal(commits[0].accessEpoch, c.expectedAccessEpoch, c.id);
   }
   n++;
 }
-assert.ok(projected > 0 && sealed === projected && enforced === projected);
+assert.ok(projected > 0 && sealed === projected && enforced === projected && cancelled === projected);
 assert.ok(protector.outputSchemaOf(r.compiled, 'Ticket', 'read'));
 assert.ok(written > 0 && protector.writeSchemaOf(r.compiled, 'Ticket', 'update'));
 // No provider: compile fails closed (A01).
 assert.deepEqual({ ...core.compilePolicy(policy, policyRef, catalog, catalogRef, undefined) }, { status: 'error', reasonCode: 'INVALID_POLICY', stage: 'provider' });
-console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, written, providerVersion: r.compiled.providerVersion }));
+console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));

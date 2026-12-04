@@ -198,9 +198,9 @@ function expectedWrite(s, input) {
   const target = { type: 'Ticket', id: 't-1', tenantId: 'org-a', version: '7', action: s.who.action };
   const v = validateWrite(wcompiled, d, target, input);
   if (v.status !== 'ok') return { result: { status: 'refused', stage: 'validate', reasonCode: v.reasonCode, staleRetry } };
-  const command = { target, changes: { ...v.changes } };
+  const command = { target, changes: { ...v.changes }, accessEpoch: d.evidence.accessEpoch };
   if (s.commit === 'rejected') return { command, result: { status: 'rejected', staleRetry } };
-  if (s.commit === 'throw') return { command, result: { status: 'commit_unknown', staleRetry } };
+  if (s.commit === 'throw') return { command, result: { status: 'commit_unknown', reasonCode: 'HOST_ERROR', staleRetry } };
   if (!s.respond) return { command, result: { status: 'committed', staleRetry } };
   const withheld = (stage, reasonCode) => ({ command, result: { status: 'committed', staleRetry, responseRefused: { stage, reasonCode } } });
   if (s.commit === 'no-after') return withheld('load', 'NOT_FOUND');
@@ -254,7 +254,7 @@ test(`E01/D04: enforceWrite commits only validated changes, never after a refusa
       if (want.command === undefined) assert.equal(commands.length, 0, JSON.stringify(r));
       else {
         assert.equal(commands.length, 1);
-        assert.deepEqual({ target: { ...commands[0].target }, changes: { ...commands[0].changes } }, want.command);
+        assert.deepEqual({ target: { ...commands[0].target }, changes: { ...commands[0].changes }, accessEpoch: commands[0].accessEpoch }, want.command);
       }
       if (want.bytes) {
         assert.equal(r.status, 'committed');
