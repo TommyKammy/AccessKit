@@ -26,3 +26,5 @@
 | [020](ADR-020-test-runner-node-test.md) | テストランナーに`node:test` | accepted（D5） | G0-03 |
 | [021](ADR-021-validators-inside-core.md) | 生成validatorをcoreに内包し、Ajv helperを自前実装に置換 | accepted（A1-02） | A1-02（差分試験、core 8.2 KiB gzip） |
 | [022](ADR-022-minimal-error-evidence.md) | 検証できない入力のerrorに最小のerror evidenceを返す（契約の型の差分） | accepted（A1-03） | A1-03（順位1・2の試験、型試験） |
+| [023](ADR-023-host-response-for-non-allow.md) | allow以外（deny・error・行なし）は同じ404、理由はログと指標へ | proposed（I0-01） | I0-01（参照ホスト） |
+| [024](ADR-024-policy-document-digest.md) | digestは保存bytesに対して計算、重複キー・不正UTF-8はcompile前に拒否 | proposed（I0-01） | I0-01（参照ホストのpolicy有効化） |

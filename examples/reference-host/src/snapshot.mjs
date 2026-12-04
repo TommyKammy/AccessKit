@@ -1,0 +1,47 @@
+// Row -> ResourceSnapshot and allowed fields -> DTO for the Ticket type. The host owns these
+// mappings: AccessKit sees catalog attribute names, never column names (03 §2, contracts/11 §1).
+//
+// Conversion rules found while writing them (recorded in docs/measurements/I0-01-reference-host.md):
+// - boolean: SQLite has none; restricted is INTEGER 0/1 (CHECK) and becomes true/false here.
+// - integer: the store reads BigInt. A value in the safe range becomes a number; one outside it is
+//   passed on as a BigInt, which authorize rejects (INVALID_INPUT), so a bad row is answered like a
+//   deny (404) rather than by a lookup error that only existing rows could cause.
+// - NULL: an attribute column that is NULL is left out of attributes (missing), so a rule that
+//   needs it makes authorize return INVALID_INPUT instead of matching or not matching silently.
+// - version: INTEGER in the table, an opaque string in the snapshot.
+
+const SAFE = (v) => (typeof v === 'bigint' && v >= BigInt(Number.MIN_SAFE_INTEGER) && v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v);
+
+export const TICKET_ATTRIBUTES = Object.freeze({
+  ownerId: { column: 'owner_id', convert: (v) => v },
+  restricted: { column: 'restricted', convert: (v) => (v === 1n ? true : v === 0n ? false : v) },
+  status: { column: 'status', convert: (v) => v },
+  priority: { column: 'priority', convert: SAFE },
+});
+
+/** Catalog field -> column. Only these columns can ever reach a response. */
+export const TICKET_FIELDS = Object.freeze({
+  id: 'id',
+  title: 'title',
+  status: 'status',
+  internalNote: 'internal_note',
+});
+
+export function resourceOf(row) {
+  const attributes = {};
+  for (const [name, { column, convert }] of Object.entries(TICKET_ATTRIBUTES)) {
+    if (row[column] !== null) attributes[name] = convert(row[column]);
+  }
+  return { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), attributes };
+}
+
+/** The response body: exactly the allowed fields, read from their columns, in catalog order. */
+export function dtoOf(row, fields) {
+  const dto = {};
+  for (const f of fields) {
+    const column = TICKET_FIELDS[f];
+    if (column === undefined) throw new Error('allowed field without a column mapping');
+    dto[f] = row[column];
+  }
+  return dto;
+}

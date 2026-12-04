@@ -1,6 +1,8 @@
 # Product workspace. poc/g0 is a separate, frozen root and is not part of it.
+# examples/* are reference hosts (I0/I1): workspace members, never published.
 packages:
   - packages/*
+  - examples/*
 # ADR-019: only resolve versions published at least 14 days ago.
 minimumReleaseAge: 20160
 # ADR-019: no dependency lifecycle scripts may run.
