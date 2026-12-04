@@ -71,7 +71,9 @@ ADR-025はproposedのため、同じ差分の追加として扱う。
 5. 最終schema検証（profileを適用した後のschemaに適合しない → `OUTPUT_INVALID`）。
 6. primitiveだけを持つ新しいnull-prototypeのobjectを`JSON.stringify`でJSON textにし、自前のencoderでUTF-8 bytesにする。
    - 上限を超えたら`LIMIT_EXCEEDED`（切り詰めない）。
-   - 計測は上限で早期に打ち切り、上限を超える領域は確保しない。
+   - **`JSON.stringify`の前に**、JSONのescape（`\"`・`\\`・`\n`などは2 byte、その他の制御文字は`\u00XX`の6 byte）を含むUTF-8の長さを数え、上限で打ち切る。上限を超える応答では、JSON textを作らない（04 §5の早期打ち切り）。
+     - 投影は文字列の長さを制限しない。数えずに`JSON.stringify`すると、例えば8 MiBのNUL文字は、拒否する前に48 MiBのJSON textになる（D1-02のPRレビューの指摘）。
+   - encoderも同じ上限で数え直し、上限を超える領域は確保しない。
 7. `ProtectedResponse`を返す。
    - `copyBytes()`は、呼ぶたびに新しいcopyを返す。
    - responseとevidenceはfreezeする。

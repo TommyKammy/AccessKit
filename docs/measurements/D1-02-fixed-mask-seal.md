@@ -12,7 +12,7 @@
 |---|---|
 | `packages/protector-json/src/profile.ts`（新規） | `compileProtectionProfile`: 保護profile（fieldごとにremove・固定文字列mask・block）を、compiled catalogに対して1回だけ検証し、そのcompiled policyに束縛する（registry）。`maxOutputBytes`（既定と上限は1 MiB） |
 | `src/protect.ts`（新規） | `protectRead`: 投影（D1-01）→ profile → 最終schema検証 → UTF-8 bytes（上限つき）→ `ProtectedResponse`（contracts/11 §3。`copyBytes()`は防御コピー）。`protectedSchemaOf` |
-| `src/utf8.ts`（新規） | UTF-8 encoder。pure packageの型環境には`TextEncoder`がないため、自前で書いた。上限で早期に打ち切る |
+| `src/utf8.ts`（新規） | UTF-8 encoder。pure packageの型環境には`TextEncoder`がないため、自前で書いた。上限で早期に打ち切る。`jsonUtf8Length`は、`JSON.stringify`の前に、escapeを含むUTF-8の長さを上限まで数える（PRレビューの指摘で追加） |
 | `src/record.ts`（新規） | host由来のobjectを読む関数（plainなrecordと配列、accessorを呼ばない）。D1-01の`project.ts`から移した |
 | `src/schema.ts` | `PropertySchema`にmaskの`const`を加えた。内部の`conforms`（最終schema検証）を加えた |
 | core `describe.ts`・`contract.ts` | `ActionDescription.writableFields`（ADR-026。ADR-025への追加） |
@@ -43,7 +43,7 @@
 | `error / PROFILE_MISMATCH` | decisionのtype・actionが、profileと異なる |
 | `blocked / BLOCKED_FIELD` | 許可され、かつ存在するfieldにblockがある。応答全体を出さない |
 | `error / OUTPUT_INVALID` | profileを適用した後のschemaに適合しない（構成上は起きない。多重防御） |
-| `error / LIMIT_EXCEEDED` | UTF-8 bytesが上限を超える（切り詰めない） |
+| `error / LIMIT_EXCEEDED` | UTF-8 bytesが上限を超える（切り詰めない）。`JSON.stringify`の前に数えて判定し、JSON textを作らない |
 | `protected` | `ProtectedResponse`を返す。`copyBytes()`は毎回新しいcopy。responseとevidenceはfreezeする。evidenceの`outcome`は、remove・maskを適用したら`redact` |
 
 - **serialize:** primitiveだけを持つ新しいnull-prototypeのobjectを`JSON.stringify`にかけ、自前のencoderでbytesにする。
@@ -52,7 +52,7 @@
 
 ## 3. 検証
 
-`pnpm test`: **180 tests / pass 180 / fail 0**（D1-01の159件に21件を加えた）。`pnpm run typecheck`に、contracts/11 §3との型試験が加わった。
+`pnpm test`: **182 tests / pass 182 / fail 0**（D1-01の159件に23件を加えた）。`pnpm run typecheck`に、contracts/11 §3との型試験が加わった。
 
 | 受入 | 主な試験 |
 |---|---|
@@ -62,9 +62,9 @@
 | D03（検査後変更） | property: 確定した後に、sourceを空にして別の値を入れる・idを変える・copyを0で埋めても、bytesは変わらない |
 | profileの適用 | 単体・property: blockedになるのは、blockのfieldが許可されて存在する場合だけ。maskは、許可されて存在するfieldだけを置き換える（未許可・不在のfieldを作らない）。removeはキーごと除く。evidenceの`redact`は、remove・maskを適用したときだけ |
 | D01・D02（profileの後） | property: catalog外のキー、許可fieldの型違反は、どのprofileでも`INVALID_SOURCE`。未許可fieldの値は見ない |
-| 上限 | 単体・property: 計測した長さちょうどの上限ならprotected、1小さければ`LIMIT_EXCEEDED`。多バイト・絵文字を含む。既定の1 MiBを超える出力は拒否する |
+| 上限 | 単体・property: 計測した長さちょうどの上限ならprotected、1小さければ`LIMIT_EXCEEDED`。多バイト・絵文字・escapeする文字を含む。既定の1 MiBを超える出力は拒否する。1 MiのNUL文字（escape後は約6 MiB）は、`JSON.stringify`を呼ばずに拒否する（`JSON.stringify`を差し替えて、呼出しを数えた） |
 | profileの検証 | 単体: 全detailについて、違反の例と境界（mask 64文字はok、65文字はng）を確かめた。revokeしたProxyも`shape`で、例外は出ない |
-| 内部 | `conforms`（最終schema検証）を、distから直接試験した。encoderは、platformのencoderとの差分を5,000件、境界（U+007F/0080/07FF/0800/FFFF/10000/10FFFF）、lone surrogate、上限で確かめた |
+| 内部 | `conforms`（最終schema検証）を、distから直接試験した。encoderは、platformのencoderとの差分を5,000件、境界（U+007F/0080/07FF/0800/FFFF/10000/10FFFF）、lone surrogate、上限で確かめた。`jsonUtf8Length`は、任意の平坦なrecord（lone surrogate・escapeする文字・整数・`-0`・booleanを含む）で`Buffer.byteLength(JSON.stringify(r))`と一致し、上限±3で境界ちょうどに拒否することを5,000件で確かめた |
 | 型 | `ProtectedResponse`・`ProtectionEvidence`は、contracts/11 §3と同一。`ProtectionResult`は、reasonCodeを閉じた集合に狭めたもので、契約の型に代入できる |
 | 参照ホスト | 200の本文は確定bytesそのもので、`content-length`も一致する。固定のheader以外は付かない。maskのprofileではagentに`[withheld]`が返り、employeeにはinternalNoteのキーもない。blockのprofileでは、agentは404（ログに`BLOCKED_FIELD`）、employeeは200。compileできないprofileは有効化を拒否する（`mask_writable`）。profileのないtenantは404（`no_policy`） |
 
@@ -82,8 +82,8 @@ property試験（既定2,000件）の生成の分布は、protected・blocked・
 
 | entry | 内容 | bytes | gzip | 予算（08 §2） |
 |---|---|---:|---:|---:|
-| protector-json | 投影、保護、両schema | 8,839 | 3,155 | — |
-| json-protection-profile | core + provider-casl + protector-json | 92,513 | 19,506 | 100 KiB（暫定。DLP・enforcementを含めた累積の予算） |
+| protector-json | 投影、保護、両schema | 9,542 | 3,366 | — |
+| json-protection-profile | core + provider-casl + protector-json | 93,219 | 19,717 | 100 KiB（暫定。DLP・enforcementを含めた累積の予算） |
 | core-authz、authz-profile | （参考） | 63,791 / 83,850 | 10,004 / 16,901 | 20 KiB / 60 KiB（A1-06と同じ値） |
 
 ## 5. 試験が欠陥を検出すること
@@ -108,6 +108,14 @@ profile・protect・schema・encoder、coreの`writableFields`、参照ホスト
 - **buildできなかった1通り:** lone low surrogateの変異を、型が合う形に直した。
 - **最終schema検証:** 上記のとおり、等価な変更として残した。
 
+**PRレビューの指摘の後（`JSON.stringify`の前の計数）:** `jsonUtf8Length`と、その呼出しに、17通りの欠陥を入れた（計数の呼出しを外す、上限を2倍にする、`"`・`\\`・tabのescapeを数えない、`\u00XX`を5 byteにする、DELをescapeに数える、surrogate pairを6 byteにする、lone surrogate（high・low）を3 byteにする、長さによる即時の拒否を弱める、引用符・comma・colonを数えない、`false`を4 byteにする、`}`の分を空けない、最後の上限の確認を外す）。
+
+- 最初の実行では、4通りが検出されなかった。
+  - lone surrogateの2通り: 性質試験の文字の候補に、`\uD800`と`\uDFFF`を加えて検出した。
+  - loopの中の`}`の確認: 最後の確認と、次のキーの上限つきの計数と重複していたので、削除した。代わりに、最後の確認を弱める欠陥が検出されることを確かめた。
+- 再実行で、**16通りで失敗した**。
+- 残る1通りは、長さによる即時の拒否（`s.length + 2 > max`）を`s.length > max`に弱める変更である。loopが同じ上限で打ち切るため、結果は変わらない（等価な変更）。巨大な文字列を走査せずに拒否するために残す。
+
 ## 6. 性能
 
 使い捨てのscriptで計測した。
@@ -117,10 +125,10 @@ profile・protect・schema・encoder、coreの`writableFields`、参照ホスト
 
 | 実行 | p50 | p95 | p99 | max |
 |---|---:|---:|---:|---:|
-| 1 | 0.0372 ms | 0.0423 ms | 0.0691 ms | 0.1150 ms |
-| 2 | 0.0372 ms | 0.0416 ms | 0.0692 ms | 0.1167 ms |
+| 1 | 0.0501 ms | 0.0573 ms | 0.0821 ms | 0.1360 ms |
+| 2 | 0.0496 ms | 0.0552 ms | 0.0817 ms | 0.1431 ms |
 
-投影だけ（D1-01、p95 0.015 ms）との差は、serializeとencodeとcopyの分である。08 §2の投影の予算（10 KiB、p95 2 ms）の中にある。開発機の値なので、本番環境へ一般化しない。DLPの時間は、まだ含まない（D2）。
+投影だけ（D1-01、p95 0.015 ms）との差は、計数とserializeとencodeとcopyの分である。PRレビューの指摘で`JSON.stringify`の前の計数を加え、p95は約0.042 msから約0.056 msになった。08 §2の投影の予算（10 KiB、p95 2 ms）の中にある。開発機の値なので、本番環境へ一般化しない。DLPの時間は、まだ含まない（D2）。
 
 ## 7. 後続Issueへの引継ぎ
 

@@ -9,7 +9,7 @@
 //   error   PROFILE_MISMATCH  the decision is for another resource type or action than the profile
 //   blocked BLOCKED_FIELD     an allowed, present field has a block rule (whole response withheld)
 //   error   OUTPUT_INVALID    the protected object does not conform to the profile's schema
-//   error   LIMIT_EXCEEDED    the UTF-8 bytes exceed maxOutputBytes (measured, nothing truncated)
+//   error   LIMIT_EXCEEDED    the UTF-8 bytes exceed maxOutputBytes (counted before serializing, nothing truncated)
 //   protected                 the sealed response
 import type { AuthorizationDecision } from '@accesskit/core';
 import type { CompiledProtection } from './profile.js';
@@ -18,7 +18,7 @@ import type { FieldSource } from './project.js';
 import { projectRead } from './project.js';
 import type { OutputSchema } from './schema.js';
 import { conforms } from './schema.js';
-import { encodeUtf8 } from './utf8.js';
+import { encodeUtf8, jsonUtf8Length } from './utf8.js';
 
 /** contracts/11 §3. */
 export interface ProtectionEvidence {
@@ -94,6 +94,9 @@ export function protectRead(protection: CompiledProtection, decision: Authorizat
   }
   if (!conforms(internal.schema, out)) return fail('error', 'OUTPUT_INVALID');
 
+  // Count first (escaping included, stopping at the limit), so the JSON text of an oversized field
+  // is never built; then serialize what fits and encode it under the same limit.
+  if (jsonUtf8Length(out, internal.maxOutputBytes) === undefined) return fail('error', 'LIMIT_EXCEEDED');
   const bytes = encodeUtf8(JSON.stringify(out), internal.maxOutputBytes);
   if (bytes === undefined) return fail('error', 'LIMIT_EXCEEDED');
 

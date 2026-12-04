@@ -162,6 +162,33 @@ test('LIMIT_EXCEEDED: the UTF-8 byte count is measured exactly; nothing is trunc
   refused(protectRead(protect(), agent, source(big)), 'error', 'LIMIT_EXCEEDED');
 });
 
+test('LIMIT_EXCEEDED is decided before serializing: the JSON text of an oversized field is never built', () => {
+  // 1 Mi NUL characters: 6 bytes each once escaped (\u0000); the JSON text would be ~6 MiB.
+  const huge = { ...VALUES, internalNote: '\u0000'.repeat(MAX_OUTPUT_BYTES) };
+  // Escaping counted exactly: 170 escaped characters of each kind fit or not by the byte.
+  const escapes = { ...VALUES, title: '"\\\b\t\n\f\r\u0000\u001f\u007f'.repeat(17) };
+  const n = Buffer.byteLength(JSON.stringify(projectRead(compiled, agent, source(escapes)).dto));
+  const fits = protect({}, { maxOutputBytes: n });
+  const short = protect({}, { maxOutputBytes: n - 1 });
+  const unlimited = protect();
+  const original = JSON.stringify;
+  const calls = [];
+  JSON.stringify = (...args) => {
+    calls.push(args[0]);
+    return original.apply(JSON, args);
+  };
+  let results;
+  try {
+    results = [protectRead(unlimited, agent, source(huge)), protectRead(short, agent, source(escapes)), protectRead(fits, agent, source(escapes))];
+  } finally {
+    JSON.stringify = original;
+  }
+  refused(results[0], 'error', 'LIMIT_EXCEEDED');
+  refused(results[1], 'error', 'LIMIT_EXCEEDED');
+  assert.equal(sealed(results[2]).copyBytes().length, n);
+  assert.equal(calls.length, 1, 'serialized only the response that fits');
+});
+
 test('D03: copyBytes returns a new copy each time; changing a copy or the source changes nothing sealed', () => {
   const src = source();
   const response = sealed(protectRead(protect(), agent, src));
