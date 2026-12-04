@@ -5,19 +5,19 @@
 //   1. Bearer session -> cached PrincipalSnapshot (401 if none).
 //   2. Ticket row by (session tenant, id) in SQL (404 if none: same body as a deny).
 //   3. ResourceSnapshot from the row (snapshot.mjs); expectedAccessEpoch from the directory now.
-//   4. authorize with the tenant's CompiledPolicy. STALE_CONTEXT: refresh the session's snapshot
-//      from the directory and decide once more; never answer from the old snapshot.
-//   5. allow -> protectRead (@accesskit/protector-json, D1-01/D1-02): projection of exactly the
-//      allowed fields from the same row the decision was made on, the tenant's protection profile
-//      (remove / mask / block), and sealed UTF-8 bytes. Those bytes are the whole body, sent as
-//      they are. Anything else, a failed or blocked protection included -> 404 (existence and
-//      permission are not distinguished, and neither are deny and error). Only the correlation ID
-//      goes out; outcome, reason code and protection result go to the host log, without request
+//   4-5. enforceRead (@accesskit/enforcement, E1-01) composes the rest in the order of 04 §4:
+//      the row is loaded once (snapshot and field values), authorized with the tenant's
+//      CompiledPolicy (STALE_CONTEXT: the session's snapshot is refreshed from the directory and
+//      decided once more; never answered from the old snapshot), and sealed by protectRead
+//      (projection of exactly the allowed fields of the same row, the tenant's protection profile,
+//      UTF-8 bytes). The sealed bytes are the whole body, sent as they are. Anything else -> 404
+//      (existence and permission are not distinguished, and neither are deny and error), except a
+//      host error while loading, before any row is known -> 500. Only the correlation ID goes
+//      out; the stage, reason code and protection result go to the host log, without request
 //      values.
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { authorize } from '@accesskit/core';
-import { protectRead } from '@accesskit/protector-json';
+import { enforceRead } from '@accesskit/enforcement';
 import { resourceOf, fieldSourceOf } from './snapshot.mjs';
 
 const ROUTE = /^\/v1\/tickets\/([^/?#]+)$/;
@@ -33,7 +33,7 @@ const MAX_URL = 2048;
  * @param {(entry: object) => void} [deps.log] structured host log (no request values)
  */
 export function createHost({ policies, protections, store, directory, log = () => {} }) {
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const correlationId = randomUUID();
     const send = (status, body, headers = {}) => sendBytes(status, Buffer.from(JSON.stringify(body)), headers);
     // The only writer: the body is exactly these bytes (sealed ones for a 200), nothing added.
@@ -67,32 +67,38 @@ export function createHost({ policies, protections, store, directory, log = () =
       }
       if (!OPAQUE.test(id)) return notFound();
 
-      const compiled = policies.get(session.snapshot.tenantId);
-      const protection = protections.get(session.snapshot.tenantId);
-      const configured = compiled !== undefined && protection !== undefined;
-      const row = configured ? store.find(session.snapshot.tenantId, id) : undefined;
-      if (row === undefined) {
-        log({ correlationId, route: 'GET /v1/tickets/:id', result: configured ? 'no_row' : 'no_policy' });
+      const tenantId = session.snapshot.tenantId;
+      const compiled = policies.get(tenantId);
+      const protection = protections.get(tenantId);
+      if (compiled === undefined || protection === undefined) {
+        log({ correlationId, route: 'GET /v1/tickets/:id', result: 'no_policy' });
         return notFound();
       }
-      const resource = resourceOf(row);
-      const decide = (principal) =>
-        authorize(compiled, { principal, resource, action: 'read', expectedAccessEpoch: directory.currentAccessEpoch(principal.id) ?? '' });
-
-      let decision = decide(session.snapshot);
-      let retried = false;
-      if (decision.outcome === 'deny' && decision.reasonCode === 'STALE_CONTEXT') {
-        retried = true;
-        const fresh = directory.refreshSession(token);
-        decision = fresh === undefined ? decision : decide(fresh);
-      }
-      const p = decision.outcome === 'allow' ? protectRead(protection, decision, fieldSourceOf(row)) : undefined;
-      log({
-        correlationId, route: 'GET /v1/tickets/:id', outcome: decision.outcome, reasonCode: decision.reasonCode ?? null, staleRetry: retried,
-        protection: p === undefined ? null : p.status === 'protected' ? p.response.evidence.outcome : p.reasonCode,
+      const epochOf = (principal) => directory.currentAccessEpoch(principal.id) ?? '';
+      const r = await enforceRead({
+        compiled,
+        protection,
+        resourceId: id,
+        principal: session.snapshot,
+        expectedAccessEpoch: epochOf(session.snapshot),
+        // The SQL lookup is tenant-scoped; the snapshot and the field values come from this one row.
+        load: () => {
+          const row = store.find(tenantId, id);
+          return row === undefined ? undefined : { resource: resourceOf(row), values: fieldSourceOf(row).values };
+        },
+        refreshPrincipal: () => {
+          const fresh = directory.refreshSession(token);
+          return fresh === undefined ? undefined : { principal: fresh, expectedAccessEpoch: epochOf(fresh) };
+        },
       });
-      if (p?.status !== 'protected') return notFound();
-      return sendBytes(200, p.response.copyBytes());
+      const delivered = r.status === 'deliver';
+      log({
+        correlationId, route: 'GET /v1/tickets/:id', result: r.status, stage: delivered ? null : r.stage, reasonCode: delivered ? null : r.reasonCode, staleRetry: r.staleRetry,
+        protection: delivered ? r.response.evidence.outcome : r.stage === 'protect' ? r.reasonCode : null,
+      });
+      if (delivered) return sendBytes(200, r.response.copyBytes());
+      if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
+      return notFound();
     } catch (e) {
       log({ correlationId, route: 'GET /v1/tickets/:id', result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
       return send(500, { code: 'internal_error', correlationId });

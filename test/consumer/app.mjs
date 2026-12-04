@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import * as core from '@accesskit/core';
 import * as casl from '@accesskit/provider-casl';
 import * as protector from '@accesskit/protector-json';
+import * as enforcement from '@accesskit/enforcement';
 
 const fx = process.argv[2];
 const load = (f) => JSON.parse(readFileSync(join(fx, f), 'utf8'));
@@ -18,7 +19,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -33,7 +34,9 @@ assert.deepEqual(Object.keys(protector).sort(), [
   'WRITE_ERROR_CODES', 'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'validateWrite', 'writeSchemaOf',
 ]);
 
-for (const deep of ['@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'enforceRead', 'enforceWrite']);
+
+for (const deep of ['@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -47,6 +50,7 @@ let n = 0;
 let projected = 0;
 let sealed = 0;
 let written = 0;
+let enforced = 0;
 for (const c of load('authorization-cases.json').cases) {
   const d = core.authorize(r.compiled, { principal: c.principal, resource: c.resource, action: c.action, expectedAccessEpoch: c.expectedAccessEpoch });
   assert.equal(d.outcome, c.expected.outcome, c.id);
@@ -66,6 +70,15 @@ for (const c of load('authorization-cases.json').cases) {
     const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(s.response.copyBytes()));
     if (d.fields.includes('internalNote')) assert.equal(body.internalNote, '***', c.id);
     sealed++;
+    // The same read through the installed enforcement: exactly the same sealed bytes (one core and
+    // one protector-json instance shared by all three packages).
+    const e = await enforcement.enforceRead({
+      compiled: r.compiled, protection: profile.protection, resourceId: c.resource.id, principal: c.principal, expectedAccessEpoch: c.expectedAccessEpoch,
+      load: () => ({ resource: c.resource, values }),
+    });
+    assert.equal(e.status, 'deliver', `${c.id} ${JSON.stringify(e)}`);
+    assert.deepEqual(Buffer.from(e.response.copyBytes()), Buffer.from(s.response.copyBytes()), c.id);
+    enforced++;
   }
   // Write validation through the installed package: the allowed fields pass, a read-only one does not.
   if (d.outcome === 'allow' && c.action === 'update') {
@@ -75,12 +88,20 @@ for (const c of load('authorization-cases.json').cases) {
     assert.equal(w.status, 'ok', `${c.id} ${JSON.stringify(w)}`);
     assert.deepEqual({ ...protector.validateWrite(r.compiled, d, target, { ...changes, internalNote: 'x' }) }, { status: 'error', reasonCode: 'FIELD_NOT_ALLOWED' }, c.id);
     written++;
+    // A guarded write through the installed enforcement: the commit sees only the validated changes.
+    const commits = [];
+    const e = await enforcement.enforceWrite({
+      compiled: r.compiled, resourceType: 'Ticket', action: 'update', resourceId: c.resource.id, principal: c.principal, expectedAccessEpoch: c.expectedAccessEpoch,
+      input: { ...changes }, load: () => c.resource, commit: (command) => { commits.push(command); return { status: 'committed' }; },
+    });
+    assert.deepEqual({ ...e }, { status: 'committed', staleRetry: false }, c.id);
+    assert.deepEqual({ ...commits[0].changes }, changes, c.id);
   }
   n++;
 }
-assert.ok(projected > 0 && sealed === projected);
+assert.ok(projected > 0 && sealed === projected && enforced === projected);
 assert.ok(protector.outputSchemaOf(r.compiled, 'Ticket', 'read'));
 assert.ok(written > 0 && protector.writeSchemaOf(r.compiled, 'Ticket', 'update'));
 // No provider: compile fails closed (A01).
 assert.deepEqual({ ...core.compilePolicy(policy, policyRef, catalog, catalogRef, undefined) }, { status: 'error', reasonCode: 'INVALID_POLICY', stage: 'provider' });
-console.log(JSON.stringify({ authorizationCases: n, projected, sealed, written, providerVersion: r.compiled.providerVersion }));
+console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, written, providerVersion: r.compiled.providerVersion }));

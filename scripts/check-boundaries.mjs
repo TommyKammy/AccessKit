@@ -1,6 +1,7 @@
 // Dependency-boundary check (01 §5, Q03). Each package under packages/ needs a rule here.
 // @accesskit/core (A1-01) has no dependencies at all; @accesskit/provider-casl (A1-04) may use
-// only @casl/ability and the core contract types; @accesskit/protector-json (D1-01) only the core.
+// only @casl/ability and the core contract types; @accesskit/protector-json (D1-01) only the core;
+// @accesskit/enforcement (E1-01) only the core and protector-json (never a provider: 01 §5).
 // Every package is checked for:
 // - no dependencies in package.json beyond its allow-list;
 // - compiler settings expose neither DOM nor Node types (lib without DOM, types: []);
@@ -21,6 +22,7 @@ export const BOUNDARIES = Object.freeze({
   core: { pure: true, allowedDependencies: [] },
   'provider-casl': { pure: true, allowedDependencies: ['@casl/ability', '@accesskit/core'] },
   'protector-json': { pure: true, allowedDependencies: ['@accesskit/core'] },
+  enforcement: { pure: true, allowedDependencies: ['@accesskit/core', '@accesskit/protector-json'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];

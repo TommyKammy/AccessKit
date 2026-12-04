@@ -25,7 +25,8 @@ pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021�
 - `packages/core`（`@accesskit/core`）: 契約の型、`compilePolicy`、`authorize`、`describeAction`（ADR-025）。外部依存0。
 - `packages/provider-casl`（`@accesskit/provider-casl`）: CASLを使う`RuleMatchProvider`（ADR-001）。
 - `packages/protector-json`（`@accesskit/protector-json`、D1-01〜D1-03）: 平坦DTOの許可リスト投影`projectRead`、出力schema、保護profile（固定文字列mask・remove・block）と確定bytesの`protectRead`、write DTOの検証`validateWrite`と入力schema（ADR-005、ADR-025、ADR-026、ADR-027）。外部依存0、coreはpeer。
-- `examples/reference-host`（I0、private）: 参照ホスト。loopbackだけで待ち受けるNodeの`http`、`GET /v1/tickets/:id`の1本、`node:sqlite`の1表で、coreとCASL providerを実際に使う。製品パッケージではない。応答の本文は`protectRead`の確定bytesだけ（D1-01・D1-02）。
+- `packages/enforcement`（`@accesskit/enforcement`、E1-01）: 認可・投影・保護・ホストのreadまたはguarded commandを04 §4の順に合成する`enforceRead`・`enforceWrite`。配送できるのは確定bytesだけ（ADR-028）。外部依存0、coreとprotector-jsonはpeer。
+- `examples/reference-host`（I0、private）: 参照ホスト。loopbackだけで待ち受けるNodeの`http`、`GET /v1/tickets/:id`の1本、`node:sqlite`の1表で、coreとCASL providerを実際に使う。製品パッケージではない。GETは`enforceRead`で処理し、応答の本文は確定bytesだけ（D1-01・D1-02・E1-01）。
 
 試験は各パッケージの`test/`と、ルートの`test/`（`support/`: fixture・参照provider・参照評価器・生成器、`property/`: fast-checkのproperty試験、`consumer/`: tarball consumerの中身、`scripts/`: scriptの試験）にある。ランダムな試験のseedと件数は`AK_SEED`（既定20261203）と`AK_RUNS`（既定2000）で変えられる。CIは`.github/workflows/ci.yml`。
 
