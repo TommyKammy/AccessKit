@@ -3,7 +3,9 @@
 # as npm dependencies. Read-only token; no secrets are used.
 #
 # Every PR and push to main: build, contract types, generated validators, boundaries, all tests
-# (randomized tests with the fixed seed and 2,000 runs), the real tarball consumer and pnpm audit.
+# (randomized tests with the fixed seed and 2,000 runs), the real tarball consumer, the performance
+# and memory gate (E1-04, 08 §2: three runs; shared runners are slower and noisier than a quiet
+# machine, so only the budgets are checked here, not the recorded values) and pnpm audit.
 # Nightly: the same with 20,000 runs (ADR-017, G0-05 §5).
 name: CI
 
@@ -54,5 +56,7 @@ jobs:
         run: pnpm test
       - name: Package check (real tarball consumer)
         run: pnpm run package:check
+      - name: Performance and memory gate (08 §2)
+        run: pnpm run bench
       - name: Audit
         run: pnpm audit
