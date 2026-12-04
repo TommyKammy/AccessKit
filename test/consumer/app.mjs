@@ -10,6 +10,9 @@ import * as casl from '@accesskit/provider-casl';
 import * as protector from '@accesskit/protector-json';
 import * as enforcement from '@accesskit/enforcement';
 
+/** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
+const bare = ({ evidence, ...rest }) => rest;
+
 const fx = process.argv[2];
 const load = (f) => JSON.parse(readFileSync(join(fx, f), 'utf8'));
 const catalog = load('catalog.example.json');
@@ -34,7 +37,7 @@ assert.deepEqual(Object.keys(protector).sort(), [
   'WRITE_ERROR_CODES', 'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'validateWrite', 'writeSchemaOf',
 ]);
 
-assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'createOwner', 'enforceRead', 'enforceWrite']);
+assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite']);
 
 for (const deep of ['@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
@@ -98,8 +101,11 @@ for (const c of load('authorization-cases.json').cases) {
     });
     for (const run of runs) run.release();
     const [old, latest] = await Promise.all(runs.map((run) => run.running));
-    assert.deepEqual({ ...old }, { status: 'refused', stage: 'load', reasonCode: 'ABORTED', staleRetry: false }, c.id);
+    assert.deepEqual(bare(old), { status: 'refused', stage: 'load', reasonCode: 'ABORTED', staleRetry: false }, c.id);
     assert.equal(latest.status, 'deliver', c.id);
+    // E1-03: the evidence through the installed package: the confirmation point, and no IDs.
+    assert.deepEqual([old.evidence.outcome, old.evidence.reasonCode, latest.evidence.confirmedBy], ['refused', 'ABORTED', 'final_check'], c.id);
+    for (const id of [c.principal.id, c.resource.id, c.resource.tenantId]) assert.ok(!JSON.stringify(latest.evidence).includes(`"${id}"`), c.id);
     assert.equal(owner.settle(runs[0].claim, () => {}), false);
     assert.equal(owner.settle(runs[1].claim, () => {}), true);
     cancelled++;
@@ -114,11 +120,16 @@ for (const c of load('authorization-cases.json').cases) {
     written++;
     // A guarded write through the installed enforcement: the commit sees only the validated changes.
     const commits = [];
+    const counted = [];
     const e = await enforcement.enforceWrite({
       compiled: r.compiled, resourceType: 'Ticket', action: 'update', resourceId: c.resource.id, principal: c.principal, expectedAccessEpoch: c.expectedAccessEpoch,
       input: { ...changes }, load: () => c.resource, commit: (command) => { commits.push(command); return { status: 'committed' }; },
+      metrics: { increment: (name, labels) => { counted.push(name); if (counted.length === 1) throw new Error('metrics down'); } },
     });
-    assert.deepEqual({ ...e }, { status: 'committed', staleRetry: false }, c.id);
+    assert.deepEqual(bare(e), { status: 'committed', staleRetry: false }, c.id);
+    // E1-03: the counters went to the port; the one it failed to take is in the evidence.
+    assert.deepEqual(counted, ['authz_decision', 'enforcement_result'], c.id);
+    assert.deepEqual([e.evidence.outcome, e.evidence.metricsFailures], ['committed', 1], c.id);
     assert.deepEqual({ ...commits[0].changes }, changes, c.id);
     assert.equal(commits[0].accessEpoch, c.expectedAccessEpoch, c.id);
   }

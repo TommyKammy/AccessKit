@@ -104,16 +104,16 @@ export function finalCheckContextOf(decision: Allow, signal: AbortSignalLike | u
 
 /**
  * The host's final check (04 §4 H), raced against the signal. Throws only a Halt (aborted before,
- * during or right after it); a throwing check is HOST_ERROR. Without a check: 'ok' unless aborted.
+ * during or right after it); a throwing check is HOST_ERROR. Without a check: 'none' unless aborted.
  */
 export async function runFinalCheck(
   signal: AbortSignalLike | undefined,
   finalCheck: ((context: FinalCheckContext) => Awaitable<FinalCheckVerdict>) | undefined,
   context: FinalCheckContext,
-): Promise<'ok' | 'stale' | 'FINAL_CHECK_FAILED' | 'HOST_ERROR'> {
+): Promise<'ok' | 'none' | 'stale' | 'FINAL_CHECK_FAILED' | 'HOST_ERROR'> {
   if (finalCheck === undefined) {
     checkHalt(signal);
-    return 'ok';
+    return 'none';
   }
   let verdict: unknown;
   try {

@@ -10,6 +10,9 @@ import { compileProtectionProfile } from '@accesskit/protector-json';
 import { enforceRead, enforceWrite } from '@accesskit/enforcement';
 import { writeCatalog, writeCatalogRef, writePolicy, writePolicyRef } from '../../../test/support/write-catalog.mjs';
 
+/** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
+const bare = ({ evidence, ...rest }) => rest;
+
 // A run that never ends (waiting for a callback that ignores the abort) fails the test, not hangs it.
 const T = { timeout: 10_000 };
 
@@ -104,10 +107,10 @@ test('E04: an aborted signal before the start: no host callback is called', T, a
   const signal = countingSignal();
   signal.abort();
   const read = readPlan({ signal });
-  assert.deepEqual({ ...(await enforceRead(read.plan)) }, { status: 'refused', stage: 'load', reasonCode: 'ABORTED', staleRetry: false });
+  assert.deepEqual(bare(await enforceRead(read.plan)), { status: 'refused', stage: 'load', reasonCode: 'ABORTED', staleRetry: false });
   assert.deepEqual(read.calls, []);
   const write = writePlan({ signal });
-  assert.deepEqual({ ...(await enforceWrite(write.plan)) }, { status: 'refused', stage: 'load', reasonCode: 'ABORTED', staleRetry: false });
+  assert.deepEqual(bare(await enforceWrite(write.plan)), { status: 'refused', stage: 'load', reasonCode: 'ABORTED', staleRetry: false });
   assert.deepEqual(write.calls, []);
   assert.equal(signal.listeners, 0);
 });
@@ -139,7 +142,7 @@ test('E04: an abort during a read callback that ignores it: the read stops waiti
       });
       const stage = at === 'load' ? 'load' : at === 'refresh' ? 'authorize' : 'final_check';
       // A refresh that did not finish is no retry (as a refresh that throws, E1-01).
-      assert.deepEqual({ ...r }, { status: 'refused', stage, reasonCode: 'ABORTED', staleRetry: false }, `${at} ${late}`);
+      assert.deepEqual(bare(r), { status: 'refused', stage, reasonCode: 'ABORTED', staleRetry: false }, `${at} ${late}`);
       assert.equal(calls.at(-1), at, `${at}: nothing is called after the abort`);
       assert.equal(signal.listeners, 0, `${at}: the listener is removed`);
       assert.deepEqual(unhandled, [], `${at} ${late}: a late rejection is not left unhandled`);
@@ -152,12 +155,12 @@ test('E04: a deadline (a reason named TimeoutError) is DEADLINE_EXCEEDED; any ot
   const slow = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
   const timed = readPlan({ signal: AbortSignal.timeout(5), load: () => slow(200, rowOf()) });
   const started = Date.now();
-  assert.deepEqual({ ...(await enforceRead(timed.plan)) }, { status: 'refused', stage: 'load', reasonCode: 'DEADLINE_EXCEEDED', staleRetry: false });
+  assert.deepEqual(bare(await enforceRead(timed.plan)), { status: 'refused', stage: 'load', reasonCode: 'DEADLINE_EXCEEDED', staleRetry: false });
   assert.ok(Date.now() - started < 150, 'the read does not wait for the slow load');
   // A real AbortController, aborted while the final check waits.
   const controller = new AbortController();
   const cancelled = readPlan({ signal: controller.signal, finalCheck: () => { setTimeout(() => controller.abort(), 1); return slow(200, true); } });
-  assert.deepEqual({ ...(await enforceRead(cancelled.plan)) }, { status: 'refused', stage: 'final_check', reasonCode: 'ABORTED', staleRetry: false });
+  assert.deepEqual(bare(await enforceRead(cancelled.plan)), { status: 'refused', stage: 'final_check', reasonCode: 'ABORTED', staleRetry: false });
   for (const [name, reason, code] of [
     ['an object named TimeoutError', { name: 'TimeoutError' }, 'DEADLINE_EXCEEDED'],
     ['a DOMException TimeoutError', new DOMException('t', 'TimeoutError'), 'DEADLINE_EXCEEDED'],
@@ -175,7 +178,7 @@ test('E04: an abort inside a synchronous callback or while sealing: nothing is d
   // The load aborts the request and still returns the row.
   const s1 = countingSignal();
   const r1 = readPlan({ signal: s1, load: () => { s1.abort(); return rowOf(); } });
-  assert.deepEqual({ ...(await enforceRead(r1.plan)) }, { status: 'refused', stage: 'load', reasonCode: 'ABORTED', staleRetry: false });
+  assert.deepEqual(bare(await enforceRead(r1.plan)), { status: 'refused', stage: 'load', reasonCode: 'ABORTED', staleRetry: false });
   assert.deepEqual(r1.calls, []);
   // The loaded object's `values` getter aborts after the load returned (protectRead itself refuses
   // accessor field values); without a final check, the abort is still seen before delivery.
@@ -183,11 +186,11 @@ test('E04: an abort inside a synchronous callback or while sealing: nothing is d
   const row = rowOf();
   const loaded = Object.defineProperty({ resource: row.resource }, 'values', { enumerable: true, get: () => { s2.abort(); return row.values; } });
   const r2 = readPlan({ signal: s2, load: () => loaded, finalCheck: undefined });
-  assert.deepEqual({ ...(await enforceRead(r2.plan)) }, { status: 'refused', stage: 'final_check', reasonCode: 'ABORTED', staleRetry: false });
+  assert.deepEqual(bare(await enforceRead(r2.plan)), { status: 'refused', stage: 'final_check', reasonCode: 'ABORTED', staleRetry: false });
   // Not a signal: the plan is refused, never run without its cancellation.
   for (const signal of ['abort', 1, null, {}, { addEventListener() {} }]) {
     const { plan, calls } = readPlan({ signal });
-    assert.deepEqual({ ...(await enforceRead(plan)) }, { status: 'refused', stage: 'load', reasonCode: 'HOST_ERROR', staleRetry: false }, String(signal));
+    assert.deepEqual(bare(await enforceRead(plan)), { status: 'refused', stage: 'load', reasonCode: 'HOST_ERROR', staleRetry: false }, String(signal));
     assert.deepEqual(calls, []);
   }
 });
@@ -198,7 +201,7 @@ test('E04: the write: no commit after an abort; an abort during the commit is co
   const s1 = countingSignal();
   const w1 = writePlan({ signal: s1 });
   Object.defineProperty(w1.plan, 'input', { get: () => { s1.abort(); return { status: 'closed' }; } });
-  assert.deepEqual({ ...(await enforceWrite(w1.plan)) }, { status: 'refused', stage: 'commit', reasonCode: 'ABORTED', staleRetry: false });
+  assert.deepEqual(bare(await enforceWrite(w1.plan)), { status: 'refused', stage: 'commit', reasonCode: 'ABORTED', staleRetry: false });
   assert.deepEqual(w1.calls, ['load']);
 
   // Aborted (deadline) while the commit runs and ignores it: unknown, and the late outcome is discarded.
@@ -212,7 +215,7 @@ test('E04: the write: no commit after an abort; an abort during the commit is co
     const r = await running;
     pending.resolve({ status: 'committed', after: rowOf('8') });
     await tick();
-    assert.deepEqual({ ...r }, { status: 'commit_unknown', reasonCode: reason ? 'DEADLINE_EXCEEDED' : 'ABORTED', staleRetry: false });
+    assert.deepEqual(bare(r), { status: 'commit_unknown', reasonCode: reason ? 'DEADLINE_EXCEEDED' : 'ABORTED', staleRetry: false });
     assert.deepEqual(w2.calls, ['load', 'commit']);
     assert.equal(s2.listeners, 0);
   }
@@ -220,16 +223,16 @@ test('E04: the write: no commit after an abort; an abort during the commit is co
   // A commit that finished before it saw the abort: committed, and only the response is withheld.
   const s3 = countingSignal();
   const w3 = writePlan({ signal: s3, commit: () => { w3.calls.push('commit'); s3.abort(); return { status: 'committed', after: rowOf('8') }; } });
-  assert.deepEqual(JSON.parse(JSON.stringify(await enforceWrite(w3.plan))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'load', reasonCode: 'ABORTED' } });
+  assert.deepEqual(bare(JSON.parse(JSON.stringify(await enforceWrite(w3.plan)))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'load', reasonCode: 'ABORTED' } });
   // A rejection that finished before it saw the abort is still a rejection.
   const s4 = countingSignal();
   const w4 = writePlan({ signal: s4, commit: () => { s4.abort(); return { status: 'rejected' }; } });
-  assert.deepEqual({ ...(await enforceWrite(w4.plan)) }, { status: 'rejected', staleRetry: false });
+  assert.deepEqual(bare(await enforceWrite(w4.plan)), { status: 'rejected', staleRetry: false });
 
   // Aborted while the response's final check waits.
   const s5 = countingSignal();
   const w5 = writePlan({ signal: s5, respond: { protection, finalCheck: () => { s5.abort(); return deferred().promise; } } });
-  assert.deepEqual(JSON.parse(JSON.stringify(await enforceWrite(w5.plan))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'final_check', reasonCode: 'ABORTED' } });
+  assert.deepEqual(bare(JSON.parse(JSON.stringify(await enforceWrite(w5.plan)))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'final_check', reasonCode: 'ABORTED' } });
   for (const s of [s1, s3, s4, s5]) assert.equal(s.listeners, 0);
 });
 
@@ -276,7 +279,7 @@ test("E02: 'stale' at the final check discards the bytes and reads once more on 
   // (A third load would mean a second retry: it fails instead of looping.)
   const always = readPlan({ finalCheck: () => 'stale' });
   always.plan.load = () => { always.calls.push('load'); if (always.calls.length > 2) throw new Error('a second retry'); return rowOf(); };
-  assert.deepEqual({ ...(await enforceRead(always.plan)) }, { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true });
+  assert.deepEqual(bare(await enforceRead(always.plan)), { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true });
   assert.deepEqual(always.calls, ['load', 'load']);
   // Without a refresh callback: the same principal, a new snapshot.
   let n = 0;
@@ -290,20 +293,20 @@ test("E02: 'stale' at the final check discards the bytes and reads once more on 
     refreshPrincipal: () => ({ principal: principal(), expectedAccessEpoch: 'e1' }),
     finalCheck: () => 'stale',
   });
-  assert.deepEqual({ ...(await enforceRead(used.plan)) }, { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true });
+  assert.deepEqual(bare(await enforceRead(used.plan)), { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true });
   // The refresh after a stale final check throws, or is aborted: refused at authorize.
   const thrown = readPlan({ refreshPrincipal: () => { throw new Error('x'); }, finalCheck: () => 'stale' });
-  assert.deepEqual({ ...(await enforceRead(thrown.plan)) }, { status: 'refused', stage: 'authorize', reasonCode: 'HOST_ERROR', staleRetry: true });
+  assert.deepEqual(bare(await enforceRead(thrown.plan)), { status: 'refused', stage: 'authorize', reasonCode: 'HOST_ERROR', staleRetry: true });
   // The write's response is never retried (the commit is not repeated): withheld.
   const w = writePlan({ respond: { protection, finalCheck: () => 'stale' } });
-  assert.deepEqual(JSON.parse(JSON.stringify(await enforceWrite(w.plan))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'final_check', reasonCode: 'STALE_CONTEXT' } });
+  assert.deepEqual(bare(JSON.parse(JSON.stringify(await enforceWrite(w.plan)))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'final_check', reasonCode: 'STALE_CONTEXT' } });
   assert.deepEqual(w.calls, ['load', 'commit']);
 });
 
 test('E04: an abort queued by a synchronous final check, landing in the awaits after it: nothing is delivered', T, async () => {
   const s1 = countingSignal();
   const r1 = readPlan({ signal: s1, finalCheck: () => { queueMicrotask(() => s1.abort()); return true; } });
-  assert.deepEqual({ ...(await enforceRead(r1.plan)) }, { status: 'refused', stage: 'final_check', reasonCode: 'ABORTED', staleRetry: false });
+  assert.deepEqual(bare(await enforceRead(r1.plan)), { status: 'refused', stage: 'final_check', reasonCode: 'ABORTED', staleRetry: false });
   // Without a final check: a load that queues the abort.
   const s2 = countingSignal();
   const r2 = readPlan({ signal: s2, finalCheck: undefined, load: () => { queueMicrotask(() => s2.abort()); return rowOf(); } });
@@ -311,7 +314,7 @@ test('E04: an abort queued by a synchronous final check, landing in the awaits a
   // The write's response: withheld, the commit stands.
   const s3 = countingSignal();
   const w = writePlan({ signal: s3, respond: { protection, finalCheck: () => { queueMicrotask(() => s3.abort()); return true; } } });
-  assert.deepEqual(JSON.parse(JSON.stringify(await enforceWrite(w.plan))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'final_check', reasonCode: 'ABORTED' } });
+  assert.deepEqual(bare(JSON.parse(JSON.stringify(await enforceWrite(w.plan)))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'final_check', reasonCode: 'ABORTED' } });
   for (const s of [s1, s2, s3]) assert.equal(s.listeners, 0);
 });
 
@@ -323,6 +326,6 @@ test("E02: after a 'stale' final check, a refresh that gives no principal refuse
     // The second check would accept the new version: the read must not get there.
     finalCheck: (c) => { calls.push('finalCheck'); return c.resourceVersion === '8' ? true : 'stale'; },
   });
-  assert.deepEqual({ ...(await enforceRead(plan)) }, { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true });
+  assert.deepEqual(bare(await enforceRead(plan)), { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true });
   assert.deepEqual(calls, ['load', 'finalCheck', 'refresh']);
 });

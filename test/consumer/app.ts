@@ -37,7 +37,13 @@ import {
   createOwner,
   enforceRead,
   enforceWrite,
+  METRIC_NAMES,
   type AbortSignalLike,
+  type DecisionRecord,
+  type MetricName,
+  type MetricsPort,
+  type ReadEvidence,
+  type WriteEvidence,
   type FinalCheckContext,
   type FinalCheckVerdict,
   type Owner,
@@ -160,6 +166,24 @@ declare const platformSignal: PlatformAbortSignal;
 export const signal: AbortSignalLike = platformSignal;
 // @ts-expect-error a signal needs the listener methods
 export const notASignal: AbortSignalLike = { aborted: false };
+
+// E1-03: every result carries its evidence; a port of contracts/11 §3's shape is a MetricsPort.
+export const evidenceOf = (r: ReadEnforcement): ReadEvidence => r.evidence;
+export const writeEvidenceOf = (w: WriteEnforcement): WriteEvidence => w.evidence;
+export const confirmed = (e: ReadEvidence): 'final_check' | 'decision' | undefined => e.confirmedBy;
+export const decisionOf = (e: ReadEvidence): DecisionRecord | undefined => e.decision;
+export const names: readonly MetricName[] = METRIC_NAMES;
+interface ContractMetricsPort {
+  increment(name: 'authz_decision' | 'provider_error' | 'stale_retry' | 'dlp_result' | 'protection_blocked',
+            labels: Readonly<{ outcome?: string; reasonCode?: string; detectorId?: string; profileId?: string }>): void;
+}
+declare const contractPort: ContractMetricsPort;
+export const port: MetricsPort = contractPort;
+export const meteredPlan: ReadPlan = { ...({} as ReadPlan), metrics: { increment: (name, labels) => void [name, labels.operation, labels.stage] } };
+// @ts-expect-error the evidence holds no principal ID
+export const principalIdOf = (d: DecisionRecord): string => d.principalId;
+// @ts-expect-error a counter's name is one of METRIC_NAMES
+export const badName: MetricName = 'tenant_requests';
 
 // @ts-expect-error a read plan needs a protection (the read's type and action)
 export const noProtection: ReadPlan = { compiled: {} as CompiledPolicy, resourceId: 't', principal: {} as never, expectedAccessEpoch: 'e', load: () => undefined };
