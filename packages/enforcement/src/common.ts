@@ -1,8 +1,10 @@
-// Shared pieces of the enforcement composition (E1-01; 04 §4; ADR-028).
-import type { AuthorizationDecision, CompiledPolicy, PrincipalSnapshot, ResourceSnapshot } from '@accesskit/core';
+// Shared pieces of the enforcement composition (E1-01, E1-02; 04 §4; ADR-028, ADR-029).
+import type { AuthorizationDecision, CompiledPolicy, PolicyRef, PrincipalSnapshot, ResourceSnapshot } from '@accesskit/core';
 import { authorize } from '@accesskit/core';
 import type { CompiledProtection, ProtectionResult } from '@accesskit/protector-json';
 import { protectRead } from '@accesskit/protector-json';
+import type { AbortSignalLike } from './lifecycle.js';
+import { checkHalt, guard, Halt } from './lifecycle.js';
 
 /** A value, or a promise of it: host callbacks may be synchronous or asynchronous. */
 export type Awaitable<T> = T | PromiseLike<T>;
@@ -21,8 +23,8 @@ export interface Subject {
 }
 
 /** Reasons of the composition itself; the others come from core and protector-json. */
-export const ENFORCEMENT_REASON_CODES: readonly ['NOT_FOUND', 'RESOURCE_MISMATCH', 'FINAL_CHECK_FAILED', 'HOST_ERROR'] = Object.freeze([
-  'NOT_FOUND', 'RESOURCE_MISMATCH', 'FINAL_CHECK_FAILED', 'HOST_ERROR',
+export const ENFORCEMENT_REASON_CODES: readonly ['NOT_FOUND', 'RESOURCE_MISMATCH', 'FINAL_CHECK_FAILED', 'HOST_ERROR', 'ABORTED', 'DEADLINE_EXCEEDED'] = Object.freeze([
+  'NOT_FOUND', 'RESOURCE_MISMATCH', 'FINAL_CHECK_FAILED', 'HOST_ERROR', 'ABORTED', 'DEADLINE_EXCEEDED',
 ] as const);
 export type EnforcementReasonCode = (typeof ENFORCEMENT_REASON_CODES)[number];
 
@@ -72,14 +74,55 @@ export function decideAndSeal(compiled: CompiledPolicy, protection: CompiledProt
   return { decision, protected: protectRead(protection, decision, { type: resource.type, id: resource.id, tenantId: resource.tenantId, version: resource.version, values }) };
 }
 
-/** The host's final check (04 §4 H): `true` delivers; anything else, or a throw, withholds. */
-export async function passesFinalCheck(finalCheck: (() => Awaitable<boolean>) | undefined): Promise<'ok' | 'FINAL_CHECK_FAILED' | 'HOST_ERROR'> {
-  if (finalCheck === undefined) return 'ok';
+/** What every host callback receives: the run's signal, to cancel its own work (it may ignore it). */
+export interface CallContext {
+  readonly signal: AbortSignalLike | undefined;
+}
+
+/**
+ * What the final check receives (03 §2, E02): the values the decision behind the sealed bytes was
+ * made on. The host compares them with the current ones (and the session) just before delivery.
+ */
+export interface FinalCheckContext extends CallContext {
+  readonly policyRef: Readonly<PolicyRef>;
+  readonly accessEpoch: string;
+  readonly resourceVersion: string;
+}
+
+/**
+ * The final check's answer: `true` delivers; `'stale'` (the epoch or the version changed) discards
+ * the bytes, and the read is done once more on a new snapshot if no retry was used yet; anything
+ * else withholds.
+ */
+export type FinalCheckVerdict = boolean | 'stale';
+
+/** The final check's context for an allow decision. */
+export function finalCheckContextOf(decision: Allow, signal: AbortSignalLike | undefined): FinalCheckContext {
+  const { policyRef, accessEpoch, resourceVersion } = decision.evidence;
+  return Object.freeze({ policyRef: Object.freeze({ ...policyRef }), accessEpoch, resourceVersion, signal });
+}
+
+/**
+ * The host's final check (04 §4 H), raced against the signal. Throws only a Halt (aborted before,
+ * during or right after it); a throwing check is HOST_ERROR. Without a check: 'ok' unless aborted.
+ */
+export async function runFinalCheck(
+  signal: AbortSignalLike | undefined,
+  finalCheck: ((context: FinalCheckContext) => Awaitable<FinalCheckVerdict>) | undefined,
+  context: FinalCheckContext,
+): Promise<'ok' | 'stale' | 'FINAL_CHECK_FAILED' | 'HOST_ERROR'> {
+  if (finalCheck === undefined) {
+    checkHalt(signal);
+    return 'ok';
+  }
+  let verdict: unknown;
   try {
-    return (await finalCheck()) === true ? 'ok' : 'FINAL_CHECK_FAILED';
-  } catch {
+    verdict = await guard(signal, () => finalCheck(context));
+  } catch (e) {
+    if (e instanceof Halt) throw e;
     return 'HOST_ERROR';
   }
+  return verdict === true ? 'ok' : verdict === 'stale' ? 'stale' : 'FINAL_CHECK_FAILED';
 }
 
 /**

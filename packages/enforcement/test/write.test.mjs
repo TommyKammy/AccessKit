@@ -46,7 +46,8 @@ test('E01/D04: the commit gets only the validated changes and the authorized tar
   assert.deepEqual(calls, ['load', 'commit', 'finalCheck']);
   assert.equal(commands.length, 1);
   const [command] = commands;
-  assert.deepEqual(Object.keys(command).sort(), ['changes', 'target']);
+  assert.deepEqual(Object.keys(command).sort(), ['accessEpoch', 'changes', 'target']);
+  assert.equal(command.accessEpoch, 'e1');
   assert.ok(Object.isFrozen(command) && Object.isFrozen(command.target) && Object.isFrozen(command.changes));
   assert.deepEqual({ ...command.target }, { type: 'Ticket', id: 't-1', tenantId: 'org-a', version: '7', action: 'update' });
   assert.notEqual(command.changes, input);
@@ -84,16 +85,16 @@ test('E01/D04: no commit after a refused load, decision or input; the reason and
 
 test('commit: rejected, thrown or malformed outcomes never look like a success, and nothing is sealed', async () => {
   for (const [name, commit, status] of [
-    ['rejected', () => ({ status: 'rejected' }), 'rejected'],
-    ['throws', () => { throw new Error('deadlock'); }, 'commit_unknown'],
-    ['rejects', () => Promise.reject(new Error('timeout')), 'commit_unknown'],
-    ['unknown status', () => ({ status: 'ok' }), 'commit_unknown'],
-    ['nothing', () => undefined, 'commit_unknown'],
-    ['a getter that throws', () => Object.defineProperty({}, 'status', { get: () => { throw new Error('x'); } }), 'commit_unknown'],
+    ['rejected', () => ({ status: 'rejected' }), { status: 'rejected' }],
+    ['throws', () => { throw new Error('deadlock'); }, { status: 'commit_unknown', reasonCode: 'HOST_ERROR' }],
+    ['rejects', () => Promise.reject(new Error('timeout')), { status: 'commit_unknown', reasonCode: 'HOST_ERROR' }],
+    ['unknown status', () => ({ status: 'ok' }), { status: 'commit_unknown', reasonCode: 'HOST_ERROR' }],
+    ['nothing', () => undefined, { status: 'commit_unknown', reasonCode: 'HOST_ERROR' }],
+    ['a getter that throws', () => Object.defineProperty({}, 'status', { get: () => { throw new Error('x'); } }), { status: 'commit_unknown', reasonCode: 'HOST_ERROR' }],
   ]) {
     const { plan, calls } = planOf({ commit });
     const r = await enforceWrite(plan);
-    assert.deepEqual({ ...r }, { status, staleRetry: false }, name);
+    assert.deepEqual({ ...r }, { ...status, staleRetry: false }, name);
     assert.ok(!calls.includes('finalCheck'), name);
   }
 });
@@ -150,6 +151,7 @@ test('STALE_CONTEXT: one retry with the refreshed principal; the write and its r
   assert.ok(r.response);
   assert.equal(refreshes, 1);
   assert.equal(commands.length, 1);
+  assert.equal(commands[0].accessEpoch, 'e2'); // E02: the epoch of the decision the write was made on
   const still = await enforceWrite(planOf({ principal: stale, refreshPrincipal: () => ({ principal: stale, expectedAccessEpoch: 'e1' }) }).plan);
   assert.deepEqual({ ...still }, { status: 'refused', stage: 'authorize', reasonCode: 'STALE_CONTEXT', staleRetry: true });
   const thrown = await enforceWrite(planOf({ principal: stale, refreshPrincipal: () => { throw new Error('x'); } }).plan);

@@ -1,9 +1,13 @@
-// @accesskit/enforcement public entry (E1, ADR-028).
+// @accesskit/enforcement public entry (E1, ADR-028, ADR-029).
 // E1-01: the protected read and the guarded write, composed in the order of 04 §4; the only thing
-// a host delivers is a sealed ProtectedResponse. Generations and cancellation come with E1-02,
-// audit evidence and metrics with E1-03.
-export type { Awaitable, DecisionReasonCode, EnforcementReasonCode, LoadedResource, Subject } from './common.js';
+// a host delivers is a sealed ProtectedResponse. E1-02: the request's signal (cancel, deadline),
+// the final check on the decision's epoch and version, and the ownership of the latest run.
+// Audit evidence and metrics come with E1-03.
+export type { Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, LoadedResource, Subject } from './common.js';
 export { ENFORCEMENT_REASON_CODES } from './common.js';
+export type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';
+export type { Claim, Owner } from './owner.js';
+export { createOwner } from './owner.js';
 export type { ReadEnforcement, ReadPlan, ReadReasonCode, ReadStage } from './read.js';
 export { enforceRead } from './read.js';
 export type { CommitOutcome, ResponseReasonCode, ResponseStage, WriteCommand, WriteEnforcement, WritePlan, WriteReasonCode, WriteStage } from './write.js';

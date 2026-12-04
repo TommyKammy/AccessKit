@@ -33,7 +33,19 @@ import {
   type WriteValidationResult,
 } from '@accesskit/protector-json';
 import { describeAction, type ActionDescription } from '@accesskit/core';
-import { enforceRead, enforceWrite, type ReadEnforcement, type ReadPlan, type WriteEnforcement, type WritePlan } from '@accesskit/enforcement';
+import {
+  createOwner,
+  enforceRead,
+  enforceWrite,
+  type AbortSignalLike,
+  type FinalCheckContext,
+  type FinalCheckVerdict,
+  type Owner,
+  type ReadEnforcement,
+  type ReadPlan,
+  type WriteEnforcement,
+  type WritePlan,
+} from '@accesskit/enforcement';
 
 declare const policy: PolicyDefinition;
 declare const catalog: CatalogDefinition;
@@ -124,6 +136,31 @@ export async function written(): Promise<boolean> {
   }
   return w.response !== undefined || w.responseRefused !== undefined;
 }
+export async function unknownCommit(): Promise<string | undefined> {
+  const w: WriteEnforcement = await enforceWrite(writePlan);
+  if (w.status === 'commit_unknown') return w.reasonCode; // HOST_ERROR, ABORTED or DEADLINE_EXCEEDED
+  if (w.status === 'refused' && w.stage === 'commit') return w.reasonCode; // aborted before the commit
+  return undefined;
+}
+// E1-02: the final check gets the decision's values and answers true, false or 'stale'.
+export const finalCheck = (c: FinalCheckContext): FinalCheckVerdict => (c.accessEpoch === 'e1' && c.resourceVersion === '7' && c.policyRef.revision > 0 ? true : 'stale');
+// @ts-expect-error the final check answers a boolean or 'stale', nothing else
+export const badVerdict: FinalCheckVerdict = 'retry';
+export const owner: Owner = createOwner();
+// The shape of the DOM / Node AbortSignal (this consumer has no DOM or Node types): it is an AbortSignalLike.
+interface PlatformAbortSignal {
+  readonly aborted: boolean;
+  readonly reason: any;
+  onabort: ((this: PlatformAbortSignal, ev: unknown) => any) | null;
+  throwIfAborted(): void;
+  addEventListener(type: 'abort', listener: (this: PlatformAbortSignal, ev: unknown) => any, options?: boolean | { once?: boolean; passive?: boolean }): void;
+  removeEventListener(type: 'abort', listener: (this: PlatformAbortSignal, ev: unknown) => any, options?: boolean | { capture?: boolean }): void;
+}
+declare const platformSignal: PlatformAbortSignal;
+export const signal: AbortSignalLike = platformSignal;
+// @ts-expect-error a signal needs the listener methods
+export const notASignal: AbortSignalLike = { aborted: false };
+
 // @ts-expect-error a read plan needs a protection (the read's type and action)
 export const noProtection: ReadPlan = { compiled: {} as CompiledPolicy, resourceId: 't', principal: {} as never, expectedAccessEpoch: 'e', load: () => undefined };
 

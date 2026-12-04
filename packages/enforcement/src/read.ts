@@ -1,23 +1,33 @@
-// enforceRead (E1-01; 04 §4; acceptance E01; ADR-028; INV-09, INV-10; S10).
-// One read of one resource, in the order of 04 §4, and nothing but sealed bytes to deliver:
+// enforceRead (E1-01, E1-02; 04 §4; acceptance E01, E02, E04; ADR-028, ADR-029; INV-09, INV-10,
+// INV-11; S05, S10, S23). One read of one resource, in the order of 04 §4, and nothing but sealed
+// bytes to deliver:
 //
 //   1 load          the host reads the row once: the snapshot to authorize and its field values
 //   2 authorize     the protection's action on that snapshot; on STALE_CONTEXT at most one retry
 //                   with the principal the host refreshed (03 §2)
 //   3 protect       protectRead: projection of exactly the allowed fields of the same row, the
 //                   protection profile, sealed UTF-8 bytes (D1-01, D1-02)
-//   4 final check   the host's re-check just before delivery (epoch, version, session: 03 §2);
-//                   it can withhold the sealed bytes, never change them
+//   4 final check   the host's re-check just before delivery (03 §2), given the policy ref, epoch
+//                   and resource version the bytes were decided on. It can withhold the sealed
+//                   bytes, never change them. 'stale' (they changed): the bytes are discarded and,
+//                   if no retry was used yet, the read starts again from 1 with a refreshed
+//                   principal (a refresh that gives none refuses); else STALE_CONTEXT
 //   5 deliver       only the ProtectedResponse
 //
 // Each decision and its protectRead run in one synchronous step, with no await between them, so
 // the bytes come from the same state of the loaded row as the decision. A step that refuses ends
-// the read: no later host callback is called. Never throws; a host callback that throws is
-// HOST_ERROR at its stage.
+// the read: no later host callback is called. The plan's signal (cancel, deadline) is checked
+// before each callback and raced against each await: once it aborts, the read stops waiting and
+// discards what the callbacks settle with later (ABORTED, DEADLINE_EXCEEDED at that stage); the
+// bytes are delivered only if it is not aborted at the moment the result is made, after every
+// await. Never throws; a host
+// callback that throws is HOST_ERROR at its stage.
 import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
 import type { CompiledProtection, ProtectedResponse, ProtectionErrorCode } from '@accesskit/protector-json';
-import type { Awaitable, DecisionReasonCode, EnforcementReasonCode, Subject } from './common.js';
-import { decideAndSeal, passesFinalCheck, takeLoaded, withStaleRetry } from './common.js';
+import type { Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Subject } from './common.js';
+import { decideAndSeal, finalCheckContextOf, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
+import type { AbortSignalLike } from './lifecycle.js';
+import { checkHalt, guard, Halt, signalOf } from './lifecycle.js';
 
 export interface ReadPlan {
   compiled: CompiledPolicy;
@@ -28,12 +38,14 @@ export interface ReadPlan {
   principal: PrincipalSnapshot;
   /** The epoch the host confirmed as current for the principal. */
   expectedAccessEpoch: string;
+  /** Cancellation and deadline of the request (E1-02); the read stops on abort. */
+  signal?: AbortSignalLike | undefined;
   /** Reads the row once: a LoadedResource, or undefined if there is no such row. */
-  load(): Awaitable<unknown>;
+  load(context: CallContext): Awaitable<unknown>;
   /** On STALE_CONTEXT: the principal refreshed from the source of truth (undefined: none). */
-  refreshPrincipal?(): Awaitable<Subject | undefined>;
-  /** The last check before delivery; anything but `true` withholds the response. */
-  finalCheck?(): Awaitable<boolean>;
+  refreshPrincipal?(context: CallContext): Awaitable<Subject | undefined>;
+  /** The last check before delivery: `true` delivers, `'stale'` reads once more, anything else withholds. */
+  finalCheck?(context: FinalCheckContext): Awaitable<FinalCheckVerdict>;
 }
 
 export type ReadStage = 'load' | 'authorize' | 'protect' | 'final_check';
@@ -50,35 +62,59 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
   const refuse = (at: ReadStage, reasonCode: ReadReasonCode): ReadEnforcement => Object.freeze({ status: 'refused', stage: at, reasonCode, staleRetry });
   try {
     const { compiled, protection, resourceId } = plan;
+    const signal = signalOf(plan.signal);
+    const call: CallContext = Object.freeze({ signal });
+    const refresh = plan.refreshPrincipal === undefined
+      ? undefined
+      : () => guard(signal, () => (plan.refreshPrincipal as (c: CallContext) => Awaitable<Subject | undefined>).call(plan, call));
+    let subject: Subject = { principal: plan.principal, expectedAccessEpoch: plan.expectedAccessEpoch };
 
-    // 1. Load.
-    const raw = await plan.load();
-    if (raw === undefined) return refuse('load', 'NOT_FOUND');
-    const loaded = takeLoaded(raw, protection.resourceType, resourceId);
-    if (loaded === undefined) return refuse('load', 'RESOURCE_MISMATCH');
+    for (;;) {
+      // 1. Load.
+      stage = 'load';
+      const raw = await guard(signal, () => plan.load(call));
+      if (raw === undefined) return refuse('load', 'NOT_FOUND');
+      const loaded = takeLoaded(raw, protection.resourceType, resourceId);
+      if (loaded === undefined) return refuse('load', 'RESOURCE_MISMATCH');
 
-    // 2-3. Authorize and seal in one step; one retry on a stale principal.
-    stage = 'authorize';
-    const run = await withStaleRetry(
-      { principal: plan.principal, expectedAccessEpoch: plan.expectedAccessEpoch },
-      plan.refreshPrincipal === undefined ? undefined : () => (plan.refreshPrincipal as () => Awaitable<Subject | undefined>).call(plan),
-      (s) => decideAndSeal(compiled, protection, s, loaded),
-    );
-    staleRetry = run.staleRetry;
-    const r = run.result;
-    if (r.protected === undefined) return refuse('authorize', r.decision.reasonCode);
-    const p = r.protected;
-    if (p.status !== 'protected') return refuse('protect', p.reasonCode);
+      // 2-3. Authorize and seal in one step; one retry on a stale principal (if none was used yet).
+      stage = 'authorize';
+      const run = await withStaleRetry(subject, staleRetry ? undefined : refresh, (s) => decideAndSeal(compiled, protection, s, loaded));
+      staleRetry ||= run.staleRetry;
+      subject = run.subject;
+      const r = run.result;
+      if (r.protected === undefined) return refuse('authorize', r.decision.reasonCode);
+      const p = r.protected;
+      if (p.status !== 'protected') return refuse('protect', p.reasonCode);
 
-    // 4. Final check: the sealed bytes are fixed; this can only withhold them.
-    stage = 'final_check';
-    const check = await passesFinalCheck(plan.finalCheck === undefined ? undefined : () => (plan.finalCheck as () => Awaitable<boolean>).call(plan));
-    if (check !== 'ok') return refuse('final_check', check);
+      // 4. Final check: the sealed bytes are fixed; this can only withhold them.
+      stage = 'final_check';
+      const check = await runFinalCheck(
+        signal,
+        plan.finalCheck === undefined ? undefined : (c) => (plan.finalCheck as (c: FinalCheckContext) => Awaitable<FinalCheckVerdict>).call(plan, c),
+        finalCheckContextOf(r.decision, signal),
+      );
+      if (check === 'stale') {
+        // 03 §2: the bytes are discarded; once more on a new snapshot, then refuse.
+        if (staleRetry) return refuse('final_check', 'STALE_CONTEXT');
+        staleRetry = true;
+        if (refresh !== undefined) {
+          stage = 'authorize';
+          const fresh = await refresh();
+          // No principal now (the session ended): never fall back to the stale one.
+          if (fresh === undefined) return refuse('final_check', 'STALE_CONTEXT');
+          subject = { principal: fresh.principal, expectedAccessEpoch: fresh.expectedAccessEpoch };
+        }
+        continue;
+      }
+      if (check !== 'ok') return refuse('final_check', check);
 
-    // 5. Deliver.
-    return Object.freeze({ status: 'deliver', response: p.response, staleRetry });
-  } catch {
-    // A host callback or the host's plan object threw (a getter, a Proxy).
-    return refuse(stage, 'HOST_ERROR');
+      // 5. Deliver: the signal once more, with no await between this check and the result.
+      checkHalt(signal);
+      return Object.freeze({ status: 'deliver', response: p.response, staleRetry });
+    }
+  } catch (e) {
+    // The signal aborted, or a host callback or the host's plan object threw (a getter, a Proxy).
+    return refuse(stage, e instanceof Halt ? e.reasonCode : 'HOST_ERROR');
   }
 }
