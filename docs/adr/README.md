@@ -21,7 +21,7 @@
 | [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | accepted（D2） | G0-03, G0-04（compile 256 rules 約1.5ms） |
 | [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定） | I1-04で実測 |
 | [017](ADR-017-casl-responsibility-and-reference-oracle.md) | CASL責務評価と参照matcher | accepted（D1） | G0-03 §4、A1-04（差分試験）、A1-06（property差分、CI） |
-| [018](ADR-018-operational-metrics.md) | 運用指標port | accepted（D3） | E1-03で実装 |
+| [018](ADR-018-operational-metrics.md) | 運用指標port | accepted（D3） | E1-03（ADR-030で実装。単体・性質試験、参照ホスト） |
 | [019](ADR-019-supply-chain-install-policy.md) | 依存導入の供給網ポリシー（14日待機、scriptなし） | accepted（D4） | G0-02 |
 | [020](ADR-020-test-runner-node-test.md) | テストランナーに`node:test` | accepted（D5） | G0-03 |
 | [021](ADR-021-validators-inside-core.md) | 生成validatorをcoreに内包し、Ajv helperを自前実装に置換 | accepted（A1-02） | A1-02（差分試験、core 8.2 KiB gzip） |
@@ -33,3 +33,4 @@
 | [027](ADR-027-write-dto-validation.md) | write DTOはwriteの判定と同じcompiled policy・resource version・actionに束縛し、許可fieldだけを受け付ける（未知・禁止fieldは全体拒否、`writeSchemaOf`） | proposed（D1-03） | D1-03（単体・性質試験、Ajvとの照合、実tarball consumer、欠陥注入） |
 | [028](ADR-028-enforcement-composition.md) | Enforcementはホストのcallbackを04 §4の順に合成し、配送できるのは確定bytesだけ（`enforceRead`・`enforceWrite`、判定と封印は同じ同期の処理、STALE_CONTEXTは1回、commitは検証済みの変更だけ） | proposed（E1-01） | E1-01（単体・性質試験、実tarball consumer、参照ホスト、欠陥注入） |
 | [029](ADR-029-cancellation-and-run-ownership.md) | リクエストのAbortSignal（期限は`AbortSignal.timeout`）でcallbackの待ちを止め、遅れた結果は採用しない。最終チェックに判定のepoch・version・policyを渡し、`'stale'`なら確定bytesを捨てて1回だけ読み直す。最新の実行だけが結果を適用する（`createOwner`） | proposed（E1-02。ADR-028の結果の形に追加） | E1-02（単体試験、schedulerによる非同期のモデル試験、実tarball consumer、参照ホスト、欠陥注入） |
+| [030](ADR-030-run-evidence-and-metrics.md) | Enforcementのすべての結果に、ID・原文・値・ホストの例外のないevidence（判定の記録、保護、再試行、認可確定点）を付ける。運用指標は結果が決まった後にまとめて送り、portの失敗は結果を変えない（contracts/11 §3の`MetricsPort`に名前2つ・ラベル2つを追加） | proposed（E1-03。ADR-028・ADR-029の結果の形に追加） | E1-03（単体・性質試験、実tarball consumer、参照ホスト、欠陥注入） |

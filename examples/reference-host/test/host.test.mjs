@@ -120,22 +120,31 @@ test('deny, error, unknown row and other tenant all give the same 404 body', asy
   }
 });
 
-test('the host log records outcome and reason code by correlation ID, without request values', async () => {
+test('the host log is the run\'s evidence by correlation ID: outcome and reason, without request values or IDs (E03)', async () => {
   logs.length = 0;
   const r = await get('/v1/tickets/t-3', 'u-admin');
   const entry = logs.find((e) => e.correlationId === r.body.correlationId);
-  assert.deepEqual(entry, { correlationId: r.body.correlationId, route: 'GET /v1/tickets/:id', result: 'refused', stage: 'authorize', reasonCode: 'MANDATORY_DENY', staleRetry: false, protection: null });
+  assert.deepEqual(Object.keys(entry), ['correlationId', 'route', 'result', 'evidence']);
+  assert.equal(entry.result, 'refused');
+  const { decision, ...rest } = entry.evidence;
+  assert.deepEqual(rest, { operation: 'read', outcome: 'refused', stage: 'authorize', reasonCode: 'MANDATORY_DENY', metricsFailures: 0 });
+  // A deny and an error are told apart by the decision's outcome (E1-01 handoff).
+  assert.equal(decision.outcome, 'deny');
+  assert.deepEqual({ ...decision.policyRef }, { ...policy.compiled.policyRef });
   await get('/v1/tickets/t-1', 'u-emp-a');
-  assert.equal(logs.at(-1).protection, 'allow');
+  assert.equal(logs.at(-1).evidence.protection.outcome, 'allow');
+  assert.equal(logs.at(-1).evidence.confirmedBy, 'final_check');
   await get('/v1/tickets/t-4', 'u-emp-a');
-  assert.equal(logs.at(-1).reasonCode, 'INVALID_INPUT');
+  assert.equal(logs.at(-1).evidence.reasonCode, 'INVALID_INPUT');
+  assert.equal(logs.at(-1).evidence.decision.outcome, 'error');
   await get('/v1/tickets/t-5', 'u-agent');
-  assert.equal(logs.at(-1).reasonCode, 'INVALID_INPUT');
+  assert.equal(logs.at(-1).evidence.reasonCode, 'INVALID_INPUT');
   // The SQL lookup is tenant-scoped: another tenant's row is never read, so never decided on.
   await get('/v1/tickets/t-9', 'u-admin');
-  assert.equal(logs.at(-1).stage, 'load');
-  assert.equal(logs.at(-1).reasonCode, 'NOT_FOUND');
-  assert.doesNotMatch(JSON.stringify(logs), /NOTE-SECRET|title org|u-emp|t-3|t-4|ghost-role/);
+  assert.equal(logs.at(-1).evidence.stage, 'load');
+  assert.equal(logs.at(-1).evidence.reasonCode, 'NOT_FOUND');
+  assert.ok(!('decision' in logs.at(-1).evidence));
+  assert.doesNotMatch(JSON.stringify(logs), /NOTE-SECRET|title org|u-emp|u-admin|u-agent|org-a|t-1|t-3|t-4|t-5|t-9|ghost-role/);
 });
 
 test('authentication, routes and methods: nothing outside the one route passes', async () => {
@@ -162,7 +171,7 @@ test('a role change after login: the stale snapshot is refreshed, never used for
   const promoted = await get('/v1/tickets/t-1', 'late');
   assert.equal(promoted.status, 200);
   assert.ok('internalNote' in promoted.body);
-  assert.equal(logs.at(-1).staleRetry, true);
+  assert.equal(logs.at(-1).evidence.retry, 'authorize');
   directory.update('u-emp-b', { roles: [] }); // revoked
   assert.equal((await get('/v1/tickets/t-1', 'late')).status, 404);
   assert.equal((await get('/v1/tickets/t-2', 'late')).status, 404);
@@ -172,9 +181,9 @@ test('a tenant policy epoch bump makes every cached snapshot of that tenant stal
   directory.bumpTenantPolicyEpoch('org-a');
   logs.length = 0;
   assert.equal((await get('/v1/tickets/t-1', 'u-emp-a')).status, 200);
-  assert.equal(logs.at(-1).staleRetry, true);
+  assert.equal(logs.at(-1).evidence.retry, 'authorize');
   assert.equal((await get('/v1/tickets/t-1', 'u-emp-a')).status, 200);
-  assert.equal(logs.at(-1).staleRetry, false);
+  assert.ok(!('retry' in logs.at(-1).evidence));
 });
 
 test('parity: for every session and row of its tenant, HTTP equals authorize on the same snapshots', async () => {
@@ -217,8 +226,8 @@ test('a row the projection rejects is answered with the same 404, and the reason
       const body = await res.json();
       assert.equal(res.status, 404, id);
       assert.deepEqual(Object.keys(body), ['code', 'correlationId']);
-      assert.equal(logs.at(-1).stage, 'protect'); // allowed, then refused by the projection
-      assert.equal(logs.at(-1).protection, 'INVALID_SOURCE');
+      assert.equal(logs.at(-1).evidence.stage, 'protect'); // allowed, then refused by the projection
+      assert.deepEqual({ ...logs.at(-1).evidence.protection }, { outcome: 'error', reasonCode: 'INVALID_SOURCE', profileId: 'ticket-read', revision: 1 });
     }
     // The owner (employee) is allowed id/title/status only: the bad internal_note is never read.
     const own = await fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-emp-a']}` } });
@@ -250,14 +259,15 @@ test('the 200 body is exactly the sealed bytes; a tenant profile masks and block
     [profile, async (agentRes, empRes) => {
       assert.equal(agentRes.status, 200);
       assert.deepEqual(await agentRes.json(), { id: 't-1', title: 'title org-a/t-1', status: 'open', internalNote: '[withheld]' });
-      assert.equal(logs.at(-2).protection, 'redact');
+      assert.equal(logs.at(-2).evidence.protection.outcome, 'redact');
       assert.deepEqual(Object.keys(await empRes.json()), ['id', 'title', 'status']);
-      assert.equal(logs.at(-1).protection, 'allow');
+      assert.equal(logs.at(-1).evidence.protection.outcome, 'allow');
     }],
     [blocking, async (agentRes, empRes) => {
       assert.equal(agentRes.status, 404); // blocked: withheld like any other non-allow
       assert.deepEqual(Object.keys(await agentRes.json()), ['code', 'correlationId']);
-      assert.equal(logs.at(-2).protection, 'BLOCKED_FIELD');
+      assert.equal(logs.at(-2).evidence.protection.reasonCode, 'BLOCKED_FIELD');
+      assert.equal(logs.at(-2).evidence.protection.outcome, 'blocked');
       assert.equal(empRes.status, 200); // the employee is not allowed internalNote: nothing to block
       await empRes.arrayBuffer();
     }],
@@ -341,7 +351,9 @@ test('E02: a revocation between the load and the answer: the final check sees th
     const r = await get2('/v1/tickets/t-1', 'revoked');
     assert.equal(r.status, 404);
     // Decided again on the refreshed session and a new row: no grant now.
-    assert.deepEqual({ ...logs.at(-1), correlationId: undefined }, { correlationId: undefined, route: 'GET /v1/tickets/:id', result: 'refused', stage: 'authorize', reasonCode: 'NO_GRANT', staleRetry: true, protection: null });
+    const { decision, ...rest } = logs.at(-1).evidence;
+    assert.deepEqual(rest, { operation: 'read', outcome: 'refused', stage: 'authorize', reasonCode: 'NO_GRANT', retry: 'final_check', metricsFailures: 0 });
+    assert.equal(decision.outcome, 'deny');
   });
 });
 
@@ -356,15 +368,16 @@ test('E02: a row changed between the load and the answer is read once more, and 
     const r = await get2('/v1/tickets/t-1', 'u-agent');
     assert.equal(r.status, 200);
     assert.equal(r.body.title, 'changed');
-    assert.equal(logs.at(-1).staleRetry, true);
+    assert.equal(logs.at(-1).evidence.retry, 'final_check');
+    assert.equal(logs.at(-1).evidence.decision.resourceVersion, '2'); // the confirmed version
     // Always changing: refused after the one retry.
     let v = 10;
     // (Bounded: a host that retried more than once would run out of versions and answer at load.)
     await withHost(() => ({ find: (tenant, id) => (id === 't-1' && v < 20 ? { ...t1, version: v++ } : undefined) }), async (get3) => {
       logs.length = 0;
       assert.equal((await get3('/v1/tickets/t-1', 'u-agent')).status, 404);
-      assert.equal(logs.at(-1).stage, 'final_check');
-      assert.equal(logs.at(-1).reasonCode, 'STALE_CONTEXT');
+      assert.equal(logs.at(-1).evidence.stage, 'final_check');
+      assert.equal(logs.at(-1).evidence.reasonCode, 'STALE_CONTEXT');
     });
   });
 });
@@ -382,8 +395,8 @@ test('E04: the deadline passes while loading: 503, and the late row is not used'
     assert.deepEqual(Object.keys(r.body), ['code', 'correlationId']);
     assert.ok(Date.now() - started < 180, 'answered before the slow load ends');
     assert.equal(resolved, false);
-    assert.equal(logs.at(-1).stage, 'load');
-    assert.equal(logs.at(-1).reasonCode, 'DEADLINE_EXCEEDED');
+    assert.equal(logs.at(-1).evidence.stage, 'load');
+    assert.equal(logs.at(-1).evidence.reasonCode, 'DEADLINE_EXCEEDED');
     // The load that ignored the deadline still ends; nothing of it reaches the answer or the log.
     const logged = logs.length;
     await lateLoad;
@@ -412,7 +425,30 @@ test('E02: a revocation while the final check reads the row: the check sees it a
     logs.length = 0;
     const r = await get2('/v1/tickets/t-1', 'revokedLate');
     assert.equal(r.status, 404);
-    assert.equal(logs.at(-1).reasonCode, 'NO_GRANT');
-    assert.equal(logs.at(-1).staleRetry, true);
+    assert.equal(logs.at(-1).evidence.reasonCode, 'NO_GRANT');
+    assert.equal(logs.at(-1).evidence.retry, 'final_check');
   });
+});
+
+test('E05: the metrics port counts each answer by outcome and reason, without IDs; a failing port changes no answer (ADR-018)', async () => {
+  const counted = [];
+  const metrics = { increment: (name, labels) => { counted.push([name, { ...labels }]); } };
+  const answers = {};
+  await withHost((s) => s, async (get2) => {
+    for (const [id, who] of [['t-1', 'u-agent'], ['t-3', 'u-admin'], ['t-9', 'u-admin'], ['t-4', 'u-emp-a']]) answers[id] = await get2(`/v1/tickets/${id}`, who);
+  }, { metrics });
+  const results = counted.filter(([n]) => n === 'enforcement_result').map(([, l]) => `${l.outcome}:${l.stage ?? ''}:${l.reasonCode ?? ''}`);
+  assert.deepEqual(results, ['deliver::', 'refused:authorize:MANDATORY_DENY', 'refused:load:NOT_FOUND', 'refused:authorize:INVALID_INPUT']);
+  assert.deepEqual(counted.filter(([n]) => n === 'authz_decision').map(([, l]) => l.reasonCode ?? l.outcome), ['allow', 'MANDATORY_DENY', 'INVALID_INPUT']);
+  assert.doesNotMatch(JSON.stringify(counted), /u-agent|u-admin|u-emp|org-a|t-1|t-3|t-4|t-9|title/);
+  // The same requests with a port that throws, or returns a rejecting promise: the same answers.
+  for (const failing of [{ increment: () => { throw new Error('metrics down'); } }, { increment: () => Promise.reject(new Error('metrics down')) }]) {
+    await withHost((s) => s, async (get2) => {
+      for (const [id, who] of [['t-1', 'u-agent'], ['t-3', 'u-admin'], ['t-9', 'u-admin'], ['t-4', 'u-emp-a']]) {
+        const r = await get2(`/v1/tickets/${id}`, who);
+        assert.equal(r.status, answers[id].status, id);
+        assert.deepEqual({ ...r.body, correlationId: undefined }, { ...answers[id].body, correlationId: undefined }, id);
+      }
+    }, { metrics: failing });
+  }
 });

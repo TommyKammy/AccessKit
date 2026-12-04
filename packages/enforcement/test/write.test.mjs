@@ -9,6 +9,9 @@ import { compileProtectionProfile } from '@accesskit/protector-json';
 import { enforceWrite } from '@accesskit/enforcement';
 import { writeCatalog, writeCatalogRef, writePolicy, writePolicyRef } from '../../../test/support/write-catalog.mjs';
 
+/** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
+const bare = ({ evidence, ...rest }) => rest;
+
 const r0 = compilePolicy(writePolicy, writePolicyRef, writeCatalog, writeCatalogRef, createCaslProvider());
 assert.equal(r0.status, 'ok', JSON.stringify(r0));
 const compiled = r0.compiled;
@@ -41,7 +44,7 @@ test('E01/D04: the commit gets only the validated changes and the authorized tar
   const { plan, calls, commands } = planOf({ input });
   const r = await enforceWrite(plan);
   assert.equal(r.status, 'committed', JSON.stringify(r));
-  assert.deepEqual(Object.keys(r).sort(), ['response', 'staleRetry', 'status']);
+  assert.deepEqual(Object.keys(r).sort(), ['evidence', 'response', 'staleRetry', 'status']);
   assert.ok(Object.isFrozen(r));
   assert.deepEqual(calls, ['load', 'commit', 'finalCheck']);
   assert.equal(commands.length, 1);
@@ -78,7 +81,7 @@ test('E01/D04: no commit after a refused load, decision or input; the reason and
   for (const [name, o, stage, reasonCode] of cases) {
     const { plan, calls } = planOf(o);
     const r = await enforceWrite(plan);
-    assert.deepEqual({ ...r }, { status: 'refused', stage, reasonCode, staleRetry: false }, name);
+    assert.deepEqual(bare(r), { status: 'refused', stage, reasonCode, staleRetry: false }, name);
     assert.ok(!calls.includes('commit') && !calls.includes('finalCheck'), name);
   }
 });
@@ -94,14 +97,14 @@ test('commit: rejected, thrown or malformed outcomes never look like a success, 
   ]) {
     const { plan, calls } = planOf({ commit });
     const r = await enforceWrite(plan);
-    assert.deepEqual({ ...r }, { ...status, staleRetry: false }, name);
+    assert.deepEqual(bare(r), { ...status, staleRetry: false }, name);
     assert.ok(!calls.includes('finalCheck'), name);
   }
 });
 
 test('response: re-authorized on the committed resource; withheld (never undoing the commit) when that fails', async () => {
   // Committed without a response plan.
-  assert.deepEqual({ ...(await enforceWrite(planOf({ respond: undefined }).plan)) }, { status: 'committed', staleRetry: false });
+  assert.deepEqual(bare(await enforceWrite(planOf({ respond: undefined }).plan)), { status: 'committed', staleRetry: false });
   const cases = [
     // The employee may retitle their own ticket, but has no read grant: committed, nothing to show.
     ['no read permission', { principal: principal('u-emp', ['employee']), input: { title: 'x' } }, 'authorize', 'NO_GRANT'],
@@ -113,7 +116,7 @@ test('response: re-authorized on the committed resource; withheld (never undoing
   ];
   for (const [name, o, stage, reasonCode] of cases) {
     const r = await enforceWrite(planOf(o).plan);
-    assert.deepEqual(JSON.parse(JSON.stringify(r)), { status: 'committed', staleRetry: false, responseRefused: { stage, reasonCode } }, name);
+    assert.deepEqual(bare(JSON.parse(JSON.stringify(r))), { status: 'committed', staleRetry: false, responseRefused: { stage, reasonCode } }, name);
     assert.ok(!('response' in r), name);
     assert.ok(!JSON.stringify(r).includes('SECRET'), name);
   }
@@ -128,17 +131,17 @@ test('response: re-authorized on the committed resource; withheld (never undoing
     const { plan, calls, commands } = planOf(o);
     const target = name.startsWith('a `respond`') ? Object.defineProperty(plan, 'respond', { get: () => { throw new Error('x'); } }) : plan;
     const r = await enforceWrite(target);
-    assert.deepEqual(JSON.parse(JSON.stringify(r)), { status: 'committed', staleRetry: false, responseRefused: { stage: 'load', reasonCode: 'HOST_ERROR' } }, name);
+    assert.deepEqual(bare(JSON.parse(JSON.stringify(r))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'load', reasonCode: 'HOST_ERROR' } }, name);
     assert.ok(!('response' in r), name);
     if (o.commit === undefined) assert.equal(commands.length, 1, name);
     assert.ok(!calls.includes('finalCheck'), name);
   }
   // Without a response plan, a throwing `after` is never read.
-  assert.deepEqual({ ...(await enforceWrite(planOf({ respond: undefined, commit: throwingAfter }).plan)) }, { status: 'committed', staleRetry: false });
+  assert.deepEqual(bare(await enforceWrite(planOf({ respond: undefined, commit: throwingAfter }).plan)), { status: 'committed', staleRetry: false });
   // The read is decided again on the committed snapshot, not taken over from the write decision.
   const moved = after({ resource: { ...RESOURCE, version: '8', tenantId: 'org-b' }, values: { ...AFTER_VALUES } });
   const hidden = await enforceWrite(planOf({ commit: () => ({ status: 'committed', after: moved }) }).plan);
-  assert.deepEqual(JSON.parse(JSON.stringify(hidden)), { status: 'committed', staleRetry: false, responseRefused: { stage: 'authorize', reasonCode: 'TENANT_MISMATCH' } });
+  assert.deepEqual(bare(JSON.parse(JSON.stringify(hidden))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'authorize', reasonCode: 'TENANT_MISMATCH' } });
 });
 
 test('STALE_CONTEXT: one retry with the refreshed principal; the write and its response use it', async () => {
@@ -153,17 +156,17 @@ test('STALE_CONTEXT: one retry with the refreshed principal; the write and its r
   assert.equal(commands.length, 1);
   assert.equal(commands[0].accessEpoch, 'e2'); // E02: the epoch of the decision the write was made on
   const still = await enforceWrite(planOf({ principal: stale, refreshPrincipal: () => ({ principal: stale, expectedAccessEpoch: 'e1' }) }).plan);
-  assert.deepEqual({ ...still }, { status: 'refused', stage: 'authorize', reasonCode: 'STALE_CONTEXT', staleRetry: true });
+  assert.deepEqual(bare(still), { status: 'refused', stage: 'authorize', reasonCode: 'STALE_CONTEXT', staleRetry: true });
   const thrown = await enforceWrite(planOf({ principal: stale, refreshPrincipal: () => { throw new Error('x'); } }).plan);
-  assert.deepEqual({ ...thrown }, { status: 'refused', stage: 'authorize', reasonCode: 'HOST_ERROR', staleRetry: false });
+  assert.deepEqual(bare(thrown), { status: 'refused', stage: 'authorize', reasonCode: 'HOST_ERROR', staleRetry: false });
 });
 
 test('never throws: a throwing plan or input is a refusal before any commit', async () => {
   const { proxy, revoke } = Proxy.revocable({ status: 'closed' }, {});
   revoke();
   const { plan, calls } = planOf({ input: proxy });
-  assert.deepEqual({ ...(await enforceWrite(plan)) }, { status: 'refused', stage: 'validate', reasonCode: 'INVALID_INPUT', staleRetry: false });
+  assert.deepEqual(bare(await enforceWrite(plan)), { status: 'refused', stage: 'validate', reasonCode: 'INVALID_INPUT', staleRetry: false });
   assert.ok(!calls.includes('commit'));
   const throwing = new Proxy(planOf().plan, { get: (t, k) => { if (k === 'compiled') throw new Error('trap'); return t[k]; } });
-  assert.deepEqual({ ...(await enforceWrite(throwing)) }, { status: 'refused', stage: 'load', reasonCode: 'HOST_ERROR', staleRetry: false });
+  assert.deepEqual(bare(await enforceWrite(throwing)), { status: 'refused', stage: 'load', reasonCode: 'HOST_ERROR', staleRetry: false });
 });

@@ -9,6 +9,9 @@ import * as enforcement from '@accesskit/enforcement';
 import { enforceRead, ENFORCEMENT_REASON_CODES } from '@accesskit/enforcement';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
+/** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
+const bare = ({ evidence, ...rest }) => rest;
+
 const compileWith = (policyRef = typedPolicyRef) => {
   const r = compilePolicy(typedPolicy, policyRef, typedCatalog, typedCatalogRef, createCaslProvider());
   assert.equal(r.status, 'ok', JSON.stringify(r));
@@ -40,14 +43,14 @@ function planOf(o = {}) {
   return { plan, calls, row };
 }
 const sourceOf = (row) => ({ type: row.resource.type, id: row.resource.id, tenantId: row.resource.tenantId, version: row.resource.version, values: row.values });
-const refused = (r, stage, reasonCode, staleRetry = false) => assert.deepEqual({ ...r }, { status: 'refused', stage, reasonCode, staleRetry });
+const refused = (r, stage, reasonCode, staleRetry = false) => assert.deepEqual(bare(r), { status: 'refused', stage, reasonCode, staleRetry });
 const noSecrets = (r) => {
   const text = JSON.stringify(r, (k, v) => (k === 'response' ? '[sealed]' : v));
   for (const s of SECRETS) assert.ok(!text.includes(s), s);
 };
 
 test('exports: the read and write compositions, the owner, and the closed list of their own reason codes', () => {
-  assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'createOwner', 'enforceRead', 'enforceWrite']);
+  assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite']);
   assert.deepEqual(ENFORCEMENT_REASON_CODES, ['NOT_FOUND', 'RESOURCE_MISMATCH', 'FINAL_CHECK_FAILED', 'HOST_ERROR', 'ABORTED', 'DEADLINE_EXCEEDED']);
   assert.ok(Object.isFrozen(ENFORCEMENT_REASON_CODES));
 });
@@ -56,7 +59,7 @@ test('E01: deliver holds only the sealed response: the bytes protectRead makes o
   const { plan, calls, row } = planOf();
   const r = await enforceRead(plan);
   assert.equal(r.status, 'deliver', JSON.stringify(r));
-  assert.deepEqual(Object.keys(r).sort(), ['response', 'staleRetry', 'status']);
+  assert.deepEqual(Object.keys(r).sort(), ['evidence', 'response', 'staleRetry', 'status']);
   assert.ok(Object.isFrozen(r));
   assert.equal(r.staleRetry, false);
   const decision = authorize(compiled, { principal: plan.principal, resource: row.resource, action: 'read', expectedAccessEpoch: 'e1' });

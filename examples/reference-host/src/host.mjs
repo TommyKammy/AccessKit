@@ -13,13 +13,16 @@
 //      UTF-8 bytes). The sealed bytes are the whole body, sent as they are. Anything else -> 404
 //      (existence and permission are not distinguished, and neither are deny and error), except a
 //      host error while loading, before any row is known -> 500, and the deadline passing while
-//      loading -> 503. Only the correlation ID goes out; the stage, reason code and protection
-//      result go to the host log, without request values.
+//      loading -> 503. Only the correlation ID goes out; the run's evidence goes to the host log.
 //   6. E1-02: each request has one AbortSignal: the client going away, or the deadline
 //      (`deadlineMs`, 5 s by default; 04 §6). The final check compares the policy ref, epoch and
 //      version the bytes were decided on with the current ones, and the session: a changed epoch
 //      or version is 'stale' (the bytes are discarded and the read runs once more on a refreshed
 //      session and a new row; 03 §2), a closed session withholds the answer.
+//   7. E1-03: the host log is the run's evidence as enforceRead made it (no body, field value,
+//      attribute value, host error or ID of a tenant, principal or resource), with the
+//      correlation ID. The optional `metrics` port gets the run's counters (ADR-018); it cannot
+//      change the answer.
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { enforceRead } from '@accesskit/enforcement';
@@ -37,8 +40,9 @@ const MAX_URL = 2048;
  * @param {ReturnType<typeof import('./directory.mjs').createDirectory>} deps.directory
  * @param {(entry: object) => void} [deps.log] structured host log (no request values)
  * @param {number} [deps.deadlineMs] the deadline of one request (E1-02)
+ * @param {import('@accesskit/enforcement').MetricsPort} [deps.metrics] operational counters (E1-03, ADR-018)
  */
-export function createHost({ policies, protections, store, directory, log = () => {}, deadlineMs = 5000 }) {
+export function createHost({ policies, protections, store, directory, log = () => {}, deadlineMs = 5000, metrics }) {
   const server = createServer(async (req, res) => {
     const correlationId = randomUUID();
     // The request's signal: the client went away before the response was sent, or the deadline.
@@ -92,6 +96,7 @@ export function createHost({ policies, protections, store, directory, log = () =
         principal: session.snapshot,
         expectedAccessEpoch: epochOf(session.snapshot),
         signal,
+        metrics,
         // The SQL lookup is tenant-scoped; the snapshot and the field values come from this one row.
         load: async () => {
           const row = await store.find(tenantId, id);
@@ -114,12 +119,8 @@ export function createHost({ policies, protections, store, directory, log = () =
           return row !== undefined && resourceOf(row).version === resourceVersion ? true : 'stale';
         },
       });
-      const delivered = r.status === 'deliver';
-      log({
-        correlationId, route: 'GET /v1/tickets/:id', result: r.status, stage: delivered ? null : r.stage, reasonCode: delivered ? null : r.reasonCode, staleRetry: r.staleRetry,
-        protection: delivered ? r.response.evidence.outcome : r.stage === 'protect' ? r.reasonCode : null,
-      });
-      if (delivered) return sendBytes(200, r.response.copyBytes());
+      log({ correlationId, route: 'GET /v1/tickets/:id', result: r.status, evidence: r.evidence });
+      if (r.status === 'deliver') return sendBytes(200, r.response.copyBytes());
       if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
       if (r.stage === 'load' && r.reasonCode === 'DEADLINE_EXCEEDED') return send(503, { code: 'unavailable', correlationId });
       return notFound();

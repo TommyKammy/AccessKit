@@ -24,11 +24,19 @@
 // step). Aborted while the commit runs: `commit_unknown` (the run stops waiting; the outcome that
 // arrives later is discarded). Aborted after a committed outcome: committed, with the response
 // withheld.
+//
+// Every result carries its evidence (E1-03, E03): how the write ended, its decision without IDs or
+// values, and the response's own decision, protection and confirmation. The evidence is not the
+// commit: `committed` and `rejected` are what the host's command reported, and `commit_unknown`
+// says that nobody knows (05 §3). Once the result is fixed, its counters go to the plan's
+// MetricsPort (E05); the port cannot change the result.
 import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
 import type { CompiledProtection, FlatDto, ProtectedResponse, ProtectionErrorCode, WriteErrorCode, WriteTarget, WriteValidationResult } from '@accesskit/protector-json';
 import { validateWrite } from '@accesskit/protector-json';
 import type { Allow, Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Refusal, Subject } from './common.js';
 import { authorizeAs, decideAndSeal, finalCheckContextOf, isResourceFor, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
+import type { ConfirmedBy, DecisionRecord, MetricEvent, MetricLabels, MetricsPort, ProtectionRecord } from './evidence.js';
+import { decisionEvents, decisionRecord, meterOf, protectionEvent, protectionRecord } from './evidence.js';
 import type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';
 import { checkHalt, guard, Halt, signalOf } from './lifecycle.js';
 
@@ -67,6 +75,8 @@ export interface WritePlan {
     /** `true` delivers; anything else (`'stale'` too: the commit is not repeated) withholds. */
     finalCheck?(context: FinalCheckContext): Awaitable<FinalCheckVerdict>;
   };
+  /** Operational counters (ADR-018); sent once the result is fixed, and never able to change it. */
+  metrics?: MetricsPort | undefined;
 }
 
 /** `commit`: the signal aborted when the commit was the next step; it was not called. */
@@ -75,19 +85,50 @@ export type ResponseStage = 'load' | 'authorize' | 'protect' | 'final_check';
 export type WriteReasonCode = DecisionReasonCode | WriteErrorCode | EnforcementReasonCode;
 export type ResponseReasonCode = DecisionReasonCode | ProtectionErrorCode | EnforcementReasonCode;
 
+/** The response of a committed write: delivered, or withheld and why; its own decision and protection. */
+export interface ResponseEvidence {
+  readonly outcome: 'deliver' | 'withheld';
+  readonly stage?: ResponseStage;
+  readonly reasonCode?: ResponseReasonCode;
+  readonly decision?: DecisionRecord;
+  readonly protection?: ProtectionRecord;
+  /** On a delivery: the step that confirmed the authorization of the bytes (03 §2). */
+  readonly confirmedBy?: ConfirmedBy;
+}
+
+/**
+ * How a write ended, without a body, a field value, an input, an attribute value, a host error or
+ * an ID of a tenant, principal or resource (E03, INV-14). `decision` is the write decision (after
+ * a retry, the second one); `response` is there when the plan asked for one and the write committed.
+ */
+export interface WriteEvidence {
+  readonly operation: 'write';
+  readonly outcome: 'refused' | 'rejected' | 'commit_unknown' | 'committed';
+  /** For `refused`. */
+  readonly stage?: WriteStage;
+  /** For `refused` and `commit_unknown`. */
+  readonly reasonCode?: WriteReasonCode;
+  readonly retry?: 'authorize';
+  readonly decision?: DecisionRecord;
+  readonly response?: ResponseEvidence;
+  /** Counters the MetricsPort failed to take. */
+  readonly metricsFailures: number;
+}
+
 export type WriteEnforcement =
   /** Nothing was committed; the commit was not called. */
-  | { readonly status: 'refused'; readonly stage: WriteStage; readonly reasonCode: WriteReasonCode; readonly staleRetry: boolean }
+  | { readonly status: 'refused'; readonly stage: WriteStage; readonly reasonCode: WriteReasonCode; readonly staleRetry: boolean; readonly evidence: WriteEvidence }
   /** The host's command rejected the change (conflict, business rule): nothing was committed. */
-  | { readonly status: 'rejected'; readonly staleRetry: boolean }
+  | { readonly status: 'rejected'; readonly staleRetry: boolean; readonly evidence: WriteEvidence }
   /** The command threw, gave no known outcome, or the signal aborted while it ran: whether it committed is unknown. */
-  | { readonly status: 'commit_unknown'; readonly reasonCode: 'HOST_ERROR' | HaltReasonCode; readonly staleRetry: boolean }
+  | { readonly status: 'commit_unknown'; readonly reasonCode: 'HOST_ERROR' | HaltReasonCode; readonly staleRetry: boolean; readonly evidence: WriteEvidence }
   /** Committed. `response` is the only deliverable; when it is withheld, `responseRefused` says why. */
   | {
     readonly status: 'committed';
     readonly staleRetry: boolean;
     readonly response?: ProtectedResponse;
     readonly responseRefused?: { readonly stage: ResponseStage; readonly reasonCode: ResponseReasonCode };
+    readonly evidence: WriteEvidence;
   };
 
 /** A write decision, and validateWrite's result for the target if it was an allow. */
@@ -97,10 +138,24 @@ type Validated =
 
 /** Runs one guarded write. The commit gets only validated changes; the response, if any, is sealed. */
 export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
+  const meter = meterOf(plan);
+  const events: MetricEvent[] = [];
   let staleRetry = false;
   let stage: WriteStage = 'load';
-  const refuse = (at: WriteStage, reasonCode: WriteReasonCode): WriteEnforcement => Object.freeze({ status: 'refused', stage: at, reasonCode, staleRetry });
-  const unknown = (reasonCode: 'HOST_ERROR' | HaltReasonCode): WriteEnforcement => Object.freeze({ status: 'commit_unknown', reasonCode, staleRetry });
+  let decision: DecisionRecord | undefined;
+  // The result is fixed before its counters are sent; the evidence then counts the port's failures.
+  const end = (outcome: WriteEvidence['outcome'], labels: MetricLabels, fields: object, response?: ResponseEvidence, withheld?: MetricEvent): WriteEvidence => {
+    meter.send([...events, ['enforcement_result', { operation: 'write', outcome, ...labels }], ...(withheld === undefined ? [] : [withheld])]);
+    return Object.freeze({
+      operation: 'write', outcome, ...fields,
+      ...(staleRetry ? { retry: 'authorize' } : {}), ...(decision === undefined ? {} : { decision }), ...(response === undefined ? {} : { response }),
+      metricsFailures: meter.failures,
+    }) as WriteEvidence;
+  };
+  const refuse = (at: WriteStage, reasonCode: WriteReasonCode): WriteEnforcement =>
+    Object.freeze({ status: 'refused', stage: at, reasonCode, staleRetry, evidence: end('refused', { stage: at, reasonCode }, { stage: at, reasonCode }) });
+  const unknown = (reasonCode: 'HOST_ERROR' | HaltReasonCode): WriteEnforcement =>
+    Object.freeze({ status: 'commit_unknown', reasonCode, staleRetry, evidence: end('commit_unknown', { reasonCode }, { reasonCode }) });
 
   // 1-3. Before the commit: any failure refuses the write.
   let command: WriteCommand;
@@ -124,13 +179,16 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
       { principal: plan.principal, expectedAccessEpoch: plan.expectedAccessEpoch },
       plan.refreshPrincipal === undefined ? undefined : () => guard(s0, () => (plan.refreshPrincipal as (c: CallContext) => Awaitable<Subject | undefined>).call(plan, c0)),
       (s): Validated => {
-        const decision = authorizeAs(compiled, s, resource, action);
-        if (decision.outcome !== 'allow') return { decision, target: undefined, validated: undefined };
+        const d = authorizeAs(compiled, s, resource, action);
+        events.push(...decisionEvents(d));
+        decision = decisionRecord(d);
+        if (d.outcome !== 'allow') return { decision: d, target: undefined, validated: undefined };
         const target: WriteTarget = Object.freeze({ type: resource.type, id: resource.id, tenantId: resource.tenantId, version: resource.version, action });
-        return { decision, target, validated: validateWrite(compiled, decision, target, plan.input) };
+        return { decision: d, target, validated: validateWrite(compiled, d, target, plan.input) };
       },
     );
     staleRetry = run.staleRetry;
+    if (staleRetry) events.push(['stale_retry', { stage: 'authorize' }]);
     subject = run.subject;
     const r = run.result;
     if (r.validated === undefined) return refuse('authorize', r.decision.reasonCode);
@@ -157,16 +215,24 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
   } catch {
     return unknown('HOST_ERROR');
   }
-  if (status === 'rejected') return Object.freeze({ status: 'rejected', staleRetry });
+  if (status === 'rejected') return Object.freeze({ status: 'rejected', staleRetry, evidence: end('rejected', {}, {}) });
   if (status !== 'committed') return unknown('HOST_ERROR');
 
   // 5. Response: re-authorized on the committed resource and sealed. Never undoes the commit.
+  let rdecision: DecisionRecord | undefined;
+  let rsealed: ProtectionRecord | undefined;
+  const responseEvidence = (outcome: ResponseEvidence['outcome'], refusal: object, confirmed: object): ResponseEvidence => Object.freeze({
+    outcome, ...refusal, ...(rdecision === undefined ? {} : { decision: rdecision }), ...(rsealed === undefined ? {} : { protection: rsealed }), ...confirmed,
+  }) as ResponseEvidence;
   const withheld = (s: ResponseStage, reasonCode: ResponseReasonCode): WriteEnforcement =>
-    Object.freeze({ status: 'committed', staleRetry, responseRefused: Object.freeze({ stage: s, reasonCode }) });
+    Object.freeze({
+      status: 'committed', staleRetry, responseRefused: Object.freeze({ stage: s, reasonCode }),
+      evidence: end('committed', {}, {}, responseEvidence('withheld', { stage: s, reasonCode }, {}), ['response_withheld', { stage: s, reasonCode }]),
+    });
   let rstage: ResponseStage = 'load';
   try {
     const respond = plan.respond;
-    if (respond === undefined) return Object.freeze({ status: 'committed', staleRetry });
+    if (respond === undefined) return Object.freeze({ status: 'committed', staleRetry, evidence: end('committed', {}, {}) });
     checkHalt(signal);
     const { protection } = respond;
     const after = (outcome as { after?: unknown }).after;
@@ -175,7 +241,12 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
     if (loaded === undefined) return withheld('load', 'RESOURCE_MISMATCH');
     rstage = 'authorize';
     const r = decideAndSeal(compiled, protection, subject, loaded);
+    events.push(...decisionEvents(r.decision));
+    rdecision = decisionRecord(r.decision);
     if (r.protected === undefined) return withheld('authorize', r.decision.reasonCode);
+    rsealed = protectionRecord(protection, r.protected);
+    const blocked = protectionEvent(rsealed);
+    if (blocked !== undefined) events.push(blocked);
     if (r.protected.status !== 'protected') return withheld('protect', r.protected.reasonCode);
     rstage = 'final_check';
     const check = await runFinalCheck(
@@ -184,10 +255,11 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
       finalCheckContextOf(r.decision, signal),
     );
     if (check === 'stale') return withheld('final_check', 'STALE_CONTEXT');
-    if (check !== 'ok') return withheld('final_check', check);
+    if (check !== 'ok' && check !== 'none') return withheld('final_check', check);
     // The signal once more, with no await between this check and the result.
     checkHalt(signal);
-    return Object.freeze({ status: 'committed', staleRetry, response: r.protected.response });
+    const confirmedBy: ConfirmedBy = check === 'ok' ? 'final_check' : 'decision';
+    return Object.freeze({ status: 'committed', staleRetry, response: r.protected.response, evidence: end('committed', {}, {}, responseEvidence('deliver', {}, { confirmedBy })) });
   } catch (e) {
     return withheld(rstage, e instanceof Halt ? e.reasonCode : 'HOST_ERROR');
   }

@@ -13,6 +13,10 @@ import { compileProtectionProfile } from '@accesskit/protector-json';
 import { createOwner, enforceRead, enforceWrite } from '@accesskit/enforcement';
 import { SEED, RUNS } from '../support/fixtures.mjs';
 import { writeCatalog, writeCatalogRef, writePolicy, writePolicyRef } from '../support/write-catalog.mjs';
+import { checkEvidence, checkMetrics, recordingPort } from '../support/evidence-check.mjs';
+
+/** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
+const bare = ({ evidence, ...rest }) => rest;
 
 // The scheduler runs are slower than the other properties; a tenth of AK_RUNS, at least 100.
 const params = { seed: SEED, numRuns: Math.max(100, Math.floor(RUNS / 10)) };
@@ -74,7 +78,7 @@ function expectedRead(run, h) {
   if (h.final === 'stale-once') return { status: 'deliver', title: `T${run}-2`, staleRetry: true };
   return { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true };
 }
-const shapeOf = (r) => (r.status === 'deliver' ? { status: 'deliver', title: bodyOf(r.response).title, staleRetry: r.staleRetry } : { ...r });
+const shapeOf = (r) => (r.status === 'deliver' ? { status: 'deliver', title: bodyOf(r.response).title, staleRetry: r.staleRetry } : bare(r));
 
 test(`E02/E04: parallel reads in any completion order: only the latest claim's result stays, nothing late is used (seed ${SEED})`, T, async () => {
   const counts = { aborted: 0, completedEarly: 0, staleRetried: 0 };
@@ -87,6 +91,8 @@ test(`E02/E04: parallel reads in any completion order: only the latest claim's r
         const results = [];
         const done = [];
         const signals = [];
+        const ports = [];
+        const sentAtEnd = [];
         const late = [];
         const start = (i) => {
           const h = hosts[i];
@@ -114,14 +120,16 @@ test(`E02/E04: parallel reads in any completion order: only the latest claim's r
             if (h.final === 'stale-once') return c.resourceVersion === `${i}.1` ? 'stale' : true;
             return h.final === 'stale-always' ? 'stale' : h.final;
           });
+          ports[i] = recordingPort();
           const plan = {
-            compiled, protection, resourceId: 't-1', principal, expectedAccessEpoch: 'e1', signal,
+            compiled, protection, resourceId: 't-1', principal, expectedAccessEpoch: 'e1', signal, metrics: ports[i].port,
             load: (c) => { called('load'); return load(c); },
             finalCheck: (c) => { called('finalCheck'); return finalCheck(c); },
           };
           return enforceRead(plan).then((r) => {
             done[i] = true;
             results[i] = r;
+            sentAtEnd[i] = ports[i].events.length;
             owner.settle(claim, () => applied.push(i));
           });
         };
@@ -134,6 +142,11 @@ test(`E02/E04: parallel reads in any completion order: only the latest claim's r
         assert.deepEqual(late, [], 'no host callback is called after its run ended');
         for (const [i, r] of results.entries()) {
           assert.ok(Object.isFrozen(r));
+          // E03, E05: the evidence agrees with the result; the counters were all sent when the run ended.
+          checkEvidence(r, { failures: 0 });
+          checkMetrics(ports[i].events, r);
+          assert.ok(sentAtEnd[i] > 0);
+          assert.equal(ports[i].events.length, sentAtEnd[i], `run ${i}: no counter after the run ended`);
           assert.equal(signals[i].listeners, 0, `run ${i}: no listener left`);
           if (r.status === 'refused' && r.reasonCode === 'ABORTED') {
             // Only a superseded run is aborted, and an aborted run never delivers.
@@ -209,8 +222,9 @@ test(`E04: the write under an abort at every step: never a commit after it, neve
           abort();
         });
         const outcome = () => (w.outcome === 'committed' ? { status: 'committed', after: rowOf('8', 'after') } : { status: 'rejected' });
+        const metered = recordingPort();
         const plan = {
-          compiled, resourceType: 'Ticket', action: 'update', resourceId: 't-1', principal, expectedAccessEpoch: 'e1', signal,
+          compiled, resourceType: 'Ticket', action: 'update', resourceId: 't-1', principal, expectedAccessEpoch: 'e1', signal, metrics: metered.port,
           load: () => { call('load'); return w.abortAt === 'load' ? ignoring(structuredClone(RESOURCE)) : structuredClone(RESOURCE); },
           get input() { if (w.abortAt === 'validate') abort(); return { status: 'closed' }; },
           commit: (command) => {
@@ -224,8 +238,14 @@ test(`E04: the write under an abort at every step: never a commit after it, neve
         };
         const r = await enforceWrite(plan);
         ended = true;
+        const sent = metered.events.length;
         settleLate?.();
         await new Promise((resolve) => setImmediate(resolve));
+        // E03, E05: the evidence agrees with the result; nothing is counted after the result, even
+        // when a late commit outcome arrives.
+        checkEvidence(r, { failures: 0 });
+        checkMetrics(metered.events, r);
+        assert.equal(metered.events.length, sent);
         const want = expectedWrite(w);
         assert.ok(Object.isFrozen(r));
         assert.equal(calls.filter((c) => c === 'commit').length, want.commits, JSON.stringify(calls));
@@ -233,7 +253,7 @@ test(`E04: the write under an abort at every step: never a commit after it, neve
           assert.equal(r.status, 'committed');
           assert.equal(bodyOf(r.response).title, 'after');
         } else {
-          assert.deepEqual(JSON.parse(JSON.stringify(r)), want.result);
+          assert.deepEqual(bare(JSON.parse(JSON.stringify(r))), want.result);
           assert.ok(!('response' in r));
         }
         assert.deepEqual(late, []);
