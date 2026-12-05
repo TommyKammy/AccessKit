@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { authorize } from '@accesskit/core';
 import { compileProtectionProfile, protectRead } from '@accesskit/protector-json';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
-import { createDirectory } from '../src/directory.mjs';
+import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
 import { fieldSourceOf, resourceOf } from '../src/snapshot.mjs';
@@ -65,9 +65,9 @@ const PROFILES = {};
 
 before(() => {
   dir = mkdtempSync(join(tmpdir(), 'ak-gate-'));
-  createDatabase(join(dir, 'tickets.sqlite'), ROWS);
+  createDatabase(join(dir, 'tickets.sqlite'), { tickets: ROWS, tenants: { 'org-a': 1, 'org-b': 1 }, principals: principalRecords(PRINCIPALS) });
   store = openTicketStore(join(dir, 'tickets.sqlite'));
-  directory = createDirectory(PRINCIPALS, { 'org-a': 1, 'org-b': 1 });
+  directory = openDirectory(join(dir, 'tickets.sqlite'));
   policy = activatePolicy(join(fixtures, 'policy.example.json'), join(fixtures, 'catalog.example.json'));
   const profile = (rules, mask) => {
     const r = compileProtectionProfile(policy.compiled, { profileId: 'ticket-read', revision: 1, resourceType: 'Ticket', action: 'read', ...(mask ? { mask } : {}), rules });
@@ -81,6 +81,7 @@ before(() => {
 });
 after(() => {
   store.close();
+  directory.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -112,10 +113,11 @@ const FAULTS = {
 
 /** What a fault-free host must answer: authorize and protectRead on the same row, here. */
 function expected(principalId, id, protection, find) {
-  const principal = directory.snapshotOf(principalId);
+  const tenantId = PRINCIPALS.find((x) => x.id === principalId).tenantId;
+  const principal = directory.snapshotOf(principalId, tenantId);
   const r = find(principal.tenantId, id);
   if (r === undefined) return { status: 404 };
-  const decision = authorize(policy.compiled, { principal, resource: resourceOf(r), action: 'read', expectedAccessEpoch: directory.currentAccessEpoch(principalId) });
+  const decision = authorize(policy.compiled, { principal, resource: resourceOf(r), action: 'read', expectedAccessEpoch: directory.currentAccessEpoch(principalId, tenantId) });
   if (decision.outcome !== 'allow') return { status: 404, decision };
   const p = protectRead(protection, decision, fieldSourceOf(r));
   if (p.status !== 'protected') return { status: 404, decision };
