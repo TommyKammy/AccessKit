@@ -75,8 +75,9 @@ I1-01の受入はI01（実DBでtenant分離。別tenantの行も、その存在�
 | `version`: INTEGER | 10進の文字列 | — |
 | role | tenantごと、名前の順、重複なし | 未登録のroleもそのまま渡す（coreが無視する。INV-07） |
 | epoch: INTEGER | `t<n>.p<m>` | — |
-| 文字列 | `STRICT`でTEXTに限る | — |
+| 文字列 | `STRICT`でTEXTに限る | NUL byteを含む値は、BigIntの値として渡す（`INVALID_INPUT`）。NULの有無はSQLiteが保存のbytesで判定し、lookupの結果に付ける（I1-02、PR #20のレビュー。下の注） |
 
+- **NUL byteを含む文字列を不正にする理由（I1-02）:** SQLiteの読込みは版によって違い、NULで切る実装と全体を返す実装がある。SQLの比較は全bytesで行う。そのため、同じ値を単体の経路と一覧のSQLで同じに比べられない。両方で不正にそろえる（ADR-038 §4）。
 - **NULLを欠落にする理由:** `null`の値として渡すと、すべての判定が順位1で`INVALID_INPUT`になる。その属性を使わないruleでも、その行は読めなくなる。I0-01の提案どおり、欠落にそろえる。
 - **principal ID:** 種別をまたいで1つの表、1つの主キーである（ADR-014、INV-06）。
 

@@ -14,11 +14,13 @@ const unionOf = (name) => {
   return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
 };
 
-test('runtime exports are exactly the constants, compilePolicy, authorize and describeAction (A1-03, D1-01)', () => {
+test('runtime exports are exactly the constants, compilePolicy, authorize, describeAction and planAccess (A1-03, D1-01, I1-02)', () => {
   assert.deepEqual(Object.keys(core).sort(), [
     'ATTRIBUTE_TYPES', 'CATALOG_VERSION', 'CONDITION_OPS', 'PRINCIPAL_KINDS', 'REASON_CODES', 'SCHEMA_VERSION', 'SEMANTICS_VERSION',
-    'authorize', 'compilePolicy', 'describeAction',
+    'authorize', 'compilePolicy', 'describeAction', 'planAccess',
   ]);
+  assert.equal(typeof core.planAccess, 'function');
+  assert.equal(core.planAccess.length, 5);
   assert.equal(typeof core.describeAction, 'function');
   assert.equal(core.describeAction.length, 3);
   assert.equal(typeof core.compilePolicy, 'function');

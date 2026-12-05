@@ -16,6 +16,8 @@
 //
 // The catalog attributes and fields map onto ticket columns in snapshot.mjs; nothing else is read.
 import { Database } from 'node:sqlite';
+import { whereOf } from './plan-sql.mjs';
+import { TICKET_PLAN_MAPPING, TICKET_SELECT } from './snapshot.mjs';
 
 export const SCHEMA = `
 CREATE TABLE tenants (
@@ -158,10 +160,21 @@ export function openTicketStore(path) {
   // Integers as BigInt: an out-of-range value then reaches the snapshot (and becomes INVALID_INPUT)
   // instead of throwing inside the lookup, which would answer differently for existing rows.
   const db = new Database(path, { readOnly: true, readBigInts: true });
-  const byId = db.prepare('SELECT * FROM tickets WHERE tenant_id = ? AND id = ?');
+  const byId = db.prepare(`SELECT ${TICKET_SELECT} FROM tickets WHERE tenant_id = ? AND id = ?`);
   return {
     /** The row, or undefined. A row outside the tenant is never read. */
     find: (tenantId, id) => byId.get(tenantId, id),
+    /**
+     * I1-02: the IDs of the plan's rows, in ID order, at most `limit` (ADR-007, ADR-038). The plan is
+     * applied in the WHERE clause, before ORDER BY and LIMIT, so rows outside it take no place in the
+     * page. One statement: the IDs come from one committed state.
+     */
+    listIds: (plan, limit) => {
+      const where = whereOf(plan, TICKET_PLAN_MAPPING);
+      if (where.status !== 'ok') return where;
+      const rows = db.prepare(`SELECT id FROM tickets WHERE ${where.sql} ORDER BY id LIMIT ?`).all(...where.params, BigInt(limit));
+      return { status: 'ok', ids: rows.map((r) => r.id) };
+    },
     close: () => db.close(),
   };
 }

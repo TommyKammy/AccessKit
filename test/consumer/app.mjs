@@ -29,7 +29,7 @@ for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/p
 
 assert.deepEqual(Object.keys(core).sort(), [
   'ATTRIBUTE_TYPES', 'CATALOG_VERSION', 'CONDITION_OPS', 'PRINCIPAL_KINDS', 'REASON_CODES', 'SCHEMA_VERSION', 'SEMANTICS_VERSION',
-  'authorize', 'compilePolicy', 'describeAction',
+  'authorize', 'compilePolicy', 'describeAction', 'planAccess',
 ]);
 assert.deepEqual(Object.keys(casl).sort(), ['CASL_VERSION', 'PACKAGE_VERSION', 'PROVIDER_VERSION', 'createCaslProvider']);
 assert.deepEqual(Object.keys(protector).sort(), [
@@ -137,6 +137,11 @@ for (const c of load('authorization-cases.json').cases) {
 }
 assert.ok(projected > 0 && sealed === projected && enforced === projected && cancelled === projected);
 assert.ok(protector.outputSchemaOf(r.compiled, 'Ticket', 'read'));
+// I1-02 (ADR-038): a list plan from the installed core; an agent's read plan has the restricted deny.
+const plan = core.planAccess(r.compiled, { id: 'u-agent', kind: 'human', tenantId: policy.tenantId, active: true, membershipActive: true, roles: ['agent'], accessEpoch: 'e1' }, 'Ticket', 'read', 'e1');
+assert.equal(plan.status, 'ok');
+assert.deepEqual(plan.noDeny, [[{ field: 'restricted', op: 'eq', value: true }]]);
+assert.ok(Object.isFrozen(plan) && Object.isFrozen(plan.anyGrant));
 assert.ok(written > 0 && protector.writeSchemaOf(r.compiled, 'Ticket', 'update'));
 // No provider: compile fails closed (A01).
 assert.deepEqual({ ...core.compilePolicy(policy, policyRef, catalog, catalogRef, undefined) }, { status: 'error', reasonCode: 'INVALID_POLICY', stage: 'provider' });

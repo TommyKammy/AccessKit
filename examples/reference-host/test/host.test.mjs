@@ -148,11 +148,12 @@ test('the host log is the run\'s evidence by correlation ID: outcome and reason,
   assert.doesNotMatch(JSON.stringify(logs), /NOTE-SECRET|title org|u-emp|u-admin|u-agent|org-a|t-1|t-3|t-4|t-5|t-9|ghost-role/);
 });
 
-test('authentication, routes and methods: nothing outside the one route passes', async () => {
+test('authentication, routes and methods: nothing outside the two routes passes', async () => {
   assert.equal((await get('/v1/tickets/t-1')).status, 401);
   assert.equal((await get('/v1/tickets/t-1', 'not-a-session')).status, 401);
   assert.equal((await get('/v1/tickets/t-1', undefined, { headers: { authorization: `Basic ${tokens['u-admin']}` } })).status, 401);
-  for (const path of ['/v1/tickets', '/v1/tickets/', '/v1/tickets/t-1/', '/v1/tickets/t-1?fields=internalNote', '/v1/tickets/t-1/x', '/v2/tickets/t-1', '/']) {
+  // GET /v1/tickets is the I1-02 list (list.test.mjs).
+  for (const path of ['/v1/tickets/', '/v1/ticketsx','/v1/tickets/t-1/', '/v1/tickets/t-1?fields=internalNote', '/v1/tickets/t-1/x', '/v2/tickets/t-1', '/']) {
     assert.equal((await get(path, 'u-admin')).status, 404, path);
   }
   for (const method of ['POST', 'PATCH', 'DELETE', 'PUT']) {
