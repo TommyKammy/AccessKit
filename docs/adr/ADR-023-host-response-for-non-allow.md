@@ -1,6 +1,7 @@
 # ADR-023 | allow以外の判定は、denyもerrorも同じ「存在しない」応答にする
 
-- Status: proposed（I0-01、2026-12-04。採否はPO）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: I0-01の10通りの同一404の試験と、E1-04 Gateの統合の負の試験（障害注入時もallow以外は同じ404））
+- 経緯: proposed（I0-01、2026-12-04。採否はPO）
 - Date: 2026-12-04
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: contracts/11 §4（参照ホストAPI）、ADR-018（運用指標）、ADR-022（最小error evidence）
@@ -18,7 +19,7 @@ errorを500で返すと、denyの404との違いから、「そのIDの行が存
 
 ホストにそのtenantのcompiled policyがない場合の応答も、規定がない。
 
-## Decision（提案）
+## Decision
 
 - 単体の読取で、行がない、別tenant、compiled policyがない、`deny`、`error`のいずれも、同じ本文の404にする。本文は`{ code: 'not_found', correlationId }`だけで、reasonCodeや属性を含めない。
 - 行ごとの値の異常は、読込みで例外にせず、snapshotまで運んで`authorize`の`INVALID_INPUT`にする。参照ホストでは、整数をBigIntで読み、安全な範囲外の値をBigIntのまま渡す。

@@ -1,6 +1,7 @@
 # ADR-031 | D1/E1 Gateの判定: 統合の負の試験は手書きのpolicyモデルとも照合し、性能・memoryの予算をCIで判定する
 
-- Status: proposed（E1-04、2026-12-04。採否はPO）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: E1-04の統合の負の試験と`pnpm run bench`（独立3 run）をCIで毎PR実行。欠陥注入で両方が失敗を検出することを確認済み）
+- 経緯: proposed（E1-04、2026-12-04。採否はPO）
 - Date: 2026-12-04
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 08 §2（性能の仮目標・測定条件）、08 §4（D1/E1 Gate）、ADR-011（実tarball consumer）、ADR-020（`node:test`）、ADR-028〜030（Enforcement）、12 INV-08〜11・INV-14
@@ -13,7 +14,7 @@
 - **性能の測定条件:** これまでの性能値は、各Issueで一時的なscriptで測った1回の値である。08 §2の「少なくとも3回の独立run、warm測定1000回、raw samplesを保存」を満たしていない（A1-06の残余リスク）。
 - **memory:** 08 §2は「baseline、最大入力・並列上限、連続1000回＋cleanup後のheap/RSSを比較。無限のleak proofとはしない」とする。数値の目標はなく、まだ測っていない。
 
-## Decision（提案）
+## Decision
 
 ### 1. 統合の負の試験（`examples/reference-host/test/gate.test.mjs`）
 

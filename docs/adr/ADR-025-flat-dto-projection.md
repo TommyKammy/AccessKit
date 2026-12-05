@@ -1,6 +1,7 @@
 # ADR-025 | 平坦DTOの投影は、判定と同じcompiled policy・同じ行に束縛し、field型はcoreの`describeAction`から得る
 
-- Status: proposed（D1-01、2026-12-04。採否はPO）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: D1-01の単体・性質試験・実tarball consumer・参照ホスト、E1-04 Gate）
+- 経緯: proposed（D1-01、2026-12-04。採否はPO）
 - 追加: D1-02で`ActionDescription.writableFields`を加えた（ADR-026）
 - 注記: D1-03で、decisionの束縛（手順1〜2）を内部の`bindDecision`に切り出し、write DTOの検証と共有した（ADR-027）。`projectRead`の振舞いは変えていない
 - Date: 2026-12-04
@@ -21,7 +22,7 @@
 - **束縛:** 投影に渡すdecisionが、同じcompiled policyで、同じresourceの同じversionについて出されたものかは、型では表せない。
 - **読む値:** 判定に使った行と別の読込み（再読込み）の値を投影すると、検査した内容と出す内容が食い違う（S10）。
 
-## Decision（提案）
+## Decision
 
 ### coreに`describeAction`を加える（契約の型の差分）
 

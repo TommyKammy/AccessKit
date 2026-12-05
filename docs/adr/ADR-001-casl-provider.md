@@ -22,6 +22,12 @@
 - 同じfieldに同じ演算子を2回使うruleは表現できないので、`unsupported`（compileは`UNSUPPORTED`）にする。
 - CASLは`package.json`の厳密pinで7.1.3に固定する。版を上げるときは、挙動を固定した試験と参照providerとの差分試験を通すことを条件にする。
 
+## Note（DOC-01、2026-12-05 PO決定）
+
+- strict/1とこのproviderを維持する。Cedarは比較PoC（G0-06）で評価し、結果はADR-034で採否を決める。Cedar Providerの製品実装はしない。
+- AccessKitの認可意味論（Default Deny、mandatory denyの優先、tenant境界、属性欠落のerror、fieldの和集合）はcoreが持ち、このproviderは照合だけを担う。providerを替えても、これらの保証は参照matcherとの差分試験で確かめる。
+- 再評価のきっかけはADR-034に記録する（strict/1の拡張が必要になったとき等）。
+
 ## Alternatives
 
 Fork（追随負荷）、完全自作（正しさの責任増加）、Casbin/Cedar/Cerbos（現時点で不適合が出ていない）。

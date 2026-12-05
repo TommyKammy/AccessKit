@@ -1,6 +1,7 @@
 # ADR-024 | policy・catalogのdigestは保存したbytesに対して計算し、重複キーはcompile前に拒否する
 
-- Status: proposed（I0-01、2026-12-04。採否はPO）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: I0-01の参照ホストの試験（保存bytesからのdigest、重複キーの有効化前拒否））
+- 経緯: proposed（I0-01、2026-12-04。採否はPO）
 - Date: 2026-12-04
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 03 §2（「canonical contentのdigest計算」）、contracts/11 §1（`PolicyRef.digest`、`CatalogRef.digest`）、ADR-015
@@ -17,7 +18,7 @@ I0-01の参照ホストでpolicyを有効化すると、次のずれが分かっ
 - UTF-8として不正なbytesやBOMも、decoderの設定によって黙って置き換わり得る。
 - coreは、parse済みのobjectしか受け取らないので、重複キーを検出できない。
 
-## Decision（提案）
+## Decision
 
 - digestは、保存した不変revisionの**UTF-8のbytesそのもの**に対するSHA-256とし、`sha256:<hex>`の形にする。再整形（canonicalization）はしない。
 - ホストは、compileの前にbytesを次のとおり検査する。いずれかに当たれば、有効化しない。

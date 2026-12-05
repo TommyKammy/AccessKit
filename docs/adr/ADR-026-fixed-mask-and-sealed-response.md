@@ -1,6 +1,7 @@
 # ADR-026 | JSONの保護profileは固定文字列マスクで、応答はUTF-8のbytesに確定し、防御コピーだけを渡す
 
-- Status: proposed（D1-02、2026-12-04。採否はPO）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: D1-02の単体・性質試験・型試験・実tarball consumer・参照ホスト、E1-04 Gate）
+- 経緯: proposed（D1-02、2026-12-04。採否はPO）
 - Date: 2026-12-04
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 04 §2（手順3〜5）、04 §5（出力1 MiB）、contracts/11 §3（`ProtectedResponse`、`ProtectionEvidence`、`ProtectionResult`）、ADR-005（投影→マスク→封印。redactは延期: G0-05 D8）、ADR-025（`describeAction`）
@@ -25,7 +26,7 @@ D1-02で実装すると、次のことが分かった。
 - **書き戻しの誤操作を防ぐには、writeのactionが受け付けるfieldを知る必要がある。** ADR-025の`describeAction`は、1つのactionの情報しか返さない。
 - **`TextEncoder`は、pure packageの型環境（`lib: es2023`、`types: []`）にない。** DOMやNodeの型を入れずに、計測した値と同じbytesを作る必要がある。
 
-## Decision（提案）
+## Decision
 
 ### 保護profile（ホストの信頼設定）
 

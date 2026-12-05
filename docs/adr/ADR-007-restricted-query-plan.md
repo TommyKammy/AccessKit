@@ -25,6 +25,16 @@ INV-12
 
 I1で検証（I02、I04）。
 
+## 追加の受入条件（DOC-01、2026-12-05 PO決定）
+
+I1-02・I1-03・I3-01で、単体認可（`authorize`）と一覧（plan）の意味論の一致を、**実DBの取得結果**まで含めて検証する。次を重点的に確かめる。
+
+- NULL・属性欠落: planで欠落・NULLの行が一覧に出るか否かが、単体判定のerror（INV-05）と食い違わない。NOT NULLでない列の条件は適用不能として一覧を拒否する（03 §5）。
+- mandatory deny: denyの否定がNULLでunknownにならず、単体でdenyの行が一覧に出ない。
+- COUNT・ページング・cursor: 未許可行が件数・順序・cursorの位置に影響しない（INV-12）。cursorはscope・epoch・期限に束縛する。
+- 未対応条件: planに変換できない条件は、無条件検索ではなく一覧の拒否（unsupported）にする。
+- planはDBに依存しない型付きの値として出し、SQLへの適用はcoreの外（参照ホスト、後続のKysely adapter: ADR-037）に置く。
+
 ## Rollback
 
 —

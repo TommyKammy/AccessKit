@@ -1,6 +1,7 @@
 # ADR-005 | 許可リスト投影を先に行い、マスクは任意、最後に封印する
 
-- Status: proposed（redact導入延期の推奨付き）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: D1-01〜D1-03の実装（投影・固定文字列マスク・封印・write DTO）と、E1-04 Gateの統合の負の試験（未許可field漏えい0、未検査データ配送0）。redact不採用はADR-026）
+- 経緯: proposed（redact導入延期の推奨付き）
 - PO決定（G0-05 D8、2026-12-03）: @pinojs/redactは導入延期。D1-02は許可リスト投影＋固定文字列マスクで実装する
 - Date: 2026-12-03
 - Owner: PO（G0-05 D9。体制ができたら見直す）
