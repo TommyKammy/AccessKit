@@ -17,6 +17,7 @@
     "test": "pnpm run typecheck && pnpm run check:generated && pnpm run check:boundaries && node --test \"packages/*/test/**/*.test.mjs\" \"examples/*/test/**/*.test.mjs\" \"test/**/*.test.mjs\"",
     "package:check": "node scripts/clean.mjs && tsc -b && node scripts/package-check.mjs",
     "bench": "tsc -b && node scripts/bench.mjs",
+    "bench:list": "tsc -b && node examples/reference-host/bench/list.mjs",
     "clean": "node scripts/clean.mjs"
   },
   "devDependencies": {
