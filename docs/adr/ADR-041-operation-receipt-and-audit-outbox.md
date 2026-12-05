@@ -113,6 +113,7 @@ INV-15（業務更新・receipt・outboxは同一transaction）、INV-14（ロ�
 - `GET /v1/operations/:id`を加える（`writer`を渡したときだけ）。
 - I1-06（ADR-042）: PAPの公開・有効化も、同じ表・同じ規則でreceiptとeventを書く（purposeは`policy.publish`・`policy.activate`）。
 - 表`audit_outbox`・`operation_receipts`とtriggerを加える。coreとenforcementの変更はない。
+- I1-07（ADR-043）: `audit_outbox`に配送の状態の列（`delivered_ref`・`next_attempt_at`・`lease_until`・`last_error`・`dead_at`）とtriggerを加え、配送する。eventの形と、eventの不変性は変わらない。
 
 ## Verification evidence
 

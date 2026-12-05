@@ -53,6 +53,8 @@ import {
   type WriteEnforcement,
   type WritePlan,
 } from '@accesskit/enforcement';
+import { validateAuditEvent, type AbortSignalLike as AuditSignal, type AuditDeliveryResult, type AuditEvent, type AuditSink } from '@accesskit/audit';
+import { createRetracedSink, retracedEventOf, type FetchLike, type RetracedEvent } from '@accesskit/audit/retraced';
 
 declare const policy: PolicyDefinition;
 declare const catalog: CatalogDefinition;
@@ -189,6 +191,26 @@ export const badName: MetricName = 'tenant_requests';
 // @ts-expect-error a read plan needs a protection (the read's type and action)
 export const noProtection: ReadPlan = { compiled: {} as CompiledPolicy, resourceId: 't', principal: {} as never, expectedAccessEpoch: 'e', load: () => undefined };
 
+// I1-07: the audit port and the Retraced adapter.
+declare const auditInput: unknown;
+declare const fetchLike: FetchLike;
+declare const auditSignal: AuditSignal;
+const auditChecked = validateAuditEvent(auditInput);
+export const auditSink: AuditSink = createRetracedSink({ baseUrl: 'https://audit.example.invalid', projectId: 'p', token: 't', fetch: fetchLike });
+if (auditChecked.status === 'ok') {
+  const ev: AuditEvent = auditChecked.event;
+  const body: RetracedEvent | undefined = retracedEventOf(ev);
+  void body;
+  void auditSink.deliver(ev, { signal: auditSignal }).then((r: AuditDeliveryResult) => {
+    if (r.status === 'retry') void (r.reason satisfies string);
+  });
+} else {
+  void (auditChecked.path satisfies string);
+}
+// @ts-expect-error an event's scope is fixed and read-only
+export const rescope = (e: AuditEvent): void => { e.scope.tenantId = 'other'; };
+// @ts-expect-error the internal modules are not exported
+import('@accesskit/audit/dist/retraced.js');
 // @ts-expect-error the internal modules are not exported
 import('@accesskit/enforcement/dist/common.js');
 // @ts-expect-error the internal modules are not exported

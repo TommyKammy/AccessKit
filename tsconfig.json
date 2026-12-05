@@ -1,4 +1,4 @@
 {
   "files": [],
-  "references": [{ "path": "./packages/core" }, { "path": "./packages/provider-casl" }, { "path": "./packages/protector-json" }, { "path": "./packages/enforcement" }]
+  "references": [{ "path": "./packages/core" }, { "path": "./packages/provider-casl" }, { "path": "./packages/protector-json" }, { "path": "./packages/enforcement" }, { "path": "./packages/audit" }]
 }

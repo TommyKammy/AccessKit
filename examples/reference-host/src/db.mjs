@@ -17,7 +17,8 @@
 //   forward, its keys are fixed, and tickets are inserted once and never deleted. The host's
 //   update transaction is in write.mjs.
 // - I1-05: operation receipts and audit events are inserted once and never changed or deleted
-//   (an event's delivery state is the only thing that changes, I1-07).
+//   (an event's delivery state is the only thing that changes: I1-07, audit.mjs; a delivered or
+//   dead-lettered event is final, and its attempt count never goes down).
 // - I1-06 (ADR-042): policy revisions are the stored bytes of a published policy, inserted once with
 //   their digest and never changed or deleted; a policy ID's revisions only grow. A tenant's active
 //   revision is a pointer in its row: changing it moves the tenant policy epoch forward in the same
@@ -105,13 +106,27 @@ CREATE TABLE tickets (
 -- I1-05 (03 §4, 05 §3; INV-15): the audit outbox and the operation receipts. An update commits its
 -- business change, its receipt and its audit event in one transaction (write.mjs). The event's
 -- content, scope included, is fixed when it is written; only the delivery state (I1-07) changes.
+--
+-- I1-07 (ADR-043): the delivery state, changed only by the outbox delivery (audit.mjs). attempts
+-- counts claims (a claim whose result is lost still counts) and never goes down; lease_until keeps
+-- other workers off a claimed event; next_attempt_at is the earliest next try; last_error is the
+-- class of the last failure (never a message); a delivered or dead-lettered event is final.
 CREATE TABLE audit_outbox (
-  event_id      TEXT    NOT NULL PRIMARY KEY,
-  tenant_id     TEXT    NOT NULL REFERENCES tenants (tenant_id),
-  created_at    TEXT    NOT NULL,
-  event         TEXT    NOT NULL CHECK (json_valid(event)),
-  attempts      INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-  delivered_at  TEXT
+  event_id        TEXT    NOT NULL PRIMARY KEY,
+  tenant_id       TEXT    NOT NULL REFERENCES tenants (tenant_id),
+  created_at      TEXT    NOT NULL,
+  event           TEXT    NOT NULL CHECK (json_valid(event)),
+  attempts        INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  delivered_at    TEXT,
+  delivered_ref   TEXT,
+  next_attempt_at TEXT,
+  lease_until     TEXT,
+  last_error      TEXT    CHECK (last_error IS NULL OR last_error IN (
+    'network', 'timeout', 'aborted', 'unavailable', 'rate_limited', 'unauthorized', 'not_found', 'unknown_response', 'sink_error',
+    'invalid_event', 'too_large', 'client_error', 'stored_invalid')),
+  dead_at         TEXT,
+  CHECK (delivered_at IS NULL OR dead_at IS NULL),
+  CHECK (delivered_ref IS NULL OR delivered_at IS NOT NULL)
 ) STRICT;
 
 -- One committed operation of one principal in one tenant: the operation ID is the client's, unique
@@ -140,6 +155,15 @@ CREATE TRIGGER audit_outbox_no_delete BEFORE DELETE ON audit_outbox
 CREATE TRIGGER audit_outbox_event_fixed BEFORE UPDATE OF event_id, tenant_id, created_at, event ON audit_outbox
   WHEN NEW.event_id IS NOT OLD.event_id OR NEW.tenant_id IS NOT OLD.tenant_id OR NEW.created_at IS NOT OLD.created_at OR NEW.event IS NOT OLD.event
   BEGIN SELECT RAISE(ABORT, 'an audit event and its scope never change'); END;
+-- I1-07 (PR #25 review): the delivery polls only unfinished events, in order, without scanning the
+-- delivered and dead-lettered history (which only grows) while it holds the write lock.
+CREATE INDEX audit_outbox_pending ON audit_outbox (created_at, event_id) WHERE delivered_at IS NULL AND dead_at IS NULL;
+CREATE TRIGGER audit_outbox_final BEFORE UPDATE ON audit_outbox
+  WHEN OLD.delivered_at IS NOT NULL OR OLD.dead_at IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'a delivered or dead-lettered audit event is final'); END;
+CREATE TRIGGER audit_outbox_attempts_grow BEFORE UPDATE OF attempts ON audit_outbox
+  WHEN NEW.attempts < OLD.attempts
+  BEGIN SELECT RAISE(ABORT, 'delivery attempts never go down'); END;
 -- Both keys (PR #23 review): REPLACE on the UNIQUE event_id would delete another receipt without the
 -- delete guard when recursive_triggers is off.
 CREATE TRIGGER operation_receipts_insert_once BEFORE INSERT ON operation_receipts

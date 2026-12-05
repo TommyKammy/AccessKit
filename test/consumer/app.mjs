@@ -9,6 +9,8 @@ import * as core from '@accesskit/core';
 import * as casl from '@accesskit/provider-casl';
 import * as protector from '@accesskit/protector-json';
 import * as enforcement from '@accesskit/enforcement';
+import * as audit from '@accesskit/audit';
+import * as retraced from '@accesskit/audit/retraced';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
 const bare = ({ evidence, ...rest }) => rest;
@@ -22,7 +24,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -39,7 +41,11 @@ assert.deepEqual(Object.keys(protector).sort(), [
 
 assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite']);
 
-for (const deep of ['@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+// I1-07: the audit port and the Retraced adapter.
+assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
+assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf']);
+
+for (const deep of ['@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -145,4 +151,22 @@ assert.ok(Object.isFrozen(plan) && Object.isFrozen(plan.anyGrant));
 assert.ok(written > 0 && protector.writeSchemaOf(r.compiled, 'Ticket', 'update'));
 // No provider: compile fails closed (A01).
 assert.deepEqual({ ...core.compilePolicy(policy, policyRef, catalog, catalogRef, undefined) }, { status: 'error', reasonCode: 'INVALID_POLICY', stage: 'provider' });
+// I1-07: an audit event through the installed port and adapter, to an in-process fetch.
+const auditEvent = {
+  eventId: 'e-consumer', type: 'ticket.update', occurredAt: '2026-12-05T00:00:00.000Z',
+  scope: { tenantId: policy.tenantId, resourceType: 'Ticket', resourceId: 't-1' },
+  decision: { subjectId: 'u-1', subjectKind: 'human', action: 'update', outcome: 'allow', policyRef: { id: policy.id, revision: policy.revision, digest: `sha256:${'0'.repeat(64)}` } },
+  operation: { operationId: 'o-1', decisionId: 'd-1', status: 'committed', resourceVersion: '2', changedFields: ['title'] },
+};
+const checked = audit.validateAuditEvent(auditEvent);
+assert.equal(checked.status, 'ok');
+const sent = [];
+const sink = retraced.createRetracedSink({
+  baseUrl: 'https://audit.example.invalid', projectId: 'p1', token: 'consumer-token',
+  fetch: async (url, init) => { sent.push({ url, init }); return new Response('{"id":"a1","hash":"h1"}', { status: 201 }); },
+});
+assert.deepEqual(await sink.deliver(checked.event, { signal: AbortSignal.timeout(1000) }), { status: 'delivered', receipt: { id: 'a1', hash: 'h1' } });
+assert.equal(sent[0].url, 'https://audit.example.invalid/publisher/v1/project/p1/event');
+assert.equal(JSON.parse(sent[0].init.body).fields.eventId, 'e-consumer');
+
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));

@@ -9,6 +9,7 @@
     "node": ">=26"
   },
   "dependencies": {
+    "@accesskit/audit": "workspace:*",
     "@accesskit/core": "workspace:*",
     "@accesskit/enforcement": "workspace:*",
     "@accesskit/protector-json": "workspace:*",
