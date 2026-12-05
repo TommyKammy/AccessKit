@@ -154,9 +154,9 @@ test('end to end: a ticket update, a publish and an activation are each delivere
       assert.equal(got.authorization, `token=${TOKEN}`);
     }
     const t = received(ticketRow.event_id)[0].body;
-    assert.deepEqual([t.action, t.crud, t.target, t.actor, t.fields.changedFields, t.fields.status], ['ticket.update', 'u', { id: 't-1', type: 'Ticket' }, { id: 'u-agent', name: 'u-agent' }, 'title', 'committed']);
+    assert.deepEqual([t.action, t.crud, t.target, t.actor, t.fields.changedFields, t.fields.status], ['ticket.update', 'u', { id: 'org-a/Ticket/t-1', type: 'Ticket' }, { id: 'u-agent', name: 'u-agent' }, 'title', 'committed']);
     const p = received(publishRow.event_id)[0].body;
-    assert.deepEqual([p.action, p.crud, p.target, p.fields.permission, p.fields.targetPolicyRevision, p.fields.targetPolicyDigest], ['policy.publish', 'c', { id: BASE.id, type: 'Policy' }, 'policy.publish', '2', R2.digest]);
+    assert.deepEqual([p.action, p.crud, p.target, p.fields.permission, p.fields.targetPolicyRevision, p.fields.targetPolicyDigest], ['policy.publish', 'c', { id: `org-a/Policy/${BASE.id}`, type: 'Policy' }, 'policy.publish', '2', R2.digest]);
     const a = received(activateRow.event_id)[0].body;
     assert.deepEqual([a.action, a.crud, a.fields.previousPolicyRevision, a.fields.targetPolicyRevision, a.fields.policyEpoch], ['policy.activate', 'u', '1', '2', '3']);
     // No value, document, session or token in what was sent or logged. The operation IDs are part of
@@ -348,7 +348,8 @@ test('a lost result (the worker died after sending) is sent again after the leas
     const sent = received('e-crash');
     assert.equal(sent.length, 2);
     assert.notEqual(sent[0].id, sent[1].id);
-    assert.equal(sent[0].hash, sent[1].hash); // the same bytes
+    assert.deepEqual(sent[0].body, sent[1].body); // the same event; Retraced's hash covers its own ID (I1-09), so the hashes differ
+    assert.notEqual(sent[0].hash, sent[1].hash);
     const r = outbox(path)[0];
     assert.deepEqual([r.attempts, r.delivered_ref], [2, sent[1].id]);
   } finally {

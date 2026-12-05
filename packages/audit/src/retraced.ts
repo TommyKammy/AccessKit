@@ -4,8 +4,8 @@
 // mock contract tests (test/retraced.test.mjs) hold the adapter to that request shape.
 //
 // - The event's fixed scope maps to Retraced's group (the tenant: viewer tokens are scoped by group),
-//   its target (resource type and ID) and its actor (the subject's opaque ID; no name, e-mail or
-//   other personal data). Everything else goes into `fields` as strings: the event ID (Retraced has
+//   its target (resource type, and an ID qualified by tenant and type: see retracedTargetIdOf) and its
+//   actor (the subject's opaque ID; no name, e-mail or other personal data). Everything else goes into `fields` as strings: the event ID (Retraced has
 //   no idempotency key, so a receiver deduplicates on fields.eventId), the decision and operation
 //   IDs, the outcome and status, the policy revisions by ID, revision and digest, and the names of
 //   changed fields. No description, source IP or free text is sent.
@@ -89,6 +89,19 @@ export interface RetracedEvent {
   readonly version?: string;
 }
 
+/**
+ * Retraced's target ID of an event's scope: `<tenant>/<resource type>/<resource ID>`, each part with
+ * `%` and `/` percent-encoded, so distinct scopes never share an ID (I1-09, ADR-048). Retraced keeps
+ * one target per ID in a whole environment, across groups, and keeps the type the first event gave
+ * it; with the bare resource ID, a Ticket and a Project with the same ID, or two tenants' resources,
+ * would share one target, and the later events would be stored with the first one's type. A host
+ * asks for a target-scoped viewer token with this ID.
+ */
+export function retracedTargetIdOf(scope: { readonly tenantId: string; readonly resourceType: string; readonly resourceId: string }): string {
+  const part = (v: string): string => v.replaceAll('%', '%25').replaceAll('/', '%2F');
+  return `${part(scope.tenantId)}/${part(scope.resourceType)}/${part(scope.resourceId)}`;
+}
+
 const BASE_URL = /^https?:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*)?$/;
 const OPAQUE = /^[\x21-\x7e]{1,256}$/;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
@@ -140,7 +153,7 @@ export function retracedEventOf(event: AuditEvent, options: RetracedEventOptions
     crud,
     group: Object.freeze({ id: event.scope.tenantId }),
     actor: Object.freeze({ id: d.subjectId, name: d.subjectId }),
-    target: Object.freeze({ id: event.scope.resourceId, type: event.scope.resourceType }),
+    target: Object.freeze({ id: retracedTargetIdOf(event.scope), type: event.scope.resourceType }),
     created: event.occurredAt,
     is_anonymous: false,
     is_failure: o.status !== 'committed' || d.outcome !== 'allow',
