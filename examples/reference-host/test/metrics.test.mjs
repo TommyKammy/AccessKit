@@ -392,3 +392,42 @@ test('the backlog reads only the open and dead-lettered events, by their partial
     db.close();
   }
 });
+
+test('a compiler refusal keeps its fixed `<code>/<stage>` reason in the labels (PR #29 review)', () => {
+  const path = projectDb();
+  const source = openPolicySource(path, { catalogPath, profiles: { 'ws-a': profilePath } });
+  try {
+    // Real refusals of the host's compiler, as the PAP routes and the load log them.
+    const reasons = [source.compileBytes(Buffer.from('{}')), source.compileBytes(Buffer.from(JSON.stringify({ id: 'x', revision: 1 })))].map((r) => r.reason);
+    assert.ok(reasons.every((r) => /^[A-Z_]+\/[a-z_]+$/.test(r)), reasons.join());
+    for (const reason of reasons) {
+      assert.deepEqual(metricOf({ correlationId: 'c', route: 'POST /v1/policies', result: 'invalid_policy', reason }), ['host_request', { route: 'POST /v1/policies', result: 'invalid_policy', reason }]);
+      assert.deepEqual(metricOf({ result: 'policy_refused', reason }), ['policy_refused', { reason }]);
+    }
+  } finally {
+    source.close?.();
+  }
+  for (const reason of ['LIMIT_EXCEEDED/semantic', 'INVALID_POLICY/schema']) assert.equal(metricOf({ result: 'policy_refused', reason })[1].reason, reason);
+  for (const reason of ['a/b/c', 'X/Stage', '/schema', 'X/', 'X/p-01 secret']) assert.equal(metricOf({ result: 'policy_refused', reason })[1].reason, 'other', reason);
+});
+
+test('the loop reads the backlog only for a port with gauges, and while draining at most once per interval (PR #29 review)', async () => {
+  for (const [port, want] of [[undefined, 0], [{ increment() {} }, 0], [recorder(), 2]]) {
+    const path = outboxDb(5);
+    const real = openOutboxDelivery(path, { sink: { deliver: () => ({ status: 'delivered' }) }, batchSize: 1 });
+    let reads = 0;
+    const counted = { batchSize: real.batchSize, runOnce: (o) => real.runOnce(o), backlog: () => { reads++; return real.backlog(); } };
+    const loop = startDeliveryLoop(counted, { intervalMs: 60_000, now: () => T0, hostMetrics: port });
+    try {
+      await until(() => real.counts().delivered === 5);
+      if (want > 0) await until(() => port.lastGauge('audit_outbox_pending') === 0); // the last, empty run
+      await new Promise((r) => setTimeout(r, 20));
+    } finally {
+      await loop.stop();
+    }
+    // Six runs (five full batches of one, then an empty one): with gauges, the first and the last read it.
+    assert.equal(reads, want, String(port && Object.keys(port)));
+    if (want > 0) assert.equal(port.lastGauge('audit_outbox_pending'), 0);
+    real.close();
+  }
+});

@@ -15,7 +15,7 @@
 | `src/pap.mjs` | `openPolicySource`が`hostMetrics`を受ける（`policy_refused`） |
 | `src/audit.mjs` | `openOutboxDelivery`が`hostMetrics`を受ける（取得の決着ごと）。<br>・`backlog()`（未完了・dead letterの件数と、最も古い未完了の作成時刻）と`batchSize`を加えた。<br>・配送のloop`startDeliveryLoop`（新規）。<br>・`runOnce()`・`counts()`の形は変えていない |
 | `src/db.mjs` | 部分index`audit_outbox_dead`（dead letterの件数を、履歴を読まずに数える） |
-| `test/metrics.test.mjs`（新規、9件） | §4 |
+| `test/metrics.test.mjs`（新規、11件。うち2件はPR #29のレビューで追加） | §4、§9 |
 | ADR | ADR-046（proposed）を追加。READMEを更新した |
 
 製品パッケージは変えていない。`hostMetrics`を渡さなければ、振る舞いは変わらない。既存の135件は、変更なしでpassする。
@@ -33,6 +33,8 @@
 
 - **ログから数える:** ホストがログに出す結果は、すべて同じコードで1件の指標になる。ログに出ない拒否（§8）は数えない。
 - **ラベル:** correlation ID・tenant・主体・resource・event・operationのID、値、エラーの文言は入らない。tenantはラベルにしない（ADR-018の既定）。
+- **reason:** 短いコードか、compilerの拒否の`<reasonCode>/<stage>`（例: `INVALID_POLICY/schema`）。それ以外は`other`（PR #29のレビュー）。
+- **backlogのgauge:** portに`gauge`があるときだけbacklogを読む。batchが満ちて続けて実行する間は、`intervalMs`に1回まで（PR #29のレビュー）。
 
 ## 3. 判断（ADR-046 §3・§4）
 
@@ -47,8 +49,11 @@
 | コマンド | 結果 |
 |---|---|
 | `node --test examples/reference-host/test/` | 144 tests / pass 144（I1-08cの135件に、§4の9件を加えた） |
+| `node --test examples/reference-host/test/`（PR #29のレビューの修正の後） | 146 tests / pass 146 |
 | `node --test examples/reference-host/test/metrics.test.mjs`を8回 | 8回とも fail 0（時間に依存する試験の安定性） |
 | `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 403 tests / pass 403 / fail 0 |
+| `pnpm test`（PR #29のレビューの修正の後） | 405 tests / pass 405 / fail 0 |
+| `node --test examples/reference-host/test/metrics.test.mjs`を8回（修正の後） | 8回とも fail 0 |
 | `shasum -a 256 -c MANIFEST.sha256`（`docs/plan/v0.1`） | ok |
 
 `pnpm run package:check`と`pnpm run bench`は実行していない。製品パッケージは変えていないため。
@@ -106,9 +111,17 @@ GitHubのIssueは作成していない（外部サービスへの書込みは、
 
 - **ログに出ない拒否は数えない:** 長すぎるURL（414）、routeでない（404）、methodが違う（405）、認証がない（401）、形の違うquery・本文（400）は、今もログに出さず、指標にもならない。
 - **ラベルの値の検査は形だけ:** `reason`・`result`はホストのコードが決める値で、要求の値は入らない。短いコードの形でない値は`other`にするが、コードの形をした値の意味は検査しない。
-- **gaugeはloopの実行ごと:** 実行の間（最大`intervalMs`）は前の値のまま。loopを使わず`runOnce`を呼ぶホストには、gaugeは出ない。
+- **gaugeはloopの実行ごと:** 実行の間（最大`intervalMs`）は前の値のまま。続けて実行する間も、`intervalMs`に1回だけ読む。loopを使わず`runOnce`を呼ぶホストと、`gauge`のないportには、gaugeは出ない。
 - **portの失敗のログ:** 失敗した指標1件ごとに1行。要求のログと同じ量で、間引かない。
 - **dead letterは再投入できない:** 行は不変のまま。必要なら、I1-09の後に経路を決める。
 - **deny・readの監査:** 参照ホストのpolicyとして、監査eventにしない。実際のホストが要するなら、そのホストで加える（ADR-046 §4）。
 - **単一process:** 試験は1つのprocessで行った。複数のloopが同じDBを配送するときの排他は、取得のleaseに任せる（I1-07で試験済み）。loop自体は1つのprocessの中で1回ずつ。
 - **ADR-046はproposed:** 採否はPOが決める。
+
+## 9. PR #29のレビューの修正
+
+| 指摘（Codex、P2） | 修正 | 試験・欠陥注入 |
+|---|---|---|
+| compilerの拒否の理由（`INVALID_POLICY/schema`等）が`/`を含むので、`policy_refused`とPAPのrouteの`host_request`で、すべて`other`になる | `reason`のラベルは、短いコードか`<コード>/<英小文字のstage>`を通す（`metrics.mjs`の`REASON`）。他のラベルは変えない | ホストのcompilerの実際の拒否（2種）の理由が、`invalid_policy`と`policy_refused`のラベルにそのまま残る。`a/b/c`・`X/Stage`・`/schema`・`X/`・空白を含む値は`other`。<br>・`/`を拒む、`/`の後を何でも通す: それぞれ fail 1 |
+| `gauge`のないport（またはportなし）でも、実行ごとにbacklogを数える。続けて実行する間は、batchごとに未完了の行を数え直すので、backlogの大きさの2乗の仕事になる | portに`gauge`がなければbacklogを読まない。続けて実行する間（次の実行が0 ms後）は、`intervalMs`に1回まで読む。最後の実行（次を待つとき）は必ず読む | 5件・batch 1・間隔60秒（6回の実行）で、backlogを読む回数は、portなし0、`increment`だけ0、`gauge`あり2（最初と最後）。最後のpendingのgaugeは0。<br>・`gauge`の有無を見ない、続けて実行する間も毎回読む: それぞれ fail 1 |
+

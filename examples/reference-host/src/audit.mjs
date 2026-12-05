@@ -238,7 +238,8 @@ export function openOutboxDelivery(path, {
 /**
  * I1-08d (ADR-046): runs an outbox delivery until stopped. One run at a time: a run that claimed a
  * full batch is followed at once by the next; otherwise (none due, the database busy, a run that
- * failed) the next run waits `intervalMs`. After each run the backlog gauges are set.
+ * failed) the next run waits `intervalMs`. After each run the backlog gauges are set, if the port has
+ * gauges (while draining back to back, at most once per `intervalMs`).
  *
  * `stop()` aborts the run in progress (its claim is given back: `released`, no dead letter), waits
  * for it to end and starts no other. A run that throws (the database) is logged and counted
@@ -262,8 +263,15 @@ export function startDeliveryLoop(delivery, { intervalMs = 5_000, now = Date.now
   let timer;
   let current = Promise.resolve();
   let stopped = false;
+  let gaugedAt = -Infinity;
 
-  const gauges = () => {
+  // The backlog is read only for a port with gauges (PR #29 review), and while draining back to back
+  // at most once per interval: counting the open events after every batch would grow with the backlog.
+  const gauges = (draining) => {
+    if (hostMetrics?.gauge === undefined) return;
+    const t = now();
+    if (draining && t - gaugedAt < intervalMs) return;
+    gaugedAt = t;
     let b;
     try {
       b = delivery.backlog();
@@ -272,7 +280,7 @@ export function startDeliveryLoop(delivery, { intervalMs = 5_000, now = Date.now
     }
     setGauge(hostMetrics, 'audit_outbox_pending', b.pending, loopLog);
     setGauge(hostMetrics, 'audit_outbox_dead', b.dead, loopLog);
-    setGauge(hostMetrics, 'audit_outbox_oldest_pending_ms', b.oldestPendingAt === null ? 0 : Math.max(0, now() - Date.parse(b.oldestPendingAt)), loopLog);
+    setGauge(hostMetrics, 'audit_outbox_oldest_pending_ms', b.oldestPendingAt === null ? 0 : Math.max(0, t - Date.parse(b.oldestPendingAt)), loopLog);
   };
   async function run() {
     let next = intervalMs;
@@ -282,7 +290,7 @@ export function startDeliveryLoop(delivery, { intervalMs = 5_000, now = Date.now
     } catch (e) {
       log({ route: 'audit_outbox_loop', result: 'run_error', error: e instanceof Error ? e.name : 'unknown' });
     }
-    gauges();
+    gauges(next === 0);
     schedule(next);
   }
   function schedule(ms) {

@@ -13,7 +13,7 @@
 // counted, under the same codes.
 //
 // Labels are fixed codes only (ADR-018; INV-14): the route template, the result, the reason, the
-// resource type and action, a direction. Never a correlation ID, a tenant, principal, resource or
+// resource type and action, a direction (a reason may be a compiler refusal's `<code>/<stage>`). Never a correlation ID, a tenant, principal, resource or
 // event ID, a value or an error message. A label value that is not a short code is sent as `other`.
 // A port that throws or returns a rejecting promise changes nothing: the failure is logged
 // (`metrics_error`, not counted) and the request goes on.
@@ -33,9 +33,12 @@ export const HOST_GAUGE_NAMES = Object.freeze([
 ]);
 
 const CODE = /^[A-Za-z0-9_]{1,64}$/;
+// A reason may also be a compiler refusal, `<reasonCode>/<stage>` (pap.mjs compileBytes): PR #29 review.
+const REASON = /^[A-Za-z0-9_]{1,64}(?:\/[a-z_]{1,32})?$/;
 const ROUTE = /^(?:GET|PATCH|POST|PUT) \/v1\/[a-z0-9/:-]{1,80}$|^audit_outbox(?:_loop)?$/;
 const code = (v) => (typeof v === 'string' && CODE.test(v) ? v : 'other');
 const routeOf = (v) => (typeof v === 'string' && ROUTE.test(v) ? v : 'other');
+const reasonOf = (v) => (typeof v === 'string' && REASON.test(v) ? v : 'other');
 
 /**
  * The counter of one host log entry, or undefined for an entry that is not an outcome.
@@ -53,13 +56,13 @@ export function metricOf(entry) {
       host: code(entry.host),
     }];
   }
-  if (entry.result === 'policy_refused') return ['policy_refused', { reason: code(entry.reason) }];
+  if (entry.result === 'policy_refused') return ['policy_refused', { reason: reasonOf(entry.reason) }];
   if (entry.route === 'audit_outbox') return ['audit_delivery', withReason({ result: code(entry.result) }, entry.reason)];
   if (entry.route === 'audit_outbox_loop') return ['audit_delivery_loop', { result: code(entry.result) }];
   if (typeof entry.route === 'string') return ['host_request', withReason({ route: routeOf(entry.route), result: code(entry.result) }, entry.reason)];
   return undefined;
 }
-const withReason = (labels, reason) => (reason === undefined ? labels : { ...labels, reason: code(reason) });
+const withReason = (labels, reason) => (reason === undefined ? labels : { ...labels, reason: reasonOf(reason) });
 
 /** Calls one port method; a throw or a rejecting promise is reported, never raised. */
 function safely(fn, onError) {

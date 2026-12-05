@@ -47,7 +47,7 @@ contracts/11 §3のMetricsPortとは別の、ホストの任意のport。
 **ラベルは固定のコードだけ（ADR-018、INV-14）:**
 
 - correlation ID、tenant・主体・resource・eventのID、値、エラーの文言は入れない。
-- 短いコードでない値は`other`として送る。routeは`GET /v1/<path>/:id`の形か`audit_outbox`だけを通す。
+- 短いコードでない値は`other`として送る。routeは`GET /v1/<path>/:id`の形か`audit_outbox`だけを通す。`reason`は、compilerの拒否の`<reasonCode>/<stage>`（例: `INVALID_POLICY/schema`）も通す（PR #29のレビュー）。
 - tenantは、ADR-018の既定どおりラベルにしない。
 
 **portの失敗は応答を変えない:** 例外とrejectされるpromiseは握りつぶし、ログに`metrics_error`（指標の名前だけ）を出す。
@@ -58,6 +58,7 @@ contracts/11 §3のMetricsPortとは別の、ホストの任意のport。
   - batchを満たした実行の後は、すぐに次を実行する。
   - それ以外（dueなし、DBがbusy、例外）は、`intervalMs`の後に実行する。
 - 各実行の後に、backlogのgaugeを設定する。backlogは部分indexだけで読む（`audit_outbox_pending`と新しい`audit_outbox_dead`）。配送済みの履歴は読まない。
+  - portに`gauge`がなければ、backlogを読まない。続けて実行する間は、`intervalMs`に1回まで読む（PR #29のレビュー: batchごとに数え直すと、backlogの2乗の仕事になる）。
 - `stop()`は、実行中のrunを中断し（取得したeventは`released`で返し、dead letterにしない）、終わるのを待ち、次を始めない。2回呼んでもよい。
 - 実行の例外は、ログ（`run_error`とエラーの種類だけ）と指標に出し、loopは続ける。
 - `runOnce()`・`counts()`の形は変えない。delivery に`backlog()`と`batchSize`を加える。
