@@ -10,7 +10,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { authorize } from '@accesskit/core';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
-import { createDirectory } from '../src/directory.mjs';
+import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection, readDocument, hasDuplicateKeys } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
 import { resourceOf } from '../src/snapshot.mjs';
@@ -49,9 +49,9 @@ const tokens = {};
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'ak-reference-host-'));
-  createDatabase(join(dir, 'tickets.sqlite'), ROWS);
+  createDatabase(join(dir, 'tickets.sqlite'), { tickets: ROWS, tenants: { 'org-a': 1, 'org-b': 1 }, principals: principalRecords(PRINCIPALS) });
   store = openTicketStore(join(dir, 'tickets.sqlite'));
-  directory = createDirectory(PRINCIPALS, { 'org-a': 1, 'org-b': 1 });
+  directory = openDirectory(join(dir, 'tickets.sqlite'));
   policy = activatePolicy(join(fixtures, 'policy.example.json'), join(fixtures, 'catalog.example.json'));
   logs = [];
   protections = new Map([[policy.tenantId, activateProtection(policy.compiled, join(config, 'ticket-read.profile.json'))]]);
@@ -63,6 +63,7 @@ before(async () => {
 after(async () => {
   await host.close();
   store.close();
+  directory.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -192,7 +193,7 @@ test('parity: for every session and row of its tenant, HTTP equals authorize on 
     for (const r of ROWS.filter((x) => x.tenant_id === 'org-a')) {
       const principal = directory.refreshSession(tokens[p.id]);
       const stored = store.find('org-a', r.id);
-      const d = authorize(policy.compiled, { principal, resource: resourceOf(stored), action: 'read', expectedAccessEpoch: directory.currentAccessEpoch(p.id) });
+      const d = authorize(policy.compiled, { principal, resource: resourceOf(stored), action: 'read', expectedAccessEpoch: directory.currentAccessEpoch(p.id, 'org-a') });
       const res = await get(`/v1/tickets/${r.id}`, p.id);
       seen[d.outcome === 'allow' ? 'allow' : 'other']++;
       if (d.outcome === 'allow') {

@@ -2,8 +2,11 @@
 // (contracts/11 §4: "Hono導入前のI0/I1ではNodeの最小loopback hostでも可").
 //
 // Request flow:
-//   1. Bearer session -> cached PrincipalSnapshot (401 if none).
-//   2. Ticket row by (session tenant, id) in SQL (404 if none: same body as a deny).
+//   1. Bearer session -> cached PrincipalSnapshot of the session's tenant (401 if none). I1-01:
+//      principals, memberships, roles and epochs come from the host's SQLite database
+//      (directory.mjs); a session is bound to one tenant at login.
+//   2. Ticket row by (session tenant, id) in SQL (404 if none: same body as a deny). A row of
+//      another tenant is never read, so it is answered exactly like an ID that does not exist (I01).
 //   3. ResourceSnapshot from the row (snapshot.mjs); expectedAccessEpoch from the directory now.
 //   4-5. enforceRead (@accesskit/enforcement, E1-01) composes the rest in the order of 04 §4:
 //      the row is loaded once (snapshot and field values), authorized with the tenant's
@@ -15,8 +18,9 @@
 //      host error while loading, before any row is known -> 500, and the deadline passing while
 //      loading -> 503. Only the correlation ID goes out; the run's evidence goes to the host log.
 //   6. E1-02: each request has one AbortSignal: the client going away, or the deadline
-//      (`deadlineMs`, 5 s by default; 04 §6). The final check compares the policy ref, epoch and
-//      version the bytes were decided on with the current ones, and the session: a changed epoch
+//      (`deadlineMs`, 5 s by default; 04 §6; a timer cleared when the response ends). The final
+//      check compares the policy ref, epoch and version the bytes were decided on with the
+//      current ones, and the session: a changed epoch
 //      or version is 'stale' (the bytes are discarded and the read runs once more on a refreshed
 //      session and a new row; 03 §2), a closed session withholds the answer.
 //   7. E1-03: the host log is the run's evidence as enforceRead made it (no body, field value,
@@ -45,10 +49,16 @@ const MAX_URL = 2048;
 export function createHost({ policies, protections, store, directory, log = () => {}, deadlineMs = 5000, metrics }) {
   const server = createServer(async (req, res) => {
     const correlationId = randomUUID();
-    // The request's signal: the client went away before the response was sent, or the deadline.
-    const gone = new AbortController();
-    res.once('close', () => { if (!res.writableFinished) gone.abort(); });
-    const signal = AbortSignal.any([gone.signal, AbortSignal.timeout(deadlineMs)]);
+    // The request's signal: the client went away before the response was sent, or the deadline
+    // (a TimeoutError reason). The deadline's timer is cleared when the response ends, so a finished
+    // request keeps no timer or signal alive until its deadline (E1-04).
+    const request = new AbortController();
+    const deadline = setTimeout(() => request.abort(new DOMException('The request deadline passed', 'TimeoutError')), deadlineMs);
+    res.once('close', () => {
+      clearTimeout(deadline);
+      if (!res.writableFinished) request.abort();
+    });
+    const signal = request.signal;
     const send = (status, body, headers = {}) => sendBytes(status, Buffer.from(JSON.stringify(body)), headers);
     // The only writer: the body is exactly these bytes (sealed ones for a 200), nothing added.
     const sendBytes = (status, bytes, headers = {}) => {
@@ -88,7 +98,9 @@ export function createHost({ policies, protections, store, directory, log = () =
         log({ correlationId, route: 'GET /v1/tickets/:id', result: 'no_policy' });
         return notFound();
       }
-      const epochOf = (principal) => directory.currentAccessEpoch(principal.id) ?? '';
+      // The epoch of the principal in the session's tenant, from the directory now (undefined: no
+      // membership there any more; '' never matches, so the run refreshes and then refuses).
+      const epochOf = (principal) => directory.currentAccessEpoch(principal.id, principal.tenantId) ?? '';
       const r = await enforceRead({
         compiled,
         protection,
