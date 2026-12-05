@@ -62,8 +62,12 @@ export type AuditEventValidation =
   | { readonly status: 'invalid'; readonly path: string };
 
 const OPAQUE = /^[\x21-\x7e]{1,256}$/; // contracts/11 §1.1: ID-like values are visible ASCII, 1-256
-const NAME = /^[A-Za-z][A-Za-z0-9]*(?:[._-][a-zA-Z0-9]+)*$/; // identifiers: event types, actions, fields, permissions, types
+const NAME = /^[A-Za-z][A-Za-z0-9]*(?:[._-][a-zA-Z0-9]+)*$/; // host names: event types, host permissions
 const MAX_NAME = 64;
+// Catalog identifiers (contracts/catalog.schema.json $defs.identifier): resource types, actions and
+// field names come from the host's catalog, so any catalog identifier is accepted (PR #25 review).
+const CATALOG_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const MAX_CATALOG_ID = 128;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const VERSION = /^[0-9]{1,19}$/;
@@ -118,7 +122,7 @@ function eventOf(v: unknown): AuditEvent {
   const decision: Record<string, unknown> = {
     subjectId: str(d['subjectId'], 'event.decision.subjectId', OPAQUE),
     subjectKind: oneOf(d['subjectKind'], 'event.decision.subjectKind', ['human', 'service'] as const),
-    action: str(d['action'], 'event.decision.action', NAME, MAX_NAME),
+    action: str(d['action'], 'event.decision.action', CATALOG_ID, MAX_CATALOG_ID),
     outcome: oneOf(d['outcome'], 'event.decision.outcome', ['allow', 'deny'] as const),
   };
   if (Object.hasOwn(d, 'policyRef')) decision['policyRef'] = policyRefOf(d['policyRef'], 'event.decision.policyRef');
@@ -138,7 +142,7 @@ function eventOf(v: unknown): AuditEvent {
   if (Object.hasOwn(o, 'changedFields')) {
     const f = o['changedFields'];
     if (!Array.isArray(f) || f.length === 0 || f.length > MAX_CHANGED_FIELDS) throw new Invalid('event.operation.changedFields');
-    const names = f.map((x, i) => str(x, `event.operation.changedFields.${i}`, NAME, MAX_NAME));
+    const names = f.map((x, i) => str(x, `event.operation.changedFields.${i}`, CATALOG_ID, MAX_CATALOG_ID));
     if (new Set(names).size !== names.length) throw new Invalid('event.operation.changedFields');
     operation['changedFields'] = Object.freeze(names);
   }
@@ -152,7 +156,7 @@ function eventOf(v: unknown): AuditEvent {
     occurredAt: str(e['occurredAt'], 'event.occurredAt', TIMESTAMP, 40),
     scope: Object.freeze({
       tenantId: str(s['tenantId'], 'event.scope.tenantId', OPAQUE),
-      resourceType: str(s['resourceType'], 'event.scope.resourceType', NAME, MAX_NAME),
+      resourceType: str(s['resourceType'], 'event.scope.resourceType', CATALOG_ID, MAX_CATALOG_ID),
       resourceId: str(s['resourceId'], 'event.scope.resourceId', OPAQUE),
     }),
     decision: Object.freeze(decision) as unknown as AuditDecision,

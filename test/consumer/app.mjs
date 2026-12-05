@@ -163,7 +163,7 @@ assert.equal(checked.status, 'ok');
 const sent = [];
 const sink = retraced.createRetracedSink({
   baseUrl: 'https://audit.example.invalid', projectId: 'p1', token: 'consumer-token',
-  fetch: async (url, init) => { sent.push({ url, init }); return { status: 201, headers: { get: () => null }, text: async () => '{"id":"a1","hash":"h1"}' }; },
+  fetch: async (url, init) => { sent.push({ url, init }); return new Response('{"id":"a1","hash":"h1"}', { status: 201 }); },
 });
 assert.deepEqual(await sink.deliver(checked.event, { signal: AbortSignal.timeout(1000) }), { status: 'delivered', receipt: { id: 'a1', hash: 'h1' } });
 assert.equal(sent[0].url, 'https://audit.example.invalid/publisher/v1/project/p1/event');

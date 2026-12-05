@@ -155,6 +155,9 @@ CREATE TRIGGER audit_outbox_no_delete BEFORE DELETE ON audit_outbox
 CREATE TRIGGER audit_outbox_event_fixed BEFORE UPDATE OF event_id, tenant_id, created_at, event ON audit_outbox
   WHEN NEW.event_id IS NOT OLD.event_id OR NEW.tenant_id IS NOT OLD.tenant_id OR NEW.created_at IS NOT OLD.created_at OR NEW.event IS NOT OLD.event
   BEGIN SELECT RAISE(ABORT, 'an audit event and its scope never change'); END;
+-- I1-07 (PR #25 review): the delivery polls only unfinished events, in order, without scanning the
+-- delivered and dead-lettered history (which only grows) while it holds the write lock.
+CREATE INDEX audit_outbox_pending ON audit_outbox (created_at, event_id) WHERE delivered_at IS NULL AND dead_at IS NULL;
 CREATE TRIGGER audit_outbox_final BEFORE UPDATE ON audit_outbox
   WHEN OLD.delivered_at IS NOT NULL OR OLD.dead_at IS NOT NULL
   BEGIN SELECT RAISE(ABORT, 'a delivered or dead-lettered audit event is final'); END;

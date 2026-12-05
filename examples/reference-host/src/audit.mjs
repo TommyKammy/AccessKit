@@ -20,6 +20,15 @@ import { validateAuditEvent } from '@accesskit/audit';
 
 const RETRY_REASONS = new Set(['network', 'timeout', 'aborted', 'unavailable', 'rate_limited', 'unauthorized', 'not_found', 'unknown_response', 'sink_error']);
 const REJECT_REASONS = new Set(['invalid_event', 'too_large', 'client_error']);
+const STOPPED = Symbol('stopped');
+
+// An event is due when it is open (neither delivered nor dead-lettered), its next try has come and no
+// lease holds it. The open-event part matches the partial index audit_outbox_pending (db.mjs), so a
+// poll reads only unfinished events, never the delivered history (PR #25 review).
+const DUE = `delivered_at IS NULL AND dead_at IS NULL
+    AND (next_attempt_at IS NULL OR next_attempt_at <= :now) AND (lease_until IS NULL OR lease_until <= :now)`;
+/** The oldest due event (exported for the query-plan test). */
+export const PENDING_EVENT_SQL = `SELECT event_id FROM audit_outbox WHERE ${DUE} ORDER BY created_at, event_id LIMIT 1`;
 
 /** The sink's result, or a sink error if it is not one of the port's shapes. */
 function resultOf(r) {
@@ -67,9 +76,7 @@ export function openOutboxDelivery(path, {
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA recursive_triggers = ON');
   const at = (ms) => new Date(ms).toISOString();
-  const DUE = `delivered_at IS NULL AND dead_at IS NULL
-    AND (next_attempt_at IS NULL OR next_attempt_at <= :now) AND (lease_until IS NULL OR lease_until <= :now)`;
-  const nextStmt = db.prepare(`SELECT event_id FROM audit_outbox WHERE ${DUE} ORDER BY created_at, event_id LIMIT 1`);
+  const nextStmt = db.prepare(PENDING_EVENT_SQL);
   const claimStmt = db.prepare(`UPDATE audit_outbox SET attempts = attempts + 1, lease_until = :lease
     WHERE event_id = :id AND ${DUE} RETURNING event_id, tenant_id, event, attempts`);
   // Every mark is guarded: still open, and (except a delivery) still this claim.
@@ -144,12 +151,27 @@ export function openOutboxDelivery(path, {
       // not an event: dead letter below
     }
     if (event === undefined) return settle(row, { status: 'rejected', reason: 'stored_invalid' }, false);
+    // The deadline and the cancel hold even if the sink ignores the signal (PR #25 review): the send is
+    // raced against the signal, and a late answer is dropped (the claim is settled by then; at least
+    // once makes a dropped success a later resend with the same event ID).
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(deliveryTimeoutMs)]);
+    const sent = Promise.resolve().then(() => sink.deliver(event, { signal: deadline }));
+    sent.catch(() => {}); // a late rejection is dropped too
+    let onAbort;
+    const stopped = new Promise((resolve) => {
+      onAbort = () => resolve(STOPPED);
+      if (deadline.aborted) onAbort();
+      else deadline.addEventListener('abort', onAbort, { once: true });
+    });
     let raw;
     try {
-      raw = await sink.deliver(event, { signal: AbortSignal.any([signal, AbortSignal.timeout(deliveryTimeoutMs)]) });
+      raw = await Promise.race([sent, stopped]);
     } catch {
       raw = { status: 'retry', reason: 'sink_error' };
+    } finally {
+      deadline.removeEventListener('abort', onAbort);
     }
+    if (raw === STOPPED) raw = { status: 'retry', reason: signal.aborted ? 'aborted' : 'timeout' };
     const result = resultOf(raw);
     return settle(row, result, signal.aborted && result.status === 'retry');
   }

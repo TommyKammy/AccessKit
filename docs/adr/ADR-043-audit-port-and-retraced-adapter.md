@@ -29,6 +29,7 @@ Retracedの保守状況（G0-02の残課題）を、I1-07の着手時に確か�
 - **ルート（port）:**
   - `AuditEvent`: ADR-041・ADR-042のeventの形を、閉じた型にした物。
   - `validateAuditEvent(value)`: 列挙したキーだけを許し、文字列は識別子・不透明ID・時刻・digestの決まった構文だけを許す。自由文、値、文書、token、エラーメッセージを入れる場所はない。
+    - catalogに由来する値（resource type、action、変えたfieldの名前）は、catalogの識別子（`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`、contracts/catalog.schema.json）をすべて受ける。eventのtypeとホストの権限は、`.`で区切った名前（64文字まで）（PR #25のレビュー）。
     - decisionの出所は、tenantのpolicy（`policyRef`）か、ホストの権限（`authority: "host"`と`permission`）のどちらか1つ。
     - 凍結した複製か、壊れた箇所のpath（キーと添字だけ。未知のキーの名前も返さない）を返す。例外は投げない。
   - `AuditSink`: `deliver(event, { signal })`。1件を送り、結果を分類して返す（`delivered`（任意でbackendのidとhash）／`retry`（理由と任意で`retryAfterMs`）／`rejected`（理由））。sinkは再試行も待機も状態も持たない。
@@ -57,7 +58,7 @@ Retracedの保守状況（G0-02の残課題）を、I1-07の着手時に確か�
 
 | 応答 | 結果 |
 |---|---|
-| 200・201 | `delivered`。本文が64 KiB以下で、可視ASCIIの`id`・`hash`を持つときだけ、それをreceiptにする |
+| 200・201 | `delivered`。本文はstreamで64 KiBまで読み、超えたら読むのをやめて閉じる（大きな本文をbufferしない。PR #25のレビュー）。可視ASCIIの`id`・`hash`を持つJSONのときだけ、それをreceiptにする。streamのない応答はreceiptなし |
 | 429 | `retry: rate_limited`（`Retry-After`の秒数。上限は1日。HTTP-dateは時計が要るので使わない） |
 | 408・5xx | `retry: unavailable`（`Retry-After`も同じ） |
 | 401・403 / 404 | `retry: unauthorized` / `retry: not_found`（eventではなくsinkの設定の問題。直れば届く） |
@@ -74,6 +75,7 @@ Retracedの保守状況（G0-02の残課題）を、I1-07の着手時に確か�
 1. **取得:** 期限の来た1件を、自分の書込みtransactionで取る。`attempts`に1を足し、leaseを付ける。結果を失った取得も1回と数える。
 2. **確認:** 保存したeventを`validateAuditEvent`で検査し直す。eventIdとtenantが行と一致しなければ送らず、dead letter（`stored_invalid`）にする。
 3. **送信:** `AbortSignal.any([signal, AbortSignal.timeout(deliveryTimeoutMs)])`で送る。sinkの例外や、portの形でない応答は`sink_error`として扱う。
+   - sinkがsignalを無視しても、deadlineと停止は効く（PR #25のレビュー）。送信をsignalと競わせ、deadlineが先なら`timeout`の再試行、自分の停止なら戻す。遅れて来たsinkの答え（成功・例外とも）は捨てる。成功を捨てた場合は、at-least-onceの規則どおり、後で同じeventIdで送り直す。
 4. **記録:** 次のどれかを、条件付きのUPDATEで書く。
    - `delivered`: `delivered_at`とbackendのid（`delivered_ref`）。未完了であることを条件にする。別のworkerが取り直していても、届いた事実を書く。
    - `retry`: 次の試行の時刻。指数backoffと等分のjitter（`[d/2, d)`）を使い、`Retry-After`より早くしない（どちらも上限は`maxDelayMs`）。
@@ -83,6 +85,8 @@ Retracedの保守状況（G0-02の残課題）を、I1-07の着手時に確か�
 5. **失った結果:** 送信の後、記録の前にworkerが止まると、leaseが切れた後に同じeventIdで送り直す。
 
 **表`audit_outbox`に加える列:** `delivered_ref`、`next_attempt_at`、`lease_until`、`last_error`（分類だけ。CHECKで値を限る）、`dead_at`。
+
+**index:** 未完了の行だけの部分index `audit_outbox_pending (created_at, event_id) WHERE delivered_at IS NULL AND dead_at IS NULL`。取得は書込みロックの下で行うので、増え続ける配送済みの履歴を走査しない（PR #25のレビュー）。
 
 **trigger・CHECK:**
 - 配送済みとdead letterの行は変えない。

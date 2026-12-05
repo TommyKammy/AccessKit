@@ -11,8 +11,8 @@
 //   changed fields. No description, source IP or free text is sent.
 // - The host injects fetch and owns the deadline (signal). The adapter keeps no timer, clock or state
 //   and never retries; it classifies the answer (AuditDeliveryResult). Redirects are refused. A
-//   response body is read only on success (the backend's event ID and hash); no body, header value,
-//   error message or the token ever leaves the adapter.
+//   response body is read only on success, as a stream up to 64 KiB (the backend's event ID and
+//   hash); no body, header value, error message or the token ever leaves the adapter.
 
 import type { AuditEvent } from './event.js';
 import type { AbortSignalLike, AuditDeliveryResult, AuditRetryReason, AuditSink } from './sink.js';
@@ -30,12 +30,21 @@ export const DEFAULT_CRUD: Readonly<Record<string, RetracedCrud>> = Object.freez
   create: 'c', read: 'r', update: 'u', delete: 'd', publish: 'c', activate: 'u',
 });
 
-/** The part of a fetch Response the adapter uses. */
+/** The part of a ReadableStream reader the adapter uses. */
+export interface StreamReaderLike {
+  read(): Promise<{ readonly done: boolean; readonly value?: Uint8Array }>;
+  cancel(): Promise<void>;
+  releaseLock(): void;
+}
+
+/**
+ * The part of a fetch Response the adapter uses. The body is read only as a stream, with a byte limit
+ * (a success's receipt); a response without a stream gives no receipt.
+ */
 export interface FetchResponseLike {
   readonly status: number;
   readonly headers: { get(name: string): string | null };
-  text(): Promise<string>;
-  readonly body?: { cancel(): Promise<void> } | null;
+  readonly body?: { getReader?(): StreamReaderLike; cancel(): Promise<void> } | null;
 }
 
 export interface FetchInitLike {
@@ -164,11 +173,45 @@ async function discard(res: FetchResponseLike): Promise<void> {
   }
 }
 
+/**
+ * The body as text, read incrementally and given up (cancelled) past MAX_RECEIPT_BYTES, so a large or
+ * endless body is never buffered (PR #25 review). Bytes outside ASCII become '?': the receipt's ID and
+ * hash are visible ASCII, and in valid JSON other bytes only occur inside strings.
+ */
+async function boundedText(res: FetchResponseLike): Promise<string | undefined> {
+  const reader = res.body?.getReader?.();
+  if (reader === undefined) {
+    await discard(res);
+    return undefined;
+  }
+  let text = '';
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text;
+      if (value === undefined) continue;
+      bytes += value.length;
+      if (bytes > MAX_RECEIPT_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return undefined;
+      }
+      for (const b of value) text += b < 0x80 ? String.fromCharCode(b) : '?';
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // released already
+    }
+  }
+}
+
 /** The backend's ID and hash of the stored event, if the body is a small JSON object with both. */
 async function receiptOf(res: FetchResponseLike): Promise<{ id: string; hash: string } | undefined> {
   try {
-    const text = await res.text();
-    if (text.length > MAX_RECEIPT_BYTES) return undefined;
+    const text = await boundedText(res);
+    if (text === undefined) return undefined;
     const v: unknown = JSON.parse(text);
     if (typeof v !== 'object' || v === null) return undefined;
     const { id, hash } = v as { id?: unknown; hash?: unknown };

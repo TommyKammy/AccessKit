@@ -19,7 +19,7 @@ import { createHost } from '../src/host.mjs';
 import { openTicketWriter } from '../src/write.mjs';
 import { openPolicyAdmin, openPolicySource } from '../src/pap.mjs';
 import { readDocument } from '../src/policy.mjs';
-import { openOutboxDelivery } from '../src/audit.mjs';
+import { openOutboxDelivery, PENDING_EVENT_SQL } from '../src/audit.mjs';
 import { startRetracedMock } from '../../../test/support/retraced-mock.mjs';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
@@ -337,7 +337,7 @@ test('a lost result (the worker died after sending) is sent again after the leas
   // The send reaches Retraced, then the worker never comes back (no mark is written).
   const dying = { deliver: async (event, o) => { await real.deliver(event, o); return new Promise(() => {}); } };
   const a = openOutboxDelivery(path, { sink: dying, now: c.now, leaseMs: 60_000 });
-  void a.runOnce();
+  a.runOnce().catch(() => {}); // never settles here; its connection is closed below
   while (received('e-crash').length === 0) await new Promise((r) => setTimeout(r, 5));
   a.close();
   const b = openOutboxDelivery(path, { sink: real, now: c.now, leaseMs: 60_000 });
@@ -423,4 +423,34 @@ test('configuration is checked when the delivery is opened', () => {
   assert.throws(() => openOutboxDelivery(path, {}), /sink/);
   assert.throws(() => openOutboxDelivery(path, { sink: sinkTo(), leaseMs: 1000, deliveryTimeoutMs: 1000 }), /leaseMs/);
   assert.throws(() => openOutboxDelivery(path, { sink: sinkTo(), maxAttempts: 0 }), /maxAttempts/);
+});
+
+test('the delivery deadline holds even when the sink never settles: a timeout retry, and the batch goes on', { timeout: 5000 }, async () => {
+  const path = outboxDb([{ id: 'e-hang-1' }, { id: 'e-hang-2' }]);
+  const c = clock();
+  const hanging = { deliver: () => new Promise(() => {}) };
+  const delivery = openOutboxDelivery(path, { sink: hanging, now: c.now, random: () => 0, deliveryTimeoutMs: 30, leaseMs: 1000 });
+  try {
+    const started = performance.now();
+    const s = await delivery.runOnce();
+    assert.ok(performance.now() - started < 2000);
+    assert.deepEqual([s.claimed, s.retry], [2, 2]);
+    assert.deepEqual(outbox(path).map((r) => [r.last_error, r.lease_until]), [['timeout', null], ['timeout', null]]);
+    // The worker's own cancel returns at once too, and gives the event back.
+    c.advance(10_000);
+    const ac = new AbortController();
+    const running = delivery.runOnce({ signal: ac.signal });
+    setTimeout(() => ac.abort(), 10);
+    const t = await running;
+    assert.deepEqual([t.claimed, t.released], [1, 1]);
+  } finally {
+    delivery.close();
+  }
+});
+
+test('polling uses an index of the unfinished events, so it does not scan the delivered history', () => {
+  const path = outboxDb([{ id: 'e-plan' }]);
+  const plan = query(path, `EXPLAIN QUERY PLAN ${PENDING_EVENT_SQL}`, { now: '2026-12-05T00:00:00.000Z' }).map((r) => r.detail).join(' | ');
+  assert.match(plan, /USING (?:COVERING )?INDEX audit_outbox_pending/, plan);
+  assert.doesNotMatch(plan, /TEMP B-TREE/, plan);
 });

@@ -79,3 +79,17 @@ test('anything but a plain object is invalid; a throwing getter or Proxy does no
   const proxy = new Proxy(ticketEvent(), { ownKeys() { throw new Error('secret'); } });
   assert.deepEqual({ ...validateAuditEvent(proxy) }, { status: 'invalid', path: 'event' });
 });
+
+test('catalog-derived values (resource type, action, changed fields) take any catalog identifier', () => {
+  const long = `a${'b'.repeat(127)}`;
+  for (const [path, value] of [['scope.resourceType', '3DModel'], ['scope.resourceType', long], ['decision.action', '2fa_reset'], ['operation.changedFields', ['custom__field', long, '9lives', 'with-dash']]]) {
+    const r = validateAuditEvent(at(ticketEvent(), path, value));
+    assert.equal(r.status, 'ok', `${path}=${JSON.stringify(value)}`);
+  }
+  for (const [path, value] of [['scope.resourceType', `${long}c`], ['scope.resourceType', 'Ticket.Type'], ['decision.action', '_update'], ['operation.changedFields', ['a.b']], ['operation.changedFields', [`${long}c`]]]) {
+    assert.equal(validateAuditEvent(at(ticketEvent(), path, value)).status, 'invalid', `${path}=${JSON.stringify(value).slice(0, 40)}`);
+  }
+  // Event types and host permissions keep the dotted name syntax.
+  assert.equal(validateAuditEvent(at(publishEvent(), 'decision.permission', 'policy.publish')).status, 'ok');
+  assert.equal(validateAuditEvent(at(ticketEvent(), 'type', '3d.update')).status, 'invalid');
+});

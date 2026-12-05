@@ -223,3 +223,27 @@ test('configuration that is not well formed fails at creation, without echoing t
   }
   assert.ok(Object.isFrozen(createRetracedSink(base)));
 });
+
+test('a large success body is read only up to the receipt limit, then cancelled (delivered without a receipt)', async () => {
+  let reads = 0;
+  let cancelled = 0;
+  const chunk = new Uint8Array(16 * 1024).fill(0x20);
+  const endless = {
+    getReader: () => ({
+      read: async () => { reads++; return { done: false, value: chunk }; },
+      cancel: async () => { cancelled++; },
+      releaseLock: () => {},
+    }),
+    cancel: async () => { cancelled++; },
+  };
+  const sink = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 201, headers: { get: () => null }, body: endless }) });
+  assert.deepEqual({ ...(await sink.deliver(valid(ticketEvent()), { signal: live() })) }, { status: 'delivered' });
+  assert.ok(reads <= 5, `read ${reads} chunks`);
+  assert.equal(cancelled, 1);
+  // A real response: the receipt is read from the stream.
+  const real = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => new Response('{"id":"i","hash":"h","note":"é"}', { status: 201 }) });
+  assert.deepEqual(JSON.parse(JSON.stringify(await real.deliver(valid(ticketEvent()), { signal: live() }))), { status: 'delivered', receipt: { id: 'i', hash: 'h' } });
+  // A response with no body stream gives no receipt (nothing is buffered without a limit).
+  const noStream = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 201, headers: { get: () => null }, text: async () => '{"id":"i","hash":"h"}' }) });
+  assert.deepEqual({ ...(await noStream.deliver(valid(ticketEvent()), { signal: live() })) }, { status: 'delivered' });
+});
