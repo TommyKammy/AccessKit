@@ -28,6 +28,7 @@ enforcement（E1-01）の`enforceWrite`は、load → authorize → `validateWri
 - `PATCH /v1/tickets/:id`。本文は`{"expectedVersion":"<version>","patch":{...}}`だけ。
   - JSON（`application/json`、UTF-8）。1 MiB以下（04 §5）。重複キーなし。DTOの上限（深さ16、10,000 node）。
   - 違えば、415・413・400。ここではticketを読まないので、ticketの有無で答えは変わらない。
+  - 本文の読込みにも、requestの期限（`deadlineMs`）とクライアントの切断が効く（PR #22のレビュー）。本文を最後まで送らないクライアントには、期限で503を返し、接続を閉じる。413と503では、残りの本文を読まない。
 - `operationId`はI1-05で入れる（operation receiptと一緒に）。それまでは未知のキーとして400にする。冪等性の鍵を受けて無視することはしない。
 - 単体GETの200に`ETag: "<version>"`を付ける。値は、本文を認可・最終確認したversionである。クライアントは、これを`expectedVersion`に入れる。
 - 応答は次のとおり。

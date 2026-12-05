@@ -161,25 +161,54 @@ function withinLimits(value) {
 const plainObject = (v) => typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
 
 /**
+ * The request's body bytes, at most MAX_BODY_BYTES, read until the end of the body or until the
+ * request's signal aborts (the deadline, or the client going away; PR #22 review): a client that
+ * sends only part of its body does not hold the request past its deadline. On 413 and on an abort
+ * the rest of the body is not read; the answer then closes the connection.
+ */
+function readBodyBytes(req, signal) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let n = 0;
+    const finish = (result) => {
+      req.off('data', onData);
+      req.off('end', onEnd);
+      req.off('error', onError);
+      signal.removeEventListener('abort', onAbort);
+      if (result.status !== 'ok') req.pause();
+      resolve(result);
+    };
+    const onData = (chunk) => {
+      n += chunk.length;
+      if (n > MAX_BODY_BYTES) finish({ status: 413, code: 'payload_too_large' });
+      else chunks.push(chunk);
+    };
+    const onEnd = () => finish({ status: 'ok', bytes: Buffer.concat(chunks) });
+    const onError = () => finish({ status: 400, code: 'bad_request' });
+    const onAbort = () => finish({ status: 503, code: 'unavailable' });
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    req.on('data', onData);
+    req.once('end', onEnd);
+    req.once('error', onError);
+  });
+}
+
+/**
  * The PATCH body: JSON (application/json, UTF-8), at most 1 MiB, no duplicate keys, within the DTO
  * limits, exactly {"expectedVersion": "<version>", "patch": {...}}. operationId comes with the
  * operation receipt (I1-05); until then it is an unknown key. Nothing here depends on the ticket.
  */
-async function readPatchBody(req) {
+async function readPatchBody(req, signal) {
   const type = req.headers['content-type'];
   if (type === undefined || !JSON_TYPE.test(type.trim())) return { status: 415, code: 'unsupported_media_type' };
   const declared = req.headers['content-length'];
   if (declared !== undefined && !(Number(declared) <= MAX_BODY_BYTES)) return { status: 413, code: 'payload_too_large' };
-  const chunks = [];
-  let n = 0;
-  for await (const chunk of req) {
-    n += chunk.length;
-    if (n > MAX_BODY_BYTES) return { status: 413, code: 'payload_too_large' };
-    chunks.push(chunk);
-  }
+  const read = await readBodyBytes(req, signal);
+  if (read.status !== 'ok') return read;
   let value;
   try {
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(read.bytes);
     value = JSON.parse(text);
     if (hasDuplicateKeys(text)) return { status: 400, code: 'bad_request' };
   } catch {
@@ -357,10 +386,12 @@ export function createHost({
    */
   async function updateTicket({ id, token, session, req, signal, correlationId, send, sendBytes, noContent, notFound }) {
     const route = 'PATCH /v1/tickets/:id';
-    const body = await readPatchBody(req);
+    const body = await readPatchBody(req, signal);
     if (body.status !== 'ok') {
-      log({ correlationId, route, result: 'bad_body' });
-      return send(body.status, { code: body.code, correlationId }, body.status === 413 ? { connection: 'close' } : {});
+      // 503: the deadline passed (or the client went away) while the body was being read.
+      log({ correlationId, route, result: body.status === 503 ? 'body_deadline' : 'bad_body' });
+      // The unread rest of the body (413, 503) is not drained: the connection is closed after the answer.
+      return send(body.status, { code: body.code, correlationId }, body.status === 413 || body.status === 503 ? { connection: 'close' } : {});
     }
     const { expectedVersion, patch } = body;
     const tenantId = session.snapshot.tenantId;

@@ -14,7 +14,7 @@
 | `src/host.mjs` | `PATCH /v1/tickets/:id`（本文の検査、`enforceWrite`、transactionの結果による応答、1回の判定し直し）。単体GETの200に`ETag`。依存に`writer`を加えた（渡さなければPATCHは405） |
 | `src/db.mjs` | ticketのtrigger（再挿入・削除・鍵の変更・versionを進めない変更を拒否） |
 | `src/directory.mjs` | 主体snapshotのSQL（`PRINCIPAL_SNAPSHOT_SQL`）と`snapshotOfRow`をexportした（transactionの中で同じSQLを使う） |
-| `test/write.test.mjs`（新規、17件） | §3 |
+| `test/write.test.mjs`（新規、18件） | §3 |
 | `test/list.test.mjs`・`test/cursor.test.mjs` | ticketを削除したり、versionを戻したりしていた箇所を、versionを進める形に直した。追加した行は、削除の代わりにrestrictedにして隠す |
 | `test/host.test.mjs` | 200の応答ヘッダーの許可リストに`etag`を加え、値を確かめる |
 | ADR | ADR-040（proposed）を追加。ADR-016の検証の記録とREADMEを更新した |
@@ -57,8 +57,8 @@ transactionの中で、次の順に確かめる。
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 302 tests / pass 302 / fail 0（I1-03の285件に17件を加えた） |
-| `node --test examples/reference-host/test/` | 67件pass（I1-03の50件と`write.test.mjs`の17件） |
+| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 302 tests / pass 302 / fail 0（I1-03の285件に17件を加えた）。PR #22のレビューの修正の後は303 tests / pass 303（§5） |
+| `node --test examples/reference-host/test/` | 67件pass（I1-03の50件と`write.test.mjs`の17件。修正の後は68件） |
 | `node --test examples/reference-host/test/write.test.mjs`（8回続けて） | 8回ともfail 0（worker threadの試験を含む） |
 | `pnpm run package:check` | ok（exit 0）。パッケージの内容は変えていない |
 
@@ -98,7 +98,17 @@ transactionの中で、次の順に確かめる。
 
 **検出されなかった1通り（等価）:** UPDATEのWHEREから`AND version = ?`を外す欠陥。手順2で、書込みロックの下でversionを確かめている。COMMITまで他の接続は変更をcommitできないので、どの実行でも結果は同じである。多重の防御として残す。
 
-## 5. 後続Issueへの引継ぎ
+## 5. PR #22のレビューの修正
+
+**指摘（P2）: PATCHの本文を読む間に、requestの期限が効かない。** 期限はrequestのsignalをabortするが、本文の読込み（`for await`）はsignalを見ていなかった。認証済みのクライアントが、宣言した長さより短い本文を送って待つと、期限を過ぎても接続と受け取った本文が残る。
+
+- **修正:** 本文をlistenerで読み、requestのsignal（期限、クライアントの切断）がabortしたら読込みをやめる。503 `unavailable`を返し、接続を閉じる（`connection: close`）。ログの結果は`body_deadline`。413と503では、残りの本文を読まない。
+- **試験:** TCPの接続で、`Content-Length`を宣言して本文の半分だけを送る（期限150 ms）。期限の後に503が返り、`connection: close`で接続が閉じる。行は変わらない。
+- **欠陥注入:** signalのlistenerを外すと、この試験が失敗する（期限の20倍待っても接続が残る）。
+
+**結果:** `pnpm test`は303 tests、pass 303。`write.test.mjs`を5回続けて実行し、5回ともfail 0。
+
+## 6. 後続Issueへの引継ぎ
 
 | # | 事項 | 反映先 |
 |---|---|---|
@@ -110,11 +120,11 @@ transactionの中で、次の順に確かめる。
 
 GitHubのIssueは作成していない（外部サービスへの書込みは、POの指示があるときだけ行う）。
 
-## 6. 依存差分
+## 7. 依存差分
 
 外部依存の追加はなく、lockfileの差分もない。
 
-## 7. 安全上の残余リスク・未検証
+## 8. 安全上の残余リスク・未検証
 
 - **同期的なbusy wait:** `node:sqlite`は同期API。ロックを待つ間（最大2,000 ms）、そのprocessのイベントループは止まる。参照ホストでは、書込みの直列化を優先する。高い並行度のホストは、書込みを専用のworkerに置くか、PostgreSQL（I3-01）を使う。
 - **単一processの前提:** 試験は1つのprocess（と1つのworker thread）だけで行った。複数processでも、SQLiteのDBロックは同じく働くはずだが、確かめていない。

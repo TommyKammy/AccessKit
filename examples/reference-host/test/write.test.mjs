@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { connect } from 'node:net';
 import { Database } from 'node:sqlite';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
@@ -281,6 +282,35 @@ test('the body: JSON only, 1 MiB, no duplicate keys, the DTO limits, exactly exp
   // Within the limits: depth 16 and 1 MiB pass the body checks (refused later by validation).
   assert.equal((await patch('w-body', 'u-agent', { expectedVersion: '1', patch: { title: nested(13) } })).status, 400);
   assert.equal(logs.at(-1).evidence.stage, 'validate');
+  assert.equal(stored('w-body').version, 1);
+});
+
+test('the request deadline also bounds the reading of the PATCH body: a partial body gets 503 and the connection is closed (PR #22 review)', async () => {
+  const deadlineMs = 150;
+  await withHost({ deadlineMs }, async (_p, url) => {
+    const { port } = new URL(url);
+    const body = JSON.stringify({ expectedVersion: '1', patch: { status: 'closed' } });
+    logs.length = 0;
+    const started = performance.now();
+    const answer = await new Promise((resolve, reject) => {
+      const socket = connect(Number(port), '127.0.0.1');
+      let received = '';
+      socket.on('data', (d) => { received += d; });
+      socket.on('close', () => resolve({ received, ms: performance.now() - started }));
+      socket.on('error', reject);
+      // The headers declare the whole body; only its first half is sent, and the client then waits.
+      socket.write([
+        'PATCH /v1/tickets/w-body HTTP/1.1', 'Host: 127.0.0.1', `Authorization: Bearer ${tokens['u-agent']}`,
+        'Content-Type: application/json', `Content-Length: ${body.length}`, '', body.slice(0, body.length / 2),
+      ].join('\r\n'));
+      setTimeout(() => { socket.destroy(); reject(new Error('the host kept the connection past its deadline')); }, deadlineMs * 20);
+    });
+    assert.match(answer.received, /^HTTP\/1\.1 503 /);
+    assert.match(answer.received, /\r\nconnection: close\r\n/i);
+    assert.match(answer.received, /"code":"unavailable"/);
+    assert.ok(answer.ms >= deadlineMs * 0.8 && answer.ms < deadlineMs * 10, `answered and closed after ${answer.ms} ms`);
+    assert.deepEqual(logs.map((e) => e.result), ['body_deadline']);
+  });
   assert.equal(stored('w-body').version, 1);
 });
 
