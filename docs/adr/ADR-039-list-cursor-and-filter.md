@@ -35,6 +35,8 @@ contracts/11 §4は一覧に「allow-listed filter」を置く。I1-02の一覧�
 
 - **allow-list:** ホストの固定の表で、queryの名前を、catalogのfield（`disclosedFields`で確かめる）とcatalogの属性（SQLで比べる）に対応させる。参照ホストは`status`だけ（field `status`、属性`status`）。値1つとの等価だけを扱う。
 - **開示の確認:** filterのfieldが`disclosedFields`になければ、adapterが`unsupported`（`filter_not_disclosed`）を返し、ホストは400にする。この拒否は主体のgrantだけで決まり、行には依存しない。
+- **保護の確認（PR #21のレビュー）:** grantが開示しても、読取りのprofileがそのfieldを除く（remove）・塞ぐ（block）・置き換える（mask）なら、応答にその値は出ない。そのfieldでfilterできると、返る行から値が分かる。ホストは、profileの保護後の出力schema（`protectedSchemaOf`）にそのfieldがあり、固定値（`const`）でないときだけfilterを受ける。違えば400（`filter_not_shown`）。
+- **ページの最終確認（PR #21のレビュー）:** 読み直した各行が、認可したversionのままで、かつfilterに一致することを確かめる。一覧の後、読込みの前に変わった行は、filterと食い違うまま返らない（作り直す）。
 - **値:** percent-decodeした文字列（`+`は空白にしない）。空、NUL byteを含む、2,048 UTF-8 bytesを超えるものは400。比較は束縛変数と`COLLATE BINARY`。
 - **順序:** filterはplanのWHERE句の後、`ORDER BY`・`LIMIT`の前に置く。planの外の行は、filterの結果にも、ページの位置にも影響しない。
 

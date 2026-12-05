@@ -311,3 +311,68 @@ test('the status filter: only on a field every candidate grant discloses; strict
   // The order of the parameters does not matter.
   assert.deepEqual((await get('/v1/tickets?limit=2&status=open', 'u-agent')).body.items, (await get('/v1/tickets?status=open&limit=2', 'u-agent')).body.items);
 });
+
+test('the status filter is refused when the read profile removes or blocks status, even though the grants disclose it (PR #21 review)', async () => {
+  for (const effect of ['remove', 'block']) {
+    const path = join(dir, `ticket-read.${effect}.json`);
+    writeFileSync(path, JSON.stringify({ profileId: `ticket-read-${effect}`, revision: 1, resourceType: 'Ticket', action: 'read', rules: [{ field: 'status', effect }] }));
+    const h = hostWith({ protections: new Map([[policy.tenantId, activateProtection(policy.compiled, path)]]) });
+    const url = await h.listen();
+    try {
+      logs.length = 0;
+      const r = await fetchAs(url, listPath({ status: 'open' }), 'u-agent');
+      assert.equal(r.status, 400, effect);
+      assert.equal(r.body.code, 'bad_request');
+      assert.equal(logs.at(-1).reason, 'filter_not_shown');
+      assert.equal((await fetchAs(url, listPath({ status: 'closed' }), 'u-agent')).status, 400);
+      // Without the filter the list works (remove: no status in the items; block: every row is refused).
+      const plain = await fetchAs(url, listPath({ limit: 2 }), 'u-agent');
+      if (effect === 'remove') {
+        assert.equal(plain.status, 200);
+        assert.ok(plain.body.items.length > 0 && plain.body.items.every((i) => !('status' in i)));
+      } else {
+        assert.equal(plain.status, 503);
+      }
+    } finally {
+      await h.close();
+    }
+  }
+});
+
+test('a row that leaves the filter after the listing and before its load is not returned against the filter (PR #21 review)', async () => {
+  const openIds = (await visible('u-agent')).filter((v) => v.status === 'open').map((v) => v.id);
+  const [first, second, third] = openIds;
+  const rw = new Database(join(dir, 'tickets.sqlite'));
+  const original = rw.prepare("SELECT status, version FROM tickets WHERE tenant_id = 'org-a' AND id = ?").get(second);
+  try {
+    let changed = false;
+    const h = hostWith({
+      store: {
+        ...store,
+        find: (tenant, id) => {
+          // While the first row is read, the second listed row is closed (a new version).
+          if (!changed && id === first) {
+            changed = true;
+            rw.prepare("UPDATE tickets SET status = 'closed', version = version + 1 WHERE tenant_id = 'org-a' AND id = ?").run(second);
+          }
+          return store.find(tenant, id);
+        },
+      },
+    });
+    const url = await h.listen();
+    try {
+      logs.length = 0;
+      const r = await fetchAs(url, listPath({ status: 'open', limit: 2 }), 'u-agent');
+      assert.ok(changed);
+      assert.equal(r.status, 200);
+      assert.ok(r.body.items.every((i) => i.status === 'open'));
+      assert.deepEqual(r.body.items.map((i) => i.id), [first, third]);
+      assert.equal(logs.at(-1).retried, true);
+    } finally {
+      await h.close();
+    }
+  } finally {
+    rw.prepare("UPDATE tickets SET status = ?, version = ? WHERE tenant_id = 'org-a' AND id = ?").run(original.status, original.version, second);
+    rw.close();
+  }
+});

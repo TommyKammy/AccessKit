@@ -48,8 +48,9 @@
 //
 // I1-03 (ADR-039; 03 §5; INV-12, INV-11): keyset paging, one allow-listed filter, server-side cursors.
 //   - ?status=S filters on the status attribute, only if every candidate grant discloses the status
-//     field (plan.disclosedFields); otherwise 400. Rows that come back never reveal a field a row
-//     would not show.
+//     field (plan.disclosedFields) and the read profile shows it as stored (not removed, blocked or
+//     masked); otherwise 400. Rows that come back never reveal a field a row would not show. The
+//     page's final check also requires every row to match the filters as re-read (PR #21 review).
 //   - A full page with more rows after it ends with "nextCursor": an opaque handle of a server-side
 //     record bound to the tenant, the principal, the type and action, the policy ref, the epoch,
 //     the filters, the sort (id) and the last row of the page, for 5 minutes (04 §5).
@@ -61,6 +62,7 @@ import { createServer } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { planAccess } from '@accesskit/core';
 import { enforceRead } from '@accesskit/enforcement';
+import { protectedSchemaOf } from '@accesskit/protector-json';
 import { resourceOf, fieldSourceOf } from './snapshot.mjs';
 
 const ROUTE = /^\/v1\/tickets\/([^/?#]+)$/;
@@ -313,6 +315,14 @@ export function createHost({
         log({ correlationId, route, result: 'empty', plan: { status: plan.status, reasonCode: plan.reasonCode } });
         return sendBytes(200, Buffer.concat([PAGE_OPEN, PAGE_CLOSE]));
       }
+      // A filter only on a field the response shows as stored: the read profile must neither remove,
+      // block nor mask it (its protected output schema has the field, without a fixed value). The
+      // plan's disclosedFields (checked by the adapter) covers the grants; this covers the profile.
+      const shown = protectedSchemaOf(protection)?.properties ?? {};
+      if (filters.some((f) => { const field = LIST_FILTERS[f.name].field; return !Object.hasOwn(shown, field) || 'const' in shown[field]; })) {
+        log({ correlationId, route, result: 'unsupported', reason: 'filter_not_shown' });
+        return send(400, { code: 'bad_request', correlationId });
+      }
       // One more row than the page, to know whether there is a next one.
       const listed = store.listIds(plan, { filters: filters.map((f) => ({ ...LIST_FILTERS[f.name], value: f.value })), after: bound?.position, limit: limit + 1 });
       if (listed.status !== 'ok') {
@@ -350,7 +360,13 @@ export function createHost({
       for (const id of pageIds) reread.push(await store.find(tenantId, id));
       const latest = directory.session(token);
       if (latest === undefined || latest.snapshot === undefined) return send(401, { code: 'unauthenticated', correlationId });
-      const rowsUnchanged = reread.every((row, i) => row !== undefined && resourceOf(row).version === versions[i]);
+      // Each row still at its authorized version, and still matching the filters (a row changed after
+      // the listing and before its load would otherwise come back contradicting them).
+      const rowsUnchanged = reread.every((row, i) => {
+        if (row === undefined) return false;
+        const r = resourceOf(row);
+        return r.version === versions[i] && filters.every((f) => r.attributes[LIST_FILTERS[f.name].attribute] === f.value);
+      });
       if (!rowsUnchanged || !samePolicy(tenantId, plan.policyRef) || epochOf(latest.snapshot) !== plan.accessEpoch) {
         if (attempt === 0) continue;
         log({ correlationId, route, result: 'page_refused', reason: 'stale' });

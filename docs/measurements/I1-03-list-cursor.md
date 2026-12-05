@@ -76,7 +76,24 @@
 
 **最初の実行で残った1通り:** policy refの確認を外す欠陥。試験では、policyの変更はいつもepochの変更と一緒だった。epochを変えずに別のrevisionのpolicyを有効にする試験を加え、検出することを確かめた。
 
-## 5. 後続Issueへの引継ぎ
+## 5. PR #21のレビューの修正
+
+**指摘1（P1）: 保護のprofileを見ずにfilterを受けている。** `disclosedFields`はgrantだけを見る。profileが`{ field: 'status', effect: 'remove' }`なら、応答から`status`は除かれるが、`?status=open`で返る行から値が分かる。
+
+- **修正:** profileの保護後の出力schema（`protectedSchemaOf`）に、そのfieldがあり、固定値（`const`）でないときだけfilterを受ける。違えば400（`filter_not_shown`）。
+- **試験:** `status`をremove・blockするprofileで、agentの`?status=open`・`closed`は400。filterなしは、removeでは`status`のない200、blockでは全行の拒否で503。
+- **未検証:** maskの場合は、例のcatalogでは`status`が書込みのfieldなので、profileの検査がmaskを拒否する（`mask_writable`）。maskの分岐（`const`）は試験で通っていない。
+
+**指摘2（P2）: 一覧の後、読込みの前に変わった行が、filterと食い違って返る。** 行ごとの`authorize`はfilterを見ない。最終確認のversionは読込み時のものなので、先に変わった行は確認を通る。
+
+- **修正:** ページの最終確認で、読み直した各行がfilterに一致することも確かめる。違えば1回作り直し、それでも違えば503。
+- **試験:** 1行目を読む間に、2行目（open）をclosed（新しいversion）にする。ページは作り直され、`open`の行だけ（1行目と3行目）になる。
+
+**欠陥注入（2通り、どちらも検出）:** 保護の確認を外す。filterの再確認を外す。
+
+**結果:** `pnpm test`は285 tests、pass 285。
+
+## 6. 後続Issueへの引継ぎ
 
 | # | 事項 | 反映先 |
 |---|---|---|
@@ -88,11 +105,11 @@
 
 GitHubのIssueは作成していない（外部サービスへの書込みは、POの指示があるときだけ行う）。
 
-## 6. 依存差分
+## 7. 依存差分
 
 外部依存の追加はなく、lockfileの差分もない。
 
-## 7. 安全上の残余リスク・未検証
+## 8. 安全上の残余リスク・未検証
 
 - **cursorの記録の上限:** 1人が多数のcursorを作ると、他人の古いcursorが先に消える（最大10,000件、古い順）。主体ごとの上限はない。認証済みの主体だけが作れる。
 - **時間による手掛かり:** cursorの拒否の理由によって、処理の量（planを作るかどうか）が違う。応答時間は測っていない。本文とstatusは同じ。
