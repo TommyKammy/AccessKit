@@ -5,6 +5,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { Database } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +47,7 @@ const ROWS = [
   row('org-a', 't-10', { owner_id: 'svc-l1' }),
   row('org-a', 't-11', { owner_id: null, status: 'resolved', priority: 1 }), // auditor: ownerId not required; employee+auditor: required
   row('org-a', 't-00\u0000bad', {}), // an embedded NUL: authorize refuses the ID; sorts first (PR #20 review)
+  row('org-a', 't-12', { owner_id: 'u-emp-a\u0000x' }), // an embedded NUL in a string attribute: an error row (PR #20 review)
   row('org-b', 't-01', { owner_id: 'u-other' }), // same ID in another tenant
   row('org-b', 't-00', { owner_id: 'u-other' }), // sorts first, another tenant
 ];
@@ -253,6 +255,64 @@ test('a revocation after the last row is delivered and before the answer: the pa
   } finally {
     directory.update('u-emp-b', { roles: ['employee'] });
   }
+});
+
+test('a row already in the page that changes while a later row is read is not sent on its old decision (03 §4, INV-11)', async () => {
+  // The first row becomes restricted (a new version) while the second is read: the page is made again.
+  const rw = new Database(join(dir, 'tickets.sqlite'));
+  const restore = () => rw.prepare("UPDATE tickets SET restricted = 0, version = 1 WHERE tenant_id = 'org-a' AND id = 't-01'").run();
+  try {
+    let changed = false;
+    await withHost((s) => ({
+      ...s,
+      find: (tenant, id) => {
+        if (!changed && id === 't-02') {
+          changed = true;
+          rw.prepare("UPDATE tickets SET restricted = 1, version = 2 WHERE tenant_id = 'org-a' AND id = 't-01'").run();
+        }
+        return s.find(tenant, id);
+      },
+    }), async (get2) => {
+      logs.length = 0;
+      const r = await get2('/v1/tickets?limit=2', 'u-agent');
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body.items.map((i) => i.id), ['t-02', 't-04']);
+      assert.equal(logs.at(-1).result, 'deliver');
+      assert.equal(logs.at(-1).retried, true);
+    });
+    restore();
+    // A row that changes on every page: refused after the one rebuild.
+    let version = 1;
+    await withHost((s) => ({
+      ...s,
+      find: (tenant, id) => {
+        if (id === 't-02') rw.prepare("UPDATE tickets SET version = ? WHERE tenant_id = 'org-a' AND id = 't-01'").run(++version);
+        return s.find(tenant, id);
+      },
+    }), async (get2) => {
+      logs.length = 0;
+      const r = await get2('/v1/tickets?limit=2', 'u-agent');
+      assert.equal(r.status, 503);
+      assert.deepEqual({ result: logs.at(-1).result, reason: logs.at(-1).reason }, { result: 'page_refused', reason: 'stale' });
+    });
+  } finally {
+    restore();
+    rw.close();
+  }
+  assert.deepEqual((await get('/v1/tickets?limit=2', 'u-agent')).body.items.map((i) => i.id), ['t-01', 't-02']);
+});
+
+test('a string attribute with an embedded NUL byte is an error row on both paths, whatever the SQLite reader does with it', async () => {
+  // Single GET: refused for everyone (authorize rejects the attribute). List: never listed.
+  for (const who of ['u-emp-a', 'u-agent', 'u-auditor']) assert.equal((await get('/v1/tickets/t-12', who)).status, 404, who);
+  for (const who of ['u-emp-a', 'u-agent']) assert.ok(!(await get('/v1/tickets?limit=100', who)).body.items.some((i) => i.id === 't-12'), who);
+  // The lookup tells the snapshot about the NUL from the stored bytes, so a reader that cuts the
+  // string at the NUL (the value is then 'u-emp-a') does not make the row valid.
+  const stored = store.find('org-a', 't-12');
+  assert.equal(stored.nul_owner_id, 1n);
+  const { resourceOf } = await import('../src/snapshot.mjs');
+  assert.equal(resourceOf({ ...stored, owner_id: 'u-emp-a' }).attributes.ownerId, -1n);
+  assert.throws(() => resourceOf({ ...stored, nul_owner_id: undefined }), /TICKET_SELECT/);
 });
 
 test('a listed row that is not delivered refuses the whole page (503), logged by position only', async () => {

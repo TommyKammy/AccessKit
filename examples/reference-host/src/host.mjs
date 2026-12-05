@@ -39,8 +39,10 @@
 //      protect, final check). The plan never replaces the per-row decision, which also decides each
 //      row's fields. If any row is not delivered, the whole page is refused (503): a row the plan
 //      listed but authorize refused is an inconsistency (logged), and no partial page goes out.
-//   4. Before the answer, the session, the policy and the epoch must still be those of the plan;
-//      if not, the page is made once more from step 1, then refused (503).
+//   4. Before the answer, every row of the page is read again and must still be at the version it
+//      was authorized at, and the session, the policy and the epoch must still be those of the plan
+//      (03 §4, INV-11; PR #20 review); if not, the page is made once more from step 1, then refused
+//      (503).
 //   5. The body is {"items":[...]} around the rows' sealed bytes, each exactly as enforceRead sealed
 //      it, at most 1 MiB in all (04 §5; larger: 503). Cursors are I1-03.
 import { createServer } from 'node:http';
@@ -221,6 +223,7 @@ export function createHost({ policies, protections, store, directory, log = () =
         return notFound();
       }
       const items = [];
+      const versions = []; // the resource version each delivered row was authorized and sealed at
       let bytes = PAGE_OPEN.length + PAGE_CLOSE.length;
       for (const [index, id] of listed.ids.entries()) {
         const r = await readTicket({ id, token, tenantId, compiled, protection, principal, signal });
@@ -236,11 +239,18 @@ export function createHost({ policies, protections, store, directory, log = () =
           return send(503, { code: 'unavailable', correlationId });
         }
         items.push(item);
+        versions.push(r.evidence.decision.resourceVersion);
       }
-      // 4. The page is answered only on the plan's session, policy and epoch.
+      // 4. The page's final check (03 §4, INV-11): every buffered row is read again and must still be
+      //    at the version it was authorized at (a row changed while a later one was read is not sent
+      //    on its old decision); then the session, the policy and the epoch must be the plan's. The
+      //    rows are read first, the rest after them with no await between them and the verdict.
+      const reread = [];
+      for (const id of listed.ids) reread.push(await store.find(tenantId, id));
       const now = directory.session(token);
       if (now === undefined || now.snapshot === undefined) return send(401, { code: 'unauthenticated', correlationId });
-      if (!samePolicy(tenantId, plan.policyRef) || epochOf(now.snapshot) !== plan.accessEpoch) {
+      const rowsUnchanged = reread.every((row, i) => row !== undefined && resourceOf(row).version === versions[i]);
+      if (!rowsUnchanged || !samePolicy(tenantId, plan.policyRef) || epochOf(now.snapshot) !== plan.accessEpoch) {
         if (attempt === 0) continue;
         log({ correlationId, route, result: 'page_refused', reason: 'stale' });
         return send(503, { code: 'unavailable', correlationId });

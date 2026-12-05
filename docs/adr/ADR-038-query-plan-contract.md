@@ -102,6 +102,7 @@ adapterは、planを1つのWHERE句にする。そのWHERE句が選ぶ行は、�
 - **識別子:** 列名は、ホストの固定のmappingからだけ取る。値はすべてparameter bindする。requestやplanの値をSQLの文字列にしない。
 - **3値論理:** `requiredAttributes`の列は`IS NOT NULL`にする。そのため、denyの否定（`NOT (…)`）がNULLに出会わない（03 §5「NULLでNOTがunknownになる場合」が起きない）。
 - **保存値の妥当性:** 各属性の列について、NULL（欠落）か、snapshotへの変換後にcatalogの型になる値だけを通す（ADR-032の変換規則）。SQLiteでは`typeof`で保存の型を確かめる。
+- **NUL byte:** 文字列の属性にNUL byteを含む行は、単体の経路でも一覧のSQLでも不正（error）にそろえる。SQLiteの読込みはNULの扱いが版によって違い、SQLは全bytesで比べるためである（ADR-032 §4、PR #20のレビュー）。
 - **IDとtenant:** IDは、`authorize`がrank 1で受ける形だけを通す。SQLiteの`length()`・`GLOB`はTEXTのNUL byteの手前までしか見ないので、NULを含むIDを先に除く（PR #20のレビュー）。tenantは`tenantId`と等しい行だけ。
 - **比較:** 文字列はbyteで比べる（SQLiteでは`COLLATE BINARY`）。列に別のcollationが宣言されていても、大小文字を同一視しない。
 - **対応できないplan:** 型の合わないmapping、未知の演算子、型の合わない値、空のgrant集合は`unsupported`にする。一覧を拒否し、無条件の検索にはしない。
@@ -115,7 +116,7 @@ planは、一覧の行を選ぶためだけに使う。行ごとの判定と開�
 
 - 選んだ行を、1行ずつ`enforceRead`で読む（load・authorize・protect・final check）。
 - 1行でも届けられなければ、ページ全体を拒否する（503）。planとauthorizeの不一致は内部検知としてログに残す（行の位置だけ。IDは書かない）。部分的なページは返さない（03 §5「不一致はwhole pageを拒否」）。
-- 応答の直前に、sessionが有効で、policyとepochがplanと同じであることを確かめる。違えばplanから1回だけ作り直し、それでも違えば拒否する。
+- 応答の直前に、ページの各行を読み直し、認可したときのresource versionのままであることを確かめる（03 §4、INV-11。後の行を読む間に変わった行を、古い判定で送らない）。そのあと、sessionが有効で、policyとepochがplanと同じであることを確かめる。違えばplanから1回だけ作り直し、それでも違えば拒否する（PR #20のレビュー）。
 - 総件数は返さない。cursorはI1-03で扱う。
 
 ## Alternatives

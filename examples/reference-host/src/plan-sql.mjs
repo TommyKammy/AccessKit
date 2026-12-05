@@ -7,10 +7,11 @@
 //   tenant      tenant column = plan.tenantId
 //   resource    the ID is what authorize accepts at rank 1 (text of visible ASCII, 1-256 characters).
 //               length() and GLOB on TEXT stop at an embedded NUL, so a NUL byte is excluded first
-//               (PR #20 review); attribute values are checked on their bytes (CAST AS BLOB, BINARY)
+//               (PR #20 review)
 //   validity    every mapped attribute is NULL (missing in the snapshot) or a value of its catalog type
 //               as snapshot.mjs converts it (rank 1 and rank 3 of authorize: wrong type, integer out
-//               of the safe range, string over 2,048 UTF-8 bytes -> that row is an error, not a list row)
+//               of the safe range, string over 2,048 UTF-8 bytes or with an embedded NUL byte -> that
+//               row is an error, not a list row; snapshot.mjs makes the same NUL rule)
 //   required    every attribute the candidate rules refer to IS NOT NULL (rank 7)
 //   grants      (group) OR (group) ...  each group is the AND of its conditions; an empty group is 1
 //   denies      NOT ((group) OR ...)    after `required`, these columns are not NULL, so NOT never
@@ -53,7 +54,7 @@ export function whereOf(plan, mapping) {
       parts.push(`(${c} IS NULL OR (typeof(${c}) = 'integer' AND ${c} BETWEEN ? AND ?) OR (typeof(${c}) = 'real' AND ${c} = CAST(${c} AS INTEGER) AND ${c} BETWEEN ? AND ?))`);
       params.push(MIN, MAX, MIN, MAX);
     } else if (type === 'string') {
-      parts.push(`(${c} IS NULL OR (typeof(${c}) = 'text' AND length(CAST(${c} AS BLOB)) <= ${MAX_SCALAR_BYTES}))`);
+      parts.push(`(${c} IS NULL OR (typeof(${c}) = 'text' AND instr(CAST(${c} AS BLOB), x'00') = 0 AND length(CAST(${c} AS BLOB)) <= ${MAX_SCALAR_BYTES}))`);
     } else if (type === 'boolean') {
       parts.push(`(${c} IS NULL OR (typeof(${c}) = 'integer' AND ${c} IN (0, 1)))`);
     } else {

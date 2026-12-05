@@ -56,7 +56,7 @@
 2. sessionの主体のplanを作る。`STALE_CONTEXT`ならsnapshotを1回取り直して作り直す。planが`ok`でなければ空のページ（`{"items":[]}`）。理由はログだけに書く。
 3. adapterがplanを適用できなければ404（ほかの拒否と同じ）。
 4. 選んだIDを1件ずつ、単体GETと同じ`enforceRead`で読む。1件でも届けられなければ、ページ全体を503で拒否する（部分的なページは返さない）。ログには行の位置だけを書き、IDは書かない。
-5. 応答の直前に、session・policy・epochがplanと同じことを確かめる。違えばplanから1回だけ作り直し、それでも違えば503。
+5. 応答の直前に、ページの各行を読み直して、認可したときのversionのままであることを確かめる。そのあと、session・policy・epochがplanと同じことを確かめる。違えばplanから1回だけ作り直し、それでも違えば503（PR #20のレビュー）。
 6. 本文は`{"items":[` + 各行の封印済みbytes（`,`区切り）+ `]}`。1 MiB（04 §5）を超えれば503。総件数は返さない。
 
 ## 3. 検証
@@ -118,13 +118,15 @@
 | 1 | cursor（キーセット、server-side handle、tenant・主体・action・policy ref・epoch・filter/sort・位置・期限への束縛）。この一覧はlimitだけで、2ページ目以降を取れない | I1-03 |
 | 2 | 更新・削除と一覧の競合（固定snapshotを保証しない。一覧の後に消えた行は、ページ全体の503になる）。失効の有効時点とTOCTOU（ADR-016の追加条件） | I1-04 |
 | 3 | PostgreSQL・Kyselyのadapter（ADR-037）。SQLiteの`typeof`に当たる保存値の妥当性は、PostgreSQLでは列の型とCHECKで決まる部分が多い。同じ性質試験を実PostgreSQLで行う | I3-01 |
-| 4 | 一覧のN+1（行ごとに`enforceRead`で2回の主キー検索）。limit=100で最大200回。性能はI1のGateで測る | I1-08（Gate）までに |
+| 4 | 一覧のN+1（行ごとに`enforceRead`で2回、ページの確認で1回の主キー検索）。limit=100で最大300回。性能はI1のGateで測る | I1-08（Gate）までに |
 | 5 | 一覧の`no_policy`・`unsupported`・`page_refused`（planとauthorizeの不一致）を運用指標に出す（I1-01の引継ぎ #4と同じ） | I1-08（Gate）までに |
 | 6 | NOT NULLでない列への適用: 2026-12-05 PO決定で03 §5に従う（ADR-007の追加条件を読み替え。ADR-038 §PO決定）。I3-01のPostgreSQL adapterも、欠落の意味論を明示するか、できなければunsupportedにする | I3-01 |
 
 GitHubのIssueは作成していない（外部サービスへの書込みは、POの指示があるときだけ行う）。
 
 ## 6. PR #20のレビューの修正
+
+### 1回目のレビュー（`e19d008`）
 
 **指摘（Codex、P2）:** 保存したticketのIDにNUL byteがある（例: `t-00\0bad`）と、SQLiteの`length()`と`GLOB`はTEXTのNULの手前までしか見ない。そのため、IDの条件がその行を通す。行は先頭に並び、LIMITの位置を取る。行ごとの`authorize`はIDを拒否する（可視ASCIIでない）ので、ページ全体が503になる。漏えいはないが、正しいページを返せない。
 
@@ -138,6 +140,25 @@ GitHubのIssueは作成していない（外部サービスへの書込みは、
 - 一覧の試験: 先頭に並ぶNUL入りのIDの行を加えた。agentの`limit=1`は`t-01`である。
 - 欠陥注入: 修正を外すと、一覧の試験7件と性質試験が失敗した。
 - `pnpm test`: 272 tests、pass 272。性質試験は`AK_SEED`=1・42、`AK_RUNS=4000`でもpass。
+
+### 2回目のレビュー（`4b08598`）
+
+**指摘1（P1）: ページに入れた行を、応答の前に確かめ直していない。** 後の行を読む間に、前の行がrestrictedになる・所有者が変わると、古い判定で封印したbytesがそのまま返る。ページの確認はpolicyと主体のepochだけで、resourceの更新はepochを進めない（03 §4の応答時のresource version確認、INV-11）。
+
+- **修正:** 届けた各行のversion（判定のevidenceの`resourceVersion`）を残す。応答の直前に、ページのすべての行を読み直し、versionが同じことを確かめる。行を先に読み、session・policy・epochはその後に、awaitを挟まずに確かめる。違えば1回作り直し、それでも違えば503。
+- **試験:** 2行目を読む間に1行目をrestricted（version 2）にする: 作り直して`t-02, t-04`。毎回versionが変わる: 作り直した後に503。
+
+**指摘2（P2）: 文字列の属性のNUL byte。** Node 24の読込みは`'user-a\0x'`を`'user-a'`で返し、SQLは全bytesで比べる。そのため、単体で読める行が一覧から消える（denyの条件では、選んだ行がページ全体を503にする）。この環境（Node 26）の読込みは全体を返すので一致していたが、読込みの実装に依存していた。
+
+- **修正:** 文字列の属性にNUL byteを含む値は、両方の経路で不正にそろえた。
+  - ticketのlookup（`TICKET_SELECT`）が、文字列の属性ごとに、保存のbytesにNULがあるかをSQLiteに問い、結果に付ける。`resourceOf`は、その値をBigIntとして渡す（`authorize`は`INVALID_INPUT`）。フラグのない行は、ホストの誤りとして例外にする。
+  - 一覧のSQLは、文字列の妥当性の条件に`instr(CAST(c AS BLOB), x'00') = 0`を加えた。
+  - ADR-032の変換規則に1行を加えた。
+- **試験:** 一覧の試験に、所有者にNULを含む行（`t-12`）を加えた。単体GETはどの主体にも404、一覧には出ない。NULで切った値を渡しても無効のまま。性質試験では、NULで切る読込みを模した照合でも、許可の集合が同じことを確かめる。
+
+**欠陥注入（5通り、すべて検出）:** ページの確認でversionを比べない。行を読み直さない。snapshotがNULのフラグを無視する。SQLの文字列のNUL条件を外す。SQLのIDのNUL条件を外す。
+
+**結果:** `pnpm test`は274 tests、pass 274。参照ホストの試験は2回続けて39件pass。性質試験は`AK_SEED=42`、`AK_RUNS=4000`でもpass。
 
 ## 7. 依存差分
 

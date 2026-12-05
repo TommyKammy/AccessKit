@@ -20,7 +20,7 @@ import { createCaslProvider } from '@accesskit/provider-casl';
 import { catalog, catalogRef, SEED, RUNS } from '../../../test/support/fixtures.mjs';
 import { validPolicy, request } from '../../../test/support/arbitraries.mjs';
 import { whereOf } from '../src/plan-sql.mjs';
-import { resourceOf, TICKET_PLAN_MAPPING } from '../src/snapshot.mjs';
+import { resourceOf, TICKET_PLAN_MAPPING, TICKET_SELECT } from '../src/snapshot.mjs';
 
 const params = { seed: SEED, numRuns: Math.max(50, Math.floor(RUNS / 4)) };
 const provider = createCaslProvider();
@@ -71,11 +71,13 @@ test(`I02: on a loose SQLite table, the plan's WHERE selects, counts and pages e
       const compiled = compile(p);
       const db = tableOf(rows);
       try {
-        const stored = db.prepare('SELECT * FROM tickets').all();
-        const allowed = stored
-          .filter((row) => authorize(compiled, { principal: req.principal, resource: resourceOf(row), action: req.action, expectedAccessEpoch: req.expectedAccessEpoch }).outcome === 'allow')
-          .map((row) => row.id)
-          .sort(byBinary);
+        const stored = db.prepare(`SELECT ${TICKET_SELECT} FROM tickets`).all();
+        const allows = (row) => authorize(compiled, { principal: req.principal, resource: resourceOf(row), action: req.action, expectedAccessEpoch: req.expectedAccessEpoch }).outcome === 'allow';
+        const allowed = stored.filter(allows).map((row) => row.id).sort(byBinary);
+        // The same answer from a reader that cuts strings at a NUL byte (PR #20 review).
+        const cut = (v) => (typeof v === 'string' && v.includes('\u0000') ? v.slice(0, v.indexOf('\u0000')) : v);
+        const cutAllowed = stored.filter((row) => allows({ ...row, owner_id: cut(row.owner_id), status: cut(row.status) })).map((row) => row.id).sort(byBinary);
+        assert.deepEqual(cutAllowed, allowed);
         const plan = planAccess(compiled, req.principal, 'Ticket', req.action, req.expectedAccessEpoch);
         const where = whereOf(plan, TICKET_PLAN_MAPPING);
         if (where.status !== 'ok') {
