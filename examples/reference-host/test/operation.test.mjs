@@ -31,7 +31,7 @@ const row = (tenant_id, id, o = {}) => ({
   tenant_id, id, version: 1, owner_id: 'u-emp-a', restricted: 0, status: 'open', priority: 2,
   title: `title ${id}`, internal_note: `NOTE-SECRET ${id}`, ...o,
 });
-const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space', 'o-interleave',
+const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space', 'o-interleave', 'o-revoked-read',
   'o-visible', 'o-restart', 'o-refused', 'o-unknown'];
 const ROWS = [...IDS.map((id) => row('org-a', id)), row('org-b', 'o-event', { owner_id: 'u-other' })];
 
@@ -391,6 +391,42 @@ test('the receipt stays visible to its principal while active and a member; the 
   }
   assert.equal((await operation(opId, 'u-agent2')).status, 200);
   assert.equal(ticket('o-visible').version, 2);
+});
+
+test('a principal deactivated while the receipt\'s item is read gets 404, not the receipt (PR #23 review)', async () => {
+  const opId = op();
+  const body = { operationId: opId, expectedVersion: '1', patch: { status: 'resolved' } };
+  assert.equal((await patch('o-revoked-read', 'u-agent2', body)).status, 200);
+  // During the replay's read of the ticket (its load, or its final check), the membership goes.
+  for (const change of [{ membershipActive: false }, { active: false }]) {
+    let changed = false;
+    const revoking = {
+      ...store,
+      find: async (tenant, id) => {
+        if (!changed && id === 'o-revoked-read') {
+          changed = true;
+          directory.update('u-agent2', change);
+        }
+        return store.find(tenant, id);
+      },
+    };
+    try {
+      await withHost({ store: revoking }, async (patch2) => {
+        logs.length = 0;
+        const r = await patch2('o-revoked-read', 'u-agent2', body);
+        assert.ok(changed);
+        assert.equal(r.status, 404, JSON.stringify(change));
+        assert.equal(r.body.code, 'not_found');
+        assert.equal(logs.at(-1).result, 'replay_refused');
+      });
+    } finally {
+      directory.update('u-agent2', { active: true, membershipActive: true, roles: ['agent'] });
+    }
+  }
+  // Active again: the receipt and the item.
+  const again = await patch('o-revoked-read', 'u-agent2', body);
+  assert.equal(again.status, 200);
+  assert.deepEqual(Object.keys(again.body), ['receipt', 'item']);
 });
 
 test('receipts survive a restart: a new host on the same database answers the operation from them', async () => {

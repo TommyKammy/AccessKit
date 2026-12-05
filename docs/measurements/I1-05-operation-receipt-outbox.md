@@ -15,7 +15,7 @@
 | `examples/reference-host/src/db.mjs` | 表`audit_outbox`・`operation_receipts`とtrigger（一度だけ挿入、削除しない。eventの内容・scope・ID・時刻を変えない。receiptを変えない）。読取り接続に`findReceipt` |
 | `src/write.mjs` | transactionの最初に同じoperationのreceiptを確かめる（`duplicate`・`operation_conflict`）。確定する更新では、同じtransactionでeventとreceiptを書く。`auditEventOf`（判定のevidenceとoperationから作る。値は入れない）。認可のcallbackは、allowのときevidenceを返す |
 | `src/host.mjs` | 本文の`operationId`を必須にした。fingerprint（正規化したJSONのSHA-256）。判定の前にreceiptを探す。receiptからの応答（`answerFromReceipt`）。`GET /v1/operations/:id`。応答を`{"receipt":…,"item":…}`にした（itemを出さないときはreceiptだけ。I1-04の204を置き換え） |
-| `test/operation.test.mjs`（新規、14件。うち1件はPR #23のレビューで追加） | §3、§5 |
+| `test/operation.test.mjs`（新規、15件。うち2件はPR #23のレビューで追加） | §3、§5 |
 | `test/write.test.mjs` | PATCHの本文に`operationId`を付ける（付いていない物には新しいIDを付ける）。本文の検査の各場合に`operationId`を入れ、`operationId`の検査を加えた。成功の応答とitemを出さない応答を、receipt付きの形に合わせた |
 | ADR | ADR-041（proposed）を追加。ADR-040・ADR-010・READMEを更新した |
 
@@ -46,7 +46,7 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた）。PR #23のレビューの修正の後は317 tests / pass 317（§5） |
+| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた）。PR #23のレビューの修正の後は318 tests / pass 318（§5） |
 | `node --test examples/reference-host/test/` | 81件pass |
 | `node --test examples/reference-host/test/operation.test.mjs examples/reference-host/test/write.test.mjs`（5回続けて） | 5回ともfail 0 |
 | `pnpm run package:check` | ok（exit 0）。パッケージの内容は変えていない |
@@ -105,6 +105,13 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 どちらの試験も、修正の前に失敗し、修正の後に通ることを確かめた。
 
 **結果:** `pnpm test`は317 tests、pass 317。
+
+**指摘3（P1）: itemを読む間に無効になった主体に、receiptを返す。** receiptから答えるとき、主体とmembershipの有効をitemの読込み（`await`）の前にだけ確かめていた。読込み・最終確認の間に無効になると、itemは出さないが、receiptは200で返していた。
+
+- **修正:** 有効の確認（`receiptVisible`、directoryの今の状態）を、itemを読んだ後にもう一度行い、応答との間に`await`を置かない。無効なら`replay_refused`で404。`GET /v1/operations/:id`も同じ確認を使う。
+- **試験:** 再送のitemの読込みの間に、membershipを無効にする場合と、主体を無効にする場合。どちらも404で、ログは`replay_refused`。有効に戻すと、receiptとitemを返す。この試験も修正の前に失敗した。
+
+**結果:** `pnpm test`は318 tests、pass 318。
 
 ## 6. 後続Issueへの引継ぎ
 

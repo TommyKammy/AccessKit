@@ -85,6 +85,7 @@ eventの形:
   - 未知のID、別の主体・tenantのoperationは、同じ本文の404（ADR-023）。
   - 404は「確定していない」ことも意味する。503を受けたクライアントは、同じoperationを再送してよい。
 - receiptは、主体がtenantで有効（主体が有効で、membershipも有効）な間だけ見せる。roleを外されても有効なら、receiptは見える（自分の操作の事実）。itemは読取りの認可しだいで返す。
+  - receiptから答えるときは、itemを読む前と後の両方で確かめる。後の確認と応答の間に`await`はない（PR #23のレビュー）。itemの読込み・最終確認の間に無効になった主体には、receiptを返さず404にする。
 - ログには`operationId`を書かない（INV-14）。
 
 ## Alternatives

@@ -543,11 +543,19 @@ export function createHost({
     return send(503, { code: 'unavailable', correlationId });
   }
 
+  /** I1-05 (ADR-041 §4): receipts are shown only while the principal and its membership in the tenant are active, as the directory has them now. */
+  const receiptVisible = (principalId, tenantId) => {
+    const current = directory.snapshotOf(principalId, tenantId);
+    return current !== undefined && current.active && current.membershipActive;
+  };
+
   /**
    * I1-05: the answer to an operation that was committed already (I07). Other content under the same
    * operation ID: 409. The same content: the receipt as committed, and the ticket as it is now,
    * read like a GET (authorized again, sealed, finally checked; left out if it is not delivered).
-   * Only for a principal that is still active and a member of the tenant (else 404, as anything).
+   * Only for a principal that is still active and a member of the tenant (else 404, as anything),
+   * checked before the read and again after it, with no await between that check and the answer
+   * (PR #23 review: a deactivation during the read's load or final check is seen).
    */
   async function answerFromReceipt({ prior, operation, id, token, tenantId, signal, correlationId, route, send, sendBytes, notFound }) {
     if (prior.fingerprint !== operation.fingerprint || prior.purpose !== operation.purpose) {
@@ -555,13 +563,18 @@ export function createHost({
       return send(409, { code: 'operation_conflict', correlationId });
     }
     const principal = directory.refreshSession(token);
-    if (principal === undefined || !principal.active || !principal.membershipActive) {
+    if (principal === undefined || !receiptVisible(principal.id, tenantId)) {
       log({ correlationId, route, result: 'replay_refused' });
       return notFound();
     }
     const compiled = policies.get(tenantId);
     const protection = protections.get(tenantId);
     const read = compiled === undefined || protection === undefined ? undefined : await readTicket({ id, token, tenantId, compiled, protection, principal, signal });
+    // Again, now: the read awaited its load and final check.
+    if (!receiptVisible(principal.id, tenantId)) {
+      log({ correlationId, route, result: 'replay_refused' });
+      return notFound();
+    }
     log({ correlationId, route, result: 'replayed', item: read?.status === 'deliver', evidence: read?.evidence });
     if (read?.status !== 'deliver') return sendBytes(200, receiptBody(receiptOf(prior)));
     return sendBytes(200, receiptBody(receiptOf(prior), read.response.copyBytes()), { etag: `"${read.evidence.decision.resourceVersion}"` });
@@ -583,8 +596,7 @@ export function createHost({
     }
     if (!OPAQUE.test(operationId)) return notFound();
     const { id: principalId, tenantId } = session.snapshot;
-    const current = directory.snapshotOf(principalId, tenantId);
-    const row = current?.active && current.membershipActive ? store.findReceipt(tenantId, principalId, operationId) : undefined;
+    const row = receiptVisible(principalId, tenantId) ? store.findReceipt(tenantId, principalId, operationId) : undefined;
     log({ correlationId, route, result: row === undefined ? 'not_found' : 'found' });
     return row === undefined ? notFound() : send(200, { receipt: receiptOf(row) });
   }
