@@ -103,8 +103,11 @@ CREATE TRIGGER audit_outbox_no_delete BEFORE DELETE ON audit_outbox
 CREATE TRIGGER audit_outbox_event_fixed BEFORE UPDATE OF event_id, tenant_id, created_at, event ON audit_outbox
   WHEN NEW.event_id IS NOT OLD.event_id OR NEW.tenant_id IS NOT OLD.tenant_id OR NEW.created_at IS NOT OLD.created_at OR NEW.event IS NOT OLD.event
   BEGIN SELECT RAISE(ABORT, 'an audit event and its scope never change'); END;
+-- Both keys (PR #23 review): REPLACE on the UNIQUE event_id would delete another receipt without the
+-- delete guard when recursive_triggers is off.
 CREATE TRIGGER operation_receipts_insert_once BEFORE INSERT ON operation_receipts
   WHEN EXISTS (SELECT 1 FROM operation_receipts WHERE tenant_id = NEW.tenant_id AND principal_id = NEW.principal_id AND operation_id = NEW.operation_id)
+    OR EXISTS (SELECT 1 FROM operation_receipts WHERE event_id = NEW.event_id)
   BEGIN SELECT RAISE(ABORT, 'an operation receipt is inserted once'); END;
 CREATE TRIGGER operation_receipts_fixed BEFORE UPDATE ON operation_receipts
   BEGIN SELECT RAISE(ABORT, 'an operation receipt never changes'); END;

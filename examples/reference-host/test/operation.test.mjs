@@ -31,7 +31,7 @@ const row = (tenant_id, id, o = {}) => ({
   tenant_id, id, version: 1, owner_id: 'u-emp-a', restricted: 0, status: 'open', priority: 2,
   title: `title ${id}`, internal_note: `NOTE-SECRET ${id}`, ...o,
 });
-const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space',
+const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space', 'o-interleave',
   'o-visible', 'o-restart', 'o-refused', 'o-unknown'];
 const ROWS = [...IDS.map((id) => row('org-a', id)), row('org-b', 'o-event', { owner_id: 'u-other' })];
 
@@ -180,6 +180,11 @@ test('I06: an audit event and its scope never change and are never deleted; only
     raises(`UPDATE operation_receipts SET resource_version = 9 WHERE event_id = '${e.event_id}'`, /never changes/);
     raises(`DELETE FROM operation_receipts WHERE event_id = '${e.event_id}'`, /never deleted/);
     raises(`INSERT OR REPLACE INTO operation_receipts SELECT * FROM operation_receipts WHERE event_id = '${e.event_id}'`, /inserted once/);
+    // PR #23 review: another operation key with the same event ID. With recursive_triggers off (this
+    // bare connection), REPLACE would delete the original receipt through the UNIQUE event_id
+    // without running the delete guard.
+    raises(`INSERT OR REPLACE INTO operation_receipts SELECT tenant_id, principal_id, 'op-other-key', purpose, fingerprint, status, resource_type, resource_id, resource_version, committed_at, event_id FROM operation_receipts WHERE event_id = '${e.event_id}'`, /inserted once/);
+    assert.equal(query(`SELECT count(*) AS n FROM operation_receipts WHERE event_id = '${e.event_id}'`)[0].n, 1);
     raises("INSERT INTO audit_outbox (event_id, tenant_id, created_at, event) VALUES ('e-bad', 'org-a', 'x', 'not json')", /CHECK/);
     // The delivery state (I1-07) can change.
     db.exec(`UPDATE audit_outbox SET attempts = attempts + 1, delivered_at = 'now' WHERE event_id = '${e.event_id}'`);
@@ -317,6 +322,33 @@ test('I07: two runs of one operation commit once: the one that reaches the lock 
   assert.deepEqual(a.body.receipt, b.body.receipt);
   assert.equal(ticket('o-race').version, 3);
   assert.equal(receiptsOf('o-race').length, 2);
+});
+
+test('I07: the same operation committed by another run between this run\'s receipt lookup and its load is answered from the receipt, not 409 (PR #23 review)', async () => {
+  // The winner (another host process, here a request to the main host) commits while the loser is
+  // between its receipt lookup (nothing yet) and its load (which then sees the new version).
+  const opId = op();
+  const body = { operationId: opId, expectedVersion: '1', patch: { status: 'resolved' } };
+  let winner;
+  const slow = {
+    ...store,
+    find: async (tenant, id) => {
+      if (winner === undefined && id === 'o-interleave') winner = await patch('o-interleave', 'u-agent', body);
+      return store.find(tenant, id);
+    },
+  };
+  await withHost({ store: slow }, async (patch2) => {
+    logs.length = 0;
+    const loser = await patch2('o-interleave', 'u-agent', body);
+    assert.equal(winner.status, 200);
+    assert.equal(loser.status, 200);
+    assert.deepEqual(loser.body.receipt, winner.body.receipt);
+    assert.ok(logs.some((e) => e.reason === 'duplicate'));
+  });
+  assert.equal(ticket('o-interleave').version, 2);
+  assert.equal(receiptsOf('o-interleave').length, 1);
+  // A real version conflict is still 409: other operation, stale expectedVersion.
+  assert.equal((await patch('o-interleave', 'u-agent', { operationId: op(), expectedVersion: '1', patch: { status: 'closed' } })).status, 409);
 });
 
 test('operation IDs belong to one principal in one tenant: another principal\'s same ID is its own operation, and receipts are not visible to others', async () => {

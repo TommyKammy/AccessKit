@@ -482,17 +482,16 @@ export function createHost({
         },
         // Synchronous from here to the transaction's end: nothing else of this process runs between
         // the checks and the COMMIT.
+        // The expected version is compared in the transaction, after the receipt lookup (PR #23
+        // review): the same operation committed meanwhile is a duplicate, not a conflict.
         commit: (command) => {
-          if (command.target.version !== expectedVersion) {
-            tx = 'conflict';
-            return REJECTED;
-          }
           const out = writer.updateTicket({
             tenantId,
             id: command.target.id,
             principalId: principal.id,
             accessEpoch: command.accessEpoch,
             version: command.target.version,
+            expectedVersion,
             changes: command.changes,
             // The permission again, on the transaction's snapshot and row, with the active policy:
             // an allow for the same action that still covers every changed field. Its evidence goes

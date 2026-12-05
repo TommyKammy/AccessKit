@@ -21,7 +21,10 @@
 //   0. I1-05: the principal's receipt of the same operation ID: the same content was committed
 //      already (`duplicate`, with the receipt: nothing is changed again), or other content
 //      (`operation_conflict`). Checked first, under the lock, so that two runs of one operation
-//      commit at most once whichever reaches the lock first;
+//      commit at most once whichever reaches the lock first. Only then the client's expected
+//      version against the authorized one (else `conflict`): a run that loaded the version its
+//      own operation committed (in another run, after this run's lookup outside the transaction)
+//      is answered from the receipt, never refused as a conflict (PR #23 review);
 //   1. the principal's snapshot in the tenant, with the same SQL as the directory; its composed
 //      access epoch must be the one the write decision was made on (else `stale`);
 //   2. the ticket, in the tenant; its version must be the authorized one (else `conflict`);
@@ -106,6 +109,7 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
    * @param {string} u.principalId the session's principal
    * @param {string} u.accessEpoch the access epoch of the write decision
    * @param {string} u.version the authorized resource version (opaque string)
+   * @param {string} u.expectedVersion the client's expected version (I1-05: compared after step 0)
    * @param {Readonly<Record<string, string>>} u.changes validated changes: catalog write field -> value
    * @param {(principal: object, row: object) => { allow: boolean, evidence?: object }} u.authorize the
    *   host's re-check, on the transaction's snapshot and row (synchronous; it must not await); on an
@@ -117,7 +121,7 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
    *   | { status: 'duplicate', receipt: object }
    *   | { status: 'operation_conflict' | 'stale' | 'conflict' | 'denied' | 'invalid' | 'busy' }}
    */
-  function updateTicket({ tenantId, id, principalId, accessEpoch, version, changes, authorize, operation, record }) {
+  function updateTicket({ tenantId, id, principalId, accessEpoch, version, expectedVersion, changes, authorize, operation, record }) {
     const fields = Object.keys(changes);
     if (fields.length === 0 || fields.some((f) => !Object.hasOwn(TICKET_WRITABLE, f))) {
       // validateWrite admits only the update action's fields; anything else is a host error.
@@ -134,6 +138,7 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
       // 0. The same operation, committed already?
       const prior = receiptStmt.get(tenantId, principalId, operation.operationId);
       if (prior !== undefined) return prior.fingerprint === operation.fingerprint ? { status: 'duplicate', receipt: prior } : { status: 'operation_conflict' };
+      if (expectedVersion !== version) return { status: 'conflict' };
       // 1. The epoch, now that no other writer can commit.
       const p = snapshotStmt.get(principalId, tenantId);
       const principal = p === undefined ? undefined : snapshotOfRow(p);

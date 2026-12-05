@@ -40,7 +40,7 @@ I1-04の更新（ADR-040）には、まだ次がない。
   - `patch`（検証前の値。キーの順は問わない）
 - receiptは確定したoperationにだけ作る。拒否・却下・rollbackしたoperationには作らない。何も変わっていないので、再送してよい。
 - 表`operation_receipts`の列: tenant、主体、operationId、purpose、fingerprint、`status`（`committed`だけ）、resource type・ID・確定後のversion、確定時刻、event ID。
-  - 一度だけ挿入する。変更も削除もしない（trigger）。
+  - 一度だけ挿入する。変更も削除もしない（trigger）。挿入の確認は、(tenant, 主体, operationId)と`event_id`の両方で行う（PR #23のレビュー）。`event_id`の一意制約への`INSERT OR REPLACE`は、`recursive_triggers`が無効な接続では、削除のtriggerを通さずに別のreceiptを消すため。
 
 ### 2. 同じoperationの判定（2か所）
 
@@ -50,6 +50,7 @@ I1-04の更新（ADR-040）には、まだ次がない。
    - ticketが後で更新されていても、versionの競合（409）にはしない。
 2. **transactionの最初（書込みロックの下）:** 同じ確認をもう一度行う。
    - 同じoperationの2つの実行が並んでも、確定は1回だけになる。先にロックを取った方が確定し、後の方は`duplicate`としてreceiptから答える。
+   - `expectedVersion`と読み込んだversionの比較は、この確認の後に、transactionの中で行う（PR #23のレビュー）。別の実行が、この実行のreceiptの確認の後、ticketの読込みの前に同じoperationを確定すると、この実行は新しいversionを読む。それでも409にはせず、receiptから答える。
 
 ### 3. 監査event（表`audit_outbox`）
 

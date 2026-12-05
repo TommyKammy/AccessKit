@@ -15,7 +15,7 @@
 | `examples/reference-host/src/db.mjs` | 表`audit_outbox`・`operation_receipts`とtrigger（一度だけ挿入、削除しない。eventの内容・scope・ID・時刻を変えない。receiptを変えない）。読取り接続に`findReceipt` |
 | `src/write.mjs` | transactionの最初に同じoperationのreceiptを確かめる（`duplicate`・`operation_conflict`）。確定する更新では、同じtransactionでeventとreceiptを書く。`auditEventOf`（判定のevidenceとoperationから作る。値は入れない）。認可のcallbackは、allowのときevidenceを返す |
 | `src/host.mjs` | 本文の`operationId`を必須にした。fingerprint（正規化したJSONのSHA-256）。判定の前にreceiptを探す。receiptからの応答（`answerFromReceipt`）。`GET /v1/operations/:id`。応答を`{"receipt":…,"item":…}`にした（itemを出さないときはreceiptだけ。I1-04の204を置き換え） |
-| `test/operation.test.mjs`（新規、13件） | §3 |
+| `test/operation.test.mjs`（新規、14件。うち1件はPR #23のレビューで追加） | §3、§5 |
 | `test/write.test.mjs` | PATCHの本文に`operationId`を付ける（付いていない物には新しいIDを付ける）。本文の検査の各場合に`operationId`を入れ、`operationId`の検査を加えた。成功の応答とitemを出さない応答を、receipt付きの形に合わせた |
 | ADR | ADR-041（proposed）を追加。ADR-040・ADR-010・READMEを更新した |
 
@@ -46,7 +46,7 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた） |
+| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた）。PR #23のレビューの修正の後は317 tests / pass 317（§5） |
 | `node --test examples/reference-host/test/` | 81件pass |
 | `node --test examples/reference-host/test/operation.test.mjs examples/reference-host/test/write.test.mjs`（5回続けて） | 5回ともfail 0 |
 | `pnpm run package:check` | ok（exit 0）。パッケージの内容は変えていない |
@@ -90,7 +90,23 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 **試験の補強:** fingerprintを正規化しない欠陥を検出するため、キーの順を変えた再送の試験で、patchのキーを2つにした（初めは1つで、本文のキーの順だけが違っていた）。
 
-## 5. 後続Issueへの引継ぎ
+## 5. PR #23のレビューの修正
+
+**指摘1（P2）: 並んだ再送が409になる。** 2つのprocessが同じoperationを処理する場面を考える。先の実行が、後の実行のreceiptの確認（まだない）の後、ticketの読込みの前に確定すると、後の実行は新しいversionを読む。ホストのcommitの関数が`expectedVersion`の違いで409を返すので、transactionの中のreceiptの確認まで届かない。
+
+- **修正:** `expectedVersion`の比較を、transactionの中のreceiptの確認（手順0）の後に移した。同じoperationなら`duplicate`でreceiptから答え、違うoperationだけが`conflict`（409）になる。
+- **試験:** 負ける側の読込みの直前に、勝つ側（同じ本文のPATCH）を確定させる。どちらも200で同じreceipt、確定は1回。別のoperationで古い`expectedVersion`を送ると、409のまま。
+
+**指摘2（P2）: 別のoperationの鍵と同じ`event_id`の置換挿入で、receiptが消える。** `recursive_triggers`が無効な接続では、`event_id`の一意制約による`INSERT OR REPLACE`の削除で、削除のtriggerが動かない。
+
+- **修正:** receiptの一度だけ挿入するtriggerで、`event_id`の重複も拒否する。
+- **試験:** 素の接続（`recursive_triggers`は無効）で、別の`operation_id`・同じ`event_id`の`INSERT OR REPLACE`を拒否し、元のreceiptが残ることを確かめる。
+
+どちらの試験も、修正の前に失敗し、修正の後に通ることを確かめた。
+
+**結果:** `pnpm test`は317 tests、pass 317。
+
+## 6. 後続Issueへの引継ぎ
 
 | # | 事項 | 反映先 |
 |---|---|---|
@@ -103,11 +119,11 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 GitHubのIssueは作成していない（外部サービスへの書込みは、POの指示があるときだけ行う）。
 
-## 6. 依存差分
+## 7. 依存差分
 
 外部依存の追加はなく、lockfileの差分もない。
 
-## 7. 安全上の残余リスク・未検証
+## 8. 安全上の残余リスク・未検証
 
 - **receiptの存在:** receiptは主体自身にだけ見せる。ただし、自分のoperation IDが確定済みかどうかは分かる（自分の操作なので問題にしない）。
 - **roleを外された主体:** membershipが有効な間は、自分のreceiptが見える（ticketのIDと確定したversion）。itemは読取りの認可しだいで返す。
