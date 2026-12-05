@@ -7,11 +7,14 @@ import { compilePolicy } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { compileProtectionProfile } from '@accesskit/protector-json';
 
-const sha256 = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+export const sha256 = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 
-/** Reads a stored JSON document (ADR-024): strict UTF-8 without BOM, no duplicate keys (JSON.parse would keep the last one). */
-export function readDocument(path) {
-  const bytes = readFileSync(path);
+/**
+ * A stored JSON document's bytes (ADR-024): strict UTF-8 without BOM, no duplicate keys (JSON.parse
+ * would keep the last one). The digest is over these exact bytes. Throws otherwise. I1-06: the same
+ * check when a policy is published and when a stored revision is loaded.
+ */
+export function documentOf(bytes) {
   // ADR-024: the digest covers these exact bytes, so nothing may be dropped or replaced in decoding.
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) throw new Error('BOM in a stored policy document');
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -19,6 +22,9 @@ export function readDocument(path) {
   if (hasDuplicateKeys(text)) throw new Error('duplicate keys in a stored policy document');
   return { value, digest: sha256(bytes) };
 }
+
+/** Reads a stored JSON document from a file (documentOf). */
+export const readDocument = (path) => documentOf(readFileSync(path));
 
 /**
  * Compiles the stored policy for its tenant. Returns { tenantId, compiled } or throws: a host

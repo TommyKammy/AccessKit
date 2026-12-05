@@ -45,6 +45,8 @@ INV-05（policyの不変性・束縛。compiled policyとrevision・digestの一
 
 I0-01: 参照ホスト（`examples/reference-host/src/policy.mjs`）は、保存したbytesからdigestを計算し、それが`CompiledPolicy.policyRef.digest`に入ることを試験した。重複キー（入れ子・配列内を含む）は、有効化の前に拒否した。
 
+I1-06（[記録](../measurements/I1-06-pap-publication.md)、ADR-042）: 公開時とload時に同じ検査（`documentOf`）を行う。公開は、文書を文字列で受けてそのUTF-8のbytesを検査・保存し（孤立surrogateは拒否）、重複キー・BOM・schema/semantic違反・別tenantの文書を保存しない。load時は保存bytesのdigestを計算し直し、保存したdigestと違えば、そのrevisionを使わない（試験で、APIを通さずに入れた行を拒否した）。
+
 ## Rollback
 
 重複キー検査は安全側の追加なので、外すことはしない。digestを正規化した文書に対して計算する方式へ移る場合は、新しいADRで、revisionごとに方式を記録する。

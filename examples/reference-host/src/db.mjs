@@ -18,16 +18,53 @@
 //   update transaction is in write.mjs.
 // - I1-05: operation receipts and audit events are inserted once and never changed or deleted
 //   (an event's delivery state is the only thing that changes, I1-07).
+// - I1-06 (ADR-042): policy revisions are the stored bytes of a published policy, inserted once with
+//   their digest and never changed or deleted; a policy ID's revisions only grow. A tenant's active
+//   revision is a pointer in its row: changing it moves the tenant policy epoch forward in the same
+//   statement (trigger), so no decision made before an activation matches the epoch after it. The
+//   host's PAP permissions (publish, activate) are rows of their own, outside the tenant policy.
 //
 // The catalog attributes and fields map onto ticket columns in snapshot.mjs; nothing else is read.
+import { createHash } from 'node:crypto';
 import { Database } from 'node:sqlite';
 import { pageQueryOf } from './plan-sql.mjs';
 import { TICKET_PLAN_MAPPING, TICKET_SELECT } from './snapshot.mjs';
 
 export const SCHEMA = `
 CREATE TABLE tenants (
-  tenant_id     TEXT    NOT NULL PRIMARY KEY,
-  policy_epoch  INTEGER NOT NULL CHECK (policy_epoch >= 1)
+  tenant_id         TEXT    NOT NULL PRIMARY KEY,
+  policy_epoch      INTEGER NOT NULL CHECK (policy_epoch >= 1),
+  -- I1-06: the active policy revision (none: no policy, every request is refused).
+  active_policy_id  TEXT,
+  active_revision   INTEGER,
+  CHECK ((active_policy_id IS NULL) = (active_revision IS NULL)),
+  FOREIGN KEY (tenant_id, active_policy_id, active_revision) REFERENCES policy_revisions (tenant_id, policy_id, revision)
+) STRICT;
+
+-- I1-06 (03 §4; ADR-024, ADR-042; INV-18): one published revision of a tenant's policy: the stored
+-- UTF-8 bytes, their digest, and the catalog it was compiled against. Inserted once, never changed.
+-- published_by and event_id are NULL only for revisions put in when the database was created.
+CREATE TABLE policy_revisions (
+  tenant_id       TEXT    NOT NULL REFERENCES tenants (tenant_id),
+  policy_id       TEXT    NOT NULL,
+  revision        INTEGER NOT NULL CHECK (revision >= 1),
+  digest          TEXT    NOT NULL CHECK (length(digest) = 71 AND substr(digest, 1, 7) = 'sha256:'),
+  document        BLOB    NOT NULL,
+  catalog_digest  TEXT    NOT NULL,
+  published_at    TEXT    NOT NULL,
+  published_by    TEXT    REFERENCES principals (id),
+  event_id        TEXT    UNIQUE REFERENCES audit_outbox (event_id),
+  PRIMARY KEY (tenant_id, policy_id, revision)
+) STRICT;
+
+-- I1-06: the host's PAP permissions of a principal in a tenant. Not part of any tenant policy: a
+-- published policy cannot grant them (S18). Read under the write lock by every PAP transaction.
+CREATE TABLE pap_permissions (
+  principal_id  TEXT    NOT NULL,
+  tenant_id     TEXT    NOT NULL,
+  permission    TEXT    NOT NULL CHECK (permission IN ('policy.publish', 'policy.activate')),
+  PRIMARY KEY (principal_id, tenant_id, permission),
+  FOREIGN KEY (principal_id, tenant_id) REFERENCES memberships (principal_id, tenant_id)
 ) STRICT;
 
 CREATE TABLE principals (
@@ -145,6 +182,25 @@ CREATE TRIGGER principals_epoch_forward BEFORE UPDATE OF epoch ON principals WHE
 CREATE TRIGGER tenants_epoch_forward BEFORE UPDATE OF policy_epoch ON tenants WHEN NEW.policy_epoch <= OLD.policy_epoch
   BEGIN SELECT RAISE(ABORT, 'a tenant policy epoch only grows'); END;
 
+-- I1-06: a revision is inserted once and is never changed or deleted, and a policy ID's revisions only
+-- grow (03 §4 "同じID/revisionの上書き禁止"); the guard also refuses INSERT OR REPLACE. Changing a
+-- tenant's active revision moves its policy epoch forward in the same statement (03 §4 "更新と権限失効
+-- のversion bumpは同一commit"). PAP permissions are added or removed, never changed.
+CREATE TRIGGER policy_revisions_forward BEFORE INSERT ON policy_revisions
+  WHEN EXISTS (SELECT 1 FROM policy_revisions WHERE tenant_id = NEW.tenant_id AND policy_id = NEW.policy_id AND revision >= NEW.revision)
+    OR (NEW.event_id IS NOT NULL AND EXISTS (SELECT 1 FROM policy_revisions WHERE event_id = NEW.event_id))
+  BEGIN SELECT RAISE(ABORT, 'a policy revision is inserted once, above every earlier revision of its policy'); END;
+CREATE TRIGGER policy_revisions_fixed BEFORE UPDATE ON policy_revisions
+  BEGIN SELECT RAISE(ABORT, 'a policy revision never changes'); END;
+CREATE TRIGGER policy_revisions_no_delete BEFORE DELETE ON policy_revisions
+  BEGIN SELECT RAISE(ABORT, 'policy revisions are never deleted'); END;
+CREATE TRIGGER tenants_activation_bumps BEFORE UPDATE OF active_policy_id, active_revision ON tenants
+  WHEN (NEW.active_policy_id IS NOT OLD.active_policy_id OR NEW.active_revision IS NOT OLD.active_revision)
+    AND NEW.policy_epoch <= OLD.policy_epoch
+  BEGIN SELECT RAISE(ABORT, 'an activation moves the tenant policy epoch forward'); END;
+CREATE TRIGGER pap_permissions_fixed BEFORE UPDATE ON pap_permissions
+  BEGIN SELECT RAISE(ABORT, 'PAP permissions are added or removed, never changed'); END;
+
 -- I1-04 (03 §3-4, ADR-016): a ticket's version identifies one committed state. Every change of a
 -- row is an UPDATE that moves its version forward, its keys never change, and a row is never deleted
 -- or replaced, so a version (and an ID) is never reused for a different state ("ID再発行、削除再作成
@@ -193,9 +249,13 @@ export function openReadWrite(path) {
  * @param {object[]} [data.tickets] rows of the tickets table
  * @param {Record<string, number>} [data.tenants] tenant ID -> policy epoch
  * @param {{ id: string, kind: 'human' | 'service', active: boolean,
- *   memberships: { tenantId: string, active: boolean, roles: string[] }[] }[]} [data.principals]
+ *   memberships: { tenantId: string, active: boolean, roles: string[], papPermissions?: string[] }[] }[]} [data.principals]
+ * @param {{ tenantId: string, policyId: string, revision: number, document: Uint8Array | string,
+ *   catalogDigest: string, active?: boolean }[]} [data.policies] I1-06: policy revisions put in at
+ *   creation (the stored bytes as given; the digest is computed here). An active one is made active
+ *   with the tenant's policy epoch moved forward by one, as any activation.
  */
-export function createDatabase(path, { tickets = [], tenants = {}, principals = [] } = {}) {
+export function createDatabase(path, { tickets = [], tenants = {}, principals = [], policies = [] } = {}) {
   const db = openReadWrite(path);
   try {
     db.exec(SCHEMA);
@@ -205,12 +265,22 @@ export function createDatabase(path, { tickets = [], tenants = {}, principals = 
     const principal = db.prepare('INSERT INTO principals (id, kind, active) VALUES (?, ?, ?)');
     const membership = db.prepare('INSERT INTO memberships (principal_id, tenant_id, active) VALUES (?, ?, ?)');
     const role = db.prepare('INSERT INTO role_assignments (principal_id, tenant_id, role) VALUES (?, ?, ?)');
+    const permission = db.prepare('INSERT INTO pap_permissions (principal_id, tenant_id, permission) VALUES (?, ?, ?)');
     for (const p of principals) {
       principal.run(p.id, p.kind, p.active ? 1 : 0);
       for (const m of p.memberships) {
         membership.run(p.id, m.tenantId, m.active ? 1 : 0);
         for (const r of m.roles) role.run(p.id, m.tenantId, r);
+        for (const x of m.papPermissions ?? []) permission.run(p.id, m.tenantId, x);
       }
+    }
+    const revision = db.prepare(`INSERT INTO policy_revisions (tenant_id, policy_id, revision, digest, document, catalog_digest, published_at)
+      VALUES (?, ?, ?, ?, ?, ?, '1970-01-01T00:00:00.000Z')`);
+    const activate = db.prepare('UPDATE tenants SET active_policy_id = ?, active_revision = ?, policy_epoch = policy_epoch + 1 WHERE tenant_id = ?');
+    for (const r of policies) {
+      const bytes = typeof r.document === 'string' ? Buffer.from(r.document, 'utf8') : r.document;
+      revision.run(r.tenantId, r.policyId, r.revision, `sha256:${createHash('sha256').update(bytes).digest('hex')}`, bytes, r.catalogDigest);
+      if (r.active) activate.run(r.policyId, r.revision, r.tenantId);
     }
     const insert = db.prepare(`INSERT INTO tickets (tenant_id, id, version, owner_id, restricted, status, priority, title, internal_note)
       VALUES (:tenant_id, :id, :version, :owner_id, :restricted, :status, :priority, :title, :internal_note)`);

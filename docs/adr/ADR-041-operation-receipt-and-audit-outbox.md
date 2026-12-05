@@ -111,6 +111,7 @@ INV-15（業務更新・receipt・outboxは同一transaction）、INV-14（ロ�
 - PATCHの本文に`operationId`が必須になる。I1-04の、`operationId`なしの本文は400になる。
 - PATCHの応答は`{"receipt":…,"item":…}`になる（I1-04は`{"item":…}`と204）。
 - `GET /v1/operations/:id`を加える（`writer`を渡したときだけ）。
+- I1-06（ADR-042）: PAPの公開・有効化も、同じ表・同じ規則でreceiptとeventを書く（purposeは`policy.publish`・`policy.activate`）。
 - 表`audit_outbox`・`operation_receipts`とtriggerを加える。coreとenforcementの変更はない。
 
 ## Verification evidence
