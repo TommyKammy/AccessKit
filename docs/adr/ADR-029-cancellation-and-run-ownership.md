@@ -1,6 +1,7 @@
 # ADR-029 | Enforcementは、リクエストのAbortSignalと最終チェックの世代で、遅れた結果・失効した結果を採用しない
 
-- Status: proposed（E1-02、2026-12-04。採否はPO）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: E1-02の単体試験・schedulerによる非同期のモデル試験・欠陥注入、E1-04 Gate）
+- 経緯: proposed（E1-02、2026-12-04。採否はPO）
 - Date: 2026-12-04
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 04 §4（ライフサイクル）、03 §2（返却直前の最終チェック、原則1回の再試行）、03 §4（transaction内の再検証）、06 S05・S21・S23、12 INV-11、ADR-016（二層のaccess epoch）、ADR-028（Enforcementの合成）
@@ -28,7 +29,7 @@ E1-01（ADR-028）の`enforceRead`・`enforceWrite`は、ホストのcallbackを
 - **commandにepochがない:** writeのcommandは、判定に使ったepochを持たない。transaction内で、どのepochと比べればよいかが分からない（STALE_CONTEXTの再試行の後は、planのepochとも違う）。
 - **古い実行が上書きする:** 同じ対象への新しい実行が始まっても、古い実行の結果が後から届いて、ホストの状態を上書きし得る。
 
-## Decision（提案）
+## Decision
 
 ### 1. リクエストのsignal
 

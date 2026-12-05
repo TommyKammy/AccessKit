@@ -1,6 +1,7 @@
 # ADR-003 | mandatory denyを独立評価し、通常ルールはallow-onlyにする
 
-- Status: proposed（G0-03で裏付け）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: A1-03の判定優先順位の全組合せ試験、A1-04の`casl-semantics`（CASLの順序依存を固定化）、A1-06のproperty試験「mandatory denyを足してもallowもfieldも増えない」（`test/property/authorize.property.test.mjs`）、E1-04の統合の負の試験）
+- 経緯: proposed（G0-03で裏付け）
 - Date: 2026-12-03
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 出典: docs/plan/v0.1/docs/02_OSS_Selection_and_ADR.md §3

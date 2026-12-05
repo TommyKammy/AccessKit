@@ -1,6 +1,7 @@
 # ADR-028 | Enforcementは、ホストのcallbackを04 §4の順に合成し、配送できるのは確定bytesだけにする
 
-- Status: proposed（E1-01、2026-12-04。採否はPO）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: E1-01の単体・性質試験・実tarball consumer・参照ホスト・欠陥注入、E1-04 Gate）
+- 経緯: proposed（E1-01、2026-12-04。採否はPO）
 - Date: 2026-12-04
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 04 §4（Enforcement SDKの処理順序）、03 §2（STALE_CONTEXTの再試行、返却直前の最終チェック）、03 §4（更新）、01 §5（`@accesskit/enforcement`）、ADR-023（allow以外は同じ404）、ADR-025（投影の束縛）、ADR-026（確定bytes）、ADR-027（write DTOの検証）
@@ -24,7 +25,7 @@ D1までで、部品はそろった。`authorize`（core）、`protectRead`（D1
 
 D1-02の記録（引継ぎ#3）は、「返却直前の最終チェック」の位置をE1に引き継いだ。D1-03の記録（引継ぎ#1、#5）は、writeでは`validateWrite`の`changes`だけを更新に渡すこと、応答の規則をE1-01に引き継いだ。
 
-## Decision（提案）
+## Decision
 
 ### package
 

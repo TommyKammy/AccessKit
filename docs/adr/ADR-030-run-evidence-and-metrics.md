@@ -1,6 +1,7 @@
 # ADR-030 | Enforcementの結果に、ID・原文・値のないevidenceを付け、結果が決まった後に運用指標を送る
 
-- Status: proposed（E1-03、2026-12-04。採否はPO）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: E1-03の単体・性質試験・欠陥注入、E1-04 Gate）
+- 経緯: proposed（E1-03、2026-12-04。採否はPO）
 - Date: 2026-12-04
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-018（運用指標port、accepted）、ADR-022（最小のerror evidence）、ADR-023（allow以外は同じ404）、ADR-028（Enforcementの合成）、ADR-029（cancelと世代）、contracts/11 §1（`DecisionEvidence`）・§3（`MetricsPort`）、03 §2（最終チェック時点を認可確定点として記録）、04 §4（運用指標）、05 §3（証跡）、12 INV-14、06 S16・S27
@@ -20,7 +21,7 @@ ADR-018（accepted）は、`MetricsPort`をEnforcement層に置くことを決�
 
 ホストの監査（05 §3）には、主体・tenant・resourceのIDが要る。ただし、どこまでを監査scopeとするかはホストが決める。ホストは、それらのIDを自分で持っている（planに渡した値）。
 
-## Decision（提案）
+## Decision
 
 ### 1. 結果のevidence
 

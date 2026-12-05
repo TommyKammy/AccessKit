@@ -1,6 +1,7 @@
 # ADR-027 | write DTOは、writeの判定と同じcompiled policy・同じresource version・同じactionに束縛し、許可されたfieldだけを受け付ける
 
-- Status: proposed（D1-03、2026-12-04。採否はPO）
+- Status: accepted（DOC-01、2026-12-05 PO決定。根拠: D1-03の単体・性質試験・Ajvとの照合・欠陥注入、E1-04 Gate）
+- 経緯: proposed（D1-03、2026-12-04。採否はPO）
 - Date: 2026-12-04
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 03 §4（更新）、04 §2（「write DTOは別Schemaと許可fieldで検査する」）、contracts/11 §1（`AuthorizationDecision`）、ADR-025（投影の束縛、`describeAction`）、ADR-026（`writableFields`）
@@ -21,7 +22,7 @@
 - decisionが、同じcompiled policyで、同じresource versionについて、このwrite actionのために出されたものか。
 - 例えば、readの許可（titleとstatus）を、そのままupdateの許可として使う誤り。または、別のwrite action（例: escalate）の許可を、updateに使う誤り。
 
-## Decision（提案）
+## Decision
 
 ### `validateWrite(compiled, decision, target, input)`
 
