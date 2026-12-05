@@ -71,7 +71,7 @@ const MAX_CATALOG_ID = 128;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const VERSION = /^[0-9]{1,19}$/;
-const MAX_CHANGED_FIELDS = 64;
+const MAX_CHANGED_FIELDS = 256; // a catalog resource type has at most 256 fields; grants are unioned (PR #25 review)
 
 class Invalid {
   readonly path: string;

@@ -11,7 +11,7 @@
 | 対象 | 内容 |
 |---|---|
 | `packages/audit`（新規、製品パッケージ`@accesskit/audit`、private） | `src/event.ts`: 閉じたeventの型と`validateAuditEvent`。`src/sink.ts`: `AuditSink`と分類した結果の型。`src/retraced.ts`（サブパス`./retraced`）: `createRetracedSink`、`retracedEventOf`、`DEFAULT_CRUD`、`RETRACED_API`。依存なし |
-| `packages/audit/test`（新規、21件。うち2件はPR #25のレビューで追加） | `event.test.mjs`（7件）、`retraced.test.mjs`（14件）、`support.mjs`（ホストの3種類のevent） |
+| `packages/audit/test`（新規、22件。うち3件はPR #25のレビューで追加） | `event.test.mjs`（8件）、`retraced.test.mjs`（14件）、`support.mjs`（ホストの3種類のevent） |
 | `test/support/retraced-mock.mjs`（新規） | Retraced Publisher APIのmock（loopbackのHTTP、§3） |
 | `examples/reference-host/src/audit.mjs`（新規） | `openOutboxDelivery`（取得・確認・送信・記録、ADR-043 §4） |
 | `examples/reference-host/src/db.mjs` | `audit_outbox`に`delivered_ref`・`next_attempt_at`・`lease_until`・`last_error`・`dead_at`とCHECK。未完了の行の部分index。trigger: 配送済みとdead letterの行は不変、`attempts`は減らない |
@@ -137,12 +137,17 @@ adapterの`RETRACED_API`は、このreleaseとblobを持つ。
 - **修正:** 未完了の行だけの部分index `audit_outbox_pending (created_at, event_id)`を加えた。
 - **試験:** 取得のSQLの`EXPLAIN QUERY PLAN`が、このindexを使い、並べ替えの一時B-treeがない。indexを外すと、`SCAN audit_outbox`と`USE TEMP B-TREE FOR ORDER BY`になり、試験は失敗した。
 
+**指摘5（P2、2回目のレビュー）: 変えたfieldの数の上限が64。** policyのgrantが列挙できるfieldは64まで（policy.schema.jsonの`$defs.grant.fields`）だが、authorizeは一致したgrantのfieldを合わせる。catalogのresource typeは256 fieldまで持てる。複数のgrantで許された65 field以上の更新のeventは、検査を通らず配送できなかった。
+
+- **修正:** 上限をcatalogの256にした。
+- **試験:** 64・65・256 fieldが通り、257は通らない。修正の前は65で失敗した。複数のgrantを持つpolicyでの、ホストの端から端までの試験は加えていない（64 fieldを超えるcatalogのfixtureがないため。eventの検査の上限を直接試した）。
+
 **結果（修正の後）:**
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test` | 371 tests / pass 371 / fail 0 |
-| `node --test packages/audit/test/ examples/reference-host/test/audit.test.mjs` | 34 tests / pass 34 |
+| `pnpm test` | 372 tests / pass 372 / fail 0 |
+| `node --test packages/audit/test/ examples/reference-host/test/audit.test.mjs` | 35 tests / pass 35 |
 | `pnpm run package:check` | ok。bundle `audit-retraced`はgzip 3,048 bytes |
 | `shasum -a 256 -c MANIFEST.sha256`（`docs/plan/v0.1`） | ok |
 

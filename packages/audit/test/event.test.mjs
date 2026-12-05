@@ -50,7 +50,7 @@ test('values that could carry free text, a value or a token are invalid', () => 
     ['decision.action', 'update!'], ['decision.outcome', 'maybe'], ['decision.policyRef.revision', 0], ['decision.policyRef.revision', 1.5], ['decision.policyRef.revision', '1'],
     ['decision.policyRef.digest', 'sha256:ABC'], ['operation.status', 'done'], ['operation.resourceVersion', 2], ['operation.resourceVersion', '-1'], ['operation.resourceVersion', '1'.repeat(20)],
     ['operation.changedFields', []], ['operation.changedFields', ['title', 'title']], ['operation.changedFields', ['a value']], ['operation.changedFields', 'title'],
-    ['operation.changedFields', Array.from({ length: 65 }, (_, i) => `f${i}`)],
+    ['operation.changedFields', Array.from({ length: 257 }, (_, i) => `f${i}`)],
   ];
   for (const [path, value] of cases) {
     const r = validateAuditEvent(at(ticketEvent(), path, value));
@@ -92,4 +92,16 @@ test('catalog-derived values (resource type, action, changed fields) take any ca
   // Event types and host permissions keep the dotted name syntax.
   assert.equal(validateAuditEvent(at(publishEvent(), 'decision.permission', 'policy.publish')).status, 'ok');
   assert.equal(validateAuditEvent(at(ticketEvent(), 'type', '3d.update')).status, 'invalid');
+});
+
+test('changed fields up to the catalog limit (256 per resource type): an update allowed by several grants may change more than one grant lists', () => {
+  // A policy grant lists at most 64 fields (policy.schema.json $defs.grant.fields) and authorize unions the fields of every
+  // matching grant, so 65 and up are legitimate; a catalog resource type has at most 256 fields.
+  for (const n of [64, 65, 256]) {
+    const fields = Array.from({ length: n }, (_, i) => `f${i}`);
+    const r = validateAuditEvent(at(ticketEvent(), 'operation.changedFields', fields));
+    assert.equal(r.status, 'ok', String(n));
+    assert.equal(r.event.operation.changedFields.length, n);
+  }
+  assert.deepEqual({ ...validateAuditEvent(at(ticketEvent(), 'operation.changedFields', Array.from({ length: 257 }, (_, i) => `f${i}`))) }, { status: 'invalid', path: 'event.operation.changedFields' });
 });
