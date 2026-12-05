@@ -185,6 +185,9 @@ importers:
 
   .:
     devDependencies:
+      '@accesskit/audit':
+        specifier: workspace:*
+        version: link:packages/audit
       '@accesskit/core':
         specifier: workspace:*
         version: link:packages/core
@@ -212,6 +215,9 @@ importers:
 
   examples/reference-host:
     dependencies:
+      '@accesskit/audit':
+        specifier: workspace:*
+        version: link:../../packages/audit
       '@accesskit/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -224,6 +230,8 @@ importers:
       '@accesskit/provider-casl':
         specifier: workspace:*
         version: link:../../packages/provider-casl
+
+  packages/audit: {}
 
   packages/core: {}
 

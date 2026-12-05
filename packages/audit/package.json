@@ -1,0 +1,26 @@
+{
+  "name": "@accesskit/audit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AccessKit audit port (I1-07, ADR-010, ADR-043): the audit event a host delivers from its outbox, its validation, the sink interface with classified delivery results, and a Retraced Publisher API adapter (subpath ./retraced). No runtime dependencies; the host injects fetch and owns timers, retries and the outbox.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./retraced": {
+      "types": "./dist/retraced.d.ts",
+      "default": "./dist/retraced.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ]
+}

@@ -49,7 +49,7 @@
 | casbin | 5.51.1 | Apache-2.0 | 代替Provider候補。G0では比較対象外（CASL不適合が出なかったため） |
 | vitest | 5.1.2（5.1.1が14日経過） | MIT | 依存13個。過去にcriticalのadvisory（UI/API server経由のファイル読取・RCE）。ADR-020で`node:test`を提案 |
 | typescript | 7.0.2（2026-07-08） | Apache-2.0 | ネイティブ実装（platform別optional binary 20種）。6.0.3も選択肢。A1-01で両方を試し決定 |
-| Retraced | — | Apache-2.0 | 未調査（I1-07着手前にGitHubのrelease・保守状況を確認する。G0-02の残課題） |
+| Retraced | v1.13.1（2024-11-06、最後のrelease） | Apache-2.0 | I1-07で確認した（[I1-07](I1-07-audit-port-retraced-mock.md) §2）。releaseとcommitは止まっている。採否はI1-09 |
 
 ## 4. 供給網の所見
 

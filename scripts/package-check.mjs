@@ -40,6 +40,8 @@ export const PACKAGES = Object.freeze({
     name: '@accesskit/enforcement', dependencies: {},
     peerDependencies: { '@accesskit/core': '0.0.0', '@accesskit/protector-json': '0.0.0' }, runtimePeers: ['@accesskit/core', '@accesskit/protector-json'],
   },
+  // I1-07: the audit port (root) and the Retraced adapter (subpath ./retraced); fetch is injected.
+  audit: { name: '@accesskit/audit', dependencies: {}, peerDependencies: {} },
 });
 
 /**
@@ -77,6 +79,15 @@ export const BUNDLES = Object.freeze({
     source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';\nexport { compileProtectionProfile } from '@accesskit/protector-json';\nexport { enforceRead, enforceWrite } from '@accesskit/enforcement';",
     modules: (p) => /^(@accesskit\/(core|provider-casl|protector-json|enforcement)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
     gzipBudget: 100 * 1024, // AuthZ + projection + protection + enforcement (redact not adopted: ADR-026), provisional (08 §2)
+  },
+  // I1-07: the port alone has no adapter in it; the adapter pulls in only the audit package.
+  'audit-port': {
+    source: "export { validateAuditEvent } from '@accesskit/audit';",
+    modules: (p) => p === '@accesskit/audit/dist/index.js' || p === '@accesskit/audit/dist/event.js',
+  },
+  'audit-retraced': {
+    source: "export { validateAuditEvent } from '@accesskit/audit';\nexport { createRetracedSink } from '@accesskit/audit/retraced';",
+    modules: (p) => p.startsWith('@accesskit/audit/'),
   },
 });
 
