@@ -16,7 +16,7 @@
 | `src/plan-sql.mjs` | `pageQueryOf`が任意の`host`（ホストが書いたSQLと束縛値）を受ける。planのWHEREとANDで結び、filter・ORDER BY・LIMITの前に置く |
 | `src/db.mjs` | 表`project_members`。<br>・行は追加と削除だけ。<br>・追加・削除のたびに、その主体のepochを同じ文で進める。<br>・`createDatabase`は`projectMembers`を受ける |
 | `src/resources.mjs`・`src/projects.mjs` | descriptorの任意の`hostAuthorization`（検査を含む）。`projectResource`が受ける |
-| `test/shadow.test.mjs`（新規、7件） | §4 |
+| `test/shadow.test.mjs`（新規、8件） | §4 |
 | ADR | ADR-045（proposed）を追加。READMEを更新した |
 
 製品パッケージは変えていない。`hostAuthorization`のない型（Ticket、I1-08bのProject）の経路は変わらない。既存の127件は、変更なしでpassする。
@@ -47,7 +47,7 @@ project policy（ADR-044）との主な違いは次のとおり。
 
 | 経路 | 合成 | 差異の記録（`shadow_diff`） |
 |---|---|---|
-| 単体の読取り（GET、一覧の各行、receiptの項目、更新の応答の項目） | 最終確認で、epochとversionを確かめた後に、読み直した行と今のsnapshotで`check`。allow以外なら404 | AccessKitがallowで`check`がallow以外。または、AccessKitが行への判定で拒否し、loadした行への`check`がallow |
+| 単体の読取り（GET、一覧の各行、receiptの項目、更新の応答の項目） | 最終確認で、epochとversionを確かめた後に、読み直した行と今のsnapshotで`check`。allow以外なら404（receiptと更新の応答では項目を出さない） | AccessKitがallowで`check`がallow以外。または、AccessKitが行への判定で拒否し、loadした行への`check`がallow。receiptの項目と更新の応答の項目も同じ（PR #28のレビューで追加） |
 | 一覧 | `listClause`を、planとANDでLIMITの前に置く | 行ごとには出ない（SQLで合成済み）。一覧の差異は比較の報告で見る |
 | 更新 | transactionの再確認で、AccessKitと`check`の両方。どちらかが拒否すれば`denied`（再試行の後に404）で、何も書かない | transactionでAccessKitがallowで`check`が拒否。または、AccessKitが判定の段階で拒否し、`check`がallow |
 
@@ -61,7 +61,9 @@ project policy（ADR-044）との主な違いは次のとおり。
 |---|---|
 | `node --test examples/reference-host/test/`（合成を加えた後、`shadow.test.mjs`を加える前） | 127 tests / pass 127 |
 | `node --test examples/reference-host/test/` | 134 tests / pass 134 |
+| `node --test examples/reference-host/test/`（PR #28のレビューの修正の後） | 135 tests / pass 135 |
 | `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 393 tests / pass 393 / fail 0（I1-08bの386件に、§4の7件を加えた） |
+| `pnpm test`（PR #28のレビューの修正の後） | 394 tests / pass 394 / fail 0 |
 | `shasum -a 256 -c MANIFEST.sha256`（`docs/plan/v0.1`） | ok |
 
 `pnpm run package:check`と`pnpm run bench`は実行していない。製品パッケージは変えていないため。
@@ -73,6 +75,7 @@ project policy（ADR-044）との主な違いは次のとおり。
 | 一覧 | 5つの主体の全ページ（limit 2）が、両方が許す行と同じ。<br>・最後のページ以外は満杯（片方だけが許す行は場所を取らない）。<br>・ページの拒否も差異のログもない |
 | 更新 | 既存ホストだけが許す（editor）→404と差異。<br>・AccessKitだけが許す（lead）→transactionで`denied`、404と差異。<br>・両方が拒否（archived）→差異なし。<br>・どれもversionは変わらず、eventもない。<br>・両方が許す（leadでeditor）→確定し、応答の項目も合成して読む |
 | ORにしない | 既存ホストがprivateのprojectのeditorにしても、AccessKitが拒否すれば、読取りも更新も404。<br>・`project_members`の変更は禁止（追加と削除だけ）。<br>・その主体のepochだけが進む。その主体の旧cursorは400、他の主体のcursorは続けて使える |
+| 更新の応答とreceipt（PR #28のレビュー） | 既存ホストが更新は許し、読取りは拒否する（p-07）。<br>・確定し、応答は項目のないreceiptで、読取りの差異が1件。<br>・同じ操作の再送もreceiptから答え、項目は出さず、差異が1件。ログに値はない |
 | 既存ホストのエラー | `check`の例外は、AccessKitがallowでも404で、差異は`error`。一覧はページ全体が503。<br>・不明な値（`'maybe'`）も`error`。<br>・`listClause`がなければ一覧は404（`host_condition`） |
 | 条件と行の判定の一致 | 8つの主体（human・service、role 0〜2個）と無効なmemberの計9主体、64件のproject（visibility × archived × status × lead）、projectのroleは行ごとに変える。<br>・読取りで、AccessKitのplanのSQLと`authorize`、`listClause`と`check`が同じ行を選ぶ。<br>・無効なmemberには、どちらも何も許さない |
 
@@ -94,6 +97,8 @@ project policy（ADR-044）との主な違いは次のとおり。
 | 既存ホストのエラーをallowとして扱う | fail 1 |
 | `project_members`の追加で、epochを進めない | fail 1 |
 | 報告で、AccessKitだけ・既存ホストだけを入れ替える | fail 1 |
+| receiptの項目の読取りで、差異を記録しない（PR #28のレビューの修正の後） | fail 1 |
+| 更新の応答の項目の読取りで、差異を記録しない（同） | fail 1 |
 
 ## 6. 後続Issueへの引継ぎ
 

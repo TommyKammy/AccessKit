@@ -49,7 +49,7 @@
 - **項目:** resource typeとID、主体のID、action、AccessKitの結果（`allow`か理由コード）、既存ホストの結果（`allow`・`deny`・`error`）。
 - **値は出さない（INV-14）:** IDはeventのscopeと同じ不透明IDである。
 - **読取り:**
-  - AccessKitがallowで、最終確認の`check`がallow以外なら記録する。
+  - AccessKitがallowで、最終確認の`check`がallow以外なら記録する。GET・receiptの項目・更新の応答の項目で同じ（PR #28のレビュー）。
   - AccessKitが行への判定で拒否し（epochの古さ・期限・中断・ホストのエラーは除く）、loadした行への`check`がallowなら記録する。後者の`check`は記録のためだけで、応答は変わらない。
 - **更新:**
   - transactionで、AccessKitがallowで`check`が拒否したら記録する。

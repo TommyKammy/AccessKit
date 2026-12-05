@@ -217,6 +217,34 @@ test('updates: committed only when both allow, re-checked in the transaction; di
   });
 });
 
+test('the update response and a receipt replay read the item through the same AND, and log its difference (PR #28 review)', async () => {
+  // A host that allows u-lead to update p-07 (its editor) but no longer to read it.
+  const narrowed = {
+    check: (c) => (c.action === 'read' && c.row.id === 'p-07' ? 'deny' : hostAuthz.check(c)),
+    listClause: hostAuthz.listClause,
+  };
+  await withHost(async (base, logs) => {
+    const body = { operationId: `op-${randomUUID()}`, expectedVersion: '1', patch: { description: 'kept' } };
+    const want = [{ resourceId: 'p-07', principalId: 'u-lead', action: 'read', accesskit: 'allow', host: 'deny' }];
+    // Committed (both allow the update); the response item is withheld by the host's read check.
+    let before = logs.length;
+    const first = await call(base, '/v1/projects/p-07', 'u-lead', { method: 'PATCH', body });
+    assert.equal(first.status, 200);
+    assert.equal(first.body.item, undefined);
+    assert.ok(first.body.receipt);
+    assert.equal(row('p-07').version, 2);
+    assert.deepEqual(diffs(logs.slice(before)), want);
+    // The same operation again: answered from its receipt, the item withheld and the difference logged.
+    before = logs.length;
+    const again = await call(base, '/v1/projects/p-07', 'u-lead', { method: 'PATCH', body });
+    assert.equal(again.status, 200);
+    assert.equal(again.body.item, undefined);
+    assert.ok(logs.slice(before).some((e) => e.result === 'replayed'));
+    assert.deepEqual(diffs(logs.slice(before)), want);
+    assert.ok(!JSON.stringify(diffs(logs)).includes('kept'));
+  }, { authz: narrowed });
+});
+
 test('never OR: a project membership the host grants does not open what AccessKit refuses; it moves only that principal\'s epoch', async () => {
   await withHost(async (base) => {
     const memPage = await call(base, '/v1/projects?limit=1', 'u-mem');

@@ -613,6 +613,8 @@ export function createHost({
       let txReceipt; // the receipt the transaction wrote or found
       let txShadow; // I1-08c: both decisions in the transaction's re-check, with the host authorization
       let loaded; // the row the decision was made on
+      let respHost; // I1-08c: the host's outcome in the response's final check (the item read)
+      const respCheck = finalCheckOf(resource, token, tenantId, id, (outcome) => { respHost = outcome; });
       const r = await enforceWrite({
         compiled,
         resourceType: protection.resourceType,
@@ -667,7 +669,7 @@ export function createHost({
           txReceipt = out.receipt;
           return out.status === 'committed' ? { status: 'committed', after: { resource: resource.resourceOf(out.row), values: resource.valuesOf(out.row) } } : REJECTED;
         },
-        respond: { protection, finalCheck: finalCheckOf(resource, token, tenantId, id) },
+        respond: { protection, finalCheck: (c) => { respHost = undefined; return respCheck(c); } },
       });
       const entry = { correlationId, route, result: r.status, retried: attempt > 0, evidence: r.evidence };
       if (r.status === 'committed') {
@@ -679,6 +681,11 @@ export function createHost({
           return notFound();
         }
         log(entry);
+        // I1-08c: the response item withheld by the host's read check, AccessKit having allowed it.
+        const rr = r.responseRefused;
+        if (rr !== undefined && rr.stage === 'final_check' && rr.reasonCode === 'FINAL_CHECK_FAILED' && respHost !== undefined && respHost !== 'allow') {
+          shadowDiff(resource, { correlationId, route }, { id, principal: directory.session(token)?.snapshot ?? principal, action: 'read', accesskit: 'allow', host: respHost });
+        }
         const receipt = receiptOf(txReceipt);
         if (r.response === undefined) return sendBytes(200, receiptBody(receipt));
         const version = r.evidence.response.decision.resourceVersion;
@@ -759,7 +766,7 @@ export function createHost({
     }
     const compiled = policies.get(tenantId);
     const protection = resource.protections.get(tenantId);
-    const read = compiled === undefined || protection === undefined ? undefined : await readItem(resource, { id, token, tenantId, compiled, protection, principal, signal });
+    const read = compiled === undefined || protection === undefined ? undefined : await readItem(resource, { id, token, tenantId, compiled, protection, principal, signal, shadow: { correlationId, route } });
     // Again, now: the read awaited its load and final check.
     if (!receiptVisible(principal.id, tenantId)) {
       log({ correlationId, route, result: 'replay_refused' });
