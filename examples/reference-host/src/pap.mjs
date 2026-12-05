@@ -59,15 +59,26 @@ export const sameRef = (a, b) => (a === null || b === null ? a === b
  * @param {string} path the database
  * @param {object} options
  * @param {string} options.catalogPath the host catalog (ADR-012); every revision is compiled against it
- * @param {Record<string, string>} options.profiles tenantId -> the read protection profile (D1-02),
- *   compiled against the tenant's active policy
+ * @param {Record<string, string | string[]>} options.profiles tenantId -> the read protection
+ *   profiles (D1-02), compiled against the tenant's active policy. I1-08b: one per resource type (the
+ *   type named in the profile); two profiles of one type for a tenant are refused here.
  * @param {(entry: object) => void} [options.log] the host log (a stored revision that is refused)
  */
 export function openPolicySource(path, { catalogPath, profiles, log = () => {} }) {
   const catalog = readDocument(catalogPath);
   const catalogRef = Object.freeze({ id: catalog.value.id, revision: catalog.value.revision, digest: catalog.digest });
   const provider = createCaslProvider();
-  const profileDocs = new Map(Object.entries(profiles).map(([t, p]) => [t, readDocument(p)]));
+  // tenantId -> resource type -> the stored profile document.
+  const profileDocs = new Map(Object.entries(profiles).map(([t, paths]) => {
+    const byType = new Map();
+    for (const p of [paths].flat()) {
+      const doc = readDocument(p);
+      const type = doc.value?.resourceType;
+      if (typeof type !== 'string' || byType.has(type)) throw new TypeError('profiles: one read profile per resource type and tenant');
+      byType.set(type, doc);
+    }
+    return [t, byType];
+  }));
   const db = new Database(path, { readOnly: true, readBigInts: true });
   const activeStmt = db.prepare(`SELECT ${REVISION_COLUMNS.split(', ').map((c) => `r.${c}`).join(', ')}
     FROM tenants t JOIN policy_revisions r
@@ -118,16 +129,23 @@ export function openPolicySource(path, { catalogPath, profiles, log = () => {} }
     return r;
   }
 
-  /** The read profile of `tenantId` compiled against `compiled` (once per policy digest). */
-  function protectionOf(tenantId, compiled) {
-    const key = `${tenantId}\n${compiled.policyRef.digest}`;
+  /** The read profile of `type` for `tenantId` compiled against `compiled` (once per policy digest). */
+  function protectionOf(tenantId, type, compiled) {
+    const key = `${tenantId}\n${type}\n${compiled.policyRef.digest}`;
     const hit = protectionCache.get(key);
     if (hit !== undefined) return hit;
-    const profile = profileDocs.get(tenantId);
+    const profile = profileDocs.get(tenantId)?.get(type);
     if (profile === undefined) return protectionCache.set(key, { status: 'error', reason: 'no_profile' });
     const r = compileProtectionProfile(compiled, profile.value);
     return protectionCache.set(key, r.status === 'ok' ? { status: 'ok', protection: r.protection } : { status: 'error', reason: 'protection' });
   }
+
+  const protectionsFor = (tenantId, type) => {
+    const compiled = activeCompiled(tenantId);
+    if (compiled === undefined) return undefined;
+    const r = protectionOf(tenantId, type, compiled);
+    return r.status === 'ok' ? r.protection : undefined;
+  };
 
   const activeCompiled = (tenantId) => {
     const row = activeStmt.get(tenantId);
@@ -143,27 +161,35 @@ export function openPolicySource(path, { catalogPath, profiles, log = () => {} }
     compileBytes,
     /** The live view the host reads (tenantId -> CompiledPolicy of the active revision, or undefined). */
     policies: Object.freeze({ get: activeCompiled }),
-    /** tenantId -> the read profile compiled against the active revision, or undefined. */
+    /**
+     * tenantId -> the read profile compiled against the active revision, or undefined: the tenant's
+     * only profile (a tenant with profiles of several types has none here; use protectionsOf).
+     */
     protections: Object.freeze({
       get(tenantId) {
-        const compiled = activeCompiled(tenantId);
-        if (compiled === undefined) return undefined;
-        const r = protectionOf(tenantId, compiled);
-        return r.status === 'ok' ? r.protection : undefined;
+        const types = profileDocs.get(tenantId);
+        return types?.size === 1 ? protectionsFor(tenantId, types.keys().next().value) : undefined;
       },
     }),
+    /** I1-08b: the live view of one resource type's read profiles (tenantId -> compiled profile, or undefined). */
+    protectionsOf: (type) => Object.freeze({ get: (tenantId) => protectionsFor(tenantId, type) }),
     /**
      * A stored revision of the tenant by ref, ready to activate: { status: 'ok' }, 'not_found' (no
      * such revision, or another digest), or 'invalid' (it no longer compiles with the host catalog,
-     * or the read profile does not compile against it).
+     * or one of the tenant's read profiles does not compile against it, or the tenant has none).
      */
     revision(tenantId, ref) {
       const row = revisionStmt.get(tenantId, ref.policyId, ref.revision);
       if (row === undefined || row.digest !== ref.digest) return { status: 'not_found' };
       const r = compiledOf(row);
       if (r.status !== 'ok') return { status: 'invalid', reason: r.reason };
-      const p = protectionOf(tenantId, r.compiled);
-      return p.status === 'ok' ? { status: 'ok' } : { status: 'invalid', reason: p.reason };
+      const types = [...(profileDocs.get(tenantId)?.keys() ?? [])];
+      if (types.length === 0) return { status: 'invalid', reason: 'no_profile' };
+      for (const type of types) {
+        const p = protectionOf(tenantId, type, r.compiled);
+        if (p.status !== 'ok') return { status: 'invalid', reason: p.reason };
+      }
+      return { status: 'ok' };
     },
     /** The tenant's active revision as { policyId, revision, digest }, or null (none). */
     activeRef(tenantId) {

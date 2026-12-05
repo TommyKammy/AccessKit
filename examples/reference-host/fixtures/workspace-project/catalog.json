@@ -1,0 +1,34 @@
+{
+  "catalogVersion": 1,
+  "id": "workspace-project",
+  "revision": 1,
+  "roles": [
+    { "id": "member" },
+    { "id": "maintainer" },
+    { "id": "guest" },
+    { "id": "reporter" }
+  ],
+  "resourceTypes": [
+    {
+      "type": "Project",
+      "attributes": [
+        { "name": "leadId", "type": "string" },
+        { "name": "visibility", "type": "string" },
+        { "name": "archived", "type": "boolean" },
+        { "name": "status", "type": "string" }
+      ],
+      "fields": [
+        { "name": "id", "type": "string" },
+        { "name": "name", "type": "string" },
+        { "name": "status", "type": "string" },
+        { "name": "visibility", "type": "string" },
+        { "name": "description", "type": "string" }
+      ],
+      "hardProhibitedFields": [],
+      "actions": [
+        { "id": "read", "direction": "read", "fields": ["id", "name", "status", "visibility", "description"] },
+        { "id": "update", "direction": "write", "fields": ["name", "status", "description"] }
+      ]
+    }
+  ]
+}

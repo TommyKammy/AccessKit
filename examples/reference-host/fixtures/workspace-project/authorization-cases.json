@@ -1,0 +1,844 @@
+{
+  "schemaVersion": 1,
+  "policyFile": "policy.json",
+  "catalogFile": "catalog.json",
+  "notes": "I1-08bの合成fixture（既存業務ホスト相当のWorkspace/Project）。workspace = tenant、project role = leadId（eqPrincipalId）とworkspaceのrole、visibility・archivedは固定値との比較（strict/1）。projectごとのmember一覧はstrict/1で表さない（I1-08cでホストの認可とAND合成）。policyRef/digest/catalogRefはホストで設定。fields順は集合として比較。実行結果ではない。",
+  "cases": [
+    {
+      "id": "W01",
+      "description": "workspace公開のProjectはmemberが読める（descriptionなし）",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "name",
+          "status",
+          "visibility"
+        ]
+      }
+    },
+    {
+      "id": "W02",
+      "description": "privateのProjectは、leadでないmemberには見えない",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "private",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "W03",
+      "description": "privateでもleadは全fieldを読める",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "user-m",
+          "visibility": "private",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "name",
+          "status",
+          "visibility",
+          "description"
+        ]
+      }
+    },
+    {
+      "id": "W04",
+      "description": "workspace公開でleadなら、grantのfieldの和集合（descriptionを含む）",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "user-m",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "name",
+          "status",
+          "visibility",
+          "description"
+        ]
+      }
+    },
+    {
+      "id": "W05",
+      "description": "maintainerはprivateも全fieldを読める",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "maintainer"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "private",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "name",
+          "status",
+          "visibility",
+          "description"
+        ]
+      }
+    },
+    {
+      "id": "W06",
+      "description": "guestはworkspace公開でもleadでなければ読めない",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "guest"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "W07",
+      "description": "guestでもleadなら読める",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "guest"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "user-m",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "name",
+          "status",
+          "visibility",
+          "description"
+        ]
+      }
+    },
+    {
+      "id": "W08",
+      "description": "別workspace（tenant）のProjectは、maintainerでも不可",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "maintainer"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-b",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "TENANT_MISMATCH"
+      }
+    },
+    {
+      "id": "W09",
+      "description": "workspaceのmembershipが失効した主体",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": false,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "user-m",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "INACTIVE"
+      }
+    },
+    {
+      "id": "W10",
+      "description": "leadはname/status/descriptionを更新できる",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "user-m",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "update",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "name",
+          "status",
+          "description"
+        ]
+      }
+    },
+    {
+      "id": "W11",
+      "description": "leadでないmaintainerの更新はname/statusだけ",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "maintainer"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "update",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "name",
+          "status"
+        ]
+      }
+    },
+    {
+      "id": "W12",
+      "description": "leadでないmemberは、読めても更新できない",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "update",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "W13",
+      "description": "archivedのProjectは、leadでも更新できない",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "user-m",
+          "visibility": "workspace",
+          "archived": true,
+          "status": "active"
+        }
+      },
+      "action": "update",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "MANDATORY_DENY"
+      }
+    },
+    {
+      "id": "W14",
+      "description": "archivedはmaintainerにも優先する",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "maintainer"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": true,
+          "status": "active"
+        }
+      },
+      "action": "update",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "MANDATORY_DENY"
+      }
+    },
+    {
+      "id": "W15",
+      "description": "archivedでも読取りは妨げない（mandatory denyはupdateだけ）",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": true,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "name",
+          "status",
+          "visibility"
+        ]
+      }
+    },
+    {
+      "id": "W16",
+      "description": "service（reporter）はworkspace公開でactiveのProjectだけ",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "svc-report",
+        "kind": "service",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "reporter"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "allow",
+        "fields": [
+          "id",
+          "name",
+          "status"
+        ]
+      }
+    },
+    {
+      "id": "W17",
+      "description": "reporterは、activeでないProjectを読めない",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "svc-report",
+        "kind": "service",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "reporter"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "planned"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "W18",
+      "description": "reporterは、privateのProjectを読めない",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "svc-report",
+        "kind": "service",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "reporter"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "private",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "W19",
+      "description": "service主体はhuman向けのlead grantを継承しない",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "svc-report",
+        "kind": "service",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "svc-report",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "NO_GRANT"
+      }
+    },
+    {
+      "id": "W20",
+      "description": "leadIdが欠けたProjectは、lead grantが候補の主体にはエラー（ホストはlead_idをNOT NULLにする）",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "W21",
+      "description": "archivedが文字列（catalogはboolean）",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "other",
+          "visibility": "workspace",
+          "archived": "false",
+          "status": "active"
+        }
+      },
+      "action": "read",
+      "expectedAccessEpoch": "epoch-1",
+      "expected": {
+        "outcome": "error",
+        "reasonCode": "INVALID_INPUT"
+      }
+    },
+    {
+      "id": "W22",
+      "description": "memberの更新を、epochの古い判定で行わない",
+      "acceptance": [
+        "I1-08b"
+      ],
+      "principal": {
+        "id": "user-m",
+        "kind": "human",
+        "tenantId": "ws-a",
+        "active": true,
+        "membershipActive": true,
+        "roles": [
+          "member"
+        ],
+        "accessEpoch": "epoch-1"
+      },
+      "resource": {
+        "type": "Project",
+        "id": "project-1",
+        "tenantId": "ws-a",
+        "version": "r1",
+        "attributes": {
+          "leadId": "user-m",
+          "visibility": "workspace",
+          "archived": false,
+          "status": "active"
+        }
+      },
+      "action": "update",
+      "expectedAccessEpoch": "epoch-2",
+      "expected": {
+        "outcome": "deny",
+        "reasonCode": "STALE_CONTEXT"
+      }
+    }
+  ]
+}

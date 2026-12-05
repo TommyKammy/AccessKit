@@ -24,12 +24,17 @@
 //   revision is a pointer in its row: changing it moves the tenant policy epoch forward in the same
 //   statement (trigger), so no decision made before an activation matches the epoch after it. The
 //   host's PAP permissions (publish, activate) are rows of their own, outside the tenant policy.
+// - I1-08b: the second fixture's projects (Workspace = tenant, Project = row) follow the ticket rules:
+//   tenant-scoped keys, inserted once, never deleted, keys fixed, every change moves the version
+//   forward. Revoking a membership is a host command with its own permission (membership.revoke,
+//   membership.mjs), in the same table as the PAP permissions.
 //
-// The catalog attributes and fields map onto ticket columns in snapshot.mjs; nothing else is read.
+// The catalog attributes and fields map onto columns in snapshot.mjs (tickets) and projects.mjs
+// (projects); nothing else is read.
 import { createHash } from 'node:crypto';
 import { Database } from 'node:sqlite';
 import { pageQueryOf } from './plan-sql.mjs';
-import { TICKET_PLAN_MAPPING, TICKET_SELECT } from './snapshot.mjs';
+import { TICKET } from './snapshot.mjs';
 
 export const SCHEMA = `
 CREATE TABLE tenants (
@@ -60,10 +65,11 @@ CREATE TABLE policy_revisions (
 
 -- I1-06: the host's PAP permissions of a principal in a tenant. Not part of any tenant policy: a
 -- published policy cannot grant them (S18). Read under the write lock by every PAP transaction.
+-- I1-08b: also the host's membership revocation (membership.mjs), a host command outside the policy.
 CREATE TABLE pap_permissions (
   principal_id  TEXT    NOT NULL,
   tenant_id     TEXT    NOT NULL,
-  permission    TEXT    NOT NULL CHECK (permission IN ('policy.publish', 'policy.activate')),
+  permission    TEXT    NOT NULL CHECK (permission IN ('policy.publish', 'policy.activate', 'membership.revoke')),
   PRIMARY KEY (principal_id, tenant_id, permission),
   FOREIGN KEY (principal_id, tenant_id) REFERENCES memberships (principal_id, tenant_id)
 ) STRICT;
@@ -100,6 +106,24 @@ CREATE TABLE tickets (
   priority      INTEGER NOT NULL,
   title         TEXT    NOT NULL,
   internal_note TEXT    NOT NULL,
+  PRIMARY KEY (tenant_id, id)
+) STRICT;
+
+-- I1-08b: the second fixture (examples/reference-host/fixtures/workspace-project): a workspace is a
+-- tenant, a project one of its rows. lead_id is the project's lead. It is NOT NULL: strict/1 makes a
+-- missing attribute that a candidate rule refers to an error (INVALID_INPUT, case F09), not a non-match,
+-- and the lead-read grant is a candidate for every member, so a project without a lead would be an
+-- error for all of them. visibility is 'workspace' or 'private' (the host's rules keep it in that set).
+CREATE TABLE projects (
+  tenant_id     TEXT    NOT NULL REFERENCES tenants (tenant_id),
+  id            TEXT    NOT NULL,
+  version       INTEGER NOT NULL CHECK (version >= 1),
+  lead_id       TEXT    NOT NULL,
+  visibility    TEXT    NOT NULL,
+  archived      INTEGER NOT NULL CHECK (archived IN (0, 1)),
+  status        TEXT    NOT NULL,
+  name          TEXT    NOT NULL,
+  description   TEXT    NOT NULL,
   PRIMARY KEY (tenant_id, id)
 ) STRICT;
 
@@ -240,6 +264,18 @@ CREATE TRIGGER tickets_keys_fixed BEFORE UPDATE OF tenant_id, id ON tickets
 CREATE TRIGGER tickets_version_forward BEFORE UPDATE ON tickets WHEN NEW.version <= OLD.version
   BEGIN SELECT RAISE(ABORT, 'every change of a ticket moves its version forward'); END;
 
+-- I1-08b: the same rules for projects.
+CREATE TRIGGER projects_insert_once BEFORE INSERT ON projects
+  WHEN EXISTS (SELECT 1 FROM projects WHERE tenant_id = NEW.tenant_id AND id = NEW.id)
+  BEGIN SELECT RAISE(ABORT, 'a project is inserted once; change it with UPDATE'); END;
+CREATE TRIGGER projects_no_delete BEFORE DELETE ON projects
+  BEGIN SELECT RAISE(ABORT, 'projects are never deleted'); END;
+CREATE TRIGGER projects_keys_fixed BEFORE UPDATE OF tenant_id, id ON projects
+  WHEN NEW.tenant_id IS NOT OLD.tenant_id OR NEW.id IS NOT OLD.id
+  BEGIN SELECT RAISE(ABORT, 'a project key never changes'); END;
+CREATE TRIGGER projects_version_forward BEFORE UPDATE ON projects WHEN NEW.version <= OLD.version
+  BEGIN SELECT RAISE(ABORT, 'every change of a project moves its version forward'); END;
+
 CREATE TRIGGER principals_change_bumps AFTER UPDATE OF kind, active ON principals
   BEGIN UPDATE principals SET epoch = epoch + 1 WHERE id = NEW.id; END;
 CREATE TRIGGER memberships_insert_bumps AFTER INSERT ON memberships
@@ -278,8 +314,9 @@ export function openReadWrite(path) {
  *   catalogDigest: string, active?: boolean }[]} [data.policies] I1-06: policy revisions put in at
  *   creation (the stored bytes as given; the digest is computed here). An active one is made active
  *   with the tenant's policy epoch moved forward by one, as any activation.
+ * @param {object[]} [data.projects] I1-08b: rows of the projects table
  */
-export function createDatabase(path, { tickets = [], tenants = {}, principals = [], policies = [] } = {}) {
+export function createDatabase(path, { tickets = [], tenants = {}, principals = [], policies = [], projects = [] } = {}) {
   const db = openReadWrite(path);
   try {
     db.exec(SCHEMA);
@@ -309,6 +346,9 @@ export function createDatabase(path, { tickets = [], tenants = {}, principals = 
     const insert = db.prepare(`INSERT INTO tickets (tenant_id, id, version, owner_id, restricted, status, priority, title, internal_note)
       VALUES (:tenant_id, :id, :version, :owner_id, :restricted, :status, :priority, :title, :internal_note)`);
     for (const r of tickets) insert.run(r);
+    const project = db.prepare(`INSERT INTO projects (tenant_id, id, version, lead_id, visibility, archived, status, name, description)
+      VALUES (:tenant_id, :id, :version, :lead_id, :visibility, :archived, :status, :name, :description)`);
+    for (const r of projects) project.run(r);
     db.exec('COMMIT');
   } finally {
     db.close();
@@ -316,14 +356,15 @@ export function createDatabase(path, { tickets = [], tenants = {}, principals = 
 }
 
 /**
- * A read-only connection for the GET route. Every lookup is scoped to the caller's tenant in SQL
- * (INV-02 defence in depth: authorize checks the tenant again).
+ * A read-only connection for the read routes of one row type (snapshot.mjs defineRowType). Every
+ * lookup is scoped to the caller's tenant in SQL (INV-02 defence in depth: authorize checks the
+ * tenant again). I1-08b: the ticket store is this store for the Ticket type.
  */
-export function openTicketStore(path) {
+export function openRowStore(path, rowType) {
   // Integers as BigInt: an out-of-range value then reaches the snapshot (and becomes INVALID_INPUT)
   // instead of throwing inside the lookup, which would answer differently for existing rows.
   const db = new Database(path, { readOnly: true, readBigInts: true });
-  const byId = db.prepare(`SELECT ${TICKET_SELECT} FROM tickets WHERE tenant_id = ? AND id = ?`);
+  const byId = db.prepare(`SELECT ${rowType.select} FROM ${rowType.table} WHERE tenant_id = ? AND id = ?`);
   const receipt = db.prepare('SELECT * FROM operation_receipts WHERE tenant_id = ? AND principal_id = ? AND operation_id = ?');
   return {
     /** The row, or undefined. A row outside the tenant is never read. */
@@ -337,11 +378,14 @@ export function openTicketStore(path) {
      * come from one committed state.
      */
     listIds: (plan, page) => {
-      const q = pageQueryOf(plan, TICKET_PLAN_MAPPING, page);
+      const q = pageQueryOf(plan, rowType.planMapping, page);
       if (q.status !== 'ok') return q;
-      const rows = db.prepare(`SELECT id FROM tickets ${q.sql}`).all(...q.params);
+      const rows = db.prepare(`SELECT id FROM ${rowType.table} ${q.sql}`).all(...q.params);
       return { status: 'ok', ids: rows.map((r) => r.id) };
     },
     close: () => db.close(),
   };
 }
+
+/** The read-only connection of the Ticket routes (openRowStore of the Ticket type). */
+export const openTicketStore = (path) => openRowStore(path, TICKET);
