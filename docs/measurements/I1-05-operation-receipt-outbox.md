@@ -15,7 +15,7 @@
 | `examples/reference-host/src/db.mjs` | 表`audit_outbox`・`operation_receipts`とtrigger（一度だけ挿入、削除しない。eventの内容・scope・ID・時刻を変えない。receiptを変えない）。読取り接続に`findReceipt` |
 | `src/write.mjs` | transactionの最初に同じoperationのreceiptを確かめる（`duplicate`・`operation_conflict`）。確定する更新では、同じtransactionでeventとreceiptを書く。`auditEventOf`（判定のevidenceとoperationから作る。値は入れない）。認可のcallbackは、allowのときevidenceを返す |
 | `src/host.mjs` | 本文の`operationId`を必須にした。fingerprint（正規化したJSONのSHA-256）。判定の前にreceiptを探す。receiptからの応答（`answerFromReceipt`）。`GET /v1/operations/:id`。応答を`{"receipt":…,"item":…}`にした（itemを出さないときはreceiptだけ。I1-04の204を置き換え） |
-| `test/operation.test.mjs`（新規、15件。うち2件はPR #23のレビューで追加） | §3、§5 |
+| `test/operation.test.mjs`（新規、16件。うち3件はPR #23のレビューで追加） | §3、§5 |
 | `test/write.test.mjs` | PATCHの本文に`operationId`を付ける（付いていない物には新しいIDを付ける）。本文の検査の各場合に`operationId`を入れ、`operationId`の検査を加えた。成功の応答とitemを出さない応答を、receipt付きの形に合わせた |
 | ADR | ADR-041（proposed）を追加。ADR-040・ADR-010・READMEを更新した |
 
@@ -46,7 +46,7 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた）。PR #23のレビューの修正の後は318 tests / pass 318（§5） |
+| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた）。PR #23のレビューの修正の後は319 tests / pass 319（§5） |
 | `node --test examples/reference-host/test/` | 81件pass |
 | `node --test examples/reference-host/test/operation.test.mjs examples/reference-host/test/write.test.mjs`（5回続けて） | 5回ともfail 0 |
 | `pnpm run package:check` | ok（exit 0）。パッケージの内容は変えていない |
@@ -112,6 +112,13 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 - **試験:** 再送のitemの読込みの間に、membershipを無効にする場合と、主体を無効にする場合。どちらも404で、ログは`replay_refused`。有効に戻すと、receiptとitemを返す。この試験も修正の前に失敗した。
 
 **結果:** `pnpm test`は318 tests、pass 318。
+
+**指摘4（P2）: 新しく確定した更新の応答で、receiptの見え方を確かめていない。** 確定した直後の応答は、主体とmembershipの有効を確かめずにreceiptを返していた。COMMITの後、応答の最終確認（`await`）の間に無効になった主体にも、receiptを200で返していた。
+
+- **修正:** 確定の応答の直前に、同じ確認（`receiptVisible`）を行う。応答との間に`await`はない。無効なら404で、ログは`committed`と`receipt_withheld`。確定は取り消さない。
+- **試験:** COMMITの直後にmembershipを無効にする場合と、主体を無効にする場合。どちらも404で、ticketのversionとreceiptは確定している。無効な間は`GET /v1/operations/:id`も404で、有効に戻すと200。この試験も修正の前に失敗した（`fail 1 / pass 15`）。
+
+**結果:** `pnpm test`は319 tests、pass 319。
 
 ## 6. 後続Issueへの引継ぎ
 

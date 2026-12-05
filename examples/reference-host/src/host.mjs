@@ -513,6 +513,13 @@ export function createHost({
       });
       const entry = { correlationId, route, result: r.status, retried: attempt > 0, evidence: r.evidence };
       if (r.status === 'committed') {
+        // The receipt only while the principal is still active and a member, as of now (ADR-041 §4;
+        // PR #23 review): a deactivation after the COMMIT, during the response's final check, gets
+        // the same 404. The commit stands; the receipt shows again if the principal is active again.
+        if (!receiptVisible(principalId, tenantId)) {
+          log({ ...entry, reason: 'receipt_withheld' });
+          return notFound();
+        }
         log(entry);
         const receipt = receiptOf(txReceipt);
         if (r.response === undefined) return sendBytes(200, receiptBody(receipt));

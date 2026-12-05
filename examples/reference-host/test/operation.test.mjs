@@ -31,7 +31,7 @@ const row = (tenant_id, id, o = {}) => ({
   tenant_id, id, version: 1, owner_id: 'u-emp-a', restricted: 0, status: 'open', priority: 2,
   title: `title ${id}`, internal_note: `NOTE-SECRET ${id}`, ...o,
 });
-const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space', 'o-interleave', 'o-revoked-read',
+const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space', 'o-interleave', 'o-revoked-read', 'o-revoked-commit',
   'o-visible', 'o-restart', 'o-refused', 'o-unknown'];
 const ROWS = [...IDS.map((id) => row('org-a', id)), row('org-b', 'o-event', { owner_id: 'u-other' })];
 
@@ -427,6 +427,39 @@ test('a principal deactivated while the receipt\'s item is read gets 404, not th
   const again = await patch('o-revoked-read', 'u-agent2', body);
   assert.equal(again.status, 200);
   assert.deepEqual(Object.keys(again.body), ['receipt', 'item']);
+});
+
+test('a principal deactivated after the commit, before the answer, gets 404; the commit stands and its receipt shows again once active (PR #23 review)', async () => {
+  for (const [i, change] of [{ membershipActive: false }, { active: false }].entries()) {
+    const opId = op();
+    const body = { operationId: opId, expectedVersion: String(i + 1), patch: { title: `t${i}` } };
+    const deactivateAfter = {
+      ...writer,
+      updateTicket: (u) => {
+        const out = writer.updateTicket(u);
+        directory.update('u-agent2', change);
+        return out;
+      },
+    };
+    try {
+      await withHost({ writer: deactivateAfter }, async (patch2) => {
+        logs.length = 0;
+        const r = await patch2('o-revoked-commit', 'u-agent2', body);
+        assert.equal(r.status, 404, JSON.stringify(change));
+        assert.equal(r.body.code, 'not_found');
+        assert.deepEqual([logs.at(-1).result, logs.at(-1).reason], ['committed', 'receipt_withheld']);
+      });
+      assert.equal(ticket('o-revoked-commit').version, i + 2); // committed
+      assert.equal(receiptsOf('o-revoked-commit').length, i + 1);
+      assert.equal((await operation(opId, 'u-agent2')).status, 404);
+    } finally {
+      directory.update('u-agent2', { active: true, membershipActive: true, roles: ['agent'] });
+    }
+    // Active again: the operation reads as committed.
+    const o = await operation(opId, 'u-agent2');
+    assert.equal(o.status, 200);
+    assert.equal(o.body.receipt.resourceVersion, String(i + 2));
+  }
 });
 
 test('receipts survive a restart: a new host on the same database answers the operation from them', async () => {
