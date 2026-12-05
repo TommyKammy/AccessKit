@@ -20,7 +20,7 @@ Cedarの使い方には2通りあり、得失が大きく違う。
 
 G0-06として、I1をブロックしない独立したPoCを行う。
 
-- 置き場所は`poc/g0-cedar/`（別のpnpm root。製品から参照しない）。依存はADR-019に従う（14日待機、`--ignore-scripts`、厳密pin、SBOM）。期間はPOが決める。
+- 置き場所は`poc/g0/cedar/`（AGENTS.mdのとおりG0の試作は`poc/g0/`の下。既存のG0-03・G0-04のコードは変えず、別のpnpm rootにする。製品から参照しない）。依存はADR-019に従う（14日待機、`--ignore-scripts`、厳密pin、SBOM）。期間はPOが決める。
 - 比較対象は **CASL provider・Cedar（方式A）・参照matcher（`test/support/reference-provider.mjs`）** の3つ。方式Bは、同じfixtureの一部をCedarの言語で書いて、得られる能力と作り直しの範囲を評価する（実装はしない）。
 - 参照matcherの比較は判断材料のためであり、本番採用を前提にしない。
 

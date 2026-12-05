@@ -64,7 +64,7 @@ POはこれを全面採用せず、現行実装とのFit & Gap分析を求めた
 | D11 | strict/1とCASL Providerを維持する。Cedar Providerの製品実装は不要 | ADR-001（Note）、ADR-034 |
 | D12 | Authorization・Data Protection・Gatewayの独立性を維持する。認可に基づく許可リスト投影は、Authorization Decisionとの束縛を維持する | ADR-008、ADR-035 |
 | D13 | DLPパッケージはcoreに依存せず単独で使える設計にする。Detectorと認可に依存しないマスクの単独利用を承認する。ADR-035は具体的な需要の確認まで保留 | ADR-008、ADR-035（deferred） |
-| D14 | PostgreSQL・Kysely対応とProodへの適用を優先する。Onyx CE・Presidio・NeMo等の高度な連携は最小SDKの完成条件に含めない | ADR-037、§5 |
+| D14 | PostgreSQL・Kysely対応と既存業務ホストへの適用を優先する。Onyx CE・Presidio・NeMo等の高度な連携は最小SDKの完成条件に含めない | ADR-037、§5 |
 | D15 | ADRのstatus整理とADR-033〜037の整備方針を承認する。accepted化には対応する根拠を明記する | §4 |
 | D16 | G0-06はI1をブロックしない独立した検証とする。CASL・Cedarに加え参照matcherも比較する（本番採用は求めない）。Cedarを照合Providerとする場合と意味論全体を委譲する場合を区別する。成果はADR-034の採否判断とし、複数Providerの製品実装に発展させない | ADR-034 |
 | D17 | I3-02ではShadow EvaluationとDual Enforcementを区別する（§5） | §5（05 §2の読み替え） |
@@ -103,9 +103,9 @@ proposedのまま: 004（ADR-021で配置を変更。一括の見直しは別途
 | D2-01 | 変更 | — | `@accesskit/dlp`はcoreに依存しない。認可に依存しないマスクを含む | P1 |
 | D2-03 | 変更 | — | 任意・必須・不要の3経路で停止を注入。必須検査を任意へ格下げしない（D18） | P1 |
 
-**I3-02 Proodへの適用（D17）。** 05 §2は「shadow比較ではAND合成」としているが、次の2段階に読み替える。I3-02の着手時にADRとして起案する。
+**I3-02 既存業務ホストへの適用（D17）。** 05 §2は「shadow比較ではAND合成」としているが、次の2段階に読み替える。I3-02の着手時にADRとして起案する。
 
-1. **Shadow Evaluation:** 既存Proodの認可結果を変更しない。AccessKitを並行して評価し、判定の差異（allow/deny/error、field集合）を、原文・属性値を含まない形で記録するだけにする。
+1. **Shadow Evaluation:** 既存業務ホストの認可結果を変更しない。AccessKitを並行して評価し、判定の差異（allow/deny/error、field集合）を、原文・属性値を含まない形で記録するだけにする。
 2. **Dual Enforcement:** 差異を分析して解消・説明した後に、両者がallowのときだけallowとするAND合成へ進む。どちらかがdeny・errorなら拒否し、ORしない。
 3. 正式な移行（既存の認可を外す）の可否は、Dual Enforcementの結果を見てPOが判断する。
 
