@@ -1,6 +1,6 @@
 # ADR-040 | 参照ホストの更新transaction（SQLiteの書込み直列化で失効との順序を確定し、transaction内でepoch・version・権限を再確認する）
 
-- Status: proposed（I1-04、2026-12-05。採否はPO）
+- Status: proposed（I1-04、2026-12-05。採否はPO）。I1-05（ADR-041）で`operationId`・receipt・outboxを加え、応答を改めた
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-016（二層のepoch。DOC-01の追加条件）、ADR-023（allow以外は同じ404）、ADR-027（書込みDTOの検証）、ADR-028（enforcementの合成）、ADR-032（ホストのDBの規則）、03 §4 更新、04 §4・§5、contracts/11 §4（`PATCH /v1/tickets/:id`）、12 INV-11・INV-13

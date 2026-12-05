@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { connect } from 'node:net';
 import { Database } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
@@ -72,8 +73,12 @@ after(async () => {
 });
 
 const auth = (who) => (who === undefined ? {} : { authorization: `Bearer ${tokens[who] ?? who}` });
-async function send(url, path_, who, { method = 'PATCH', body, headers = {} } = {}) {
+/** A PATCH body object without an operationId gets a new one (I1-05): each such call is a new operation. */
+const withOperation = (body) => (typeof body === 'object' && body !== null && !(body instanceof Uint8Array) && !Array.isArray(body) && !('operationId' in body)
+  ? { operationId: `op-${randomUUID()}`, ...body } : body);
+async function send(url, path_, who, { method = 'PATCH', body: given, headers = {} } = {}) {
   const init = { method, headers: { ...auth(who), ...headers } };
+  const body = method === 'PATCH' ? withOperation(given) : given;
   if (body !== undefined) {
     init.body = typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body);
     if (!('content-type' in headers)) init.headers['content-type'] = 'application/json';
@@ -126,12 +131,17 @@ test('an update commits the validated changes, bumps the version and answers the
   assert.equal(g.status, 200);
   assert.equal(g.headers.get('etag'), '"1"');
   logs.length = 0;
-  const r = await patch('w-ok', 'u-agent', { expectedVersion: '1', patch: { status: 'resolved', title: 'renamed' } });
+  const r = await patch('w-ok', 'u-agent', { operationId: 'op-ok', expectedVersion: '1', patch: { status: 'resolved', title: 'renamed' } });
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('etag'), '"2"');
   assert.equal(r.headers.get('cache-control'), 'no-store');
-  // The item is the read profile's view of the committed row (agent: id, title, status, internalNote).
-  assert.equal(r.text, '{"item":{"id":"w-ok","title":"renamed","status":"resolved","internalNote":"NOTE-SECRET w-ok"}}');
+  // I1-05: the receipt of the committed operation, then the item: the read profile's view of the
+  // committed row (agent: id, title, status, internalNote).
+  assert.deepEqual(Object.keys(r.body), ['receipt', 'item']);
+  const { committedAt, ...receipt } = r.body.receipt;
+  assert.deepEqual(receipt, { operationId: 'op-ok', purpose: 'ticket.update', status: 'committed', resourceType: 'Ticket', resourceId: 'w-ok', resourceVersion: '2' });
+  assert.match(committedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  assert.ok(r.text.endsWith(',"item":{"id":"w-ok","title":"renamed","status":"resolved","internalNote":"NOTE-SECRET w-ok"}}'));
   const s = stored('w-ok');
   assert.deepEqual({ ...s }, { ...row('org-a', 'w-ok'), version: 2, status: 'resolved', title: 'renamed' });
   // The other tenant's ticket with the same ID is untouched.
@@ -141,7 +151,7 @@ test('an update commits the validated changes, bumps the version and answers the
   assert.deepEqual({ result: logs[0].result, retried: logs[0].retried }, { result: 'committed', retried: false });
   assert.equal(logs[0].evidence.response.outcome, 'deliver');
   const text = JSON.stringify(logs);
-  for (const secret of ['w-ok', 'u-agent', 'org-a', 'renamed', 'resolved', 'NOTE-SECRET']) assert.ok(!text.includes(secret), secret);
+  for (const secret of ['w-ok', 'u-agent', 'org-a', 'renamed', 'resolved', 'NOTE-SECRET', 'op-ok']) assert.ok(!text.includes(secret), secret);
   // The next GET carries the new version.
   assert.equal((await get('w-ok', 'u-agent')).headers.get('etag'), '"2"');
 });
@@ -240,28 +250,37 @@ test('the ticket rules on the state after the change: status in the workflow, a 
 // The body's depth: the body (1), patch (2), then `arrays` nested arrays and the string inside them.
 const nested = (arrays) => JSON.parse('['.repeat(arrays) + '"x"' + ']'.repeat(arrays)); // depth arrays + 3
 
-test('the body: JSON only, 1 MiB, no duplicate keys, the DTO limits, exactly expectedVersion and patch; checked before the ticket is read', async () => {
-  const ok = JSON.stringify({ expectedVersion: '1', patch: { status: 'closed' } });
+test('the body: JSON only, 1 MiB, no duplicate keys, the DTO limits, exactly operationId, expectedVersion and patch; checked before the ticket is read', async () => {
+  const b = (o) => JSON.stringify({ operationId: 'op-body', ...o });
+  const ok = b({ expectedVersion: '1', patch: { status: 'closed' } });
   const bad = [
     [ok, 'text/plain', 415], [ok, undefined, 415], [ok, 'application/json; charset=latin1', 415],
-    ['{"expectedVersion":"1","patch":{"status":"closed"}', 'application/json', 400], // truncated
-    ['{"expectedVersion":"1","expectedVersion":"1","patch":{"status":"closed"}}', 'application/json', 400],
-    ['{"expectedVersion":"1","patch":{"status":"closed","status":"open"}}', 'application/json', 400],
-    [`﻿${ok}`, 'application/json', 400], // a BOM
-    [Buffer.concat([Buffer.from('{"expectedVersion":"1","patch":{"title":"'), Buffer.from([0xc3, 0x28]), Buffer.from('"}}')]), 'application/json', 400], // not UTF-8
-    [JSON.stringify({ expectedVersion: 1, patch: { status: 'closed' } }), 'application/json', 400],
-    [JSON.stringify({ expectedVersion: '', patch: { status: 'closed' } }), 'application/json', 400],
-    [JSON.stringify({ expectedVersion: '1 ', patch: { status: 'closed' } }), 'application/json', 400],
-    [JSON.stringify({ expectedVersion: '1', patch: [] }), 'application/json', 400],
-    [JSON.stringify({ expectedVersion: '1', patch: null }), 'application/json', 400],
-    [JSON.stringify({ expectedVersion: '1' }), 'application/json', 400],
-    [JSON.stringify({ patch: { status: 'closed' } }), 'application/json', 400],
-    [JSON.stringify({ operationId: 'op-1', expectedVersion: '1', patch: { status: 'closed' } }), 'application/json', 400], // I1-05
-    [JSON.stringify([{ expectedVersion: '1', patch: {} }]), 'application/json', 400],
+    ['{"operationId":"op-body","expectedVersion":"1","patch":{"status":"closed"}', 'application/json', 400], // truncated
+    ['{"operationId":"op-body","expectedVersion":"1","expectedVersion":"1","patch":{"status":"closed"}}', 'application/json', 400],
+    ['{"operationId":"op-body","operationId":"op-body","expectedVersion":"1","patch":{"status":"closed"}}', 'application/json', 400],
+    ['{"operationId":"op-body","expectedVersion":"1","patch":{"status":"closed","status":"open"}}', 'application/json', 400],
+    [`\ufeff${ok}`, 'application/json', 400], // a BOM
+    [Buffer.concat([Buffer.from('{"operationId":"op-body","expectedVersion":"1","patch":{"title":"'), Buffer.from([0xc3, 0x28]), Buffer.from('"}}')]), 'application/json', 400], // not UTF-8
+    [b({ expectedVersion: 1, patch: { status: 'closed' } }), 'application/json', 400],
+    [b({ expectedVersion: '', patch: { status: 'closed' } }), 'application/json', 400],
+    [b({ expectedVersion: '1 ', patch: { status: 'closed' } }), 'application/json', 400],
+    [b({ expectedVersion: '1', patch: [] }), 'application/json', 400],
+    [b({ expectedVersion: '1', patch: null }), 'application/json', 400],
+    [b({ expectedVersion: '1' }), 'application/json', 400],
+    [b({ patch: { status: 'closed' } }), 'application/json', 400],
+    [b({ expectedVersion: '1', patch: { status: 'closed' }, reason: 'x' }), 'application/json', 400], // an extra key
+    // I1-05: the operation ID is required: a visible-ASCII string of 1 to 256 characters.
+    [JSON.stringify({ expectedVersion: '1', patch: { status: 'closed' } }), 'application/json', 400],
+    [JSON.stringify({ operationId: 7, expectedVersion: '1', patch: { status: 'closed' } }), 'application/json', 400],
+    [JSON.stringify({ operationId: '', expectedVersion: '1', patch: { status: 'closed' } }), 'application/json', 400],
+    [JSON.stringify({ operationId: 'op 1', expectedVersion: '1', patch: { status: 'closed' } }), 'application/json', 400],
+    [JSON.stringify({ operationId: 'x'.repeat(257), expectedVersion: '1', patch: { status: 'closed' } }), 'application/json', 400],
+    [JSON.stringify({ operationId: null, expectedVersion: '1', patch: { status: 'closed' } }), 'application/json', 400],
+    [JSON.stringify([{ operationId: 'op-body', expectedVersion: '1', patch: {} }]), 'application/json', 400],
     ['"x"', 'application/json', 400],
-    [JSON.stringify({ expectedVersion: '1', patch: { title: nested(14) } }), 'application/json', 400], // depth 17
-    [JSON.stringify({ expectedVersion: '1', patch: { title: Array.from({ length: 10000 }, () => 0) } }), 'application/json', 400], // nodes
-    [JSON.stringify({ expectedVersion: '1', patch: { title: 'x'.repeat(1024 * 1024) } }), 'application/json', 413],
+    [b({ expectedVersion: '1', patch: { title: nested(14) } }), 'application/json', 400], // depth 17
+    [b({ expectedVersion: '1', patch: { title: Array.from({ length: 10000 }, () => 0) } }), 'application/json', 400], // nodes
+    [b({ expectedVersion: '1', patch: { title: 'x'.repeat(1024 * 1024) } }), 'application/json', 413],
   ];
   for (const [body, type, status] of bad) {
     const headers = type === undefined ? { 'content-type': '' } : { 'content-type': type };
@@ -331,7 +350,7 @@ test('I03: a revocation committed after the decision and before the transaction 
   }
 });
 
-test('I03: a revocation committed right after the update commits withholds the response (204); the commit stands', async () => {
+test('I03: a revocation committed right after the update commits withholds the item; the receipt says it committed', async () => {
   const g = await get('w-after', 'u-agent2');
   assert.equal(g.status, 200);
   try {
@@ -346,8 +365,10 @@ test('I03: a revocation committed right after the update commits withholds the r
     await withHost({ writer: revokeAfter }, async (patch2) => {
       logs.length = 0;
       const r = await patch2('w-after', 'u-agent2', { expectedVersion: '1', patch: { status: 'resolved' } });
-      assert.equal(r.status, 204);
-      assert.equal(r.text, '');
+      // I1-05: the receipt alone (I1-04 answered 204): no item, no ETag.
+      assert.equal(r.status, 200);
+      assert.deepEqual(Object.keys(r.body), ['receipt']);
+      assert.equal(r.body.receipt.resourceVersion, '2');
       assert.equal(r.headers.get('etag'), null);
       assert.equal(logs.at(-1).result, 'committed');
       assert.deepEqual({ outcome: logs.at(-1).evidence.response.outcome, stage: logs.at(-1).evidence.response.stage }, { outcome: 'withheld', stage: 'final_check' });

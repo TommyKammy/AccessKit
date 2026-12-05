@@ -25,6 +25,8 @@ INV-14, INV-15
 
 I1で検証。Retracedの保守状況はI1-07前に確認（G0-02の残課題）。
 
+- I1-05（[記録](../measurements/I1-05-operation-receipt-outbox.md)、ADR-041）: 参照ホストは、確定する更新と同じtransactionで、監査eventを`audit_outbox`に、receiptを`operation_receipts`に書く。どちらかが書けなければ業務更新ごとrollbackする。eventは作成後に変えない（配送の状態だけ変わる）。配送とmock契約はI1-07。
+
 ## Rollback
 
 —

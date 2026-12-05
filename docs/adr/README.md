@@ -13,7 +13,7 @@
 | [007](ADR-007-restricted-query-plan.md) | I1の一覧は限定query plan | proposed。DOC-01で受入条件を追記 | I1-02（planとauthorizeの一致、実SQLiteの取得結果、一覧の経路。契約はADR-038）、I1-03（cursorとfilter。ADR-039） |
 | [008](ADR-008-async-detector-port.md) | 外部Detectorは非同期port・明示budget | proposed。DOC-01で受入条件を追記 | D2で検証 |
 | [009](ADR-009-headless-facade-onyx.md) | Headless Facade、Onyx公開コーパス隔離 | proposed | I2で検証 |
-| [010](ADR-010-host-outbox-retraced.md) | Host outbox→Retraced | proposed | I1で検証 |
+| [010](ADR-010-host-outbox-retraced.md) | Host outbox→Retraced | proposed | I1-05（outboxへの原子的な書込み、ADR-041）。配送とmock契約はI1-07 |
 | [011](ADR-011-pinned-versions-tarball-consumer.md) | バージョン固定・実tarball consumer | accepted（DOC-01、2026-12-05。根拠は各ADR） | A1-06（実tarball consumer、`package:check`） |
 | [012](ADR-012-host-catalog-contract.md) | ホストcatalogを独立した契約・fixtureに | accepted（D2） | G0-03（catalogでfixture全件一致） |
 | [013](ADR-013-evaluation-precedence-and-unknown-inputs.md) | 判定優先順位と未登録入力の扱い | accepted（D2） | G0-03（F25〜F32）、A1-03（全組合せ試験） |
@@ -44,3 +44,4 @@
 | [038](ADR-038-query-plan-contract.md) | 一覧の`QueryPlan`の契約（contracts/11 §2の差分: `eqPrincipalId`をcoreで束縛、`attributes`・`requiredAttributes`を追加、拒否は`ReasonCode`）。planの集合は`authorize`のallowと同値。adapterは欠落の意味論（必須属性の`IS NOT NULL`）と保存値の妥当性を明示し、一覧の各行は単体の経路で読み、不一致はページ全体を拒否 | proposed（I1-02）。NOT NULLでない列は03 §5に従い欠落の意味論を明示して適用（2026-12-05 PO決定） | I1-02（coreの性質試験、型の緩いSQLiteでの性質試験、一覧の試験、欠陥注入） |
 | [039](ADR-039-list-cursor-and-filter.md) | 一覧のcursorはserver-side handle（32 byteの乱数）とキーセット（ID順、1行先読み）。記録はtenant・主体・type/action・policy ref・epoch・filter・sort・位置・期限（5分）に束縛し、違えば同じ本文の400。filterは`QueryPlan.disclosedFields`（全候補grantが開示するfield、ADR-038への追加）にあるfieldだけ | proposed（I1-03） | I1-03（cursorの試験、キーセットとfilterの性質試験、欠陥注入） |
 | [040](ADR-040-reference-host-update-transaction.md) | 参照ホストの更新（`PATCH /v1/tickets/:id`、本文は`expectedVersion`と`patch`だけ、GETの`ETag`がversion）。確定は`BEGIN IMMEDIATE`の1つのtransactionで、書込みロックの下で合成epoch・version・認可・業務規則を再確認し、書込み可能な列とversionだけを更新して変更後を確かめる（SQLiteの書込み直列化で失効との順序を確定）。ticketは再挿入・削除・鍵の変更・versionを進めない変更をtriggerで拒否 | proposed（I1-04） | I1-04（実DBの更新対失効の競合、I05、I10の率、欠陥注入） |
+| [041](ADR-041-operation-receipt-and-audit-outbox.md) | operation receiptと監査outbox。PATCHは`operationId`必須、名前空間は(tenant, 主体)、fingerprintは内容（purpose・ticket・expectedVersion・patch）。確定する更新は同じtransactionでreceiptとevent（判定とoperation、値なし、scope不変）を書き、書けなければrollback。同じoperationは判定の前とtransactionの最初で確かめ、同じ内容はreceiptから答え、違えば409。`GET /v1/operations/:id`は主体自身のreceipt | proposed（I1-05） | I1-05（I06・I07の試験、欠陥注入） |
