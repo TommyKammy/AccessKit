@@ -16,7 +16,7 @@
 //
 // The catalog attributes and fields map onto ticket columns in snapshot.mjs; nothing else is read.
 import { Database } from 'node:sqlite';
-import { whereOf } from './plan-sql.mjs';
+import { pageQueryOf } from './plan-sql.mjs';
 import { TICKET_PLAN_MAPPING, TICKET_SELECT } from './snapshot.mjs';
 
 export const SCHEMA = `
@@ -165,14 +165,15 @@ export function openTicketStore(path) {
     /** The row, or undefined. A row outside the tenant is never read. */
     find: (tenantId, id) => byId.get(tenantId, id),
     /**
-     * I1-02: the IDs of the plan's rows, in ID order, at most `limit` (ADR-007, ADR-038). The plan is
-     * applied in the WHERE clause, before ORDER BY and LIMIT, so rows outside it take no place in the
-     * page. One statement: the IDs come from one committed state.
+     * I1-02, I1-03: the IDs of one page of the plan's rows, in ID order (ADR-007, ADR-038, ADR-039):
+     * the plan in the WHERE clause, then the allow-listed filters and the keyset position, before
+     * ORDER BY and LIMIT, so rows outside the plan take no place in the page. One statement: the IDs
+     * come from one committed state.
      */
-    listIds: (plan, limit) => {
-      const where = whereOf(plan, TICKET_PLAN_MAPPING);
-      if (where.status !== 'ok') return where;
-      const rows = db.prepare(`SELECT id FROM tickets WHERE ${where.sql} ORDER BY id LIMIT ?`).all(...where.params, BigInt(limit));
+    listIds: (plan, page) => {
+      const q = pageQueryOf(plan, TICKET_PLAN_MAPPING, page);
+      if (q.status !== 'ok') return q;
+      const rows = db.prepare(`SELECT id FROM tickets ${q.sql}`).all(...q.params);
       return { status: 'ok', ids: rows.map((r) => r.id) };
     },
     close: () => db.close(),

@@ -60,6 +60,7 @@ type Adr038QueryPlan =
       readonly requiredAttributes: readonly string[];
       readonly anyGrant: readonly (readonly Adr038PlanCondition[])[];
       readonly noDeny: readonly (readonly Adr038PlanCondition[])[];
+      readonly disclosedFields: readonly string[]; // ADR-039
       readonly accessEpoch: string;
       readonly policyRef: C.PolicyRef;
       readonly catalogRef: C.CatalogRef;

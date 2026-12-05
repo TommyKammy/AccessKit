@@ -23,6 +23,7 @@
 // set (the clause is 0). A mapping whose type differs from the catalog is a host error: unsupported.
 
 const COLUMN = /^[a-z_][a-z0-9_]{0,62}$/;
+const MAX_PAGE_ROWS = 101; // the list's largest page (100) and one more, to know whether a next page exists
 const MAX_SCALAR_BYTES = 2048; // contracts/11 §1, 04 §5 (MAX_SCALAR_BYTES in @accesskit/core)
 const MIN = BigInt(Number.MIN_SAFE_INTEGER);
 const MAX = BigInt(Number.MAX_SAFE_INTEGER);
@@ -95,6 +96,42 @@ export function whereOf(plan, mapping) {
   if (denies.length > 0) parts.push(`NOT (${denies.join(' OR ')})`);
 
   return { status: 'ok', sql: parts.join(' AND '), params };
+}
+
+/**
+ * I1-03: one page of the plan's set in ID order (keyset paging, ADR-039): the plan's WHERE clause,
+ * then the host's allow-listed filters, then `id > after`, ORDER BY id, LIMIT. A filter is applied
+ * only on a field every row of the set discloses (plan.disclosedFields), so the rows that come back
+ * reveal no value of a field a row would not show. Values are bound; columns come from the mapping.
+ *
+ * @param {import('@accesskit/core').QueryPlan} plan an ok plan
+ * @param {Parameters<typeof whereOf>[1]} mapping
+ * @param {{ filters?: { field: string, attribute: string, value: unknown }[], after?: string, limit: number }} page
+ * @returns {{ status: 'ok', sql: string, params: unknown[] } | { status: 'unsupported', reason: string }}
+ *   sql is the text after `SELECT <columns> FROM <table> `
+ */
+export function pageQueryOf(plan, mapping, { filters = [], after, limit }) {
+  const where = whereOf(plan, mapping);
+  if (where.status !== 'ok') return where;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PAGE_ROWS) return unsupported('limit');
+  const parts = [`(${where.sql})`];
+  const params = [...where.params];
+  for (const { field, attribute, value } of filters) {
+    if (!plan.disclosedFields.includes(field)) return unsupported('filter_not_disclosed');
+    const m = Object.hasOwn(mapping.attributes, attribute) ? mapping.attributes[attribute] : undefined;
+    const declared = plan.attributes.find((a) => a.name === attribute);
+    if (m === undefined || declared === undefined || declared.type !== m.type) return unsupported('filter_attribute');
+    const bound = bind(value, m.type);
+    if (bound === undefined) return unsupported('filter_value');
+    parts.push(`${m.column}${m.type === 'string' ? ' COLLATE BINARY' : ''} = ?`);
+    params.push(bound);
+  }
+  if (after !== undefined) {
+    if (typeof after !== 'string') return unsupported('position');
+    parts.push(`${mapping.idColumn} COLLATE BINARY > ?`);
+    params.push(after);
+  }
+  return { status: 'ok', sql: `WHERE ${parts.join(' AND ')} ORDER BY ${mapping.idColumn} COLLATE BINARY LIMIT ?`, params: [...params, BigInt(limit)] };
 }
 
 /** A plan value as the parameter compared with the stored value, or undefined if the types differ. */

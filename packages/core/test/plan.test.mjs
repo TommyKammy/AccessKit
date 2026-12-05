@@ -33,6 +33,7 @@ test('an employee\'s read plan: own tickets, eqPrincipalId bound to the principa
     requiredAttributes: ['ownerId', 'restricted'],
     anyGrant: [[{ field: 'ownerId', op: 'eq', value: 'user-a' }]],
     noDeny: [[{ field: 'restricted', op: 'eq', value: true }]],
+    disclosedFields: ['id', 'title', 'status'],
     accessEpoch: 'e1',
     policyRef: compiled.policyRef,
     catalogRef: compiled.catalogRef,
@@ -54,8 +55,15 @@ test('candidates are selected as in authorize: kind, registered roles, action, t
   assert.deepEqual(both.requiredAttributes, ['ownerId', 'restricted', 'status', 'priority']);
   // A service with a human role gets no human grant (ADR-014): no grant -> deny NO_GRANT.
   assert.deepEqual({ ...plan(principal({ id: 'svc-x', kind: 'service', roles: ['agent'] })) }, { status: 'deny', reasonCode: 'NO_GRANT' });
-  // The l1 service: its own grant.
-  assert.deepEqual(plan(principal({ id: 'svc-l1', kind: 'service', roles: ['l1-responder'] })).anyGrant, [[{ field: 'status', op: 'eq', value: 'open' }]]);
+  // The l1 service: its own grant, which does not disclose status (ADR-039).
+  const l1 = plan(principal({ id: 'svc-l1', kind: 'service', roles: ['l1-responder'] }));
+  assert.deepEqual(l1.anyGrant, [[{ field: 'status', op: 'eq', value: 'open' }]]);
+  assert.deepEqual(l1.disclosedFields, ['id', 'title']);
+  // disclosedFields: the fields in every candidate grant (agent discloses internalNote; with
+  // employee, internalNote is not in every candidate any more).
+  assert.deepEqual(agent.disclosedFields, ['id', 'title', 'status', 'internalNote']);
+  assert.deepEqual(both.disclosedFields, ['id', 'title', 'status']);
+  assert.deepEqual(plan(principal({ roles: ['agent', 'employee'] })).disclosedFields, ['id', 'title', 'status']);
   // update: the update grant and the update deny only.
   const upd = plan(principal({ roles: ['agent'] }), 'update');
   assert.deepEqual(upd.anyGrant, [[]]);

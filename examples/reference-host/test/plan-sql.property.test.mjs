@@ -19,7 +19,7 @@ import { authorize, compilePolicy, planAccess } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { catalog, catalogRef, SEED, RUNS } from '../../../test/support/fixtures.mjs';
 import { validPolicy, request } from '../../../test/support/arbitraries.mjs';
-import { whereOf } from '../src/plan-sql.mjs';
+import { pageQueryOf, whereOf } from '../src/plan-sql.mjs';
 import { resourceOf, TICKET_PLAN_MAPPING, TICKET_SELECT } from '../src/snapshot.mjs';
 
 const params = { seed: SEED, numRuns: Math.max(50, Math.floor(RUNS / 4)) };
@@ -52,6 +52,7 @@ const ROW = fc.record({
   ...VALUE,
 });
 const ROWS = fc.uniqueArray(ROW, { maxLength: 40, selector: (r) => `${r.tenant_id}\u0000${String(r.id)}` });
+const MANY_ROWS = fc.uniqueArray(ROW, { minLength: 20, maxLength: 60, selector: (r) => `${r.tenant_id}\u0000${String(r.id)}` });
 
 /** A loose table: no declared types (BLOB affinity keeps every value as given), no constraints. */
 function tableOf(rows) {
@@ -113,6 +114,53 @@ test(`I02: on a loose SQLite table, the plan's WHERE selects, counts and pages e
   // The generators reach plans with rows on both sides of the clause.
   assert.ok(counts.plansWithRows >= params.numRuns / 20, JSON.stringify(counts));
   assert.ok(counts.refusedRows > counts.allowedRows / 10, JSON.stringify(counts));
+  t.diagnostic(JSON.stringify(counts));
+});
+
+test(`I04 (ADR-039): keyset pages with the status filter cover exactly the allowed rows with that status, in ID order (seed ${SEED}, ${params.numRuns} runs)`, (t) => {
+  const counts = { paged: 0, multiPage: 0, notDisclosed: 0, pages: 0 };
+  fc.assert(
+    fc.property(validPolicy, request, MANY_ROWS, fc.integer({ min: 1, max: 2 }), fc.option(fc.oneof({ arbitrary: fc.constantFrom('open', 'resolved', 'closed'), weight: 4 }, { arbitrary: STRING, weight: 1 }), { nil: undefined, freq: 2 }), (p, req, rows, size, status) => {
+      const compiled = compile(p);
+      const plan = planAccess(compiled, req.principal, 'Ticket', req.action, req.expectedAccessEpoch);
+      if (plan.status !== 'ok') return;
+      const db = tableOf(rows);
+      try {
+        const stored = db.prepare(`SELECT ${TICKET_SELECT} FROM tickets`).all();
+        const want = stored
+          .filter((row) => authorize(compiled, { principal: req.principal, resource: resourceOf(row), action: req.action, expectedAccessEpoch: req.expectedAccessEpoch }).outcome === 'allow')
+          .filter((row) => status === undefined || resourceOf(row).attributes.status === status)
+          .map((row) => row.id)
+          .sort(byBinary);
+        const filters = status === undefined ? [] : [{ field: 'status', attribute: 'status', value: status }];
+        const got = [];
+        let after;
+        for (;;) {
+          const q = pageQueryOf(plan, TICKET_PLAN_MAPPING, { filters, after, limit: size + 1 });
+          if (q.status !== 'ok') {
+            // Only a filter on a field some candidate grant does not disclose is refused.
+            assert.deepEqual(q, { status: 'unsupported', reason: 'filter_not_disclosed' });
+            assert.ok(status !== undefined && !plan.disclosedFields.includes('status'));
+            counts.notDisclosed++;
+            return;
+          }
+          const ids = db.prepare(`SELECT id FROM tickets ${q.sql}`).all(...q.params).map((r) => r.id);
+          got.push(...ids.slice(0, size));
+          counts.pages++;
+          if (ids.length <= size) break;
+          after = ids[size - 1];
+          assert.ok(counts.pages < 100000);
+        }
+        assert.deepEqual(got, want);
+        counts.paged++;
+        if (want.length > size) counts.multiPage++;
+      } finally {
+        db.close();
+      }
+    }),
+    params,
+  );
+  assert.ok(counts.paged >= params.numRuns / 10 && counts.multiPage >= params.numRuns / 25 && counts.notDisclosed > 0, JSON.stringify(counts));
   t.diagnostic(JSON.stringify(counts));
 });
 

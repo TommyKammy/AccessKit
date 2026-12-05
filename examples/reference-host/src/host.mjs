@@ -44,21 +44,80 @@
 //      (03 §4, INV-11; PR #20 review); if not, the page is made once more from step 1, then refused
 //      (503).
 //   5. The body is {"items":[...]} around the rows' sealed bytes, each exactly as enforceRead sealed
-//      it, at most 1 MiB in all (04 §5; larger: 503). Cursors are I1-03.
+//      it, at most 1 MiB in all (04 §5; larger: 503).
+//
+// I1-03 (ADR-039; 03 §5; INV-12, INV-11): keyset paging, one allow-listed filter, server-side cursors.
+//   - ?status=S filters on the status attribute, only if every candidate grant discloses the status
+//     field (plan.disclosedFields); otherwise 400. Rows that come back never reveal a field a row
+//     would not show.
+//   - A full page with more rows after it ends with "nextCursor": an opaque handle of a server-side
+//     record bound to the tenant, the principal, the type and action, the policy ref, the epoch,
+//     the filters, the sort (id) and the last row of the page, for 5 minutes (04 §5).
+//   - ?cursor=C continues after that row with the same filters. Another principal or tenant, other
+//     filters, a changed epoch or policy, an expired or unknown handle: 400 invalid_cursor, the
+//     same body for every reason (the reason only in the log). The client starts again without it.
+//   - No total count; rows outside the plan take no place in any page.
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { planAccess } from '@accesskit/core';
 import { enforceRead } from '@accesskit/enforcement';
 import { resourceOf, fieldSourceOf } from './snapshot.mjs';
 
 const ROUTE = /^\/v1\/tickets\/([^/?#]+)$/;
 const LIST = /^\/v1\/tickets(?:\?(.*))?$/;
-const LIMIT = /^limit=([1-9][0-9]?|100)$/;
+const LIMIT = /^([1-9][0-9]?|100)$/;
+const CURSOR = /^[A-Za-z0-9_-]{43}$/; // 32 random bytes, base64url
+const CURSOR_LENGTH = 43;
 const DEFAULT_LIMIT = 20;
+const MAX_FILTER_BYTES = 2048; // a scalar string (contracts/11 §1)
+// I1-03: the list's allow-listed filters: query name -> catalog field (that every listed row must
+// disclose, ADR-039) and catalog attribute (compared in SQL). Equality on one value only.
+const LIST_FILTERS = Object.freeze({ status: Object.freeze({ field: 'status', attribute: 'status' }) });
 const MAX_PAGE_BYTES = 1024 * 1024; // 04 §5: output JSON wire 1 MiB
 const PAGE_OPEN = Buffer.from('{"items":[');
 const PAGE_SEP = Buffer.from(',');
 const PAGE_CLOSE = Buffer.from(']}');
+const PAGE_NEXT_OPEN = Buffer.from('],"nextCursor":"');
+const PAGE_NEXT_CLOSE = Buffer.from('"}');
+
+/**
+ * The list query: limit (1-100), the allow-listed filters, cursor; each at most once, nothing else.
+ * Values are percent-decoded ('+' is not a space); a filter value is 1 to 2,048 UTF-8 bytes without
+ * a NUL. Undefined: a bad request.
+ */
+function parseListQuery(raw) {
+  const out = { limit: DEFAULT_LIMIT, filters: [], cursor: undefined };
+  if (raw === undefined) return out;
+  const seen = new Set();
+  for (const pair of raw.split('&')) {
+    const eq = pair.indexOf('=');
+    if (eq <= 0) return undefined;
+    const name = pair.slice(0, eq);
+    const value = pair.slice(eq + 1);
+    if (seen.has(name)) return undefined;
+    seen.add(name);
+    if (name === 'limit') {
+      if (!LIMIT.test(value)) return undefined;
+      out.limit = Number(value);
+    } else if (name === 'cursor') {
+      if (!CURSOR.test(value)) return undefined;
+      out.cursor = value;
+    } else if (Object.hasOwn(LIST_FILTERS, name)) {
+      let decoded;
+      try {
+        decoded = decodeURIComponent(value);
+      } catch {
+        return undefined;
+      }
+      if (decoded.length === 0 || decoded.includes('\u0000') || Buffer.byteLength(decoded) > MAX_FILTER_BYTES) return undefined;
+      out.filters.push({ name, value: decoded });
+    } else {
+      return undefined;
+    }
+  }
+  out.filters.sort((a, b) => (a.name < b.name ? -1 : 1));
+  return out;
+}
 const OPAQUE = /^[\x21-\x7e]{1,256}$/; // contracts/11 §1.1: ID-like values are visible ASCII, 1-256
 const MAX_URL = 2048;
 
@@ -72,8 +131,14 @@ const MAX_URL = 2048;
  * @param {number} [deps.deadlineMs] the deadline of one request (E1-02)
  * @param {import('@accesskit/enforcement').MetricsPort} [deps.metrics] operational counters (E1-03, ADR-018)
  * @param {number} [deps.maxPageBytes] the largest list page body (I1-02; 1 MiB, 04 §5; smaller only in tests)
+ * @param {() => number} [deps.now] the clock of cursor expiry (I1-03; ms since the epoch)
+ * @param {number} [deps.cursorTtlMs] how long a cursor lives (I1-03; 5 minutes, 04 §5)
+ * @param {number} [deps.maxCursors] the most cursors kept at once (I1-03; the oldest go first)
  */
-export function createHost({ policies, protections, store, directory, log = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES }) {
+export function createHost({
+  policies, protections, store, directory, log = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES,
+  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000,
+}) {
   const server = createServer(async (req, res) => {
     const correlationId = randomUUID();
     // The request's signal: the client went away before the response was sent, or the deadline
@@ -185,17 +250,43 @@ export function createHost({ policies, protections, store, directory, log = () =
     });
   }
 
-  /** I1-02: GET /v1/tickets?limit=N (see the header). */
-  async function listTickets(query, token, session, signal, correlationId, send, sendBytes, notFound) {
+  // I1-03: server-side cursors (03 §5, ADR-039). A handle is 32 random bytes; the record holds
+  // everything the next page is bound to. Records expire after cursorTtlMs and at most maxCursors
+  // are kept (the oldest go first).
+  const cursors = new Map();
+  const issueCursor = (record) => {
+    const t = now();
+    for (const [h, r] of cursors) if (r.expiresAt <= t) cursors.delete(h);
+    while (cursors.size >= maxCursors) cursors.delete(cursors.keys().next().value);
+    const handle = randomBytes(32).toString('base64url');
+    cursors.set(handle, Object.freeze({ ...record, expiresAt: t + cursorTtlMs }));
+    return handle;
+  };
+
+  /** I1-02, I1-03: GET /v1/tickets?limit=N&status=S&cursor=C (see the header). */
+  async function listTickets(rawQuery, token, session, signal, correlationId, send, sendBytes, notFound) {
     const route = 'GET /v1/tickets';
-    let limit = DEFAULT_LIMIT;
-    if (query !== undefined) {
-      const q = LIMIT.exec(query);
-      if (q === null) return send(400, { code: 'bad_request', correlationId });
-      limit = Number(q[1]);
-    }
+    const query = parseListQuery(rawQuery);
+    if (query === undefined) return send(400, { code: 'bad_request', correlationId });
+    const { limit, filters, cursor } = query;
+    const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value]));
     const tenantId = session.snapshot.tenantId;
-    const emptyPage = () => sendBytes(200, Buffer.concat([PAGE_OPEN, PAGE_CLOSE]));
+    const refuseCursor = (reason, forget = false) => {
+      if (forget) cursors.delete(cursor);
+      log({ correlationId, route, result: 'cursor_refused', reason });
+      return send(400, { code: 'invalid_cursor', correlationId });
+    };
+    // The cursor's record, checked against what does not depend on the plan.
+    let bound;
+    if (cursor !== undefined) {
+      bound = cursors.get(cursor);
+      if (bound === undefined) return refuseCursor('unknown');
+      if (now() >= bound.expiresAt) return refuseCursor('expired', true);
+      const s = session.snapshot;
+      // Another principal or tenant: refused like an unknown handle, and the record is kept.
+      if (bound.tenantId !== s.tenantId || bound.principalId !== s.id) return refuseCursor('actor');
+      if (bound.filterKey !== filterKey) return refuseCursor('filter');
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
       const current = directory.session(token);
       if (current === undefined || current.snapshot === undefined) return send(401, { code: 'unauthenticated', correlationId });
@@ -213,29 +304,39 @@ export function createHost({ policies, protections, store, directory, log = () =
         if (principal === undefined) return send(401, { code: 'unauthenticated', correlationId });
         plan = planAccess(compiled, principal, protection.resourceType, protection.action, epochOf(principal));
       }
+      // A cursor continues only the plan it was issued for: same principal, type, action, policy and epoch.
+      if (bound !== undefined) {
+        if (plan.status !== 'ok' || bound.principalId !== plan.principalId || bound.subjectType !== plan.subjectType || bound.action !== plan.action) return refuseCursor('plan', true);
+        if (bound.accessEpoch !== plan.accessEpoch || bound.policyDigest !== plan.policyRef.digest || bound.policyRevision !== plan.policyRef.revision) return refuseCursor('stale', true);
+      }
       if (plan.status !== 'ok') {
         log({ correlationId, route, result: 'empty', plan: { status: plan.status, reasonCode: plan.reasonCode } });
-        return emptyPage();
+        return sendBytes(200, Buffer.concat([PAGE_OPEN, PAGE_CLOSE]));
       }
-      const listed = store.listIds(plan, limit);
+      // One more row than the page, to know whether there is a next one.
+      const listed = store.listIds(plan, { filters: filters.map((f) => ({ ...LIST_FILTERS[f.name], value: f.value })), after: bound?.position, limit: limit + 1 });
       if (listed.status !== 'ok') {
         log({ correlationId, route, result: 'unsupported', reason: listed.reason });
-        return notFound();
+        // A filter on a field some row would not show: refused as a bad request (it depends only on
+        // the principal's grants, never on a row).
+        return listed.reason === 'filter_not_disclosed' ? send(400, { code: 'bad_request', correlationId }) : notFound();
       }
+      const pageIds = listed.ids.slice(0, limit);
+      const more = listed.ids.length > limit;
       const items = [];
       const versions = []; // the resource version each delivered row was authorized and sealed at
-      let bytes = PAGE_OPEN.length + PAGE_CLOSE.length;
-      for (const [index, id] of listed.ids.entries()) {
+      let bytes = PAGE_OPEN.length + PAGE_CLOSE.length + (more ? PAGE_NEXT_OPEN.length + CURSOR_LENGTH + PAGE_NEXT_CLOSE.length : 0);
+      for (const [index, id] of pageIds.entries()) {
         const r = await readTicket({ id, token, tenantId, compiled, protection, principal, signal });
         if (r.status !== 'deliver') {
           // Positions only, never IDs (INV-14).
-          log({ correlationId, route, result: 'page_refused', row: index, rows: listed.ids.length, evidence: r.evidence });
+          log({ correlationId, route, result: 'page_refused', row: index, rows: pageIds.length, evidence: r.evidence });
           return send(503, { code: 'unavailable', correlationId });
         }
         const item = r.response.copyBytes();
         bytes += item.length + (items.length > 0 ? PAGE_SEP.length : 0);
         if (bytes > maxPageBytes) {
-          log({ correlationId, route, result: 'page_too_large', rows: listed.ids.length });
+          log({ correlationId, route, result: 'page_too_large', rows: pageIds.length });
           return send(503, { code: 'unavailable', correlationId });
         }
         items.push(item);
@@ -246,20 +347,28 @@ export function createHost({ policies, protections, store, directory, log = () =
       //    on its old decision); then the session, the policy and the epoch must be the plan's. The
       //    rows are read first, the rest after them with no await between them and the verdict.
       const reread = [];
-      for (const id of listed.ids) reread.push(await store.find(tenantId, id));
-      const now = directory.session(token);
-      if (now === undefined || now.snapshot === undefined) return send(401, { code: 'unauthenticated', correlationId });
+      for (const id of pageIds) reread.push(await store.find(tenantId, id));
+      const latest = directory.session(token);
+      if (latest === undefined || latest.snapshot === undefined) return send(401, { code: 'unauthenticated', correlationId });
       const rowsUnchanged = reread.every((row, i) => row !== undefined && resourceOf(row).version === versions[i]);
-      if (!rowsUnchanged || !samePolicy(tenantId, plan.policyRef) || epochOf(now.snapshot) !== plan.accessEpoch) {
+      if (!rowsUnchanged || !samePolicy(tenantId, plan.policyRef) || epochOf(latest.snapshot) !== plan.accessEpoch) {
         if (attempt === 0) continue;
         log({ correlationId, route, result: 'page_refused', reason: 'stale' });
         return send(503, { code: 'unavailable', correlationId });
       }
       if (signal.aborted) return send(503, { code: 'unavailable', correlationId });
-      log({ correlationId, route, result: 'deliver', rows: items.length, retried: attempt > 0 });
+      // 6. The next page's cursor, bound to this plan, the filters and the last row of this page.
+      const next = more
+        ? issueCursor({
+            tenantId, principalId: plan.principalId, subjectType: plan.subjectType, action: plan.action,
+            policyDigest: plan.policyRef.digest, policyRevision: plan.policyRef.revision, accessEpoch: plan.accessEpoch,
+            filterKey, sort: 'id', position: pageIds.at(-1),
+          })
+        : undefined;
+      log({ correlationId, route, result: 'deliver', rows: items.length, retried: attempt > 0, cursor: bound === undefined ? 'none' : 'used', next: next !== undefined });
       const parts = [PAGE_OPEN];
       items.forEach((item, i) => parts.push(...(i > 0 ? [PAGE_SEP, item] : [item])));
-      parts.push(PAGE_CLOSE);
+      parts.push(next === undefined ? PAGE_CLOSE : Buffer.concat([PAGE_NEXT_OPEN, Buffer.from(next), PAGE_NEXT_CLOSE]));
       return sendBytes(200, Buffer.concat(parts));
     }
     log({ correlationId, route, result: 'page_refused', reason: 'stale' });
