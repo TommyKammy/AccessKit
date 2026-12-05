@@ -15,7 +15,7 @@
 | `examples/reference-host/src/db.mjs` | 表`audit_outbox`・`operation_receipts`とtrigger（一度だけ挿入、削除しない。eventの内容・scope・ID・時刻を変えない。receiptを変えない）。読取り接続に`findReceipt` |
 | `src/write.mjs` | transactionの最初に同じoperationのreceiptを確かめる（`duplicate`・`operation_conflict`）。確定する更新では、同じtransactionでeventとreceiptを書く。`auditEventOf`（判定のevidenceとoperationから作る。値は入れない）。認可のcallbackは、allowのときevidenceを返す |
 | `src/host.mjs` | 本文の`operationId`を必須にした。fingerprint（正規化したJSONのSHA-256）。判定の前にreceiptを探す。receiptからの応答（`answerFromReceipt`）。`GET /v1/operations/:id`。応答を`{"receipt":…,"item":…}`にした（itemを出さないときはreceiptだけ。I1-04の204を置き換え） |
-| `test/operation.test.mjs`（新規、16件。うち3件はPR #23のレビューで追加） | §3、§5 |
+| `test/operation.test.mjs`（新規、17件。うち4件はPR #23のレビューで追加） | §3、§5 |
 | `test/write.test.mjs` | PATCHの本文に`operationId`を付ける（付いていない物には新しいIDを付ける）。本文の検査の各場合に`operationId`を入れ、`operationId`の検査を加えた。成功の応答とitemを出さない応答を、receipt付きの形に合わせた |
 | ADR | ADR-041（proposed）を追加。ADR-040・ADR-010・READMEを更新した |
 
@@ -46,7 +46,7 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた）。PR #23のレビューの修正の後は319 tests / pass 319（§5） |
+| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた）。PR #23のレビューの修正の後は320 tests / pass 320（§5） |
 | `node --test examples/reference-host/test/` | 81件pass |
 | `node --test examples/reference-host/test/operation.test.mjs examples/reference-host/test/write.test.mjs`（5回続けて） | 5回ともfail 0 |
 | `pnpm run package:check` | ok（exit 0）。パッケージの内容は変えていない |
@@ -119,6 +119,13 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 - **試験:** COMMITの直後にmembershipを無効にする場合と、主体を無効にする場合。どちらも404で、ticketのversionとreceiptは確定している。無効な間は`GET /v1/operations/:id`も404で、有効に戻すと200。この試験も修正の前に失敗した（`fail 1 / pass 15`）。
 
 **結果:** `pnpm test`は319 tests、pass 319。
+
+**指摘5（P1）: 無効になった主体に、同じ`operationId`の別の内容で409を返す。** 判定の前のreceiptの確認は、fingerprintを比べてから、主体とmembershipの有効を確かめていた。無効になった主体のsessionは認証を通るので、内容を変えて再送すると409になり、receiptがあることが分かった。同じ内容の再送と`GET /v1/operations/:id`は404である。transactionの中の確認（epochの確認より前）で見つけた場合も、同じく409だった。
+
+- **修正:** receiptから答える処理は、有効の確認（`receiptVisible`）を内容の比較より前に行う。transactionの中で`operation_conflict`になった場合も、409の前に同じ確認をする。どちらも、無効なら404。
+- **試験:** membershipを無効にする場合と、主体を無効にする場合。判定の前に見つけたreceiptに別の内容で再送すると404（ログは`replay_refused`）。transactionの直前に別の内容で同じoperationを確定させ、主体を無効にすると404（ログは`rejected`と`operation_conflict`）。有効に戻すと409。修正の前に、判定の前の場合が失敗し、それを直した後も、transactionの中の場合が失敗することを確かめた。
+
+**結果:** `pnpm test`は320 tests、pass 320。
 
 ## 6. 後続Issueへの引継ぎ
 

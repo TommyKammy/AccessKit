@@ -530,7 +530,9 @@ export function createHost({
         log({ ...entry, reason: tx });
         // The same operation committed meanwhile (another request of it reached the lock first).
         if (tx === 'duplicate') return answerFromReceipt({ prior: txReceipt, operation, id, token, tenantId, signal, correlationId, route, send, sendBytes, notFound });
-        if (tx === 'operation_conflict') return send(409, { code: 'operation_conflict', correlationId });
+        // Other content under an operation ID committed meanwhile: 409 only while the receipt is
+        // visible (PR #23 review; the transaction looks up the receipt before it checks the epoch).
+        if (tx === 'operation_conflict') return receiptVisible(principalId, tenantId) ? send(409, { code: 'operation_conflict', correlationId }) : notFound();
         // The epoch, the policy or the permission changed between the decision and the
         // transaction: decided once more from the start, never committed on the old decision.
         if ((tx === 'stale' || tx === 'denied') && attempt === 0) continue;
@@ -560,19 +562,21 @@ export function createHost({
    * I1-05: the answer to an operation that was committed already (I07). Other content under the same
    * operation ID: 409. The same content: the receipt as committed, and the ticket as it is now,
    * read like a GET (authorized again, sealed, finally checked; left out if it is not delivered).
-   * Only for a principal that is still active and a member of the tenant (else 404, as anything),
-   * checked before the read and again after it, with no await between that check and the answer
+   * Only for a principal that is still active and a member of the tenant (else 404, as anything, also
+   * for other content: PR #23 review), checked before the content and the read and again after it, with no await between that check and the answer
    * (PR #23 review: a deactivation during the read's load or final check is seen).
    */
   async function answerFromReceipt({ prior, operation, id, token, tenantId, signal, correlationId, route, send, sendBytes, notFound }) {
-    if (prior.fingerprint !== operation.fingerprint || prior.purpose !== operation.purpose) {
-      log({ correlationId, route, result: 'operation_conflict' });
-      return send(409, { code: 'operation_conflict', correlationId });
-    }
+    // Visibility first, then the content (PR #23 review): a 409 would tell a principal no longer
+    // active, or no longer a member, that the receipt exists.
     const principal = directory.refreshSession(token);
     if (principal === undefined || !receiptVisible(principal.id, tenantId)) {
       log({ correlationId, route, result: 'replay_refused' });
       return notFound();
+    }
+    if (prior.fingerprint !== operation.fingerprint || prior.purpose !== operation.purpose) {
+      log({ correlationId, route, result: 'operation_conflict' });
+      return send(409, { code: 'operation_conflict', correlationId });
     }
     const compiled = policies.get(tenantId);
     const protection = protections.get(tenantId);

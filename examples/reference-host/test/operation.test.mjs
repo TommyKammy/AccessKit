@@ -31,7 +31,7 @@ const row = (tenant_id, id, o = {}) => ({
   tenant_id, id, version: 1, owner_id: 'u-emp-a', restricted: 0, status: 'open', priority: 2,
   title: `title ${id}`, internal_note: `NOTE-SECRET ${id}`, ...o,
 });
-const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space', 'o-interleave', 'o-revoked-read', 'o-revoked-commit',
+const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space', 'o-interleave', 'o-revoked-read', 'o-revoked-commit', 'o-revoked-conflict',
   'o-visible', 'o-restart', 'o-refused', 'o-unknown'];
 const ROWS = [...IDS.map((id) => row('org-a', id)), row('org-b', 'o-event', { owner_id: 'u-other' })];
 
@@ -460,6 +460,52 @@ test('a principal deactivated after the commit, before the answer, gets 404; the
     assert.equal(o.status, 200);
     assert.equal(o.body.receipt.resourceVersion, String(i + 2));
   }
+});
+
+test('a deactivated principal that sends the same operation ID with other content gets 404, not 409 (PR #23 review)', async () => {
+  const opId = op();
+  const body = { operationId: opId, expectedVersion: '1', patch: { status: 'resolved' } };
+  const other = { ...body, patch: { status: 'closed' } };
+  assert.equal((await patch('o-revoked-conflict', 'u-agent2', body)).status, 200);
+  for (const change of [{ membershipActive: false }, { active: false }]) {
+    // The receipt found before the decision.
+    try {
+      directory.update('u-agent2', change);
+      logs.length = 0;
+      const r = await patch('o-revoked-conflict', 'u-agent2', other);
+      assert.equal(r.status, 404, JSON.stringify(change));
+      assert.equal(r.body.code, 'not_found');
+      assert.equal(logs.at(-1).result, 'replay_refused');
+    } finally {
+      directory.update('u-agent2', { active: true, membershipActive: true, roles: ['agent'] });
+    }
+    // The receipt found in the transaction: the same operation ID committed with other content, and
+    // the principal deactivated, between this run's receipt lookup and its transaction.
+    const raced = {
+      ...writer,
+      updateTicket: (u) => {
+        const winner = writer.updateTicket({ ...u, operation: { ...u.operation, fingerprint: `sha256:${'0'.repeat(64)}` }, record: { decisionId: randomUUID(), eventId: randomUUID(), at: new Date().toISOString() } });
+        assert.equal(winner.status, 'committed');
+        directory.update('u-agent2', change);
+        return writer.updateTicket(u);
+      },
+    };
+    const v = String(ticket('o-revoked-conflict').version);
+    try {
+      await withHost({ writer: raced }, async (patch2) => {
+        logs.length = 0;
+        const r = await patch2('o-revoked-conflict', 'u-agent2', { operationId: op(), expectedVersion: v, patch: { title: 'raced' } });
+        assert.equal(r.status, 404, JSON.stringify(change));
+        assert.equal(r.body.code, 'not_found');
+        assert.deepEqual([logs.at(-1).result, logs.at(-1).reason], ['rejected', 'operation_conflict']);
+      });
+    } finally {
+      directory.update('u-agent2', { active: true, membershipActive: true, roles: ['agent'] });
+    }
+  }
+  // Active again: other content is 409, as before.
+  assert.equal((await patch('o-revoked-conflict', 'u-agent2', other)).status, 409);
+  assert.equal(receiptsOf('o-revoked-conflict').length, 3);
 });
 
 test('receipts survive a restart: a new host on the same database answers the operation from them', async () => {
