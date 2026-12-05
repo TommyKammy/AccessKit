@@ -79,16 +79,34 @@
 //   - The same operation sent again with the same content is answered from its receipt and changes
 //     nothing; with other content it is 409 operation_conflict.
 //   - GET /v1/operations/:id gives the principal's own receipt (404 for anything else).
+//
+// I1-06 (ADR-042; 03 §4; INV-18; I08): the PAP, when the host has one (pap.mjs). The permissions are
+// the host's (publish, activate), never the tenant policy's; without the permission: 404 (ADR-023).
+//   - POST /v1/policies {"operationId", "document": "<the policy JSON as text>"} publishes the
+//     document's UTF-8 bytes as an immutable revision, if they pass ADR-024 and compile in full
+//     against the host catalog for the session's tenant (else 400 invalid_policy). A revision not
+//     above every stored revision of its policy ID: 409 revision_conflict.
+//   - GET /v1/policies/active gives the active revision {"policy": {policyId, revision, digest} | null}.
+//   - PUT /v1/policies/active {"operationId", "expected": <ref> | null, "target": <ref>} activates the
+//     target if the active revision is the expected one (else 409 policy_conflict), moving the tenant
+//     policy epoch forward in the same statement: every decision on the old policy is stale.
+//   - Each operation commits its change, receipt and audit event together; the same operation sent
+//     again is answered from its receipt (ADR-041).
 import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { authorize, planAccess } from '@accesskit/core';
 import { enforceRead, enforceWrite } from '@accesskit/enforcement';
 import { protectedSchemaOf } from '@accesskit/protector-json';
-import { hasDuplicateKeys } from './policy.mjs';
+import { ACTIVATE_PURPOSE, PAP_ACTIVATE, PAP_PUBLISH, PUBLISH_PURPOSE, sameRef } from './pap.mjs';
+import { hasDuplicateKeys, sha256 } from './policy.mjs';
 import { resourceOf, fieldSourceOf } from './snapshot.mjs';
 
 const ROUTE = /^\/v1\/tickets\/([^/?#]+)$/;
 const OPERATION = /^\/v1\/operations\/([^/?#]+)$/;
+// I1-06: the PAP routes (only with a PAP).
+const PAP_ROUTES = Object.freeze({ '/v1/policies': Object.freeze(['POST']), '/v1/policies/active': Object.freeze(['GET', 'PUT']) });
+const DIGEST = /^sha256:[0-9a-f]{64}$/;
+const REF_KEYS = ['policyId', 'revision', 'digest'];
 const LIST = /^\/v1\/tickets(?:\?(.*))?$/;
 const LIMIT = /^([1-9][0-9]?|100)$/;
 const CURSOR = /^[A-Za-z0-9_-]{43}$/; // 32 random bytes, base64url
@@ -237,11 +255,11 @@ function readBodyBytes(req, signal) {
 }
 
 /**
- * The PATCH body: JSON (application/json, UTF-8), at most 1 MiB, no duplicate keys, within the DTO
- * limits, exactly {"operationId": "<id>", "expectedVersion": "<version>", "patch": {...}} (I1-05:
- * the operation ID is required). Nothing here depends on the ticket.
+ * A JSON object body (application/json, UTF-8), at most 1 MiB, no duplicate keys, within the DTO
+ * limits, with exactly the given keys and an operation ID (visible ASCII, 1-256). I1-06: the PATCH
+ * and the PAP bodies.
  */
-async function readPatchBody(req, signal) {
+async function readJsonObject(req, signal, keys) {
   const type = req.headers['content-type'];
   if (type === undefined || !JSON_TYPE.test(type.trim())) return { status: 415, code: 'unsupported_media_type' };
   const declared = req.headers['content-length'];
@@ -257,11 +275,53 @@ async function readPatchBody(req, signal) {
     return { status: 400, code: 'bad_request' };
   }
   if (!withinLimits(value) || !plainObject(value)) return { status: 400, code: 'bad_request' };
-  const keys = Object.keys(value);
-  if (keys.length !== BODY_KEYS.length || !BODY_KEYS.every((k) => Object.hasOwn(value, k))) return { status: 400, code: 'bad_request' };
+  if (!exactKeys(value, keys)) return { status: 400, code: 'bad_request' };
   if (typeof value.operationId !== 'string' || !OPAQUE.test(value.operationId)) return { status: 400, code: 'bad_request' };
-  if (typeof value.expectedVersion !== 'string' || !OPAQUE.test(value.expectedVersion) || !plainObject(value.patch)) return { status: 400, code: 'bad_request' };
+  return { status: 'ok', value };
+}
+
+const exactKeys = (value, keys) => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
+const BAD_BODY = Object.freeze({ status: 400, code: 'bad_request' });
+
+/**
+ * The PATCH body: exactly {"operationId": "<id>", "expectedVersion": "<version>", "patch": {...}}
+ * (I1-05: the operation ID is required). Nothing here depends on the ticket.
+ */
+async function readPatchBody(req, signal) {
+  const b = await readJsonObject(req, signal, BODY_KEYS);
+  if (b.status !== 'ok') return b;
+  const { value } = b;
+  if (typeof value.expectedVersion !== 'string' || !OPAQUE.test(value.expectedVersion) || !plainObject(value.patch)) return BAD_BODY;
   return { status: 'ok', operationId: value.operationId, expectedVersion: value.expectedVersion, patch: value.patch };
+}
+
+/**
+ * I1-06: the publish body: exactly {"operationId", "document"}, the document a non-empty string of
+ * well-formed Unicode (a lone surrogate would be replaced in UTF-8, so the stored bytes would not be
+ * the text sent; ADR-024). Its UTF-8 bytes are what is checked, compiled, digested and stored.
+ */
+async function readPublishBody(req, signal) {
+  const b = await readJsonObject(req, signal, ['operationId', 'document']);
+  if (b.status !== 'ok') return b;
+  const { value } = b;
+  if (typeof value.document !== 'string' || value.document.length === 0 || !value.document.isWellFormed()) return BAD_BODY;
+  return { status: 'ok', operationId: value.operationId, bytes: Buffer.from(value.document, 'utf8') };
+}
+
+/** I1-06: a policy ref: exactly {"policyId": <id>, "revision": <integer >= 1>, "digest": "sha256:<hex>"}. */
+const refOf = (v) => (plainObject(v) && exactKeys(v, REF_KEYS) && typeof v.policyId === 'string' && OPAQUE.test(v.policyId)
+  && Number.isSafeInteger(v.revision) && v.revision >= 1 && typeof v.digest === 'string' && DIGEST.test(v.digest)
+  ? Object.freeze({ policyId: v.policyId, revision: v.revision, digest: v.digest }) : undefined);
+
+/** I1-06: the activation body: exactly {"operationId", "expected": <ref> | null, "target": <ref>}, the target not the expected one. */
+async function readActivateBody(req, signal) {
+  const b = await readJsonObject(req, signal, ['operationId', 'expected', 'target']);
+  if (b.status !== 'ok') return b;
+  const { value } = b;
+  const expected = value.expected === null ? null : refOf(value.expected);
+  const target = refOf(value.target);
+  if (expected === undefined || target === undefined || sameRef(expected, target)) return BAD_BODY;
+  return { status: 'ok', operationId: value.operationId, expected, target };
 }
 
 /**
@@ -279,10 +339,14 @@ async function readPatchBody(req, signal) {
  * @param {number} [deps.maxCursors] the most cursors kept at once (I1-03; the oldest go first)
  * @param {ReturnType<typeof import('./write.mjs').openTicketWriter>} [deps.writer] the update
  *   transaction (I1-04); without it PATCH is not offered (405)
+ * @param {{ source: ReturnType<typeof import('./pap.mjs').openPolicySource>,
+ *   admin: ReturnType<typeof import('./pap.mjs').openPolicyAdmin> }} [deps.pap] the PAP (I1-06);
+ *   without it the PAP routes are not offered (404). `policies` and `protections` are then usually
+ *   the source's live views.
  */
 export function createHost({
   policies, protections, store, directory, log = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES,
-  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer,
+  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer, pap,
 }) {
   const server = createServer(async (req, res) => {
     const correlationId = randomUUID();
@@ -314,10 +378,14 @@ export function createHost({
       if (req.url === undefined || req.url.length > MAX_URL) return send(414, { code: 'uri_too_long', correlationId });
       const m = ROUTE.exec(req.url);
       const list = m === null ? LIST.exec(req.url) : null;
-      const op = m === null && list === null && writer !== undefined ? OPERATION.exec(req.url) : null;
-      if (m === null && list === null && op === null) return send(404, { code: 'not_found', correlationId });
+      // Receipts are written by ticket updates and by PAP operations (PR #24 review): offered with either.
+      const op = m === null && list === null && (writer !== undefined || pap !== undefined) ? OPERATION.exec(req.url) : null;
+      const papMethods = m === null && list === null && op === null && pap !== undefined && Object.hasOwn(PAP_ROUTES, req.url) ? PAP_ROUTES[req.url] : undefined;
+      if (m === null && list === null && op === null && papMethods === undefined) return send(404, { code: 'not_found', correlationId });
       const writable = m !== null && writer !== undefined;
-      if (req.method !== 'GET' && !(writable && req.method === 'PATCH')) {
+      if (papMethods !== undefined) {
+        if (!papMethods.includes(req.method)) return send(405, { code: 'method_not_allowed', correlationId }, { allow: papMethods.join(', ') });
+      } else if (req.method !== 'GET' && !(writable && req.method === 'PATCH')) {
         return send(405, { code: 'method_not_allowed', correlationId }, { allow: writable ? 'GET, PATCH' : 'GET' });
       }
 
@@ -329,6 +397,13 @@ export function createHost({
       if (op !== null) {
         route = 'GET /v1/operations/:id';
         return getOperation(op[1], session, correlationId, send, notFound);
+      }
+      if (papMethods !== undefined) {
+        route = `${req.method} ${req.url}`;
+        const ctx = { route, token, session, req, signal, correlationId, send, notFound };
+        if (req.method === 'POST') return await publishPolicy(ctx);
+        if (req.method === 'PUT') return await activatePolicy(ctx);
+        return getActivePolicy(ctx);
       }
       if (list !== null) {
         route = 'GET /v1/tickets';
@@ -598,6 +673,149 @@ export function createHost({
     log({ correlationId, route, result: 'replayed', item: read?.status === 'deliver', evidence: read?.evidence });
     if (read?.status !== 'deliver') return sendBytes(200, receiptBody(receiptOf(prior)));
     return sendBytes(200, receiptBody(receiptOf(prior), read.response.copyBytes()), { etag: `"${read.evidence.decision.resourceVersion}"` });
+  }
+
+  /** I1-06: the answer for a body that did not pass (as the PATCH body). */
+  const badBody = (body, { correlationId, route, send }) => {
+    log({ correlationId, route, result: body.status === 503 ? 'body_deadline' : 'bad_body' });
+    return send(body.status, { code: body.code, correlationId }, body.status === 413 || body.status === 503 ? { connection: 'close' } : {});
+  };
+
+  /**
+   * I1-06: a PAP operation committed already (ADR-041 §4, as answerFromReceipt without an item): 404
+   * unless the principal is still active and a member (checked first: a 409 would tell that the
+   * receipt exists), 409 for other content, else the receipt.
+   */
+  function answerPapFromReceipt(prior, operation, { token, correlationId, route, send, notFound }) {
+    const principal = directory.refreshSession(token);
+    if (principal === undefined || !receiptVisible(principal.id, principal.tenantId)) {
+      log({ correlationId, route, result: 'replay_refused' });
+      return notFound();
+    }
+    if (prior.fingerprint !== operation.fingerprint || prior.purpose !== operation.purpose) {
+      log({ correlationId, route, result: 'operation_conflict' });
+      return send(409, { code: 'operation_conflict', correlationId });
+    }
+    log({ correlationId, route, result: 'replayed' });
+    return send(200, { receipt: receiptOf(prior) });
+  }
+
+  /** I1-06: the PAP transaction's outcome, other than committed, as an answer. */
+  function papRejected(r, operation, ctx) {
+    const { tenantId, id: principalId } = ctx.session.snapshot;
+    const { correlationId, route, send, notFound } = ctx;
+    if (r.status === 'commit_unknown') return send(503, { code: 'unavailable', correlationId });
+    log({ correlationId, route, result: 'rejected', reason: r.status });
+    if (r.status === 'duplicate') return answerPapFromReceipt(r.receipt, operation, ctx);
+    if (r.status === 'operation_conflict') return receiptVisible(principalId, tenantId) ? send(409, { code: 'operation_conflict', correlationId }) : notFound();
+    if (r.status === 'conflict') return send(409, { code: operation.purpose === PUBLISH_PURPOSE ? 'revision_conflict' : 'policy_conflict', correlationId });
+    if (r.status === 'invalid') return send(400, { code: 'invalid_policy', correlationId });
+    if (r.status === 'busy') return send(503, { code: 'unavailable', correlationId });
+    return notFound(); // denied, not_found
+  }
+
+  /**
+   * I1-06: before a refusal outside the transaction (permission, document, target), the receipt of the
+   * same operation once more (PR #24 review; ADR-041 §2): another run may have committed it after this
+   * run's first lookup, and the transaction's own lookup is never reached. True if it answered.
+   */
+  const lateReceipt = (operation, ctx) => {
+    const { tenantId, id: principalId } = ctx.session.snapshot;
+    const late = store.findReceipt(tenantId, principalId, operation.operationId);
+    if (late === undefined) return false;
+    answerPapFromReceipt(late, operation, ctx);
+    return true;
+  };
+
+  const papRecord = () => ({ decisionId: randomUUID(), eventId: randomUUID(), at: new Date(now()).toISOString() });
+  /**
+   * I1-06: runs a PAP transaction. One that throws was rolled back (an audit event or receipt that
+   * cannot be written rolls back the change with it; INV-15): 503, as a ticket update's commit_unknown.
+   */
+  const papCommit = (run, { correlationId, route }) => {
+    try {
+      return run();
+    } catch (e) {
+      log({ correlationId, route, result: 'commit_unknown', error: e instanceof Error ? e.name : 'unknown' });
+      return { status: 'commit_unknown' };
+    }
+  };
+  const operationOf = (operationId, purpose, content) =>
+    Object.freeze({ operationId, purpose, fingerprint: `sha256:${createHash('sha256').update(canonical([purpose, ...content])).digest('hex')}` });
+
+  /**
+   * I1-06: POST /v1/policies. The body first (as PATCH), then the receipt of the same operation, then
+   * the permission (404 without it), then the document: ADR-024 and a full compile against the host
+   * catalog, for the session's tenant (400 invalid_policy). The transaction checks the principal and
+   * the permission again under the write lock and stores the revision with its receipt and event.
+   */
+  async function publishPolicy(ctx) {
+    const { session, correlationId, route, send, notFound } = ctx;
+    const body = await readPublishBody(ctx.req, ctx.signal);
+    if (body.status !== 'ok') return badBody(body, ctx);
+    const { tenantId, id: principalId } = session.snapshot;
+    const operation = operationOf(body.operationId, PUBLISH_PURPOSE, [sha256(body.bytes)]);
+    const prior = store.findReceipt(tenantId, principalId, operation.operationId);
+    if (prior !== undefined) return answerPapFromReceipt(prior, operation, ctx);
+    if (!directory.papPermitted(principalId, tenantId, PAP_PUBLISH)) {
+      log({ correlationId, route, result: 'pap_refused' });
+      return lateReceipt(operation, ctx) || notFound();
+    }
+    const c = pap.source.compileBytes(body.bytes);
+    if (c.status !== 'ok' || c.compiled.tenantId !== tenantId) {
+      log({ correlationId, route, result: 'invalid_policy', reason: c.status !== 'ok' ? c.reason : 'tenant_mismatch' });
+      return lateReceipt(operation, ctx) || send(400, { code: 'invalid_policy', correlationId });
+    }
+    const r = papCommit(() => pap.admin.publish({ tenantId, principalId, bytes: body.bytes, ref: c.ref, catalogDigest: pap.source.catalogRef.digest, operation, record: papRecord() }), ctx);
+    if (r.status !== 'committed') return papRejected(r, operation, ctx);
+    log({ correlationId, route, result: 'committed' });
+    return send(200, { receipt: receiptOf(r.receipt), policy: c.ref });
+  }
+
+  /**
+   * I1-06: PUT /v1/policies/active. The body, the receipt of the same operation, the permission (404
+   * without it); the target must be a stored revision of the tenant with that digest (else 404) that
+   * still compiles with the host catalog and with the tenant's read profile (else 400 invalid_policy).
+   * The transaction compares the active revision with the expected one (409 policy_conflict) and
+   * switches it, moving the tenant policy epoch forward, with the receipt and the event.
+   */
+  async function activatePolicy(ctx) {
+    const { session, correlationId, route, send, notFound } = ctx;
+    const body = await readActivateBody(ctx.req, ctx.signal);
+    if (body.status !== 'ok') return badBody(body, ctx);
+    const { tenantId, id: principalId } = session.snapshot;
+    const { expected, target } = body;
+    const operation = operationOf(body.operationId, ACTIVATE_PURPOSE, [expected, target]);
+    const prior = store.findReceipt(tenantId, principalId, operation.operationId);
+    if (prior !== undefined) return answerPapFromReceipt(prior, operation, ctx);
+    if (!directory.papPermitted(principalId, tenantId, PAP_ACTIVATE)) {
+      log({ correlationId, route, result: 'pap_refused' });
+      return lateReceipt(operation, ctx) || notFound();
+    }
+    const stored = pap.source.revision(tenantId, target);
+    if (stored.status === 'not_found') {
+      log({ correlationId, route, result: 'no_revision' });
+      return lateReceipt(operation, ctx) || notFound();
+    }
+    if (stored.status !== 'ok') {
+      log({ correlationId, route, result: 'invalid_policy', reason: stored.reason });
+      return lateReceipt(operation, ctx) || send(400, { code: 'invalid_policy', correlationId });
+    }
+    const r = papCommit(() => pap.admin.activate({ tenantId, principalId, expected, target, catalogDigest: pap.source.catalogRef.digest, operation, record: papRecord() }), ctx);
+    if (r.status !== 'committed') return papRejected(r, operation, ctx);
+    log({ correlationId, route, result: 'committed' });
+    return send(200, { receipt: receiptOf(r.receipt), policy: target });
+  }
+
+  /** I1-06: GET /v1/policies/active, for a principal with either PAP permission (else 404). */
+  function getActivePolicy({ session, correlationId, route, send, notFound }) {
+    const { tenantId, id: principalId } = session.snapshot;
+    if (!directory.papPermitted(principalId, tenantId, PAP_PUBLISH) && !directory.papPermitted(principalId, tenantId, PAP_ACTIVATE)) {
+      log({ correlationId, route, result: 'pap_refused' });
+      return notFound();
+    }
+    log({ correlationId, route, result: 'found' });
+    return send(200, { policy: pap.source.activeRef(tenantId) });
   }
 
   /**

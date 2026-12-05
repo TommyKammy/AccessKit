@@ -77,6 +77,9 @@ export function openDirectory(path) {
   const membershipExists = db.prepare('SELECT 1 FROM memberships WHERE principal_id = ? AND tenant_id = ?');
   const setActive = db.prepare('UPDATE principals SET active = ? WHERE id = ?');
   const bumpTenant = db.prepare('UPDATE tenants SET policy_epoch = policy_epoch + 1 WHERE tenant_id = ?');
+  const permitted = db.prepare('SELECT 1 FROM pap_permissions WHERE principal_id = ? AND tenant_id = ? AND permission = ?');
+  const clearPermissions = db.prepare('DELETE FROM pap_permissions WHERE principal_id = ? AND tenant_id = ?');
+  const addPermission = db.prepare('INSERT INTO pap_permissions (principal_id, tenant_id, permission) VALUES (?, ?, ?)');
 
   return {
     snapshotOf,
@@ -105,6 +108,22 @@ export function openDirectory(path) {
       write(() => {
         addMembership.run(id, tenantId);
         for (const r of roles) addRole.run(id, tenantId, r);
+      });
+    },
+    /**
+     * I1-06: true if `id` is active, an active member of `tenantId` and holds the host's PAP
+     * `permission` there, as the database has it now (the PAP transactions check it again under the
+     * write lock).
+     */
+    papPermitted(id, tenantId, permission) {
+      const s = snapshotOf(id, tenantId);
+      return s !== undefined && s.active && s.membershipActive && permitted.get(id, tenantId, permission) !== undefined;
+    },
+    /** Synthetic administration (I1-06): replaces the PAP permissions of `id` in `tenantId`. */
+    setPapPermissions(id, tenantId, permissions) {
+      write(() => {
+        clearPermissions.run(id, tenantId);
+        for (const x of permissions) addPermission.run(id, tenantId, x);
       });
     },
     bumpTenantPolicyEpoch(tenantId) {
@@ -141,6 +160,6 @@ export function openDirectory(path) {
 export function principalRecords(principals) {
   return principals.map((p) => (p.memberships !== undefined ? p : {
     id: p.id, kind: p.kind, active: p.active,
-    memberships: [{ tenantId: p.tenantId, active: p.membershipActive, roles: p.roles }],
+    memberships: [{ tenantId: p.tenantId, active: p.membershipActive, roles: p.roles, papPermissions: p.papPermissions }],
   }));
 }

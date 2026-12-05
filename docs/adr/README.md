@@ -19,7 +19,7 @@
 | [013](ADR-013-evaluation-precedence-and-unknown-inputs.md) | 判定優先順位と未登録入力の扱い | accepted（D2） | G0-03（F25〜F32）、A1-03（全組合せ試験） |
 | [014](ADR-014-principal-kinds-and-id-namespace.md) | `principalKinds`とID名前空間 | accepted（D2） | G0-03（F15/F19/F20、性質試験） |
 | [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | accepted（D2） | G0-03, G0-04（compile 256 rules 約1.5ms） |
-| [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定）。DOC-01で受入条件を追記 | I1-04（SQLiteは書込みtransactionの直列化。I03・I10の実測、ADR-040）。PostgreSQLはI3-01 |
+| [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定）。DOC-01で受入条件を追記 | I1-04（SQLiteは書込みtransactionの直列化。I03・I10の実測、ADR-040）。I1-06（有効化でtenant policy epochを進める、ADR-042）。PostgreSQLはI3-01 |
 | [017](ADR-017-casl-responsibility-and-reference-oracle.md) | CASL責務評価と参照matcher | accepted（D1） | G0-03 §4、A1-04（差分試験）、A1-06（property差分、CI） |
 | [018](ADR-018-operational-metrics.md) | 運用指標port | accepted（D3） | E1-03（ADR-030で実装。単体・性質試験、参照ホスト） |
 | [019](ADR-019-supply-chain-install-policy.md) | 依存導入の供給網ポリシー（14日待機、scriptなし） | accepted（D4） | G0-02 |
@@ -27,7 +27,7 @@
 | [021](ADR-021-validators-inside-core.md) | 生成validatorをcoreに内包し、Ajv helperを自前実装に置換 | accepted（A1-02） | A1-02（差分試験、core 8.2 KiB gzip） |
 | [022](ADR-022-minimal-error-evidence.md) | 検証できない入力のerrorに最小のerror evidenceを返す（契約の型の差分） | accepted（A1-03） | A1-03（順位1・2の試験、型試験） |
 | [023](ADR-023-host-response-for-non-allow.md) | allow以外（deny・error・行なし）は同じ404、理由はログと指標へ | accepted（DOC-01、2026-12-05。根拠は各ADR） | I0-01（参照ホスト） |
-| [024](ADR-024-policy-document-digest.md) | digestは保存bytesに対して計算、重複キー・不正UTF-8はcompile前に拒否 | accepted（DOC-01、2026-12-05。根拠は各ADR） | I0-01（参照ホストのpolicy有効化） |
+| [024](ADR-024-policy-document-digest.md) | digestは保存bytesに対して計算、重複キー・不正UTF-8はcompile前に拒否 | accepted（DOC-01、2026-12-05。根拠は各ADR） | I0-01（参照ホストのpolicy有効化）、I1-06（公開時とload時の照合、ADR-042） |
 | [025](ADR-025-flat-dto-projection.md) | 平坦DTOの投影を判定と同じcompiled policy・同じ行に束縛、field型はcoreの`describeAction`から（契約の型の差分） | accepted（DOC-01、2026-12-05。根拠は各ADR） | D1-01（単体・性質試験、実tarball consumer、参照ホスト） |
 | [026](ADR-026-fixed-mask-and-sealed-response.md) | JSON保護profile（固定文字列mask・remove・block）、UTF-8 bytesに確定し防御コピーだけを渡す、`writableFields`（ADR-025への追加）、redact不採用 | accepted（DOC-01、2026-12-05。根拠は各ADR） | D1-02（単体・性質試験、§3型試験、実tarball consumer、参照ホスト） |
 | [027](ADR-027-write-dto-validation.md) | write DTOはwriteの判定と同じcompiled policy・resource version・actionに束縛し、許可fieldだけを受け付ける（未知・禁止fieldは全体拒否、`writeSchemaOf`） | accepted（DOC-01、2026-12-05。根拠は各ADR） | D1-03（単体・性質試験、Ajvとの照合、実tarball consumer、欠陥注入） |
@@ -45,3 +45,4 @@
 | [039](ADR-039-list-cursor-and-filter.md) | 一覧のcursorはserver-side handle（32 byteの乱数）とキーセット（ID順、1行先読み）。記録はtenant・主体・type/action・policy ref・epoch・filter・sort・位置・期限（5分）に束縛し、違えば同じ本文の400。filterは`QueryPlan.disclosedFields`（全候補grantが開示するfield、ADR-038への追加）にあるfieldだけ | proposed（I1-03） | I1-03（cursorの試験、キーセットとfilterの性質試験、欠陥注入） |
 | [040](ADR-040-reference-host-update-transaction.md) | 参照ホストの更新（`PATCH /v1/tickets/:id`、本文は`expectedVersion`と`patch`だけ、GETの`ETag`がversion）。確定は`BEGIN IMMEDIATE`の1つのtransactionで、書込みロックの下で合成epoch・version・認可・業務規則を再確認し、書込み可能な列とversionだけを更新して変更後を確かめる（SQLiteの書込み直列化で失効との順序を確定）。ticketは再挿入・削除・鍵の変更・versionを進めない変更をtriggerで拒否 | proposed（I1-04） | I1-04（実DBの更新対失効の競合、I05、I10の率、欠陥注入） |
 | [041](ADR-041-operation-receipt-and-audit-outbox.md) | operation receiptと監査outbox。PATCHは`operationId`必須、名前空間は(tenant, 主体)、fingerprintは内容（purpose・ticket・expectedVersion・patch）。確定する更新は同じtransactionでreceiptとevent（判定とoperation、値なし、scope不変）を書き、書けなければrollback。同じoperationは判定の前とtransactionの最初で確かめ、同じ内容はreceiptから答え、違えば409。`GET /v1/operations/:id`は主体自身のreceipt | proposed（I1-05） | I1-05（I06・I07の試験、欠陥注入） |
+| [042](ADR-042-reference-host-pap-publication-and-activation.md) | 参照ホストのPAP。公開は文書（JSONの文字列）のUTF-8 bytesをADR-024の検査とホストのcatalogでの全体のcompileの後に不変revisionとして保存（revisionは増えるだけ、判定は変わらない）。有効化は`expected`・`target`（policy ID・revision・digest）のCASで、参照の切替とtenant policy epochの前進を1つのUPDATEで行う（triggerが強制）。権限（publish・activate）はホストの表で、tenantのpolicyでは与えない。receiptとeventはADR-041と同じ。ホストは有効なrevisionを使うたびにDBから読み、load時もdigestを照合 | proposed（I1-06） | I1-06（I08の試験、欠陥注入） |
