@@ -11,7 +11,7 @@
 | 対象 | 内容 |
 |---|---|
 | `packages/audit`（新規、製品パッケージ`@accesskit/audit`、private） | `src/event.ts`: 閉じたeventの型と`validateAuditEvent`。`src/sink.ts`: `AuditSink`と分類した結果の型。`src/retraced.ts`（サブパス`./retraced`）: `createRetracedSink`、`retracedEventOf`、`DEFAULT_CRUD`、`RETRACED_API`。依存なし |
-| `packages/audit/test`（新規、22件。うち3件はPR #25のレビューで追加） | `event.test.mjs`（8件）、`retraced.test.mjs`（14件）、`support.mjs`（ホストの3種類のevent） |
+| `packages/audit/test`（新規、24件。うち5件はPR #25のレビューで追加） | `event.test.mjs`（9件）、`retraced.test.mjs`（15件）、`support.mjs`（ホストの3種類のevent） |
 | `test/support/retraced-mock.mjs`（新規） | Retraced Publisher APIのmock（loopbackのHTTP、§3） |
 | `examples/reference-host/src/audit.mjs`（新規） | `openOutboxDelivery`（取得・確認・送信・記録、ADR-043 §4） |
 | `examples/reference-host/src/db.mjs` | `audit_outbox`に`delivered_ref`・`next_attempt_at`・`lease_until`・`last_error`・`dead_at`とCHECK。未完了の行の部分index。trigger: 配送済みとdead letterの行は不変、`attempts`は減らない |
@@ -142,12 +142,22 @@ adapterの`RETRACED_API`は、このreleaseとblobを持つ。
 - **修正:** 上限をcatalogの256にした。
 - **試験:** 64・65・256 fieldが通り、257は通らない。修正の前は65で失敗した。複数のgrantを持つpolicyでの、ホストの端から端までの試験は加えていない（64 fieldを超えるcatalogのfixtureがないため。eventの検査の上限を直接試した）。
 
+**指摘6（P2、3回目のレビュー）: 非ASCIIのreceiptが、別のASCIIの値に書き換わる。** 本文の非ASCIIのbyteを`?`に置き換えていたので、`{"id":"é","hash":"h"}`の応答から`receipt.id === '??'`ができ、`delivered_ref`に作られた値が残った。
+
+- **修正:** 非ASCIIのbyteは、receiptのIDとhashに使えない文字（U+0080）に置き換える。IDかhashに非ASCIIがあればreceiptを捨てる（配送は成功）。本文の他の場所の非ASCIIは、receiptに影響しない。
+- **試験:** IDかhashに非ASCIIを含む3つの本文はreceiptなし、`note`だけに非ASCIIがある本文はreceiptあり。修正の前は`??`を返した。
+
+**指摘7（P2、3回目のレビュー）: 数字でないresource versionのeventを拒否する。** resource versionを1〜19桁の数字に限っていたが、coreは不透明なtoken（可視ASCIIの1〜256文字）として受ける（`authorize`の`isOpaqueToken`）。`rev-a`やUUIDのversionを使うホストは、認可できてもeventを配送できなかった。
+
+- **修正:** resource versionは、他の不透明IDと同じ規則（可視ASCIIの1〜256文字）にした。
+- **試験:** `rev-a`、UUID、`W/"etag"`、20桁の数字、256文字が通り、空白入り・257文字・空・数値は通らない。修正の前は失敗した。
+
 **結果（修正の後）:**
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test` | 372 tests / pass 372 / fail 0 |
-| `node --test packages/audit/test/ examples/reference-host/test/audit.test.mjs` | 35 tests / pass 35 |
+| `pnpm test` | 374 tests / pass 374 / fail 0 |
+| `node --test packages/audit/test/ examples/reference-host/test/audit.test.mjs` | 37 tests / pass 37 |
 | `pnpm run package:check` | ok。bundle `audit-retraced`はgzip 3,048 bytes |
 | `shasum -a 256 -c MANIFEST.sha256`（`docs/plan/v0.1`） | ok |
 

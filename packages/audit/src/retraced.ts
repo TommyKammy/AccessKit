@@ -175,8 +175,10 @@ async function discard(res: FetchResponseLike): Promise<void> {
 
 /**
  * The body as text, read incrementally and given up (cancelled) past MAX_RECEIPT_BYTES, so a large or
- * endless body is never buffered (PR #25 review). Bytes outside ASCII become '?': the receipt's ID and
- * hash are visible ASCII, and in valid JSON other bytes only occur inside strings.
+ * endless body is never buffered (PR #25 review). Bytes outside ASCII become U+0080, which no receipt
+ * ID or hash may contain (visible ASCII only), so a non-ASCII ID or hash is dropped rather than turned
+ * into a different, valid-looking one (PR #25 review). In valid JSON those bytes occur only inside
+ * strings, where U+0080 is allowed, so the rest of the body still parses.
  */
 async function boundedText(res: FetchResponseLike): Promise<string | undefined> {
   const reader = res.body?.getReader?.();
@@ -196,7 +198,7 @@ async function boundedText(res: FetchResponseLike): Promise<string | undefined> 
         await reader.cancel().catch(() => undefined);
         return undefined;
       }
-      for (const b of value) text += b < 0x80 ? String.fromCharCode(b) : '?';
+      for (const b of value) text += b < 0x80 ? String.fromCharCode(b) : '\u0080';
     }
   } finally {
     try {

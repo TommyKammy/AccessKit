@@ -247,3 +247,12 @@ test('a large success body is read only up to the receipt limit, then cancelled 
   const noStream = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 201, headers: { get: () => null }, text: async () => '{"id":"i","hash":"h"}' }) });
   assert.deepEqual({ ...(await noStream.deliver(valid(ticketEvent()), { signal: live() })) }, { status: 'delivered' });
 });
+
+test('a receipt whose ID or hash is not ASCII is dropped, never rewritten', async () => {
+  const sinkAnswering = (body) => createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => new Response(body, { status: 201 }) });
+  for (const body of ['{"id":"é","hash":"h"}', '{"id":"i","hash":"ハッシュ"}', '{"id":"a\u00e9","hash":"h"}']) {
+    assert.deepEqual({ ...(await sinkAnswering(body).deliver(valid(ticketEvent()), { signal: live() })) }, { status: 'delivered' }, body);
+  }
+  // Non-ASCII elsewhere in the body does not cost the receipt.
+  assert.deepEqual(JSON.parse(JSON.stringify(await sinkAnswering('{"id":"i","hash":"h","note":"é"}').deliver(valid(ticketEvent()), { signal: live() }))), { status: 'delivered', receipt: { id: 'i', hash: 'h' } });
+});

@@ -29,6 +29,7 @@ Retracedの保守状況（G0-02の残課題）を、I1-07の着手時に確か�
 - **ルート（port）:**
   - `AuditEvent`: ADR-041・ADR-042のeventの形を、閉じた型にした物。
   - `validateAuditEvent(value)`: 列挙したキーだけを許し、文字列は識別子・不透明ID・時刻・digestの決まった構文だけを許す。自由文、値、文書、token、エラーメッセージを入れる場所はない。
+    - resource versionは、coreと同じく不透明なtoken（可視ASCIIの1〜256文字）。参照ホストの数字に限らない（PR #25のレビュー）。
     - catalogに由来する値（resource type、action、変えたfieldの名前）は、catalogの識別子（`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`、contracts/catalog.schema.json）をすべて受ける。eventのtypeとホストの権限は、`.`で区切った名前（64文字まで）（PR #25のレビュー）。
     - decisionの出所は、tenantのpolicy（`policyRef`）か、ホストの権限（`authority: "host"`と`permission`）のどちらか1つ。
     - 凍結した複製か、壊れた箇所のpath（キーと添字だけ。未知のキーの名前も返さない）を返す。例外は投げない。
@@ -58,7 +59,7 @@ Retracedの保守状況（G0-02の残課題）を、I1-07の着手時に確か�
 
 | 応答 | 結果 |
 |---|---|
-| 200・201 | `delivered`。本文はstreamで64 KiBまで読み、超えたら読むのをやめて閉じる（大きな本文をbufferしない。PR #25のレビュー）。可視ASCIIの`id`・`hash`を持つJSONのときだけ、それをreceiptにする。streamのない応答はreceiptなし |
+| 200・201 | `delivered`。本文はstreamで64 KiBまで読み、超えたら読むのをやめて閉じる（大きな本文をbufferしない。PR #25のレビュー）。可視ASCIIの`id`・`hash`を持つJSONのときだけ、それをreceiptにする（非ASCIIのIDやhashは書き換えずに捨てる）。streamのない応答はreceiptなし |
 | 429 | `retry: rate_limited`（`Retry-After`の秒数。上限は1日。HTTP-dateは時計が要るので使わない） |
 | 408・5xx | `retry: unavailable`（`Retry-After`も同じ） |
 | 401・403 / 404 | `retry: unauthorized` / `retry: not_found`（eventではなくsinkの設定の問題。直れば届く） |

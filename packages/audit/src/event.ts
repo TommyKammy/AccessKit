@@ -70,7 +70,6 @@ const CATALOG_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const MAX_CATALOG_ID = 128;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
-const VERSION = /^[0-9]{1,19}$/;
 const MAX_CHANGED_FIELDS = 256; // a catalog resource type has at most 256 fields; grants are unioned (PR #25 review)
 
 class Invalid {
@@ -137,7 +136,7 @@ function eventOf(v: unknown): AuditEvent {
     operationId: str(o['operationId'], 'event.operation.operationId', OPAQUE),
     decisionId: str(o['decisionId'], 'event.operation.decisionId', OPAQUE),
     status: oneOf(o['status'], 'event.operation.status', ['committed', 'denied', 'failed', 'unknown'] as const),
-    resourceVersion: str(o['resourceVersion'], 'event.operation.resourceVersion', VERSION),
+    resourceVersion: str(o['resourceVersion'], 'event.operation.resourceVersion', OPAQUE), // an opaque token, as core takes it (PR #25 review)
   };
   if (Object.hasOwn(o, 'changedFields')) {
     const f = o['changedFields'];

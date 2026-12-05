@@ -48,7 +48,7 @@ test('values that could carry free text, a value or a token are invalid', () => 
     ['scope.tenantId', 'tenant a'], ['scope.tenantId', 'x'.repeat(257)], ['scope.resourceId', ''], ['scope.resourceId', 'é'],
     ['scope.resourceType', 'Ticket type'], ['decision.subjectId', 'u\n1'], ['decision.subjectKind', 'agent'],
     ['decision.action', 'update!'], ['decision.outcome', 'maybe'], ['decision.policyRef.revision', 0], ['decision.policyRef.revision', 1.5], ['decision.policyRef.revision', '1'],
-    ['decision.policyRef.digest', 'sha256:ABC'], ['operation.status', 'done'], ['operation.resourceVersion', 2], ['operation.resourceVersion', '-1'], ['operation.resourceVersion', '1'.repeat(20)],
+    ['decision.policyRef.digest', 'sha256:ABC'], ['operation.status', 'done'], ['operation.resourceVersion', 2], ['operation.resourceVersion', 'rev a'], ['operation.resourceVersion', 'x'.repeat(257)], ['operation.resourceVersion', ''],
     ['operation.changedFields', []], ['operation.changedFields', ['title', 'title']], ['operation.changedFields', ['a value']], ['operation.changedFields', 'title'],
     ['operation.changedFields', Array.from({ length: 257 }, (_, i) => `f${i}`)],
   ];
@@ -104,4 +104,12 @@ test('changed fields up to the catalog limit (256 per resource type): an update 
     assert.equal(r.event.operation.changedFields.length, n);
   }
   assert.deepEqual({ ...validateAuditEvent(at(ticketEvent(), 'operation.changedFields', Array.from({ length: 257 }, (_, i) => `f${i}`))) }, { status: 'invalid', path: 'event.operation.changedFields' });
+});
+
+test('a resource version is any opaque token, as core accepts it (not only the reference host\'s numbers)', () => {
+  for (const v of ['2', 'rev-a', '6f1c1f0e-8a52-4a8e-9c1c-0d1f3a2b4c5d', 'W/"etag"', '1'.repeat(20), 'x'.repeat(256)]) {
+    const r = validateAuditEvent(at(ticketEvent(), 'operation.resourceVersion', v));
+    assert.equal(r.status, 'ok', v.slice(0, 40));
+    assert.equal(r.event.operation.resourceVersion, v);
+  }
 });
