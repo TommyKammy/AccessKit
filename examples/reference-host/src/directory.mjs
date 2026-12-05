@@ -16,7 +16,8 @@
 import { randomBytes } from 'node:crypto';
 import { openReadWrite } from './db.mjs';
 
-const SNAPSHOT = `
+/** One principal's snapshot in one tenant, in one statement (also read inside the write transaction, write.mjs). */
+export const PRINCIPAL_SNAPSHOT_SQL = `
 SELECT p.id, p.kind, p.active, p.epoch, m.tenant_id, m.active AS membership_active, t.policy_epoch,
   (SELECT json_group_array(r.role ORDER BY r.role) FROM role_assignments r
      WHERE r.principal_id = m.principal_id AND r.tenant_id = m.tenant_id) AS roles
@@ -27,8 +28,8 @@ WHERE p.id = ? AND m.tenant_id = ?`;
 
 const flag = (v) => (v === 1n ? true : v === 0n ? false : undefined);
 
-/** The PrincipalSnapshot of a row of SNAPSHOT, or undefined if the row breaks the stored rules. */
-function snapshotOfRow(row) {
+/** The PrincipalSnapshot of a row of PRINCIPAL_SNAPSHOT_SQL, or undefined if the row breaks the stored rules. */
+export function snapshotOfRow(row) {
   const active = flag(row.active);
   const membershipActive = flag(row.membership_active);
   const roles = JSON.parse(row.roles);
@@ -43,7 +44,7 @@ function snapshotOfRow(row) {
 /** Opens the directory of the database at `path`. */
 export function openDirectory(path) {
   const db = openReadWrite(path);
-  const snapshotStmt = db.prepare(SNAPSHOT);
+  const snapshotStmt = db.prepare(PRINCIPAL_SNAPSHOT_SQL);
   const tenantsOf = db.prepare('SELECT tenant_id FROM memberships WHERE principal_id = ? ORDER BY tenant_id');
   const sessions = new Map();
 

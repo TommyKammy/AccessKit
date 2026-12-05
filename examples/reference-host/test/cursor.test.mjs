@@ -273,7 +273,7 @@ test('keyset position: rows that change between pages neither repeat nor shift t
     const p1 = await get(listPath({ limit: 3 }), 'u-agent');
     const ids1 = p1.body.items.map((i) => i.id);
     // Hide a row of page 1 and add a row before the position: the next page starts after page 1's last row.
-    rw.prepare("UPDATE tickets SET restricted = 1, version = 2 WHERE tenant_id = 'org-a' AND id = ?").run(ids1[0]);
+    rw.prepare("UPDATE tickets SET restricted = 1, version = version + 1 WHERE tenant_id = 'org-a' AND id = ?").run(ids1[0]);
     rw.prepare("INSERT INTO tickets VALUES ('org-a', 't-00a', 1, 'u-emp-b', 0, 'open', 1, 'new', 'NOTE-SECRET new')").run();
     const p2 = await get(listPath({ limit: 3, cursor: p1.body.nextCursor }), 'u-agent');
     assert.equal(p2.status, 200);
@@ -281,8 +281,10 @@ test('keyset position: rows that change between pages neither repeat nor shift t
     assert.deepEqual(p2.body.items.map((i) => i.id), all.filter((id) => id > ids1.at(-1)).slice(0, 3));
     assert.ok(p2.body.items.every((i) => !ids1.includes(i.id)));
   } finally {
-    rw.prepare("DELETE FROM tickets WHERE tenant_id = 'org-a' AND id = 't-00a'").run();
-    rw.prepare("UPDATE tickets SET restricted = 0, version = 1 WHERE tenant_id = 'org-a' AND id = 't-01'").run();
+    // Tickets are never deleted and versions only move forward (db.mjs, I1-04): the added row is
+    // hidden from every principal (restricted: a mandatory deny) and the hidden one shown again.
+    rw.prepare("UPDATE tickets SET restricted = 1, version = version + 1 WHERE tenant_id = 'org-a' AND id = 't-00a'").run();
+    rw.prepare("UPDATE tickets SET restricted = 0, version = version + 1 WHERE tenant_id = 'org-a' AND id = 't-01'").run();
     rw.close();
   }
 });
@@ -343,7 +345,7 @@ test('a row that leaves the filter after the listing and before its load is not 
   const openIds = (await visible('u-agent')).filter((v) => v.status === 'open').map((v) => v.id);
   const [first, second, third] = openIds;
   const rw = new Database(join(dir, 'tickets.sqlite'));
-  const original = rw.prepare("SELECT status, version FROM tickets WHERE tenant_id = 'org-a' AND id = ?").get(second);
+  const original = rw.prepare("SELECT status FROM tickets WHERE tenant_id = 'org-a' AND id = ?").get(second);
   try {
     let changed = false;
     const h = hostWith({
@@ -372,7 +374,7 @@ test('a row that leaves the filter after the listing and before its load is not 
       await h.close();
     }
   } finally {
-    rw.prepare("UPDATE tickets SET status = ?, version = ? WHERE tenant_id = 'org-a' AND id = ?").run(original.status, original.version, second);
+    rw.prepare("UPDATE tickets SET status = ?, version = version + 1 WHERE tenant_id = 'org-a' AND id = ?").run(original.status, second);
     rw.close();
   }
 });

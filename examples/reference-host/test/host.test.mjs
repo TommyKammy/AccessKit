@@ -247,7 +247,9 @@ test('the 200 body is exactly the sealed bytes; a tenant profile masks and block
   assert.equal(Number(own.headers.get('content-length')), raw.length);
   assert.equal(raw.toString('utf8'), '{"id":"t-1","title":"title org-a/t-1","status":"open"}');
   // No metadata beyond the fixed headers (and Node's connection headers) is added to the sealed body.
-  const allowed = new Set(['content-type', 'content-length', 'cache-control', 'x-content-type-options', 'date', 'connection', 'keep-alive']);
+  // I1-04: the ETag is the version the bytes were authorized at (a PATCH sends it back).
+  const allowed = new Set(['content-type', 'content-length', 'cache-control', 'x-content-type-options', 'date', 'connection', 'keep-alive', 'etag']);
+  assert.equal(own.headers.get('etag'), '"1"');
   for (const name of own.headers.keys()) assert.ok(allowed.has(name), name);
 
   const profile = join(dir, 'masking.profile.json');

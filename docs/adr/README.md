@@ -19,7 +19,7 @@
 | [013](ADR-013-evaluation-precedence-and-unknown-inputs.md) | 判定優先順位と未登録入力の扱い | accepted（D2） | G0-03（F25〜F32）、A1-03（全組合せ試験） |
 | [014](ADR-014-principal-kinds-and-id-namespace.md) | `principalKinds`とID名前空間 | accepted（D2） | G0-03（F15/F19/F20、性質試験） |
 | [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | accepted（D2） | G0-03, G0-04（compile 256 rules 約1.5ms） |
-| [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定）。DOC-01で受入条件を追記 | I1-04で実測 |
+| [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定）。DOC-01で受入条件を追記 | I1-04（SQLiteは書込みtransactionの直列化。I03・I10の実測、ADR-040）。PostgreSQLはI3-01 |
 | [017](ADR-017-casl-responsibility-and-reference-oracle.md) | CASL責務評価と参照matcher | accepted（D1） | G0-03 §4、A1-04（差分試験）、A1-06（property差分、CI） |
 | [018](ADR-018-operational-metrics.md) | 運用指標port | accepted（D3） | E1-03（ADR-030で実装。単体・性質試験、参照ホスト） |
 | [019](ADR-019-supply-chain-install-policy.md) | 依存導入の供給網ポリシー（14日待機、scriptなし） | accepted（D4） | G0-02 |
@@ -43,3 +43,4 @@
 | [037](ADR-037-postgresql-kysely-plan-adapter.md) | 一覧planのPostgreSQL・Kysely adapterとRLS併用の規則 | draft（I3-01で検証） | I3-01で検証 |
 | [038](ADR-038-query-plan-contract.md) | 一覧の`QueryPlan`の契約（contracts/11 §2の差分: `eqPrincipalId`をcoreで束縛、`attributes`・`requiredAttributes`を追加、拒否は`ReasonCode`）。planの集合は`authorize`のallowと同値。adapterは欠落の意味論（必須属性の`IS NOT NULL`）と保存値の妥当性を明示し、一覧の各行は単体の経路で読み、不一致はページ全体を拒否 | proposed（I1-02）。NOT NULLでない列は03 §5に従い欠落の意味論を明示して適用（2026-12-05 PO決定） | I1-02（coreの性質試験、型の緩いSQLiteでの性質試験、一覧の試験、欠陥注入） |
 | [039](ADR-039-list-cursor-and-filter.md) | 一覧のcursorはserver-side handle（32 byteの乱数）とキーセット（ID順、1行先読み）。記録はtenant・主体・type/action・policy ref・epoch・filter・sort・位置・期限（5分）に束縛し、違えば同じ本文の400。filterは`QueryPlan.disclosedFields`（全候補grantが開示するfield、ADR-038への追加）にあるfieldだけ | proposed（I1-03） | I1-03（cursorの試験、キーセットとfilterの性質試験、欠陥注入） |
+| [040](ADR-040-reference-host-update-transaction.md) | 参照ホストの更新（`PATCH /v1/tickets/:id`、本文は`expectedVersion`と`patch`だけ、GETの`ETag`がversion）。確定は`BEGIN IMMEDIATE`の1つのtransactionで、書込みロックの下で合成epoch・version・認可・業務規則を再確認し、書込み可能な列とversionだけを更新して変更後を確かめる（SQLiteの書込み直列化で失効との順序を確定）。ticketは再挿入・削除・鍵の変更・versionを進めない変更をtriggerで拒否 | proposed（I1-04） | I1-04（実DBの更新対失効の競合、I05、I10の率、欠陥注入） |

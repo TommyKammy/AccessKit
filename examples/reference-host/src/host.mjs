@@ -58,11 +58,23 @@
 //     filters, a changed epoch or policy, an expired or unknown handle: 400 invalid_cursor, the
 //     same body for every reason (the reason only in the log). The client starts again without it.
 //   - No total count; rows outside the plan take no place in any page.
+//
+// I1-04 (ADR-040; 03 §4 更新; ADR-016; INV-11, INV-13): PATCH /v1/tickets/:id with
+// {"expectedVersion": "<version>", "patch": {...}}, when the host has a writer (write.mjs).
+//   - A single GET's 200 carries the version its bytes were authorized at as ETag; the client sends
+//     it back as expectedVersion.
+//   - enforceWrite decides `update` on the loaded ticket and validates the patch against the
+//     decision: only the action's fields (title, status) the grant allows; any other key refuses
+//     the whole patch. The commit runs one BEGIN IMMEDIATE transaction that checks the epoch, the
+//     version and the permission again under the database's write lock (see updateTicket).
+//   - The answer is the committed ticket authorized again for the read profile, sealed and finally
+//     checked: {"item": ...} with the new version as ETag, or 204 if withheld.
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { planAccess } from '@accesskit/core';
-import { enforceRead } from '@accesskit/enforcement';
+import { authorize, planAccess } from '@accesskit/core';
+import { enforceRead, enforceWrite } from '@accesskit/enforcement';
 import { protectedSchemaOf } from '@accesskit/protector-json';
+import { hasDuplicateKeys } from './policy.mjs';
 import { resourceOf, fieldSourceOf } from './snapshot.mjs';
 
 const ROUTE = /^\/v1\/tickets\/([^/?#]+)$/;
@@ -123,6 +135,63 @@ function parseListQuery(raw) {
 const OPAQUE = /^[\x21-\x7e]{1,256}$/; // contracts/11 §1.1: ID-like values are visible ASCII, 1-256
 const MAX_URL = 2048;
 
+// I1-04: PATCH /v1/tickets/:id (contracts/11 §4; 04 §5 limits).
+const WRITE_ACTION = 'update';
+const MAX_BODY_BYTES = 1024 * 1024; // input JSON wire 1 MiB
+const MAX_BODY_DEPTH = 16;
+const MAX_BODY_NODES = 10000;
+const JSON_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
+const BODY_KEYS = ['expectedVersion', 'patch'];
+const REJECTED = Object.freeze({ status: 'rejected' });
+const ITEM_OPEN = Buffer.from('{"item":');
+const ITEM_CLOSE = Buffer.from('}');
+
+/** True if the parsed JSON value is within the DTO limits (04 §5: depth 16, 10,000 nodes). */
+function withinLimits(value) {
+  const stack = [[value, 1]];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const [v, depth] = stack.pop();
+    if (++nodes > MAX_BODY_NODES || depth > MAX_BODY_DEPTH) return false;
+    if (typeof v === 'object' && v !== null) for (const c of Object.values(v)) stack.push([c, depth + 1]);
+  }
+  return true;
+}
+
+const plainObject = (v) => typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
+
+/**
+ * The PATCH body: JSON (application/json, UTF-8), at most 1 MiB, no duplicate keys, within the DTO
+ * limits, exactly {"expectedVersion": "<version>", "patch": {...}}. operationId comes with the
+ * operation receipt (I1-05); until then it is an unknown key. Nothing here depends on the ticket.
+ */
+async function readPatchBody(req) {
+  const type = req.headers['content-type'];
+  if (type === undefined || !JSON_TYPE.test(type.trim())) return { status: 415, code: 'unsupported_media_type' };
+  const declared = req.headers['content-length'];
+  if (declared !== undefined && !(Number(declared) <= MAX_BODY_BYTES)) return { status: 413, code: 'payload_too_large' };
+  const chunks = [];
+  let n = 0;
+  for await (const chunk of req) {
+    n += chunk.length;
+    if (n > MAX_BODY_BYTES) return { status: 413, code: 'payload_too_large' };
+    chunks.push(chunk);
+  }
+  let value;
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+    value = JSON.parse(text);
+    if (hasDuplicateKeys(text)) return { status: 400, code: 'bad_request' };
+  } catch {
+    return { status: 400, code: 'bad_request' };
+  }
+  if (!withinLimits(value) || !plainObject(value)) return { status: 400, code: 'bad_request' };
+  const keys = Object.keys(value);
+  if (keys.length !== BODY_KEYS.length || !BODY_KEYS.every((k) => Object.hasOwn(value, k))) return { status: 400, code: 'bad_request' };
+  if (typeof value.expectedVersion !== 'string' || !OPAQUE.test(value.expectedVersion) || !plainObject(value.patch)) return { status: 400, code: 'bad_request' };
+  return { status: 'ok', expectedVersion: value.expectedVersion, patch: value.patch };
+}
+
 /**
  * @param {object} deps
  * @param {Map<string, import('@accesskit/core').CompiledPolicy>} deps.policies tenantId -> compiled
@@ -136,10 +205,12 @@ const MAX_URL = 2048;
  * @param {() => number} [deps.now] the clock of cursor expiry (I1-03; ms since the epoch)
  * @param {number} [deps.cursorTtlMs] how long a cursor lives (I1-03; 5 minutes, 04 §5)
  * @param {number} [deps.maxCursors] the most cursors kept at once (I1-03; the oldest go first)
+ * @param {ReturnType<typeof import('./write.mjs').openTicketWriter>} [deps.writer] the update
+ *   transaction (I1-04); without it PATCH is not offered (405)
  */
 export function createHost({
   policies, protections, store, directory, log = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES,
-  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000,
+  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer,
 }) {
   const server = createServer(async (req, res) => {
     const correlationId = randomUUID();
@@ -166,13 +237,21 @@ export function createHost({
       res.end(bytes);
     };
     const notFound = () => send(404, { code: 'not_found', correlationId });
+    // I1-04: a committed write whose response is withheld: no body, no ETag.
+    const noContent = () => {
+      res.writeHead(204, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      res.end();
+    };
     let route = 'GET /v1/tickets/:id';
     try {
       if (req.url === undefined || req.url.length > MAX_URL) return send(414, { code: 'uri_too_long', correlationId });
       const m = ROUTE.exec(req.url);
       const list = m === null ? LIST.exec(req.url) : null;
       if (m === null && list === null) return send(404, { code: 'not_found', correlationId });
-      if (req.method !== 'GET') return send(405, { code: 'method_not_allowed', correlationId }, { allow: 'GET' });
+      const writable = m !== null && writer !== undefined;
+      if (req.method !== 'GET' && !(writable && req.method === 'PATCH')) {
+        return send(405, { code: 'method_not_allowed', correlationId }, { allow: writable ? 'GET, PATCH' : 'GET' });
+      }
 
       const auth = req.headers.authorization ?? '';
       const token = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length) : '';
@@ -192,6 +271,11 @@ export function createHost({
       }
       if (!OPAQUE.test(id)) return notFound();
 
+      if (req.method === 'PATCH') {
+        route = 'PATCH /v1/tickets/:id';
+        return await updateTicket({ id, token, session, req, signal, correlationId, send, sendBytes, noContent, notFound });
+      }
+
       const tenantId = session.snapshot.tenantId;
       const compiled = policies.get(tenantId);
       const protection = protections.get(tenantId);
@@ -201,7 +285,9 @@ export function createHost({
       }
       const r = await readTicket({ id, token, tenantId, compiled, protection, principal: session.snapshot, signal });
       log({ correlationId, route: 'GET /v1/tickets/:id', result: r.status, evidence: r.evidence });
-      if (r.status === 'deliver') return sendBytes(200, r.response.copyBytes());
+      // The ETag is the version the bytes were authorized and confirmed at: a client sends it back as
+      // a PATCH's expectedVersion (I1-04).
+      if (r.status === 'deliver') return sendBytes(200, r.response.copyBytes(), { etag: `"${r.evidence.decision.resourceVersion}"` });
       if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
       if (r.stage === 'load' && r.reasonCode === 'DEADLINE_EXCEEDED') return send(503, { code: 'unavailable', correlationId });
       return notFound();
@@ -238,18 +324,128 @@ export function createHost({
         const fresh = directory.refreshSession(token);
         return fresh === undefined ? undefined : { principal: fresh, expectedAccessEpoch: epochOf(fresh) };
       },
-      // 03 §2: just before the answer, the decision's epoch and version against the current ones.
-      // The row is read first; the session, policy and epoch after it, with no await between
-      // them and the verdict (a revocation during the lookup is seen).
-      finalCheck: async ({ policyRef, accessEpoch, resourceVersion }) => {
-        const row = await store.find(tenantId, id);
-        const current = directory.session(token);
-        if (current === undefined || current.snapshot === undefined) return false;
-        if (!samePolicy(tenantId, policyRef)) return 'stale';
-        if (epochOf(current.snapshot) !== accessEpoch) return 'stale';
-        return row !== undefined && resourceOf(row).version === resourceVersion ? true : 'stale';
-      },
+      finalCheck: finalCheckOf(token, tenantId, id),
     });
+  }
+
+  // 03 §2: just before the answer, the decision's epoch and version against the current ones.
+  // The row is read first; the session, policy and epoch after it, with no await between
+  // them and the verdict (a revocation during the lookup is seen).
+  const finalCheckOf = (token, tenantId, id) => async ({ policyRef, accessEpoch, resourceVersion }) => {
+    const row = await store.find(tenantId, id);
+    const current = directory.session(token);
+    if (current === undefined || current.snapshot === undefined) return false;
+    if (!samePolicy(tenantId, policyRef)) return 'stale';
+    if (epochOf(current.snapshot) !== accessEpoch) return 'stale';
+    return row !== undefined && resourceOf(row).version === resourceVersion ? true : 'stale';
+  };
+
+  /**
+   * I1-04: PATCH /v1/tickets/:id (03 §4 更新, 04 §4; ADR-016, ADR-040; INV-11, INV-13).
+   * enforceWrite loads the ticket, authorizes `update` on it, validates the patch against the
+   * decision (unknown or not allowed fields refuse the whole patch), then calls the commit with
+   * only the validated changes. The commit runs the update transaction (write.mjs), which checks
+   * the epoch, the version and the permission again under the database's write lock. A response is
+   * the committed ticket authorized again for the read profile and sealed, then finally checked.
+   *
+   * Answers: load or authorize refused -> 404 (as GET); the patch refused by validation or the
+   * ticket rules -> 400; expectedVersion not the loaded version, or the row changed before the
+   * transaction -> 409; the epoch or the policy changed before the transaction -> the write is
+   * decided once more on a refreshed session, then 503; no write lock, or the commit's outcome
+   * unknown -> 503; committed -> 200 {"item": <sealed>} with the new version as ETag, or 204 when the
+   * response is withheld (the commit stands; 04 §4).
+   */
+  async function updateTicket({ id, token, session, req, signal, correlationId, send, sendBytes, noContent, notFound }) {
+    const route = 'PATCH /v1/tickets/:id';
+    const body = await readPatchBody(req);
+    if (body.status !== 'ok') {
+      log({ correlationId, route, result: 'bad_body' });
+      return send(body.status, { code: body.code, correlationId }, body.status === 413 ? { connection: 'close' } : {});
+    }
+    const { expectedVersion, patch } = body;
+    const tenantId = session.snapshot.tenantId;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // The second attempt starts from a snapshot read from the directory now.
+      const principal = attempt === 0 ? directory.session(token)?.snapshot : directory.refreshSession(token);
+      if (principal === undefined) return send(401, { code: 'unauthenticated', correlationId });
+      const compiled = policies.get(tenantId);
+      const protection = protections.get(tenantId);
+      if (compiled === undefined || protection === undefined) {
+        log({ correlationId, route, result: 'no_policy' });
+        return notFound();
+      }
+      let tx; // what the transaction (or the commit's own checks) found, when the commit ran
+      const r = await enforceWrite({
+        compiled,
+        resourceType: protection.resourceType,
+        action: WRITE_ACTION,
+        resourceId: id,
+        principal,
+        expectedAccessEpoch: epochOf(principal),
+        input: patch,
+        signal,
+        metrics,
+        load: async () => {
+          const row = await store.find(tenantId, id);
+          return row === undefined ? undefined : resourceOf(row);
+        },
+        refreshPrincipal: () => {
+          const fresh = directory.refreshSession(token);
+          return fresh === undefined ? undefined : { principal: fresh, expectedAccessEpoch: epochOf(fresh) };
+        },
+        // Synchronous from here to the transaction's end: nothing else of this process runs between
+        // the checks and the COMMIT.
+        commit: (command) => {
+          if (command.target.version !== expectedVersion) {
+            tx = 'conflict';
+            return REJECTED;
+          }
+          const out = writer.updateTicket({
+            tenantId,
+            id: command.target.id,
+            principalId: principal.id,
+            accessEpoch: command.accessEpoch,
+            version: command.target.version,
+            changes: command.changes,
+            // The permission again, on the transaction's snapshot and row, with the active policy:
+            // an allow for the same action that still covers every changed field.
+            authorize: (p, row) => {
+              if (!samePolicy(tenantId, compiled.policyRef)) return false;
+              const d = authorize(compiled, { principal: p, resource: resourceOf(row), action: command.target.action, expectedAccessEpoch: p.accessEpoch });
+              return d.outcome === 'allow' && Object.keys(command.changes).every((f) => d.fields.includes(f));
+            },
+          });
+          tx = out.status;
+          return out.status === 'committed' ? { status: 'committed', after: { resource: resourceOf(out.row), values: fieldSourceOf(out.row).values } } : REJECTED;
+        },
+        respond: { protection, finalCheck: finalCheckOf(token, tenantId, id) },
+      });
+      const entry = { correlationId, route, result: r.status, retried: attempt > 0, evidence: r.evidence };
+      if (r.status === 'committed') {
+        log(entry);
+        if (r.response === undefined) return noContent();
+        const version = r.evidence.response.decision.resourceVersion;
+        return sendBytes(200, Buffer.concat([ITEM_OPEN, r.response.copyBytes(), ITEM_CLOSE]), { etag: `"${version}"` });
+      }
+      if (r.status === 'rejected') {
+        log({ ...entry, reason: tx });
+        // The epoch, the policy or the permission changed between the decision and the
+        // transaction: decided once more from the start, never committed on the old decision.
+        if ((tx === 'stale' || tx === 'denied') && attempt === 0) continue;
+        if (tx === 'conflict') return send(409, { code: 'version_conflict', correlationId });
+        if (tx === 'invalid') return send(400, { code: 'bad_request', correlationId });
+        if (tx === 'denied') return notFound();
+        return send(503, { code: 'unavailable', correlationId }); // stale twice, busy
+      }
+      log(entry);
+      if (r.status === 'commit_unknown') return send(503, { code: 'unavailable', correlationId });
+      // Refused: nothing was committed.
+      if (r.stage === 'validate') return send(400, { code: 'bad_request', correlationId });
+      if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
+      if (r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED') return send(503, { code: 'unavailable', correlationId });
+      return notFound();
+    }
+    return send(503, { code: 'unavailable', correlationId });
   }
 
   // I1-03: server-side cursors (03 §5, ADR-039). A handle is 32 random bytes; the record holds

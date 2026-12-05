@@ -32,6 +32,12 @@ INV-11（最新性）。粒度を細かくしても、対象主体の変更が�
 
 I03（更新対失効の競合）、I04（cursor scope）、I10（無関係主体の失効率0・対象主体は失効）。08の「epoch粒度」計測。
 
+- I1-03（[記録](../measurements/I1-03-list-cursor.md)）: I04、I10のうちcursorの部分。
+- I1-04（[記録](../measurements/I1-04-write-transaction.md)、ADR-040）: **SQLiteは書込みtransactionの直列化（`BEGIN IMMEDIATE`）を使う。** 更新は、書込みロックの下で合成epoch・resource version・認可を再確認してから確定する。
+  - I03: 失効を書込みロックの下で保持した別の接続（worker thread）の間に更新を送ると、更新はロックを待つ。失効のcommitの後に新しいepochを読み、確定しない。判定し直して404になり、行は変わらない。判定の後、transactionの前にcommitされた失効でも同じ。
+  - I10: 無関係な主体のrole変更を、更新20回の判定とtransactionの間に毎回入れても、`stale`は0回。読取り20回の読込みと最終確認の間に入れても、再試行は0回。主体自身の変更とtenantのpolicy epochでは、判定し直す。
+  - PostgreSQL（行ロックまたはCAS）はI3-01で記録する。
+
 ## 追加の受入条件（DOC-01、2026-12-05 PO決定）
 
 I1-04・I3-01で、権限失効の有効時点と、認可判定から業務更新確定までのTOCTOUを扱う。
