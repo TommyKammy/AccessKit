@@ -26,7 +26,7 @@ import { compilePolicy } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { compileProtectionProfile } from '@accesskit/protector-json';
 import { PRINCIPAL_SNAPSHOT_SQL, snapshotOfRow } from './directory.mjs';
-import { documentOf, readDocument } from './policy.mjs';
+import { documentOf, readDocument, sha256 } from './policy.mjs';
 
 export const PAP_PUBLISH = 'policy.publish';
 export const PAP_ACTIVATE = 'policy.activate';
@@ -100,19 +100,22 @@ export function openPolicySource(path, { catalogPath, profiles, log = () => {} }
     return { status: 'ok', compiled: r.compiled, ref: Object.freeze({ policyId: v.id, revision: v.revision, digest: doc.digest }) };
   }
 
-  /** A stored revision, its bytes checked again and compiled (once per digest), bound to its row. */
+  /**
+   * A stored revision, bound to its row. Every use checks this row (PR #24 review): the digest of its
+   * bytes as read now against the stored digest, then the compiled document against the row's policy
+   * ID, revision and tenant, and the row's catalog against the host's. Only the compile of the bytes
+   * is cached (keyed by their digest as computed): another row that claims a cached digest, with
+   * other bytes or other metadata, is refused, never answered from the cache.
+   */
   function compiledOf(row) {
-    const key = `${row.tenant_id}\n${row.digest}`;
-    const hit = compiledCache.get(key);
-    if (hit !== undefined) return hit;
-    const r = compileBytes(row.document);
-    let out = r;
-    if (r.status === 'ok') {
-      if (r.ref.digest !== row.digest) out = { status: 'error', reason: 'digest_mismatch' };
-      else if (r.ref.policyId !== row.policy_id || BigInt(r.ref.revision) !== row.revision || r.compiled.tenantId !== row.tenant_id) out = { status: 'error', reason: 'row_mismatch' };
-      else if (row.catalog_digest !== catalogRef.digest) out = { status: 'error', reason: 'catalog_changed' };
-    }
-    return compiledCache.set(key, out);
+    const actual = sha256(row.document);
+    if (actual !== row.digest) return { status: 'error', reason: 'digest_mismatch' };
+    const key = `${row.tenant_id}\n${actual}`;
+    const r = compiledCache.get(key) ?? compiledCache.set(key, compileBytes(row.document));
+    if (r.status !== 'ok') return r;
+    if (r.ref.policyId !== row.policy_id || BigInt(r.ref.revision) !== row.revision || r.compiled.tenantId !== row.tenant_id) return { status: 'error', reason: 'row_mismatch' };
+    if (row.catalog_digest !== catalogRef.digest) return { status: 'error', reason: 'catalog_changed' };
+    return r;
   }
 
   /** The read profile of `tenantId` compiled against `compiled` (once per policy digest). */

@@ -378,7 +378,8 @@ export function createHost({
       if (req.url === undefined || req.url.length > MAX_URL) return send(414, { code: 'uri_too_long', correlationId });
       const m = ROUTE.exec(req.url);
       const list = m === null ? LIST.exec(req.url) : null;
-      const op = m === null && list === null && writer !== undefined ? OPERATION.exec(req.url) : null;
+      // Receipts are written by ticket updates and by PAP operations (PR #24 review): offered with either.
+      const op = m === null && list === null && (writer !== undefined || pap !== undefined) ? OPERATION.exec(req.url) : null;
       const papMethods = m === null && list === null && op === null && pap !== undefined && Object.hasOwn(PAP_ROUTES, req.url) ? PAP_ROUTES[req.url] : undefined;
       if (m === null && list === null && op === null && papMethods === undefined) return send(404, { code: 'not_found', correlationId });
       const writable = m !== null && writer !== undefined;
@@ -713,6 +714,19 @@ export function createHost({
     return notFound(); // denied, not_found
   }
 
+  /**
+   * I1-06: before a refusal outside the transaction (permission, document, target), the receipt of the
+   * same operation once more (PR #24 review; ADR-041 §2): another run may have committed it after this
+   * run's first lookup, and the transaction's own lookup is never reached. True if it answered.
+   */
+  const lateReceipt = (operation, ctx) => {
+    const { tenantId, id: principalId } = ctx.session.snapshot;
+    const late = store.findReceipt(tenantId, principalId, operation.operationId);
+    if (late === undefined) return false;
+    answerPapFromReceipt(late, operation, ctx);
+    return true;
+  };
+
   const papRecord = () => ({ decisionId: randomUUID(), eventId: randomUUID(), at: new Date(now()).toISOString() });
   /**
    * I1-06: runs a PAP transaction. One that throws was rolled back (an audit event or receipt that
@@ -745,12 +759,12 @@ export function createHost({
     if (prior !== undefined) return answerPapFromReceipt(prior, operation, ctx);
     if (!directory.papPermitted(principalId, tenantId, PAP_PUBLISH)) {
       log({ correlationId, route, result: 'pap_refused' });
-      return notFound();
+      return lateReceipt(operation, ctx) || notFound();
     }
     const c = pap.source.compileBytes(body.bytes);
     if (c.status !== 'ok' || c.compiled.tenantId !== tenantId) {
       log({ correlationId, route, result: 'invalid_policy', reason: c.status !== 'ok' ? c.reason : 'tenant_mismatch' });
-      return send(400, { code: 'invalid_policy', correlationId });
+      return lateReceipt(operation, ctx) || send(400, { code: 'invalid_policy', correlationId });
     }
     const r = papCommit(() => pap.admin.publish({ tenantId, principalId, bytes: body.bytes, ref: c.ref, catalogDigest: pap.source.catalogRef.digest, operation, record: papRecord() }), ctx);
     if (r.status !== 'committed') return papRejected(r, operation, ctx);
@@ -776,16 +790,16 @@ export function createHost({
     if (prior !== undefined) return answerPapFromReceipt(prior, operation, ctx);
     if (!directory.papPermitted(principalId, tenantId, PAP_ACTIVATE)) {
       log({ correlationId, route, result: 'pap_refused' });
-      return notFound();
+      return lateReceipt(operation, ctx) || notFound();
     }
     const stored = pap.source.revision(tenantId, target);
     if (stored.status === 'not_found') {
       log({ correlationId, route, result: 'no_revision' });
-      return notFound();
+      return lateReceipt(operation, ctx) || notFound();
     }
     if (stored.status !== 'ok') {
       log({ correlationId, route, result: 'invalid_policy', reason: stored.reason });
-      return send(400, { code: 'invalid_policy', correlationId });
+      return lateReceipt(operation, ctx) || send(400, { code: 'invalid_policy', correlationId });
     }
     const r = papCommit(() => pap.admin.activate({ tenantId, principalId, expected, target, catalogDigest: pap.source.catalogRef.digest, operation, record: papRecord() }), ctx);
     if (r.status !== 'committed') return papRejected(r, operation, ctx);

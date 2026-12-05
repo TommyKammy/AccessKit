@@ -549,6 +549,93 @@ test('ADR-024 at load: a stored revision whose bytes do not match its digest, or
   }
 });
 
+test('ADR-024 at load: a stored row is checked on every use, not only when its compiled result is first cached: a row that shares a cached digest but not its bytes or metadata is never used (PR #24 review)', async () => {
+  // Revision 1 is compiled and cached (it is active). Two rows carry its digest: one with revision 1's
+  // bytes but its own policy revision number, one with other bytes.
+  assert.equal((await getTicket('t-1', 'u-agent')).status, 200);
+  const db = new Database(path);
+  try {
+    const insert = db.prepare(`INSERT INTO policy_revisions (tenant_id, policy_id, revision, digest, document, catalog_digest, published_at)
+      VALUES ('org-a', ?, ?, ?, ?, ?, 'x')`);
+    insert.run(BASE.id, 30, R1.digest, BASE_BYTES, CATALOG_DIGEST);
+    insert.run(BASE.id, 31, R1.digest, Buffer.from(revisionText(31, () => {}), 'utf8'), CATALOG_DIGEST);
+  } finally {
+    db.close();
+  }
+  for (const revision of [30, 31]) {
+    const r = await activate('u-activator', R1, { ...R1, revision });
+    assert.equal(r.status, 400, String(revision));
+    assert.equal(r.body.code, 'invalid_policy');
+  }
+  assert.deepEqual(await current(), R1);
+});
+
+test('GET /v1/operations/:id is offered with a PAP alone: a PAP operation\'s receipt reads without a ticket writer (PR #24 review)', async () => {
+  const h = createHost({ policies: source.policies, protections: source.protections, store, directory, pap: { source, admin }, log: (e) => logs.push(e) });
+  const url = await h.listen();
+  try {
+    const opId = op();
+    const r = await publish('u-publisher', revisionText(40, () => {}), opId, url);
+    assert.equal(r.status, 200, r.text);
+    const o = await send(`/v1/operations/${opId}`, 'u-publisher', { url });
+    assert.equal(o.status, 200);
+    assert.deepEqual(o.body, { receipt: r.body.receipt });
+    // Still no PATCH without a writer.
+    assert.equal((await send('/v1/tickets/t-1', 'u-agent', { method: 'PATCH', body: {}, url })).status, 405);
+  } finally {
+    await h.close();
+  }
+});
+
+test('ADR-041: the same PAP operation committed by another run after this run\'s receipt lookup, then the permission removed: answered from the receipt, not 404 (PR #24 review)', async () => {
+  const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
+    : typeof v === 'object' && v !== null ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`
+    : JSON.stringify(v));
+  const fingerprint = (content) => `sha256:${createHash('sha256').update(canonical(content)).digest('hex')}`;
+  const record = () => ({ decisionId: randomUUID(), eventId: randomUUID(), at: new Date().toISOString() });
+  const text = revisionText(41, () => {});
+  const ref = refOf(text);
+  const from = await current();
+  const cases = [
+    ['publish', PUBLISH, (opId) => admin.publish({ tenantId: 'org-a', principalId: 'u-pap', bytes: Buffer.from(text, 'utf8'), ref, catalogDigest: CATALOG_DIGEST,
+      operation: { operationId: opId, purpose: 'policy.publish', fingerprint: fingerprint(['policy.publish', ref.digest]) }, record: record() }),
+    (opId, url) => publish('u-pap', text, opId, url)],
+    ['activate', ACTIVATE, (opId) => admin.activate({ tenantId: 'org-a', principalId: 'u-pap', expected: from, target: ref, catalogDigest: CATALOG_DIGEST,
+      operation: { operationId: opId, purpose: 'policy.activate', fingerprint: fingerprint(['policy.activate', from, ref]) }, record: record() }),
+    (opId, url) => activate('u-pap', from, ref, opId, url)],
+  ];
+  for (const [name, permission, commitElsewhere, call] of cases) {
+    const opId = op();
+    // The other run commits, and the permission is removed (the membership stays active), between
+    // this run's receipt lookup and its permission check.
+    const racing = {
+      ...directory,
+      papPermitted: (id, tenantId, p) => {
+        if (p === permission) {
+          assert.equal(commitElsewhere(opId).status, 'committed');
+          directory.setPapPermissions('u-pap', 'org-a', []);
+        }
+        return directory.papPermitted(id, tenantId, p);
+      },
+    };
+    const h = hostWith({ deps: { directory: racing } });
+    const url = await h.listen();
+    try {
+      logs.length = 0;
+      const r = await call(opId, url);
+      assert.equal(r.status, 200, `${name}: ${r.text}`);
+      assert.deepEqual(Object.keys(r.body), ['receipt']);
+      assert.equal(r.body.receipt.operationId, opId);
+      assert.equal(logs.at(-1).result, 'replayed');
+    } finally {
+      await h.close();
+      directory.setPapPermissions('u-pap', 'org-a', [PUBLISH, ACTIVATE]);
+    }
+  }
+  assert.deepEqual(await current(), ref);
+  assert.equal((await activate('u-pap', ref, from)).status, 200);
+});
+
 test('the PAP survives a restart: a new source and host on the same database use the active revision', async () => {
   const s2 = openPolicySource(path, { catalogPath, profiles: { 'org-a': profilePath, 'org-b': profilePath } });
   const h = hostWith({ source: s2 });

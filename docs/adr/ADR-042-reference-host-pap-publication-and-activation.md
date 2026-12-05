@@ -85,6 +85,7 @@ I1-05までの参照ホストは、policyをファイルから読み、プロセ
 - 保存したbytesは、load時にもADR-024の検査をし、digestを計算し直して、保存したdigestと照合する。行の値（policy ID、revision、tenant）が文書と一致すること、catalogのdigestがホストのcatalogと一致することも確かめる。
   - どれかが違えば、そのrevisionは使わない（そのtenantの要求はすべて拒否する。ログは`policy_refused`と理由）。
 - compileの結果は、tenantとdigestをキーに、上限付き（64件）でキャッシュする（ADR-015。判定結果のキャッシュではない）。
+  - 行の確認は、キャッシュがあっても使うたびに行う（PR #24のレビュー）。読んだbytesのdigestを計算して保存したdigestと比べ、compileした文書と行の値（policy ID、revision、tenant）、catalogを照合する。キャッシュのキーは、計算したdigestである。キャッシュ済みのdigestを名乗る別の行（bytesか値が違う）は、キャッシュから答えず、拒否する。
 - 読取りprofileは、ホストの設定（tenantごとのファイル）のままにする。有効なpolicyのdigestごとにcompileしてキャッシュする。
 - `createHost`の`policies`・`protections`は、`get(tenantId)`を持つ物ならよい（I1-05までの`Map`も、このsourceのviewも使える）。
 
@@ -95,7 +96,8 @@ I1-05までの参照ホストは、policyをファイルから読み、プロセ
   - 有効化: purpose、`expected`、`target`。
 - 同じtransactionで、変更・receipt・eventを確定する。eventかreceiptが書けなければ、全体をrollbackする（503）。
 - receipt: purposeは`policy.publish`・`policy.activate`。resource typeは`PolicyRevision`・`ActivePolicy`。resource IDはpolicy ID、versionはrevision。
-  - `GET /v1/operations/:id`で読める。見え方の規則はticketと同じ（主体とmembershipが有効な間）。
+  - `GET /v1/operations/:id`で読める。見え方の規則はticketと同じ（主体とmembershipが有効な間）。この経路は、ticketの`writer`かPAPのどちらかを渡せば出る（PR #24のレビュー）。
+  - transactionの前の拒否（権限、文書、target）の前に、同じoperationのreceiptをもう一度探す（PR #24のレビュー。ADR-041 §2の3）。別の実行が、最初の確認の後に同じoperationを確定していれば、receiptから答える。
 - event:
 
 ```json

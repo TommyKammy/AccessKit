@@ -15,7 +15,7 @@
 | `src/host.mjs` | `POST /v1/policies`、`GET`・`PUT /v1/policies/active`（`pap`を渡したときだけ）。本文の読込みを共通化（`readJsonObject`）。receiptからの応答（PAP用）。transactionの例外は503 |
 | `src/directory.mjs` | `papPermitted`（主体・membershipが有効で権限がある）、`setPapPermissions`（試験用の合成の管理） |
 | `src/policy.mjs` | bytesの検査を`documentOf`に分けた（ファイルからの`readDocument`は同じ挙動）。`sha256`をexport |
-| `test/pap.test.mjs`（新規、13件） | §3 |
+| `test/pap.test.mjs`（新規、16件。うち3件はPR #24のレビューで追加） | §3、§5 |
 | ADR | ADR-042（proposed）を追加。ADR-016・ADR-024・ADR-041・READMEを更新した |
 
 coreとenforcementのコードは変えていない。新しい依存はない。
@@ -37,7 +37,7 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 334 tests / pass 334 / fail 0（I1-05の321件に13件を加えた） |
+| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 334 tests / pass 334 / fail 0（I1-05の321件に13件を加えた）。PR #24のレビューの修正の後は337 tests / pass 337（§5） |
 | `node --test examples/reference-host/test/` | 99件pass |
 | `node --test examples/reference-host/test/pap.test.mjs examples/reference-host/test/operation.test.mjs examples/reference-host/test/write.test.mjs`（5回続けて） | 5回ともfail 0 |
 | `pnpm run package:check` | ok（exit 0）。パッケージの内容は変えていない |
@@ -77,7 +77,26 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 最初の6件は、試験が12件の時点の結果である。後の2件は、試験を加えた後に実行し直した。
 
-## 5. 後続Issueへの引継ぎ
+## 5. PR #24のレビューの修正
+
+**指摘1（P2）: キャッシュ済みのdigestを名乗る行が、確認なしに使われる。** compileの結果を(tenant, 保存したdigest)でキャッシュし、キャッシュがあれば行を確かめずに返していた。有効なrevisionをキャッシュした後に、同じdigestを名乗る別の行（同じbytesで別のrevision番号、または別のbytes）を有効化すると、確認を通っていた。triggerを外さなくても、そのような行は挿入できる。
+
+- **修正:** 使うたびに行を確かめる。読んだbytesのdigestを計算して保存したdigestと比べ、compileした文書と行のpolicy ID・revision・tenant、catalogを照合する。キャッシュのキーは計算したdigestで、キャッシュするのはbytesのcompileだけにした。
+- **試験:** revision 1をキャッシュした後、revision 1のdigestを持つ2つの行（revision 1のbytesでrevision番号30、別のbytesでrevision番号31）を挿入する。どちらの有効化も400 `invalid_policy`で、有効なrevisionは変わらない。修正の前は200で、有効化できた。
+
+**指摘2（P2）: PAPだけのホストで、`GET /v1/operations/:id`が出ない。** 経路はticketの`writer`があるときだけだった。PAPの操作もreceiptを書くのに、応答を失ったクライアントが照会できなかった。
+
+- **修正:** `writer`かPAPのどちらかがあれば、経路を出す。
+- **試験:** `writer`なし、PAPありのホストで公開し、そのreceiptを`GET /v1/operations/:id`で読む（200）。PATCHは405のまま。修正の前は404だった。
+
+**指摘3（P2）: 別の実行が同じoperationを確定した後、権限を外されると404になる。** 最初のreceiptの確認の後に、別の実行（別のホストのprocess）が同じoperationを確定し、その後で権限を外された（membershipは有効）場合を考える。transactionの前の権限の確認で404を返し、transactionの中のreceiptの確認には届かなかった。同じ内容の再送は200になる。
+
+- **修正:** transactionの前の拒否（権限、文書、target）の前に、receiptをもう一度探す。あれば、receiptから答える（見え方と内容の確認を含む）。ticketの更新（I1-05 指摘6）と同じ。
+- **試験:** 公開と有効化のそれぞれで、権限の確認の直前に、同じoperationを別に確定させ、権限を外す。どちらも200で、receiptから答える（ログは`replayed`）。修正の前は404だった。
+
+**結果:** `pnpm test`は337 tests、pass 337。
+
+## 6. 後続Issueへの引継ぎ
 
 | # | 事項 | 反映先 |
 |---|---|---|
@@ -91,11 +110,11 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 GitHubのIssueは作成していない（外部サービスへの書込みは、POの指示があるときだけ行う）。
 
-## 6. 依存差分
+## 7. 依存差分
 
 外部依存の追加はなく、lockfileの差分もない。
 
-## 7. 安全上の残余リスク・未検証
+## 8. 安全上の残余リスク・未検証
 
 - **職務分離なし:** 1人の主体が公開と有効化の両方の権限を持てる。両方を持つ主体は、1人でpolicyを変えられる（監査には残る）。
 - **権限の管理は合成:** 権限を付与・剥奪するAPIはなく、その操作の監査もない。
