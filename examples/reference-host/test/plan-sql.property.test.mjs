@@ -8,6 +8,8 @@
 //   - COUNT(*) under the clause is the number of allowed rows;
 //   - ORDER BY id LIMIT k is the first k allowed IDs in ID order, for every k (paging prefix);
 //   - every value is a bound parameter: the SQL text contains no plan value.
+// Values include embedded NUL bytes in IDs and strings: SQLite's length() and GLOB stop at a NUL on
+// TEXT (PR #20 review).
 // Reproduce with the seed and path fast-check prints, or with AK_SEED / AK_RUNS.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,9 +34,9 @@ const BIG = 2n ** 60n;
 const blob = new Uint8Array([0x75, 0x73, 0x65, 0x72, 0x2d, 0x61]); // the bytes of 'user-a', as a BLOB
 const ID = fc.oneof(
   { arbitrary: fc.stringMatching(/^t-[0-9]{1,3}$/), weight: 12 },
-  { arbitrary: fc.constantFrom('', 't 1', 't-é', 'T-1', 'a'.repeat(256), 'a'.repeat(257), '\u{1F600}', 't\n1', 7), weight: 1 },
+  { arbitrary: fc.constantFrom('', 't 1', 't-é', 'T-1', 'a'.repeat(256), 'a'.repeat(257), '\u{1F600}', 't\n1', 7, 't-00\u0000bad', '\u0000', 't-1\u0000', 't-\u0000é'), weight: 2 },
 );
-const STRING = fc.constantFrom('user-a', 'user-b', 'svc-l1', 'open', 'resolved', 'closed', '', 'あ', '\u{1F600}', 'Open', 'open ', 'USER-A', 'x'.repeat(2048), 'x'.repeat(2049), 'あ'.repeat(682), 'あ'.repeat(683));
+const STRING = fc.constantFrom('user-a', 'user-b', 'svc-l1', 'open', 'resolved', 'closed', '', 'あ', '\u{1F600}', 'Open', 'open ', 'USER-A', 'x'.repeat(2048), 'x'.repeat(2049), 'あ'.repeat(682), 'あ'.repeat(683), 'user-a\u0000x', 'closed\u0000', '\u0000', `${'x'.repeat(2040)}\u0000${'x'.repeat(8)}`);
 const VALUE = {
   owner_id: fc.oneof({ arbitrary: STRING, weight: 8 }, { arbitrary: fc.constantFrom(null, 1n, 0n, 1.5, blob), weight: 2 }),
   status: fc.oneof({ arbitrary: STRING, weight: 8 }, { arbitrary: fc.constantFrom(null, 1n, 2.0, blob), weight: 2 }),

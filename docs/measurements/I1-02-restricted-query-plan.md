@@ -42,7 +42,7 @@
 | 部分 | SQL | 単体の経路の対応 |
 |---|---|---|
 | tenant | `tenant_id = ?` | rank 5（行） |
-| ID | `typeof(id) = 'text'`、長さ1〜256、可視ASCIIだけ（GLOB） | rank 1（resourceのID） |
+| ID | `typeof(id) = 'text'`、NUL byteを含まない、長さ1〜256、可視ASCIIだけ（GLOB） | rank 1（resourceのID） |
 | 保存値の妥当性 | 属性の列ごとに、NULLか、変換後にcatalogの型になる値だけ（整数は安全な範囲。整数値のREALを含む。文字列は2,048 UTF-8 bytes以下。booleanは整数の0・1） | rank 1・3（ADR-032の変換規則） |
 | 必須属性 | `IS NOT NULL` | rank 7 |
 | grant | AND群のOR（空のAND群は`1`） | rank 9 |
@@ -75,7 +75,7 @@
 |---|---|
 | coreのplan（`plan.test.mjs`） | employeeのread planは、`ownerId eq user-a`（束縛済み）のgrant、`restricted eq true`のdeny、必須属性`ownerId`・`restricted`。<br>・候補の抽出: 未登録のroleを除く。serviceはhumanのgrantを得ない。`roles: []`はdenyだけ。<br>・rankの順: 形→policy→type・action→epoch→tenant→inactive。<br>・条件のない候補denyは`MANDATORY_DENY`（`NO_GRANT`より前）。providerのversionが変われば`INVALID_POLICY`。<br>・providerを呼ばない。呼出し側の配列を後で変えてもplanは変わらない。<br>・例の行（ownerId・restricted・status・priorityの欠落と範囲外を含む144行＋別tenant・型違い・未登録属性）×主体14×action 2で、planの集合と`authorize`が一致 |
 | coreの性質試験 | ランダムなpolicy（0〜2 deny、1〜8 grant）と要求（未登録role、別tenant、inactive、stale、属性の欠落、別tenantの行、型違いの属性）で、planの集合と`authorize`のallowが一致する。行に依存しない拒否は、正しい行に対する`authorize`の理由と同じ |
-| SQLの性質試験（`plan-sql.property.test.mjs`） | 型を宣言しない表（BLOB affinityで値はそのまま保存される）に、ランダムな行を最大40件入れる。<br>・値: NULL、型違い（整数の文字列、BLOB）、整数値・小数のREAL、安全な範囲外の整数（±2^53、2^60）、2,048・2,049 bytesの文字列（ASCIIと3 byteの文字）、大小文字・空白の違い、不正なID（空、空白、非ASCII、257文字、整数）、別tenant。<br>・ランダムなpolicyと主体で、WHERE句が選ぶ行の集合、`COUNT(*)`、`ORDER BY id LIMIT k`（k=1・2・3・全件・全件+1）が、単体の経路（保存値→`resourceOf`→`authorize`）のallowと一致する。<br>・SQLの文字列にplanの値が入らない |
+| SQLの性質試験（`plan-sql.property.test.mjs`） | 型を宣言しない表（BLOB affinityで値はそのまま保存される）に、ランダムな行を最大40件入れる。<br>・値: NULL、型違い（整数の文字列、BLOB）、整数値・小数のREAL、安全な範囲外の整数（±2^53、2^60）、2,048・2,049 bytesの文字列（ASCIIと3 byteの文字）、大小文字・空白の違い、不正なID（空、空白、非ASCII、257文字、整数、NUL byteを含むもの）、NUL byteを含む文字列、別tenant。<br>・ランダムなpolicyと主体で、WHERE句が選ぶ行の集合、`COUNT(*)`、`ORDER BY id LIMIT k`（k=1・2・3・全件・全件+1）が、単体の経路（保存値→`resourceOf`→`authorize`）のallowと一致する。<br>・SQLの文字列にplanの値が入らない |
 | bind・collation・unsupported | SQLに見える値（`' OR 1=1 --`、`DROP TABLE`）は束縛変数にだけ入る。<br>・列名がidentifierでなければunsupported。mappingの型がcatalogと違えばunsupported。<br>・mappingにない必須属性は、空の集合（`0`）。<br>・未知の演算子、型の合わない値、空のgrant集合はunsupported。<br>・`COLLATE NOCASE`の列でも、大小文字を同一視しない |
 | 一覧と単体GETの一致（`list.test.mjs`） | org-aの全session（9）×limit（1・2・3・5・20・100・既定）で、ページの本文は、単体GETで200になるticketの本文を、ID順に並べた先頭limit件とbyte単位で同じ |
 | LIMIT前の認可 | agentのlimit=3は`t-01, t-02, t-04`（restrictedの`t-03`と範囲外の`t-05`は位置を取らない）。<br>・別tenantの、先に並ぶID（`t-00`）は出ない。<br>・fieldは行ごと（employeeに`internalNote`はない）。<br>・policyのないtenantは404（単体GETと同じ） |
@@ -88,7 +88,7 @@
 
 ## 4. 試験が欠陥を検出すること
 
-**参照ホスト（adapterと一覧の経路）:** 20通りの欠陥を1つずつ入れた。**結果: 20通りすべてで試験が失敗した。**
+**参照ホスト（adapterと一覧の経路）:** 20通りの欠陥を1つずつ入れた。**結果: 20通りすべてで試験が失敗した。** レビューの修正の後に、1通り（§6）を加えた。
 
 | 区分 | 欠陥 |
 |---|---|
@@ -124,11 +124,26 @@
 
 GitHubのIssueは作成していない（外部サービスへの書込みは、POの指示があるときだけ行う）。
 
-## 6. 依存差分
+## 6. PR #20のレビューの修正
+
+**指摘（Codex、P2）:** 保存したticketのIDにNUL byteがある（例: `t-00\0bad`）と、SQLiteの`length()`と`GLOB`はTEXTのNULの手前までしか見ない。そのため、IDの条件がその行を通す。行は先頭に並び、LIMITの位置を取る。行ごとの`authorize`はIDを拒否する（可視ASCIIでない）ので、ページ全体が503になる。漏えいはないが、正しいページを返せない。
+
+**再現:** `node:sqlite`で、`length(id)`は4、`length(CAST(id AS BLOB))`は8、GLOBは真だった。この環境のNodeは、NULを含む文字列をそのまま返した（指摘の環境では切り詰められた）。どちらの場合も、`authorize`か単体のlookupで拒否され、503になる。
+
+**修正:** IDの条件の先頭に`instr(CAST(id AS BLOB), x'00') = 0`を置いた。属性の文字列は、byte長（`CAST AS BLOB`）と`COLLATE BINARY`の比較なので、NULの後ろも比べる。そのため変えていない（性質試験で一致を確認した）。
+
+**試験:**
+
+- 性質試験: IDにNULを含む値を4つ、文字列にNULを含む値を4つ加えた（2,048 bytesの境界のものを含む）。
+- 一覧の試験: 先頭に並ぶNUL入りのIDの行を加えた。agentの`limit=1`は`t-01`である。
+- 欠陥注入: 修正を外すと、一覧の試験7件と性質試験が失敗した。
+- `pnpm test`: 272 tests、pass 272。性質試験は`AK_SEED`=1・42、`AK_RUNS=4000`でもpass。
+
+## 7. 依存差分
 
 外部依存の追加はなく、lockfileの差分もない。
 
-## 7. 安全上の残余リスク・未検証
+## 8. 安全上の残余リスク・未検証
 
 - **不正なUTF-8のTEXT:** SQLiteのTEXT列には、不正なUTF-8を保存できる。読み出したJavaScriptの文字列は置換文字を含み、SQLのbyte比較と`===`の比較が食い違い得る。誤って一覧に出る方向は、行ごとの`authorize`がページ全体の503にする。一覧から漏れる方向（見えるはずの行が出ない）は残る。性質試験では不正なUTF-8を生成していない。
 - **一覧のbodyの形は参照ホストのもの:** 各行は`enforceRead`の封印済みbytesのままで、ページの枠（`{"items":[…]}`）は参照ホストが付ける。ページ全体の封印・出力schemaは定めていない（D1の`protectRead`は1件ずつ）。

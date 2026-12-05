@@ -102,7 +102,7 @@ adapterは、planを1つのWHERE句にする。そのWHERE句が選ぶ行は、�
 - **識別子:** 列名は、ホストの固定のmappingからだけ取る。値はすべてparameter bindする。requestやplanの値をSQLの文字列にしない。
 - **3値論理:** `requiredAttributes`の列は`IS NOT NULL`にする。そのため、denyの否定（`NOT (…)`）がNULLに出会わない（03 §5「NULLでNOTがunknownになる場合」が起きない）。
 - **保存値の妥当性:** 各属性の列について、NULL（欠落）か、snapshotへの変換後にcatalogの型になる値だけを通す（ADR-032の変換規則）。SQLiteでは`typeof`で保存の型を確かめる。
-- **IDとtenant:** IDは、`authorize`がrank 1で受ける形だけを通す。tenantは`tenantId`と等しい行だけ。
+- **IDとtenant:** IDは、`authorize`がrank 1で受ける形だけを通す。SQLiteの`length()`・`GLOB`はTEXTのNUL byteの手前までしか見ないので、NULを含むIDを先に除く（PR #20のレビュー）。tenantは`tenantId`と等しい行だけ。
 - **比較:** 文字列はbyteで比べる（SQLiteでは`COLLATE BINARY`）。列に別のcollationが宣言されていても、大小文字を同一視しない。
 - **対応できないplan:** 型の合わないmapping、未知の演算子、型の合わない値、空のgrant集合は`unsupported`にする。一覧を拒否し、無条件の検索にはしない。
 - **mappingにない必須属性:** その属性は、どの行のsnapshotにもない（欠落）。集合は空である（WHERE句は偽）。

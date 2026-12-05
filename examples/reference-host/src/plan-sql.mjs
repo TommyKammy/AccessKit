@@ -5,7 +5,9 @@
 //
 // The clause is the AND of:
 //   tenant      tenant column = plan.tenantId
-//   resource    the ID is what authorize accepts at rank 1 (text of visible ASCII, 1-256 characters)
+//   resource    the ID is what authorize accepts at rank 1 (text of visible ASCII, 1-256 characters).
+//               length() and GLOB on TEXT stop at an embedded NUL, so a NUL byte is excluded first
+//               (PR #20 review); attribute values are checked on their bytes (CAST AS BLOB, BINARY)
 //   validity    every mapped attribute is NULL (missing in the snapshot) or a value of its catalog type
 //               as snapshot.mjs converts it (rank 1 and rank 3 of authorize: wrong type, integer out
 //               of the safe range, string over 2,048 UTF-8 bytes -> that row is an error, not a list row)
@@ -38,7 +40,7 @@ export function whereOf(plan, mapping) {
   const params = [];
   parts.push(`${tenantColumn} = ?`);
   params.push(plan.tenantId);
-  parts.push(`(typeof(${idColumn}) = 'text' AND length(${idColumn}) BETWEEN 1 AND 256 AND ${idColumn} NOT GLOB '*[^!-~]*')`);
+  parts.push(`(typeof(${idColumn}) = 'text' AND instr(CAST(${idColumn} AS BLOB), x'00') = 0 AND length(${idColumn}) BETWEEN 1 AND 256 AND ${idColumn} NOT GLOB '*[^!-~]*')`);
 
   const columns = new Map();
   for (const { name, type } of plan.attributes) {

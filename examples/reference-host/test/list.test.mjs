@@ -45,6 +45,7 @@ const ROWS = [
   row('org-a', 't-09', { owner_id: 'u-emp-a', status: 'resolved', priority: 1 }),
   row('org-a', 't-10', { owner_id: 'svc-l1' }),
   row('org-a', 't-11', { owner_id: null, status: 'resolved', priority: 1 }), // auditor: ownerId not required; employee+auditor: required
+  row('org-a', 't-00\u0000bad', {}), // an embedded NUL: authorize refuses the ID; sorts first (PR #20 review)
   row('org-b', 't-01', { owner_id: 'u-other' }), // same ID in another tenant
   row('org-b', 't-00', { owner_id: 'u-other' }), // sorts first, another tenant
 ];
@@ -122,12 +123,14 @@ test('I02: for every session and limit, the page is exactly the single GET bodie
 });
 
 test('I02: rows outside the plan take no place in the page (authorization before LIMIT)', async () => {
-  // The agent sees every unrestricted row with a valid priority: t-03 (restricted) and t-05 (out of
-  // range) are skipped, not counted, and a row of another tenant that sorts first is never listed.
+  // The agent sees every unrestricted row with a valid priority: t-03 (restricted), t-05 (out of
+  // range) and the ID with a NUL byte are skipped, not counted, and a row of another tenant that
+  // sorts first is never listed.
   const ids = (r) => r.body.items.map((i) => i.id);
   assert.deepEqual(ids(await get('/v1/tickets?limit=3', 'u-agent')), ['t-01', 't-02', 't-04']);
   assert.deepEqual(ids(await get('/v1/tickets?limit=5', 'u-agent')), ['t-01', 't-02', 't-04', 't-06', 't-07']);
   // The employee: own tickets only (t-03 restricted, t-05 an error row).
+  assert.deepEqual(ids(await get('/v1/tickets?limit=1', 'u-agent')), ['t-01']);
   assert.deepEqual(ids(await get('/v1/tickets?limit=1', 'u-emp-a')), ['t-01']);
   assert.deepEqual(ids(await get('/v1/tickets', 'u-emp-a')), ['t-01', 't-09']);
   // Fields are decided per row, as in the single GET: no internal note for an employee.
