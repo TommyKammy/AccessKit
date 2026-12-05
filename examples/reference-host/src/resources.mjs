@@ -13,7 +13,11 @@
 //   - `resourceOf(row)`: the ResourceSnapshot; `valuesOf(row)`: the field values for the projection;
 //   - `update(args)`: the update transaction (write.mjs), or undefined when the type is read-only
 //     here (PATCH answers 405); `updatePurpose` and `writeAction`: its operation's purpose (receipt,
-//     audit event, fingerprint) and its catalog action.
+//     audit event, fingerprint) and its catalog action;
+//   - I1-08c, optional: `hostAuthorization`, the existing host's own authorization of the type, composed
+//     with AccessKit's decision by AND (host-authz.mjs, ADR-045): `check({ principal, action, row })`
+//     -> 'allow' | 'deny' for one row, and `listClause({ principal, action })` -> { sql, params } (or
+//     undefined: no list) for the same rule in the list's SQL.
 import { fieldSourceOf, resourceOf } from './snapshot.mjs';
 
 const PATH = /^[a-z][a-z-]{0,31}$/;
@@ -23,7 +27,8 @@ export function checkResource(r) {
   if (typeof r !== 'object' || r === null || typeof r.path !== 'string' || !PATH.test(r.path) || typeof r.type !== 'string'
     || typeof r.protections?.get !== 'function' || typeof r.find !== 'function' || typeof r.listIds !== 'function'
     || typeof r.resourceOf !== 'function' || typeof r.valuesOf !== 'function' || typeof r.listFilters !== 'object' || r.listFilters === null
-    || (r.update !== undefined && (typeof r.update !== 'function' || typeof r.updatePurpose !== 'string' || typeof r.writeAction !== 'string'))) {
+    || (r.update !== undefined && (typeof r.update !== 'function' || typeof r.updatePurpose !== 'string' || typeof r.writeAction !== 'string'))
+    || (r.hostAuthorization !== undefined && (typeof r.hostAuthorization?.check !== 'function' || typeof r.hostAuthorization.listClause !== 'function'))) {
     throw new TypeError('resource: a descriptor (see resources.mjs)');
   }
   return r;

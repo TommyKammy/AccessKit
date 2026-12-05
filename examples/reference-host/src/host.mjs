@@ -102,6 +102,17 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { authorize, planAccess } from '@accesskit/core';
 import { enforceRead, enforceWrite } from '@accesskit/enforcement';
 import { protectedSchemaOf } from '@accesskit/protector-json';
+// I1-08c (05 §2; ADR-045): a type may carry the existing host's own authorization
+// (`hostAuthorization`, resources.mjs), composed with AccessKit's decision by AND: an answer only when
+// both allow, a deny or an error of either refuses, never OR. Where it is applied:
+//   - a read (single GET, each list row, a receipt's item, an update's response item): in the final
+//     check, on the row as read again and the session's current snapshot, after the epoch and the
+//     version are confirmed; a refusal withholds the sealed bytes (404);
+//   - the list: its SQL condition is ANDed with the plan before LIMIT (plan-sql.mjs), so a row the
+//     host refuses takes no place in a page and does not move a cursor;
+//   - an update: in the transaction's re-check, on the transaction's snapshot and row (write.mjs).
+// A difference between the two decisions is logged (`shadow_diff`: type, resource and principal
+// IDs, action, AccessKit's outcome or reason code, the host's outcome; never a value) for review.
 import { ACTIVATE_PURPOSE, PAP_ACTIVATE, PAP_PUBLISH, PUBLISH_PURPOSE, sameRef } from './pap.mjs';
 import { hasDuplicateKeys, sha256 } from './policy.mjs';
 import { checkResource, ticketResource } from './resources.mjs';
@@ -453,7 +464,7 @@ export function createHost({
         log({ correlationId, route, result: 'no_policy' });
         return notFound();
       }
-      const r = await readItem(resource, { id, token, tenantId, compiled, protection, principal: session.snapshot, signal });
+      const r = await readItem(resource, { id, token, tenantId, compiled, protection, principal: session.snapshot, signal, shadow: { correlationId, route } });
       log({ correlationId, route, result: r.status, evidence: r.evidence });
       // The ETag is the version the bytes were authorized and confirmed at: a client sends it back as
       // a PATCH's expectedVersion (I1-04).
@@ -475,9 +486,30 @@ export function createHost({
     return active !== undefined && active.policyRef.digest === policyRef.digest && active.policyRef.revision === policyRef.revision;
   };
 
-  /** One protected read of one row (E1-01, E1-02): the same for GET /v1/<path>/:id and each list row. */
-  function readItem(resource, { id, token, tenantId, compiled, protection, principal, signal }) {
-    return enforceRead({
+  // I1-08c: the existing host's decision on a row ('error' if it throws or answers anything else).
+  const hostOutcome = (resource, principal, action, row) => {
+    try {
+      const v = resource.hostAuthorization.check({ principal, action, row });
+      return v === 'allow' || v === 'deny' ? v : 'error';
+    } catch {
+      return 'error';
+    }
+  };
+  // AccessKit refusals that are a decision on the row (a stale or expired context is not a difference).
+  const decided = (reasonCode) => reasonCode !== 'STALE_CONTEXT' && reasonCode !== 'DEADLINE_EXCEEDED' && reasonCode !== 'ABORTED' && reasonCode !== 'HOST_ERROR';
+  const shadowDiff = (resource, { correlationId, route }, { id, principal, action, accesskit, host }) =>
+    log({ correlationId, route, result: 'shadow_diff', resourceType: resource.type, resourceId: id, principalId: principal.id, action, accesskit, host });
+
+  /**
+   * One protected read of one row (E1-01, E1-02): the same for GET /v1/<path>/:id and each list row.
+   * I1-08c: with the type's host authorization, composed by AND in the final check; `shadow` (the
+   * request's correlation ID and route) logs a difference of the two decisions.
+   */
+  async function readItem(resource, { id, token, tenantId, compiled, protection, principal, signal, shadow }) {
+    const composed = resource.hostAuthorization !== undefined;
+    let loaded; // the row the decision was made on
+    let atFinal; // the host's outcome in the last final check
+    const r = await enforceRead({
       compiled,
       protection,
       resourceId: id,
@@ -488,26 +520,44 @@ export function createHost({
       // The SQL lookup is tenant-scoped; the snapshot and the field values come from this one row.
       load: async () => {
         const row = await resource.find(tenantId, id);
+        loaded = row;
         return row === undefined ? undefined : { resource: resource.resourceOf(row), values: resource.valuesOf(row) };
       },
       refreshPrincipal: () => {
         const fresh = directory.refreshSession(token);
         return fresh === undefined ? undefined : { principal: fresh, expectedAccessEpoch: epochOf(fresh) };
       },
-      finalCheck: finalCheckOf(resource, token, tenantId, id),
+      finalCheck: finalCheckOf(resource, token, tenantId, id, (outcome) => { atFinal = outcome; }),
     });
+    if (composed && shadow !== undefined && r.status !== 'deliver') {
+      const current = directory.session(token)?.snapshot ?? principal;
+      if (r.stage === 'final_check' && r.reasonCode === 'FINAL_CHECK_FAILED' && atFinal !== undefined && atFinal !== 'allow') {
+        shadowDiff(resource, shadow, { id, principal: current, action: 'read', accesskit: 'allow', host: atFinal });
+      } else if (r.stage === 'authorize' && loaded !== undefined && decided(r.reasonCode)) {
+        // AccessKit refused: what would the host have said? (Only logged; the answer is the refusal.)
+        const host = hostOutcome(resource, current, 'read', loaded);
+        if (host === 'allow') shadowDiff(resource, shadow, { id, principal: current, action: 'read', accesskit: r.reasonCode, host });
+      }
+    }
+    return r;
   }
 
   // 03 §2: just before the answer, the decision's epoch and version against the current ones.
   // The row is read first; the session, policy and epoch after it, with no await between
   // them and the verdict (a revocation during the lookup is seen).
-  const finalCheckOf = (resource, token, tenantId, id) => async ({ policyRef, accessEpoch, resourceVersion }) => {
+  // I1-08c: then, with the type's host authorization, the host's decision on that row and the current
+  // snapshot (whose epoch was just confirmed): anything but allow withholds the answer (AND).
+  const finalCheckOf = (resource, token, tenantId, id, onHost) => async ({ policyRef, accessEpoch, resourceVersion }) => {
     const row = await resource.find(tenantId, id);
     const current = directory.session(token);
     if (current === undefined || current.snapshot === undefined) return false;
     if (!samePolicy(tenantId, policyRef)) return 'stale';
     if (epochOf(current.snapshot) !== accessEpoch) return 'stale';
-    return row !== undefined && resource.resourceOf(row).version === resourceVersion ? true : 'stale';
+    if (row === undefined || resource.resourceOf(row).version !== resourceVersion) return 'stale';
+    if (resource.hostAuthorization === undefined) return true;
+    const outcome = hostOutcome(resource, current.snapshot, 'read', row);
+    onHost?.(outcome);
+    return outcome === 'allow';
   };
 
   /**
@@ -561,6 +611,10 @@ export function createHost({
       }
       let tx; // what the transaction (or the commit's own checks) found, when the commit ran
       let txReceipt; // the receipt the transaction wrote or found
+      let txShadow; // I1-08c: both decisions in the transaction's re-check, with the host authorization
+      let loaded; // the row the decision was made on
+      let respHost; // I1-08c: the host's outcome in the response's final check (the item read)
+      const respCheck = finalCheckOf(resource, token, tenantId, id, (outcome) => { respHost = outcome; });
       const r = await enforceWrite({
         compiled,
         resourceType: protection.resourceType,
@@ -573,6 +627,7 @@ export function createHost({
         metrics,
         load: async () => {
           const row = await resource.find(tenantId, id);
+          loaded = row;
           return row === undefined ? undefined : resource.resourceOf(row);
         },
         refreshPrincipal: () => {
@@ -599,6 +654,12 @@ export function createHost({
               if (!samePolicy(tenantId, compiled.policyRef)) return { allow: false };
               const d = authorize(compiled, { principal: p, resource: resource.resourceOf(row), action: command.target.action, expectedAccessEpoch: p.accessEpoch });
               const allow = d.outcome === 'allow' && Object.keys(command.changes).every((f) => d.fields.includes(f));
+              // I1-08c: and the existing host's decision on the same snapshot and row (AND).
+              if (resource.hostAuthorization !== undefined) {
+                const host = hostOutcome(resource, p, command.target.action, row);
+                txShadow = { principal: p, accesskit: allow ? 'allow' : d.reasonCode ?? 'fields', host };
+                if (host !== 'allow') return { allow: false };
+              }
               return allow ? { allow, evidence: d.evidence } : { allow: false };
             },
             operation,
@@ -608,7 +669,7 @@ export function createHost({
           txReceipt = out.receipt;
           return out.status === 'committed' ? { status: 'committed', after: { resource: resource.resourceOf(out.row), values: resource.valuesOf(out.row) } } : REJECTED;
         },
-        respond: { protection, finalCheck: finalCheckOf(resource, token, tenantId, id) },
+        respond: { protection, finalCheck: (c) => { respHost = undefined; return respCheck(c); } },
       });
       const entry = { correlationId, route, result: r.status, retried: attempt > 0, evidence: r.evidence };
       if (r.status === 'committed') {
@@ -620,6 +681,11 @@ export function createHost({
           return notFound();
         }
         log(entry);
+        // I1-08c: the response item withheld by the host's read check, AccessKit having allowed it.
+        const rr = r.responseRefused;
+        if (rr !== undefined && rr.stage === 'final_check' && rr.reasonCode === 'FINAL_CHECK_FAILED' && respHost !== undefined && respHost !== 'allow') {
+          shadowDiff(resource, { correlationId, route }, { id, principal: directory.session(token)?.snapshot ?? principal, action: 'read', accesskit: 'allow', host: respHost });
+        }
         const receipt = receiptOf(txReceipt);
         if (r.response === undefined) return sendBytes(200, receiptBody(receipt));
         const version = r.evidence.response.decision.resourceVersion;
@@ -637,7 +703,12 @@ export function createHost({
         if ((tx === 'stale' || tx === 'denied') && attempt === 0) continue;
         if (tx === 'conflict') return send(409, { code: 'version_conflict', correlationId });
         if (tx === 'invalid') return send(400, { code: 'bad_request', correlationId });
-        if (tx === 'denied') return notFound();
+        if (tx === 'denied') {
+          if (txShadow !== undefined && txShadow.accesskit === 'allow' && txShadow.host !== 'allow') {
+            shadowDiff(resource, { correlationId, route }, { id, principal: txShadow.principal, action: resource.writeAction, accesskit: 'allow', host: txShadow.host });
+          }
+          return notFound();
+        }
         return send(503, { code: 'unavailable', correlationId }); // stale twice, busy
       }
       log(entry);
@@ -655,6 +726,13 @@ export function createHost({
       const late = store.findReceipt(tenantId, principalId, operationId);
       if (late !== undefined) return answerFromReceipt({ resource, prior: late, operation, id, token, tenantId, signal, correlationId, route, send, sendBytes, notFound });
       if (refused === 400) return send(400, { code: 'bad_request', correlationId });
+      // I1-08c: AccessKit refused the update; what would the host have said? (Only logged.)
+      if (resource.hostAuthorization !== undefined && r.stage === 'authorize' && loaded !== undefined && decided(r.reasonCode)) {
+        const current = directory.session(token)?.snapshot ?? principal;
+        if (hostOutcome(resource, current, resource.writeAction, loaded) === 'allow') {
+          shadowDiff(resource, { correlationId, route }, { id, principal: current, action: resource.writeAction, accesskit: r.reasonCode, host: 'allow' });
+        }
+      }
       return notFound();
     }
     return send(503, { code: 'unavailable', correlationId });
@@ -688,7 +766,7 @@ export function createHost({
     }
     const compiled = policies.get(tenantId);
     const protection = resource.protections.get(tenantId);
-    const read = compiled === undefined || protection === undefined ? undefined : await readItem(resource, { id, token, tenantId, compiled, protection, principal, signal });
+    const read = compiled === undefined || protection === undefined ? undefined : await readItem(resource, { id, token, tenantId, compiled, protection, principal, signal, shadow: { correlationId, route } });
     // Again, now: the read awaited its load and final check.
     if (!receiptVisible(principal.id, tenantId)) {
       log({ correlationId, route, result: 'replay_refused' });
@@ -935,8 +1013,17 @@ export function createHost({
         log({ correlationId, route, result: 'unsupported', reason: 'filter_not_shown' });
         return send(400, { code: 'bad_request', correlationId });
       }
+      // I1-08c: the existing host's read rule as SQL, ANDed with the plan before LIMIT.
+      let host;
+      if (resource.hostAuthorization !== undefined) {
+        host = resource.hostAuthorization.listClause({ principal, action: protection.action });
+        if (host === undefined) {
+          log({ correlationId, route, result: 'unsupported', reason: 'host_condition' });
+          return notFound();
+        }
+      }
       // One more row than the page, to know whether there is a next one.
-      const listed = resource.listIds(plan, { filters: filters.map((f) => ({ ...listFilters[f.name], value: f.value })), after: bound?.position, limit: limit + 1 });
+      const listed = resource.listIds(plan, { filters: filters.map((f) => ({ ...listFilters[f.name], value: f.value })), after: bound?.position, limit: limit + 1, ...(host === undefined ? {} : { host }) });
       if (listed.status !== 'ok') {
         log({ correlationId, route, result: 'unsupported', reason: listed.reason });
         // A filter on a field some row would not show: refused as a bad request (it depends only on
@@ -949,7 +1036,7 @@ export function createHost({
       const versions = []; // the resource version each delivered row was authorized and sealed at
       let bytes = PAGE_OPEN.length + PAGE_CLOSE.length + (more ? PAGE_NEXT_OPEN.length + CURSOR_LENGTH + PAGE_NEXT_CLOSE.length : 0);
       for (const [index, id] of pageIds.entries()) {
-        const r = await readItem(resource, { id, token, tenantId, compiled, protection, principal, signal });
+        const r = await readItem(resource, { id, token, tenantId, compiled, protection, principal, signal, shadow: { correlationId, route } });
         if (r.status !== 'deliver') {
           // Positions only, never IDs (INV-14).
           log({ correlationId, route, result: 'page_refused', row: index, rows: pageIds.length, evidence: r.evidence });
