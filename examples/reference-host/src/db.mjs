@@ -28,6 +28,10 @@
 //   tenant-scoped keys, inserted once, never deleted, keys fixed, every change moves the version
 //   forward. Revoking a membership is a host command with its own permission (membership.revoke,
 //   membership.mjs), in the same table as the PAP permissions.
+// - I1-08c: project_members is the existing host's own authorization data (the stand-in composed by
+//   AND with AccessKit's decision, host-authz.mjs). Its rows are added or removed, never changed, and
+//   each insert or delete moves the principal's epoch forward, as a role change does: a decision,
+//   cursor or answer made before a project membership changed is stale.
 //
 // The catalog attributes and fields map onto columns in snapshot.mjs (tickets) and projects.mjs
 // (projects); nothing else is read.
@@ -264,6 +268,23 @@ CREATE TRIGGER tickets_keys_fixed BEFORE UPDATE OF tenant_id, id ON tickets
 CREATE TRIGGER tickets_version_forward BEFORE UPDATE ON tickets WHEN NEW.version <= OLD.version
   BEGIN SELECT RAISE(ABORT, 'every change of a ticket moves its version forward'); END;
 
+-- I1-08c: the existing host's project memberships (host-authz.mjs), outside the AccessKit policy.
+CREATE TABLE project_members (
+  tenant_id     TEXT    NOT NULL,
+  project_id    TEXT    NOT NULL,
+  principal_id  TEXT    NOT NULL,
+  role          TEXT    NOT NULL CHECK (role IN ('viewer', 'editor')),
+  PRIMARY KEY (tenant_id, project_id, principal_id),
+  FOREIGN KEY (tenant_id, project_id) REFERENCES projects (tenant_id, id),
+  FOREIGN KEY (principal_id, tenant_id) REFERENCES memberships (principal_id, tenant_id)
+) STRICT;
+CREATE TRIGGER project_members_fixed BEFORE UPDATE ON project_members
+  BEGIN SELECT RAISE(ABORT, 'project memberships are added or removed, never changed'); END;
+CREATE TRIGGER project_members_insert_bumps AFTER INSERT ON project_members
+  BEGIN UPDATE principals SET epoch = epoch + 1 WHERE id = NEW.principal_id; END;
+CREATE TRIGGER project_members_delete_bumps AFTER DELETE ON project_members
+  BEGIN UPDATE principals SET epoch = epoch + 1 WHERE id = OLD.principal_id; END;
+
 -- I1-08b: the same rules for projects.
 CREATE TRIGGER projects_insert_once BEFORE INSERT ON projects
   WHEN EXISTS (SELECT 1 FROM projects WHERE tenant_id = NEW.tenant_id AND id = NEW.id)
@@ -315,8 +336,10 @@ export function openReadWrite(path) {
  *   creation (the stored bytes as given; the digest is computed here). An active one is made active
  *   with the tenant's policy epoch moved forward by one, as any activation.
  * @param {object[]} [data.projects] I1-08b: rows of the projects table
+ * @param {{ tenantId: string, projectId: string, principalId: string, role: 'viewer' | 'editor' }[]} [data.projectMembers]
+ *   I1-08c: the existing host's project memberships
  */
-export function createDatabase(path, { tickets = [], tenants = {}, principals = [], policies = [], projects = [] } = {}) {
+export function createDatabase(path, { tickets = [], tenants = {}, principals = [], policies = [], projects = [], projectMembers = [] } = {}) {
   const db = openReadWrite(path);
   try {
     db.exec(SCHEMA);
@@ -349,6 +372,8 @@ export function createDatabase(path, { tickets = [], tenants = {}, principals = 
     const project = db.prepare(`INSERT INTO projects (tenant_id, id, version, lead_id, visibility, archived, status, name, description)
       VALUES (:tenant_id, :id, :version, :lead_id, :visibility, :archived, :status, :name, :description)`);
     for (const r of projects) project.run(r);
+    const projectMember = db.prepare('INSERT INTO project_members (tenant_id, project_id, principal_id, role) VALUES (?, ?, ?, ?)');
+    for (const m of projectMembers) projectMember.run(m.tenantId, m.projectId, m.principalId, m.role);
     db.exec('COMMIT');
   } finally {
     db.close();

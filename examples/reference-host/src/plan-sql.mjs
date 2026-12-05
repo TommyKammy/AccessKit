@@ -106,16 +106,26 @@ export function whereOf(plan, mapping) {
  *
  * @param {import('@accesskit/core').QueryPlan} plan an ok plan
  * @param {Parameters<typeof whereOf>[1]} mapping
- * @param {{ filters?: { field: string, attribute: string, value: unknown }[], after?: string, limit: number }} page
+ * I1-08c: `host` is the existing host's own authorization as a condition on the same rows (written by
+ * the host, never from a request or a plan: host-authz.mjs), ANDed with the plan before the filters,
+ * ORDER BY and LIMIT, so rows it refuses take no place in the page either (AND composition, 05 §2).
+ *
+ * @param {{ filters?: { field: string, attribute: string, value: unknown }[], after?: string, limit: number,
+ *   host?: { sql: string, params: unknown[] } }} page
  * @returns {{ status: 'ok', sql: string, params: unknown[] } | { status: 'unsupported', reason: string }}
  *   sql is the text after `SELECT <columns> FROM <table> `
  */
-export function pageQueryOf(plan, mapping, { filters = [], after, limit }) {
+export function pageQueryOf(plan, mapping, { filters = [], after, limit, host }) {
   const where = whereOf(plan, mapping);
   if (where.status !== 'ok') return where;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PAGE_ROWS) return unsupported('limit');
   const parts = [`(${where.sql})`];
   const params = [...where.params];
+  if (host !== undefined) {
+    if (typeof host?.sql !== 'string' || host.sql.length === 0 || !Array.isArray(host.params)) return unsupported('host_condition');
+    parts.push(`(${host.sql})`);
+    params.push(...host.params);
+  }
   for (const { field, attribute, value } of filters) {
     if (!plan.disclosedFields.includes(field)) return unsupported('filter_not_disclosed');
     const m = Object.hasOwn(mapping.attributes, attribute) ? mapping.attributes[attribute] : undefined;

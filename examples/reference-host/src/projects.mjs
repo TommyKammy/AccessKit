@@ -60,9 +60,10 @@ export const openProjectWriter = (path, { busyTimeoutMs = 2000 } = {}) =>
 /**
  * The Project descriptor (resources.mjs): `/v1/projects/:id`, `/v1/projects`; filters on status and
  * visibility (each a field every listed row must disclose, ADR-039); updates through `writer`
- * (without it, read only). `store` and `writer` are called as given at each use.
+ * (without it, read only). `store` and `writer` are called as given at each use. I1-08c: with
+ * `hostAuthorization` (host-authz.mjs), the existing host's authorization is composed by AND.
  */
-export function projectResource({ store, writer, protections }) {
+export function projectResource({ store, writer, protections, hostAuthorization }) {
   return checkResource(Object.freeze({
     path: 'projects',
     type: 'Project',
@@ -80,5 +81,6 @@ export function projectResource({ store, writer, protections }) {
       updatePurpose: 'project.update',
       writeAction: 'update',
     }),
+    ...(hostAuthorization === undefined ? {} : { hostAuthorization }),
   }));
 }
