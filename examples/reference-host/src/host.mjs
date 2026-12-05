@@ -115,6 +115,7 @@ import { protectedSchemaOf } from '@accesskit/protector-json';
 // IDs, action, AccessKit's outcome or reason code, the host's outcome; never a value) for review.
 import { ACTIVATE_PURPOSE, PAP_ACTIVATE, PAP_PUBLISH, PUBLISH_PURPOSE, sameRef } from './pap.mjs';
 import { hasDuplicateKeys, sha256 } from './policy.mjs';
+import { countingLog } from './metrics.mjs';
 import { checkResource, ticketResource } from './resources.mjs';
 
 const OPERATION = /^\/v1\/operations\/([^/?#]+)$/;
@@ -354,13 +355,17 @@ async function readActivateBody(req, signal) {
  *   admin: ReturnType<typeof import('./pap.mjs').openPolicyAdmin> }} [deps.pap] the PAP (I1-06);
  *   without it the PAP routes are not offered (404). `policies` and `protections` are then usually
  *   the source's live views.
+ * @param {{ increment: Function, gauge?: Function }} [deps.hostMetrics] I1-08d: the host's own counters
+ *   (metrics.mjs, ADR-046): each logged outcome once, with fixed-code labels
  * @param {object[]} [deps.resources] I1-08a: the resource types served (resources.mjs descriptors).
  *   Default: the Ticket type from `store`, `writer` and `protections`. `store` also gives receipts.
  */
 export function createHost({
-  policies, protections, store, directory, log = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES,
-  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer, pap, resources,
+  policies, protections, store, directory, log: hostLog = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES,
+  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer, pap, resources, hostMetrics,
 }) {
+  // I1-08d: every outcome the host logs is also one counter of the host port (metrics.mjs).
+  const log = countingLog(hostLog, hostMetrics);
   const served = (resources ?? [ticketResource({ store, writer, protections })]).map(checkResource);
   if (served.length === 0 || new Set(served.map((r) => r.path)).size !== served.length || new Set(served.map((r) => r.type)).size !== served.length) {
     throw new TypeError('resources: at least one, with distinct paths and types');

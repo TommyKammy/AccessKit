@@ -26,6 +26,7 @@ import { compilePolicy } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { compileProtectionProfile } from '@accesskit/protector-json';
 import { PRINCIPAL_SNAPSHOT_SQL, snapshotOfRow } from './directory.mjs';
+import { countingLog } from './metrics.mjs';
 import { documentOf, readDocument, sha256 } from './policy.mjs';
 
 export const PAP_PUBLISH = 'policy.publish';
@@ -63,8 +64,11 @@ export const sameRef = (a, b) => (a === null || b === null ? a === b
  *   profiles (D1-02), compiled against the tenant's active policy. I1-08b: one per resource type (the
  *   type named in the profile); two profiles of one type for a tenant are refused here.
  * @param {(entry: object) => void} [options.log] the host log (a stored revision that is refused)
+ * @param {{ increment: Function }} [options.hostMetrics] I1-08d: counts each refused revision (metrics.mjs)
  */
-export function openPolicySource(path, { catalogPath, profiles, log = () => {} }) {
+export function openPolicySource(path, { catalogPath, profiles, log: sourceLog = () => {}, hostMetrics }) {
+  // I1-08d: `policy_refused` is also counted on the host port (metrics.mjs).
+  const log = countingLog(sourceLog, hostMetrics);
   const catalog = readDocument(catalogPath);
   const catalogRef = Object.freeze({ id: catalog.value.id, revision: catalog.value.revision, digest: catalog.digest });
   const provider = createCaslProvider();

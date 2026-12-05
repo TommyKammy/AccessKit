@@ -186,6 +186,8 @@ CREATE TRIGGER audit_outbox_event_fixed BEFORE UPDATE OF event_id, tenant_id, cr
 -- I1-07 (PR #25 review): the delivery polls only unfinished events, in order, without scanning the
 -- delivered and dead-lettered history (which only grows) while it holds the write lock.
 CREATE INDEX audit_outbox_pending ON audit_outbox (created_at, event_id) WHERE delivered_at IS NULL AND dead_at IS NULL;
+-- I1-08d: the backlog gauges count dead letters after each delivery run, also without the history.
+CREATE INDEX audit_outbox_dead ON audit_outbox (event_id) WHERE dead_at IS NOT NULL;
 CREATE TRIGGER audit_outbox_final BEFORE UPDATE ON audit_outbox
   WHEN OLD.delivered_at IS NOT NULL OR OLD.dead_at IS NOT NULL
   BEGIN SELECT RAISE(ABORT, 'a delivered or dead-lettered audit event is final'); END;
