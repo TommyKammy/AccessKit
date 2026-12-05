@@ -10,7 +10,7 @@
 | [004](ADR-004-prebuilt-ajv-validators.md) | 固定Schema＋事前生成Ajv | proposed（`require()`書換え条件付き。配置はADR-021） | G0-04, A1-02 |
 | [005](ADR-005-allow-list-projection-first.md) | 許可リスト投影→任意マスク→封印（redactは延期推奨） | accepted（DOC-01、2026-12-05。根拠は各ADR） | G0-04 |
 | [006](ADR-006-host-is-source-of-truth.md) | Hostの権限版・業務DBを正本 | proposed | I1で検証 |
-| [007](ADR-007-restricted-query-plan.md) | I1の一覧は限定query plan | proposed。DOC-01で受入条件を追記 | I1-02（planとauthorizeの一致、実SQLiteの取得結果、一覧の経路。契約はADR-038）。cursorはI1-03 |
+| [007](ADR-007-restricted-query-plan.md) | I1の一覧は限定query plan | proposed。DOC-01で受入条件を追記 | I1-02（planとauthorizeの一致、実SQLiteの取得結果、一覧の経路。契約はADR-038）、I1-03（cursorとfilter。ADR-039） |
 | [008](ADR-008-async-detector-port.md) | 外部Detectorは非同期port・明示budget | proposed。DOC-01で受入条件を追記 | D2で検証 |
 | [009](ADR-009-headless-facade-onyx.md) | Headless Facade、Onyx公開コーパス隔離 | proposed | I2で検証 |
 | [010](ADR-010-host-outbox-retraced.md) | Host outbox→Retraced | proposed | I1で検証 |
@@ -42,3 +42,4 @@
 | [036](ADR-036-actor-and-delegation.md) | 操作主体と委譲のモデル（requester・actor・委譲範囲） | deferred（AI・委譲の連携の前に起案） | — |
 | [037](ADR-037-postgresql-kysely-plan-adapter.md) | 一覧planのPostgreSQL・Kysely adapterとRLS併用の規則 | draft（I3-01で検証） | I3-01で検証 |
 | [038](ADR-038-query-plan-contract.md) | 一覧の`QueryPlan`の契約（contracts/11 §2の差分: `eqPrincipalId`をcoreで束縛、`attributes`・`requiredAttributes`を追加、拒否は`ReasonCode`）。planの集合は`authorize`のallowと同値。adapterは欠落の意味論（必須属性の`IS NOT NULL`）と保存値の妥当性を明示し、一覧の各行は単体の経路で読み、不一致はページ全体を拒否 | proposed（I1-02）。NOT NULLでない列は03 §5に従い欠落の意味論を明示して適用（2026-12-05 PO決定） | I1-02（coreの性質試験、型の緩いSQLiteでの性質試験、一覧の試験、欠陥注入） |
+| [039](ADR-039-list-cursor-and-filter.md) | 一覧のcursorはserver-side handle（32 byteの乱数）とキーセット（ID順、1行先読み）。記録はtenant・主体・type/action・policy ref・epoch・filter・sort・位置・期限（5分）に束縛し、違えば同じ本文の400。filterは`QueryPlan.disclosedFields`（全候補grantが開示するfield、ADR-038への追加）にあるfieldだけ | proposed（I1-03） | I1-03（cursorの試験、キーセットとfilterの性質試験、欠陥注入） |

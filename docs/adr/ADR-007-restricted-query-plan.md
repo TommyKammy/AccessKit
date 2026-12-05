@@ -30,7 +30,8 @@ I1で検証（I02、I04）。
   - 一覧の経路: ページは単体GETの本文を並べたものと同じ。各行は単体の経路で読み、不一致はページ全体を拒否する。
   - planはDBに依存しない型付きの値で、SQLへの適用はcoreの外（参照ホストの`plan-sql.mjs`）。
   - NOT NULLでない列: 03 §5の「欠落意味論を明示」の方法で適用した（ADR-038 §4。下の追加条件の読み替えは2026-12-05 PO決定）。
-- 残り: cursor（scope・epoch・期限への束縛）はI1-03。I04はI1-04。
+- I1-03（2026-12-05、[記録](../measurements/I1-03-list-cursor.md)）: cursor（server-side handle、キーセット）とfilterは[ADR-039](ADR-039-list-cursor-and-filter.md)。I04（別の主体・filter・epoch・policy・期限で拒否）、キーセットのページの連結が単体GETと一致すること、filterを全行が開示するfieldに限ることを確かめた。
+- 残り: 更新・失効の競合（I03）はI1-04。
 
 ## 追加の受入条件（DOC-01、2026-12-05 PO決定）
 

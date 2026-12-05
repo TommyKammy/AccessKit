@@ -15,6 +15,7 @@
 //    7        attributes of candidate rules present         -> requiredAttributes
 //    8        candidate mandatory denies                    -> noDeny   (an unconditional one: deny MANDATORY_DENY)
 //    9        candidate grants                              -> anyGrant (none: deny NO_GRANT)
+//   10        fields of the matched grants                  -> disclosedFields: those in every candidate (ADR-039)
 // Candidates are selected exactly as in authorize (kind, registered roles, action, type; `roles: []`
 // for mandatory denies only). The plan is built from the compiled rules themselves; the provider is
 // not called (it matches one row at a time). Pure, never throws, the result is deep-frozen.
@@ -89,6 +90,12 @@ export function planAccess(
       if (referred.has(name)) requiredAttributes.push(name);
     }
 
+    // ADR-039: the fields every row of the set discloses. authorize gives a row the union of its
+    // matched grants' fields (within the action, without hard-prohibited ones); every allowed row
+    // matches at least one candidate grant, so the intersection over the candidates is in each row's.
+    const act = type.actions.get(action) as { readonly fields: ReadonlySet<string> };
+    const disclosedFields = [...act.fields].filter((f) => !type.hardProhibitedFields.has(f) && grants.every((g) => g.fields.includes(f)));
+
     const groups = (rules: readonly Rule[]): readonly (readonly PlanCondition[])[] =>
       Object.freeze(rules.map((r) => Object.freeze(r.conditions.map((c) => bind(c, p.id)))));
     return Object.freeze({
@@ -100,6 +107,7 @@ export function planAccess(
       requiredAttributes: Object.freeze(requiredAttributes),
       anyGrant: groups(grants),
       noDeny: groups(denies),
+      disclosedFields: Object.freeze(disclosedFields),
       accessEpoch: p.accessEpoch,
       policyRef: compiled.policyRef,
       catalogRef: compiled.catalogRef,

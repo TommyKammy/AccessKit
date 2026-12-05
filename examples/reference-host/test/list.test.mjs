@@ -116,8 +116,11 @@ test('I02: for every session and limit, the page is exactly the single GET bodie
       assert.equal(r.status, 200, `${who} ${limit}`);
       assert.equal(r.headers.get('content-type'), 'application/json; charset=utf-8');
       assert.equal(r.headers.get('cache-control'), 'no-store');
-      assert.equal(r.text, exp.text, `${who} limit=${limit}`);
-      assert.deepEqual(Object.keys(r.body), ['items']); // no total count (03 §5)
+      // I1-03: a page with more rows after it ends with an opaque nextCursor.
+      const more = exp.visible > (limit ?? 20);
+      const text = more ? r.text.replace(/,"nextCursor":"[A-Za-z0-9_-]{43}"\}$/, '}') : r.text;
+      assert.equal(text, exp.text, `${who} limit=${limit}`);
+      assert.deepEqual(Object.keys(r.body), more ? ['items', 'nextCursor'] : ['items']); // no total count (03 §5)
       if (exp.ids.length > 0) nonEmpty++;
     }
   }

@@ -230,6 +230,8 @@ export type PlanCondition =
  *   - no group of `noDeny` matches.
  * `deny` and `error` mean no row is in the set. The plan does not replace the final per-row
  * `authorize`, which also decides each row's fields.
+ * ADR-039: `disclosedFields` are the fields every row of the set discloses (in every candidate
+ * grant), so a host may filter or sort on them without revealing a field a row would not show.
  */
 export type QueryPlan =
   | { readonly status: 'deny' | 'error'; readonly reasonCode: ReasonCode }
@@ -244,6 +246,8 @@ export type QueryPlan =
       readonly requiredAttributes: readonly string[];
       readonly anyGrant: readonly (readonly PlanCondition[])[];
       readonly noDeny: readonly (readonly PlanCondition[])[];
+      /** ADR-039: fields in every candidate grant (within the action's fields, without hard-prohibited ones), in the action's order. */
+      readonly disclosedFields: readonly string[];
       readonly accessEpoch: string;
       readonly policyRef: PolicyRef;
       readonly catalogRef: CatalogRef;

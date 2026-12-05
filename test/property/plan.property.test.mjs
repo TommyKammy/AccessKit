@@ -42,6 +42,16 @@ test(`I02/ADR-038: a resource is in the plan's set exactly when authorize allows
         const plan = planAccess(compiled, req.principal, req.resource.type, req.action, req.expectedAccessEpoch);
         const d = authorize(compiled, req);
         assert.equal(inPlan(plan, req.resource), d.outcome === 'allow', JSON.stringify({ plan, decision: d.reasonCode ?? 'allow' }));
+        // ADR-039: every allowed row discloses at least the plan's disclosedFields.
+        if (d.outcome === 'allow') for (const f of plan.disclosedFields) assert.ok(d.fields.includes(f), f);
+        // And no field is listed that some candidate grant does not disclose (the intersection, not more).
+        if (plan.status === 'ok') {
+          const roles = new Set(req.principal.roles);
+          const cands = p.grants.filter((g) => g.action === req.action && g.subjectType === 'Ticket' && g.principalKinds.includes(req.principal.kind) && g.roles.some((r) => roles.has(r)));
+          for (const f of plan.disclosedFields) assert.ok(cands.every((g) => g.fields.includes(f)), f);
+          const act = catalog.resourceTypes[0].actions.find((a) => a.id === req.action);
+          assert.deepEqual(plan.disclosedFields, act.fields.filter((f) => cands.every((g) => g.fields.includes(f))));
+        }
         if (plan.status !== 'ok') {
           assert.notEqual(d.outcome, 'allow');
           const rowValid = req.resource.tenantId === 'org-a' && d.reasonCode !== 'INVALID_INPUT';

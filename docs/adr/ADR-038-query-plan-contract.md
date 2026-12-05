@@ -132,7 +132,7 @@ INV-05（欠落属性はerror）、INV-12（一覧・件数・cursorから漏ら
 
 ## Compatibility
 
-coreの公開APIに`planAccess`・`QueryPlan`・`PlanCondition`を加える（追加だけ）。contracts/11 §2の型とは、上の表の点で違う。凍結したパック（`docs/plan/v0.1/`）は編集しない。この差分の正本はこのADRと、`packages/core/test/contract.typetest.ts`の型の検査である。
+coreの公開APIに`planAccess`・`QueryPlan`・`PlanCondition`を加える（追加だけ）。I1-03で、`ok`のplanに`disclosedFields`を加えた（[ADR-039](ADR-039-list-cursor-and-filter.md)。追加だけ）。contracts/11 §2の型とは、上の表の点で違う。凍結したパック（`docs/plan/v0.1/`）は編集しない。この差分の正本はこのADRと、`packages/core/test/contract.typetest.ts`の型の検査である。
 
 ## PO決定（2026-12-05）
 
