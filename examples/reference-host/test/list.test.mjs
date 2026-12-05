@@ -263,7 +263,8 @@ test('a revocation after the last row is delivered and before the answer: the pa
 test('a row already in the page that changes while a later row is read is not sent on its old decision (03 §4, INV-11)', async () => {
   // The first row becomes restricted (a new version) while the second is read: the page is made again.
   const rw = new Database(join(dir, 'tickets.sqlite'));
-  const restore = () => rw.prepare("UPDATE tickets SET restricted = 0, version = 1 WHERE tenant_id = 'org-a' AND id = 't-01'").run();
+  // A ticket's version only moves forward (db.mjs, I1-04): restoring is one more change.
+  const restore = () => rw.prepare("UPDATE tickets SET restricted = 0, version = version + 1 WHERE tenant_id = 'org-a' AND id = 't-01'").run();
   try {
     let changed = false;
     await withHost((s) => ({
@@ -271,7 +272,7 @@ test('a row already in the page that changes while a later row is read is not se
       find: (tenant, id) => {
         if (!changed && id === 't-02') {
           changed = true;
-          rw.prepare("UPDATE tickets SET restricted = 1, version = 2 WHERE tenant_id = 'org-a' AND id = 't-01'").run();
+          rw.prepare("UPDATE tickets SET restricted = 1, version = version + 1 WHERE tenant_id = 'org-a' AND id = 't-01'").run();
         }
         return s.find(tenant, id);
       },
@@ -285,11 +286,10 @@ test('a row already in the page that changes while a later row is read is not se
     });
     restore();
     // A row that changes on every page: refused after the one rebuild.
-    let version = 1;
     await withHost((s) => ({
       ...s,
       find: (tenant, id) => {
-        if (id === 't-02') rw.prepare("UPDATE tickets SET version = ? WHERE tenant_id = 'org-a' AND id = 't-01'").run(++version);
+        if (id === 't-02') rw.prepare("UPDATE tickets SET version = version + 1 WHERE tenant_id = 'org-a' AND id = 't-01'").run();
         return s.find(tenant, id);
       },
     }), async (get2) => {

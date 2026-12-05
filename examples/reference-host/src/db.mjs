@@ -13,6 +13,9 @@
 //   epoch can only be raised. Tenants, principals and memberships are never deleted (principals and
 //   memberships are deactivated) and their keys are inserted once, so a replacing insert cannot
 //   reset a row behind the triggers, and an epoch value is never reused for a different state.
+// - I1-04: ticket versions only grow the same way: every UPDATE of a ticket moves its version
+//   forward, its keys are fixed, and tickets are inserted once and never deleted. The host's
+//   update transaction is in write.mjs.
 //
 // The catalog attributes and fields map onto ticket columns in snapshot.mjs; nothing else is read.
 import { Database } from 'node:sqlite';
@@ -90,6 +93,21 @@ CREATE TRIGGER principals_epoch_forward BEFORE UPDATE OF epoch ON principals WHE
   BEGIN SELECT RAISE(ABORT, 'a principal epoch only grows'); END;
 CREATE TRIGGER tenants_epoch_forward BEFORE UPDATE OF policy_epoch ON tenants WHEN NEW.policy_epoch <= OLD.policy_epoch
   BEGIN SELECT RAISE(ABORT, 'a tenant policy epoch only grows'); END;
+
+-- I1-04 (03 §3-4, ADR-016): a ticket's version identifies one committed state. Every change of a
+-- row is an UPDATE that moves its version forward, its keys never change, and a row is never deleted
+-- or replaced, so a version (and an ID) is never reused for a different state ("ID再発行、削除再作成
+-- でも旧versionを再使用しない"). A decision bound to a version then never matches a later state.
+CREATE TRIGGER tickets_insert_once BEFORE INSERT ON tickets
+  WHEN EXISTS (SELECT 1 FROM tickets WHERE tenant_id = NEW.tenant_id AND id = NEW.id)
+  BEGIN SELECT RAISE(ABORT, 'a ticket is inserted once; change it with UPDATE'); END;
+CREATE TRIGGER tickets_no_delete BEFORE DELETE ON tickets
+  BEGIN SELECT RAISE(ABORT, 'tickets are never deleted'); END;
+CREATE TRIGGER tickets_keys_fixed BEFORE UPDATE OF tenant_id, id ON tickets
+  WHEN NEW.tenant_id IS NOT OLD.tenant_id OR NEW.id IS NOT OLD.id
+  BEGIN SELECT RAISE(ABORT, 'a ticket key never changes'); END;
+CREATE TRIGGER tickets_version_forward BEFORE UPDATE ON tickets WHEN NEW.version <= OLD.version
+  BEGIN SELECT RAISE(ABORT, 'every change of a ticket moves its version forward'); END;
 
 CREATE TRIGGER principals_change_bumps AFTER UPDATE OF kind, active ON principals
   BEGIN UPDATE principals SET epoch = epoch + 1 WHERE id = NEW.id; END;
