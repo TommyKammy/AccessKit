@@ -14,10 +14,17 @@
 const SAFE = (v) => (typeof v === 'bigint' && v >= BigInt(Number.MIN_SAFE_INTEGER) && v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v);
 
 export const TICKET_ATTRIBUTES = Object.freeze({
-  ownerId: { column: 'owner_id', convert: (v) => v },
-  restricted: { column: 'restricted', convert: (v) => (v === 1n ? true : v === 0n ? false : v) },
-  status: { column: 'status', convert: (v) => v },
-  priority: { column: 'priority', convert: SAFE },
+  ownerId: { column: 'owner_id', type: 'string', convert: (v) => v },
+  restricted: { column: 'restricted', type: 'boolean', convert: (v) => (v === 1n ? true : v === 0n ? false : v) },
+  status: { column: 'status', type: 'string', convert: (v) => v },
+  priority: { column: 'priority', type: 'integer', convert: SAFE },
+});
+
+/** I1-02: the same mapping for the list plan's SQL adapter (plan-sql.mjs): columns and catalog types. */
+export const TICKET_PLAN_MAPPING = Object.freeze({
+  tenantColumn: 'tenant_id',
+  idColumn: 'id',
+  attributes: Object.freeze(Object.fromEntries(Object.entries(TICKET_ATTRIBUTES).map(([name, { column, type }]) => [name, Object.freeze({ column, type })]))),
 });
 
 /** Catalog field -> column. Only these columns can ever reach a response. */

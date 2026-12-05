@@ -52,7 +52,7 @@ export const BUNDLES = Object.freeze({
     modules: (p) => p === '@accesskit/core/dist/index.js' || p === '@accesskit/core/dist/constants.js',
   },
   'core-authz': {
-    source: "export { compilePolicy, authorize } from '@accesskit/core';",
+    source: "export { compilePolicy, authorize, planAccess } from '@accesskit/core';",
     modules: (p) => p.startsWith('@accesskit/core/'),
     gzipBudget: 20 * 1024, // pure core
   },

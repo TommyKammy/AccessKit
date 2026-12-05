@@ -25,6 +25,13 @@ INV-12
 
 I1で検証（I02、I04）。
 
+- I1-02（2026-12-05、[記録](../measurements/I1-02-restricted-query-plan.md)）: planの型と規則は[ADR-038](ADR-038-query-plan-contract.md)。追加条件のうち、次を確かめた。
+  - NULL・属性欠落、mandatory deny、COUNT、ページング（ORDER BY id LIMIT kの前方一致）、未対応条件（unsupportedで一覧を拒否）: coreの性質試験と、型の緩いSQLiteの表での性質試験（実DBの取得結果）。
+  - 一覧の経路: ページは単体GETの本文を並べたものと同じ。各行は単体の経路で読み、不一致はページ全体を拒否する。
+  - planはDBに依存しない型付きの値で、SQLへの適用はcoreの外（参照ホストの`plan-sql.mjs`）。
+  - NOT NULLでない列: 03 §5の「欠落意味論を明示」の方法で適用した（ADR-038 §4）。この追加条件の文言（「NOT NULLでない列の条件は適用不能として一覧を拒否する」）との関係は、ADR-038のOpen questionとしてPOに諮る。
+- 残り: cursor（scope・epoch・期限への束縛）はI1-03。I04はI1-04。
+
 ## 追加の受入条件（DOC-01、2026-12-05 PO決定）
 
 I1-02・I1-03・I3-01で、単体認可（`authorize`）と一覧（plan）の意味論の一致を、**実DBの取得結果**まで含めて検証する。次を重点的に確かめる。

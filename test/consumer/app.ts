@@ -10,6 +10,7 @@ import {
   type CatalogDefinition,
   type CompiledPolicy,
   type PolicyDefinition,
+  type PrincipalSnapshot,
   type ReasonCode,
   type RuleMatchProvider,
 } from '@accesskit/core';
@@ -32,7 +33,7 @@ import {
   type WriteTarget,
   type WriteValidationResult,
 } from '@accesskit/protector-json';
-import { describeAction, type ActionDescription } from '@accesskit/core';
+import { describeAction, planAccess, type ActionDescription, type QueryPlan } from '@accesskit/core';
 import {
   createOwner,
   enforceRead,
@@ -199,3 +200,12 @@ import('@accesskit/protector-json/dist/project.js');
 
 // @ts-expect-error semanticsVersion is a literal
 compilePolicy(policy, { id: 'p', revision: 1, digest: 'd', semanticsVersion: 'strict/2' }, catalog, { id: 'c', revision: 1, digest: 'd' }, provider);
+
+// I1-02 (ADR-038): the plan is a closed union; only an ok plan has groups, and they are read-only.
+export function groupsOf(compiled: CompiledPolicy, principal: PrincipalSnapshot): number {
+  const plan: QueryPlan = planAccess(compiled, principal, 'Ticket', 'read', principal.accessEpoch);
+  if (plan.status !== 'ok') return plan.reasonCode.length;
+  // @ts-expect-error the groups are read-only
+  plan.anyGrant.push([]);
+  return plan.anyGrant.length + plan.noDeny.length;
+}

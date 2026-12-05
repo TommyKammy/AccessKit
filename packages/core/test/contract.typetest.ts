@@ -39,7 +39,32 @@ export type Checks = [
   // ADR-025: describeAction and its result, not in contracts/11 §1.
   Assert<Equal<Core.ActionDescription, Adr025ActionDescription>>,
   Assert<Equal<typeof Core.describeAction, (compiled: C.CompiledPolicy, resourceType: string, action: string) => Adr025ActionDescription | undefined>>,
+  // ADR-038: planAccess and its plan (contracts/11 §2 with the deltas of the ADR).
+  Assert<Equal<Core.PlanCondition, Adr038PlanCondition>>,
+  Assert<Equal<Core.QueryPlan, Adr038QueryPlan>>,
+  Assert<Equal<typeof Core.planAccess, (compiled: C.CompiledPolicy, principal: C.PrincipalSnapshot, subjectType: string, action: string, expectedAccessEpoch: string) => Adr038QueryPlan>>,
 ];
+
+/** ADR-038 as written in the ADR (docs/adr/ADR-038-query-plan-contract.md). */
+type Adr038PlanCondition =
+  | { readonly field: string; readonly op: 'eq'; readonly value: C.Scalar }
+  | { readonly field: string; readonly op: 'in'; readonly values: readonly C.Scalar[] };
+type Adr038QueryPlan =
+  | { readonly status: 'deny' | 'error'; readonly reasonCode: C.ReasonCode }
+  | {
+      readonly status: 'ok';
+      readonly tenantId: string;
+      readonly subjectType: string;
+      readonly action: string;
+      readonly attributes: readonly { readonly name: string; readonly type: C.AttributeType }[];
+      readonly requiredAttributes: readonly string[];
+      readonly anyGrant: readonly (readonly Adr038PlanCondition[])[];
+      readonly noDeny: readonly (readonly Adr038PlanCondition[])[];
+      readonly accessEpoch: string;
+      readonly policyRef: C.PolicyRef;
+      readonly catalogRef: C.CatalogRef;
+      readonly principalId: string;
+    };
 
 /** ADR-022 as written in the ADR (docs/adr/ADR-022-minimal-error-evidence.md). */
 type Adr022ErrorEvidence = {

@@ -212,3 +212,40 @@ export interface ActionDescription {
    */
   readonly writableFields: readonly string[];
 }
+
+/**
+ * ADR-038 (contract delta of contracts/11 §2, I1-02): one condition of a query plan. `eqPrincipalId`
+ * is already bound to the principal's ID, so a plan holds only `eq` and `in` on catalog attributes.
+ */
+export type PlanCondition =
+  | { readonly field: string; readonly op: 'eq'; readonly value: Scalar }
+  | { readonly field: string; readonly op: 'in'; readonly values: readonly Scalar[] };
+
+/**
+ * ADR-038: the logical list plan for one principal, resource type and action (not SQL). A row of
+ * the type is in the plan's set exactly when `authorize` would allow it:
+ *   - the row belongs to `tenantId`, and every attribute it has is valid for its catalog type;
+ *   - every attribute in `requiredAttributes` (all those the candidate rules refer to) is present;
+ *   - at least one group of `anyGrant` matches (an empty group always matches);
+ *   - no group of `noDeny` matches.
+ * `deny` and `error` mean no row is in the set. The plan does not replace the final per-row
+ * `authorize`, which also decides each row's fields.
+ */
+export type QueryPlan =
+  | { readonly status: 'deny' | 'error'; readonly reasonCode: ReasonCode }
+  | {
+      readonly status: 'ok';
+      readonly tenantId: string;
+      readonly subjectType: string;
+      readonly action: string;
+      /** Every catalog attribute of the type, with its type, in catalog order. */
+      readonly attributes: readonly { readonly name: string; readonly type: AttributeType }[];
+      /** The attributes the candidate rules refer to, in catalog order; each must be present. */
+      readonly requiredAttributes: readonly string[];
+      readonly anyGrant: readonly (readonly PlanCondition[])[];
+      readonly noDeny: readonly (readonly PlanCondition[])[];
+      readonly accessEpoch: string;
+      readonly policyRef: PolicyRef;
+      readonly catalogRef: CatalogRef;
+      readonly principalId: string;
+    };
