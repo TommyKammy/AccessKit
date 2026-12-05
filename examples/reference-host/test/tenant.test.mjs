@@ -11,6 +11,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { Database } from 'node:sqlite';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDatabase, openReadWrite, openTicketStore } from '../src/db.mjs';
@@ -182,7 +183,7 @@ test('the database keeps the snapshot rules: one ID namespace, no deletes, epoch
   try {
     const raises = (sql, pattern, ...args) => assert.throws(() => rw.prepare(sql).run(...args), pattern, sql);
     // ADR-014: one principal ID across kinds.
-    raises("INSERT INTO principals (id, kind, active) VALUES ('u-a-agent', 'service', 1)", /UNIQUE|PRIMARY KEY/);
+    raises("INSERT INTO principals (id, kind, active) VALUES ('u-a-agent', 'service', 1)", /inserted once|UNIQUE|PRIMARY KEY/);
     // Deactivated, never deleted: an epoch value is never reused for another state.
     raises("DELETE FROM principals WHERE id = 'u-c'", /never deleted/);
     raises("DELETE FROM memberships WHERE principal_id = 'u-c'", /never deleted/);
@@ -229,6 +230,44 @@ test('the database keeps the snapshot rules: one ID namespace, no deletes, epoch
     assert.deepEqual([...directory.snapshotOf('u-multi', 'org-b').roles], ['admin', 'auditor']);
     directory.update('u-multi', { tenantId: 'org-b', roles: ['admin'] });
   } finally {
+    rw.close();
+  }
+});
+
+test('a replacing insert cannot reset a tenant, principal or membership behind the triggers, on any connection (ADR-032, PR #18 review)', () => {
+  const state = () => JSON.stringify({
+    epochs: PRINCIPALS.flatMap((p) => p.memberships.map((m) => directory.currentAccessEpoch(p.id, m.tenantId))),
+    snapshots: PRINCIPALS.flatMap((p) => p.memberships.map((m) => directory.snapshotOf(p.id, m.tenantId))),
+  });
+  const writes = [
+    // The review's example: deactivates the principal and keeps its epoch, if accepted.
+    ["INSERT OR REPLACE INTO principals SELECT id, kind, 0, epoch FROM principals WHERE id = 'u-c'", /inserted once/],
+    ["REPLACE INTO principals (id, kind, active, epoch) VALUES ('u-c', 'human', 0, 1)", /inserted once/],
+    ["INSERT INTO principals (id, kind, active) VALUES ('u-c', 'human', 0) ON CONFLICT (id) DO UPDATE SET active = 0", /inserted once/],
+    // A tenant's policy epoch would go back to 1.
+    ["INSERT OR REPLACE INTO tenants (tenant_id, policy_epoch) VALUES ('org-a', 1)", /inserted once/],
+    ["INSERT INTO tenants (tenant_id, policy_epoch) VALUES ('org-a', 1) ON CONFLICT (tenant_id) DO UPDATE SET policy_epoch = 1", /inserted once/],
+    ["DELETE FROM tenants WHERE tenant_id = 'org-c'", /never deleted/],
+    // A membership would be deleted behind memberships_no_delete.
+    ["INSERT OR REPLACE INTO memberships (principal_id, tenant_id, active) VALUES ('u-c', 'org-c', 0)", /inserted once/],
+    ["INSERT INTO memberships (principal_id, tenant_id, active) VALUES ('u-c', 'org-c', 0) ON CONFLICT DO UPDATE SET active = 0", /inserted once/],
+  ];
+  // The host's connection (recursive triggers on) and a bare one (SQLite defaults, as an external
+  // administration tool would open it): the guards must not depend on the connection's pragmas.
+  const rw = openReadWrite(db);
+  const bare = new Database(db);
+  try {
+    assert.equal(Number(rw.prepare('PRAGMA recursive_triggers').get().recursive_triggers), 1);
+    assert.equal(Number(bare.prepare('PRAGMA recursive_triggers').get().recursive_triggers), 0);
+    for (const [name, conn] of [['host connection', rw], ['bare connection', bare]]) {
+      for (const [sql, pattern] of writes) {
+        const before = state();
+        assert.throws(() => conn.prepare(sql).run(), pattern, `${name}: ${sql}`);
+        assert.equal(state(), before, `${name}: ${sql} changed something`);
+      }
+    }
+  } finally {
+    bare.close();
     rw.close();
   }
 });

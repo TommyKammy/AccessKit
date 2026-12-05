@@ -55,8 +55,11 @@ I1-01の受入はI01（実DBでtenant分離。別tenantの行も、その存在�
 **ABAを防ぐ:**
 
 - epochは減らせない（principalも、tenantのpolicy epochも）。
-- 主体とmembershipは削除せず、無効にする。
+- 主体とmembershipは削除せず、無効にする。tenantも削除しない。
 - 主体とmembershipの主キーの列は変えられない。roleは追加か削除だけである。
+- tenant・主体・membershipの行は、1つのキーにつき1回だけ挿入する。`INSERT OR REPLACE`・`REPLACE INTO`・UPSERTは、DBの`BEFORE INSERT`のtriggerが拒否する。変更は必ずUPDATEで行う（PR #18のレビュー。下の注）。
+
+**REPLACEの注:** SQLiteのREPLACEは、既存の行を削除してから新しい行を挿入する。UPDATEのtriggerは動かないので、主体を無効にしてもepochが進まず、tenantのpolicy epochは戻せてしまう。削除を拒否するtriggerも、`recursive_triggers`が無効な接続（SQLiteの既定）では動かない。挿入を1回に限るtriggerは接続の設定に依存しないので、外部の管理ツールから書いても効く。参照ホストの書込みの接続は、多重防御として`recursive_triggers`も有効にする。
 
 そのため、一度使ったepochの値が、別の状態に再び使われることはない。
 
@@ -109,7 +112,7 @@ I1-01の受入はI01（実DBでtenant分離。別tenantの行も、その存在�
 I1-01（`docs/measurements/I1-01-reference-sqlite-host.md`）:
 
 - tenant分離の試験（2つのpolicy tenantと、policyのないtenant。tenantごとにroleの違う主体。tenantをまたいで同じID）。
-- DBの規則の試験（triggerと制約）。
+- DBの規則の試験（triggerと制約）。REPLACE・UPSERT・tenantの削除を、参照ホストの接続とSQLiteの既定の接続の両方で拒否し、状態が変わらないことの試験（PR #18のレビュー）。
 - directoryの性質試験（モデルとの照合、epochの移動、失敗の原子性）。
 - 欠陥注入。
 

@@ -10,8 +10,9 @@
 // - Principal IDs are unique across kinds (ADR-014): one table, one primary key.
 // - Epochs only grow (ADR-016): a principal's epoch moves forward, in the same statement, with
 //   every change of its kind, active flag, memberships or roles (triggers), and a tenant's policy
-//   epoch can only be raised. Principals and memberships are never deleted, only deactivated, so
-//   an epoch value is never reused for a different state.
+//   epoch can only be raised. Tenants, principals and memberships are never deleted (principals and
+//   memberships are deactivated) and their keys are inserted once, so a replacing insert cannot
+//   reset a row behind the triggers, and an epoch value is never reused for a different state.
 //
 // The catalog attributes and fields map onto ticket columns in snapshot.mjs; nothing else is read.
 import { Database } from 'node:sqlite';
@@ -57,6 +58,22 @@ CREATE TABLE tickets (
   PRIMARY KEY (tenant_id, id)
 ) STRICT;
 
+-- A key is inserted once. INSERT OR REPLACE (and REPLACE INTO) would delete the existing row and insert
+-- a new one: no UPDATE trigger runs, so the epoch would not move (principals) or could go back
+-- (tenants), and the delete guards do not run unless recursive_triggers is on. These guards run on
+-- any connection, whatever its pragmas; an UPSERT is refused too, so every change is an UPDATE.
+CREATE TRIGGER tenants_insert_once BEFORE INSERT ON tenants
+  WHEN EXISTS (SELECT 1 FROM tenants WHERE tenant_id = NEW.tenant_id)
+  BEGIN SELECT RAISE(ABORT, 'a tenant is inserted once; change it with UPDATE'); END;
+CREATE TRIGGER principals_insert_once BEFORE INSERT ON principals
+  WHEN EXISTS (SELECT 1 FROM principals WHERE id = NEW.id)
+  BEGIN SELECT RAISE(ABORT, 'a principal is inserted once; change it with UPDATE'); END;
+CREATE TRIGGER memberships_insert_once BEFORE INSERT ON memberships
+  WHEN EXISTS (SELECT 1 FROM memberships WHERE principal_id = NEW.principal_id AND tenant_id = NEW.tenant_id)
+  BEGIN SELECT RAISE(ABORT, 'a membership is inserted once; change it with UPDATE'); END;
+
+CREATE TRIGGER tenants_no_delete BEFORE DELETE ON tenants
+  BEGIN SELECT RAISE(ABORT, 'tenants are never deleted'); END;
 CREATE TRIGGER principals_no_delete BEFORE DELETE ON principals
   BEGIN SELECT RAISE(ABORT, 'principals are deactivated, never deleted'); END;
 CREATE TRIGGER memberships_no_delete BEFORE DELETE ON memberships
@@ -87,10 +104,13 @@ CREATE TRIGGER roles_delete_bumps AFTER DELETE ON role_assignments
 /**
  * Opens a read-write connection with foreign keys enforced. node:sqlite turns them on by default
  * (`enableForeignKeyConstraints`); the pragma states it, so the rules do not rest on that default.
+ * Recursive triggers make the delete guards also run for rows a REPLACE conflict resolution
+ * deletes. This is defence in depth: the insert-once triggers refuse those inserts on any connection.
  */
 export function openReadWrite(path) {
   const db = new Database(path, { readBigInts: true });
   db.exec('PRAGMA foreign_keys = ON');
+  db.exec('PRAGMA recursive_triggers = ON');
   return db;
 }
 

@@ -67,6 +67,7 @@
 | `node --test examples/reference-host/test/`（3回続けて） | 3回とも24件pass |
 | directoryの性質試験（`AK_SEED=7`、`AK_RUNS=20000`） | どちらもpass（20,000 runは約51秒） |
 | `pnpm run package:check` | ok（製品packageは変えていない） |
+| レビューの修正後の`pnpm test` | 253 tests / pass 253 / fail 0（REPLACEの試験1件を加えた）。参照ホストの試験は25件 |
 
 `pnpm run bench`は実行していない（製品packageのコードを変えていないため）。
 
@@ -75,6 +76,7 @@
 | I01 行列（`tenant.test.mjs`） | 3つのtenant（org-a・org-bはpolicyあり、org-cはなし）のすべてのsession（10）×要求するID（5）で、50件を確かめた。<br>・状態と本文は、手で書いたpolicyのモデル（tenantごと）と一致する。<br>・どの応答とログにも、別tenantの行の値がない。<br>・自分のtenantに行のないIDは、存在しないIDと区別できない（状態、本文の鍵とcode、ヘッダーと長さ、ログのevidenceと結果が、すべて同じ）。<br>・ログにtenant・主体のIDがない。<br>結果: 配送15件、別tenantの値0件、存在の手掛かり0件、policyとの不一致0件 |
 | tenantごとのsnapshot | 同じ主体（org-aでemployee、org-bでadmin）が、sessionのtenantのroleで読む。<br>・membershipのないtenantには、snapshot・epoch・sessionがない。<br>・membershipが2つある主体は、tenantを指定しないとsessionを作れない。<br>・一方のtenantでmembershipが無効でも、他方には影響しない（無効の側は`INACTIVE`） |
 | DBの規則 | 次のことを、SQLで直接確かめた。<br>・principal IDの重複（種別違い）、主体・membershipの削除、鍵の変更、roleの更新、epochを戻す変更は、DBが拒否する。<br>・存在しないtenant・membershipへの行・roleも、DBが拒否する。<br>・roleの追加・削除、membershipの追加・無効・有効、主体の無効・有効は、その主体のepochだけを進め、ほかの9つのsessionのepochは変わらない。<br>・途中で失敗する管理の操作（flagを書いた後、roleの重複で失敗する）は、何も変えない。<br>・あるtenantでroleを変えると、その主体の両方のtenantのepochが変わる。roleは、変えたtenantのものだけが変わる |
+| REPLACEによる書換え（PR #18のレビュー） | tenant・主体・membershipに対する`INSERT OR REPLACE`・`REPLACE INTO`・UPSERT、tenantの削除の8通りを、参照ホストの接続（`recursive_triggers`有効）とSQLiteの既定の接続（無効）の両方で送った。<br>・16件すべてをDBが拒否した。<br>・すべての（主体、tenant）のepochとsnapshotは変わらない。<br>修正前は、レビューの例（主体を無効にしてepochを保つ）とtenantのpolicy epochを1に戻す書込みが通ることを、一時DBで再現した |
 | tenantのpolicy epoch | org-bのpolicy epochを進めると、org-bのsessionだけが1回取り直す。org-aのsessionは取り直さない。<br>org-aのmembershipを無効にすると、次のrequestで取り直して`INACTIVE`の404になる。org-bのsessionは200のまま |
 | 期限のtimer | 期限600秒のhostに20件のrequestを送っても、timerが残らない |
 | directoryの性質試験 | ランダムなtenant・主体・membership・roleに、ランダムな管理の操作（失敗するものを含む）を加えた。各段階で、次のことを確かめた。<br>・すべての（主体、tenant）のsnapshotが、モデル（試験側で独立に書いた）と一致する。<br>・内容が変わったsnapshotは、epochも変わる。<br>・epochは、前の値に戻らない。<br>・操作が触れていない主体・tenantのepochは変わらない。<br>・失敗した操作は何も変えない。<br>shared in-memoryのSQLiteで、既定の2,000 runが約5秒 |
@@ -103,6 +105,8 @@
 
 前の2通りは、試験を加えた後に再実行し、試験が失敗することを確かめた。
 
+**レビューの修正で加えた欠陥（3通り、すべて失敗した）:** 挿入を1回に限る3つのtriggerを外す。tenantの削除を拒否するtriggerを外す。書込みの接続の`recursive_triggers`を外す。
+
 ## 5. 後続Issueへの引継ぎ
 
 | # | 事項 | 反映先 |
@@ -125,6 +129,7 @@ GitHubのIssueは作成していない（外部サービスへの書込みは、
 - **管理の操作は合成:** `update`などは、試験のための合成の管理である。ホストの実際の管理画面・PAP・認可はI1-04・I1-06で扱う。
 - **SQLの文字列:** 参照ホストのSQLは、固定の文と束縛変数だけである。動的なqueryはI1-02で扱う。
 - **単一プロセス:** 複数のprocess・接続からの同時の書込みは試していない（I1-04）。
+- **ticketのREPLACE:** ticketsの行は、REPLACEで`version`を戻せる。resource versionの規則（戻らない、再使用しない）はI1-04の更新で扱う。I1-01の参照ホストはticketを書かない。
 - **主体のepochの粒度:** あるtenantでの変更が、同じ主体の別のtenantのsessionを1回取り直させる（答えは変わらない）。
 - **認証は合成:** sessionはメモリ上の乱数tokenである。実際の認証はG1で扱う。
 - **ADR-032はproposed:** 採否はPOが決める。
