@@ -16,6 +16,8 @@
 // - I1-04: ticket versions only grow the same way: every UPDATE of a ticket moves its version
 //   forward, its keys are fixed, and tickets are inserted once and never deleted. The host's
 //   update transaction is in write.mjs.
+// - I1-05: operation receipts and audit events are inserted once and never changed or deleted
+//   (an event's delivery state is the only thing that changes, I1-07).
 //
 // The catalog attributes and fields map onto ticket columns in snapshot.mjs; nothing else is read.
 import { Database } from 'node:sqlite';
@@ -62,6 +64,52 @@ CREATE TABLE tickets (
   internal_note TEXT    NOT NULL,
   PRIMARY KEY (tenant_id, id)
 ) STRICT;
+
+-- I1-05 (03 §4, 05 §3; INV-15): the audit outbox and the operation receipts. An update commits its
+-- business change, its receipt and its audit event in one transaction (write.mjs). The event's
+-- content, scope included, is fixed when it is written; only the delivery state (I1-07) changes.
+CREATE TABLE audit_outbox (
+  event_id      TEXT    NOT NULL PRIMARY KEY,
+  tenant_id     TEXT    NOT NULL REFERENCES tenants (tenant_id),
+  created_at    TEXT    NOT NULL,
+  event         TEXT    NOT NULL CHECK (json_valid(event)),
+  attempts      INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  delivered_at  TEXT
+) STRICT;
+
+-- One committed operation of one principal in one tenant: the operation ID is the client's, unique
+-- per (tenant, principal). The fingerprint is of the request's content: the same ID with other
+-- content is a conflict, the same content is answered with this receipt (I07).
+CREATE TABLE operation_receipts (
+  tenant_id        TEXT    NOT NULL REFERENCES tenants (tenant_id),
+  principal_id     TEXT    NOT NULL REFERENCES principals (id),
+  operation_id     TEXT    NOT NULL,
+  purpose          TEXT    NOT NULL,
+  fingerprint      TEXT    NOT NULL,
+  status           TEXT    NOT NULL CHECK (status IN ('committed')),
+  resource_type    TEXT    NOT NULL,
+  resource_id      TEXT    NOT NULL,
+  resource_version INTEGER NOT NULL CHECK (resource_version >= 1),
+  committed_at     TEXT    NOT NULL,
+  event_id         TEXT    NOT NULL UNIQUE REFERENCES audit_outbox (event_id),
+  PRIMARY KEY (tenant_id, principal_id, operation_id)
+) STRICT;
+
+CREATE TRIGGER audit_outbox_insert_once BEFORE INSERT ON audit_outbox
+  WHEN EXISTS (SELECT 1 FROM audit_outbox WHERE event_id = NEW.event_id)
+  BEGIN SELECT RAISE(ABORT, 'an audit event is inserted once'); END;
+CREATE TRIGGER audit_outbox_no_delete BEFORE DELETE ON audit_outbox
+  BEGIN SELECT RAISE(ABORT, 'audit events are never deleted here'); END;
+CREATE TRIGGER audit_outbox_event_fixed BEFORE UPDATE OF event_id, tenant_id, created_at, event ON audit_outbox
+  WHEN NEW.event_id IS NOT OLD.event_id OR NEW.tenant_id IS NOT OLD.tenant_id OR NEW.created_at IS NOT OLD.created_at OR NEW.event IS NOT OLD.event
+  BEGIN SELECT RAISE(ABORT, 'an audit event and its scope never change'); END;
+CREATE TRIGGER operation_receipts_insert_once BEFORE INSERT ON operation_receipts
+  WHEN EXISTS (SELECT 1 FROM operation_receipts WHERE tenant_id = NEW.tenant_id AND principal_id = NEW.principal_id AND operation_id = NEW.operation_id)
+  BEGIN SELECT RAISE(ABORT, 'an operation receipt is inserted once'); END;
+CREATE TRIGGER operation_receipts_fixed BEFORE UPDATE ON operation_receipts
+  BEGIN SELECT RAISE(ABORT, 'an operation receipt never changes'); END;
+CREATE TRIGGER operation_receipts_no_delete BEFORE DELETE ON operation_receipts
+  BEGIN SELECT RAISE(ABORT, 'operation receipts are never deleted'); END;
 
 -- A key is inserted once. INSERT OR REPLACE (and REPLACE INTO) would delete the existing row and insert
 -- a new one: no UPDATE trigger runs, so the epoch would not move (principals) or could go back
@@ -179,9 +227,12 @@ export function openTicketStore(path) {
   // instead of throwing inside the lookup, which would answer differently for existing rows.
   const db = new Database(path, { readOnly: true, readBigInts: true });
   const byId = db.prepare(`SELECT ${TICKET_SELECT} FROM tickets WHERE tenant_id = ? AND id = ?`);
+  const receipt = db.prepare('SELECT * FROM operation_receipts WHERE tenant_id = ? AND principal_id = ? AND operation_id = ?');
   return {
     /** The row, or undefined. A row outside the tenant is never read. */
     find: (tenantId, id) => byId.get(tenantId, id),
+    /** I1-05: the receipt of a committed operation of this principal in this tenant, or undefined. */
+    findReceipt: (tenantId, principalId, operationId) => receipt.get(tenantId, principalId, operationId),
     /**
      * I1-02, I1-03: the IDs of one page of the plan's rows, in ID order (ADR-007, ADR-038, ADR-039):
      * the plan in the WHERE clause, then the allow-listed filters and the keyset position, before

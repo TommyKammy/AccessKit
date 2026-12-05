@@ -1,5 +1,5 @@
-// I1-04: the reference host's ticket update transaction (03 §4 更新; ADR-016 and its DOC-01
-// conditions; ADR-040; INV-11, INV-13; acceptance I03, I05).
+// I1-04, I1-05: the reference host's ticket update transaction (03 §4 更新; 05 §3; ADR-016 and its
+// DOC-01 conditions; ADR-040, ADR-041; INV-11, INV-13, INV-15; acceptance I03, I05, I06, I07).
 //
 // SQLite serializes write transactions on the database lock. The update runs in one
 // `BEGIN IMMEDIATE` transaction on its own read-write connection: the write lock is taken before
@@ -18,6 +18,10 @@
 // timeout gives up before reading anything (`busy`: nothing was changed).
 //
 // Inside the transaction, in this order (03 §4: "transaction内で現在のepochとresource version、権限を再検証"):
+//   0. I1-05: the principal's receipt of the same operation ID: the same content was committed
+//      already (`duplicate`, with the receipt: nothing is changed again), or other content
+//      (`operation_conflict`). Checked first, under the lock, so that two runs of one operation
+//      commit at most once whichever reaches the lock first;
 //   1. the principal's snapshot in the tenant, with the same SQL as the directory; its composed
 //      access epoch must be the one the write decision was made on (else `stale`);
 //   2. the ticket, in the tenant; its version must be the authorized one (else `conflict`);
@@ -25,8 +29,12 @@
 //   4. the ticket rules on the state after the change (else `invalid`);
 //   5. one UPDATE of only the writable columns and the version, guarded by the version;
 //   6. the row read again: only the changed columns differ and the version moved by one (変更後検証,
-//      S08); anything else rolls the transaction back and throws.
-// I1-05 adds the operation receipt and the audit outbox to the same transaction.
+//      S08); anything else rolls the transaction back and throws;
+//   7. I1-05: the audit event into the outbox and the operation receipt, then COMMIT. The event
+//      holds the decision made in step 3 and the operation, never a value: no patch, no field value,
+//      only the names of the changed fields (05 §3 "body原文…は送らない"). Its scope (tenant,
+//      resource type and ID) is fixed when it is written (db.mjs triggers). If either insert fails,
+//      the business change is rolled back with it (06: "監査必須更新はtransaction rollback").
 import { Database } from 'node:sqlite';
 import { PRINCIPAL_SNAPSHOT_SQL, snapshotOfRow } from './directory.mjs';
 import { TICKET_SELECT } from './snapshot.mjs';
@@ -50,6 +58,27 @@ const unchangedExcept = (before, after, changed) =>
   Object.keys(before).every((k) => k === 'version' || changed.has(k) || before[k] === after[k]);
 
 /**
+ * I1-05: the audit event of a committed update (05 §3 decision and operation evidence). Built from
+ * the transaction's own decision evidence; no request or field value is copied into it.
+ */
+export function auditEventOf({ eventId, occurredAt, decisionId, evidence, operationId, purpose, resourceVersion, changedFields }) {
+  return {
+    eventId,
+    type: purpose,
+    occurredAt,
+    scope: { tenantId: evidence.tenantId, resourceType: evidence.resourceType, resourceId: evidence.resourceId },
+    decision: {
+      subjectId: evidence.principalId,
+      subjectKind: evidence.principalKind,
+      action: evidence.action,
+      policyRef: { id: evidence.policyRef.id, revision: evidence.policyRef.revision, digest: evidence.policyRef.digest },
+      outcome: evidence.outcome,
+    },
+    operation: { operationId, decisionId, status: 'committed', resourceVersion, changedFields },
+  };
+}
+
+/**
  * Opens the update connection of the database at `path`.
  *
  * @param {string} path
@@ -62,6 +91,11 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
   db.exec('PRAGMA recursive_triggers = ON');
   const snapshotStmt = db.prepare(PRINCIPAL_SNAPSHOT_SQL);
   const rowStmt = db.prepare(`SELECT ${TICKET_SELECT} FROM tickets WHERE tenant_id = ? AND id = ?`);
+  const receiptStmt = db.prepare('SELECT * FROM operation_receipts WHERE tenant_id = ? AND principal_id = ? AND operation_id = ?');
+  const insertEvent = db.prepare('INSERT INTO audit_outbox (event_id, tenant_id, created_at, event) VALUES (?, ?, ?, ?)');
+  const insertReceipt = db.prepare(`INSERT INTO operation_receipts
+    (tenant_id, principal_id, operation_id, purpose, fingerprint, status, resource_type, resource_id, resource_version, committed_at, event_id)
+    VALUES (?, ?, ?, ?, ?, 'committed', ?, ?, ?, ?, ?)`);
 
   /**
    * Updates one ticket, or changes nothing (see the header).
@@ -73,12 +107,17 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
    * @param {string} u.accessEpoch the access epoch of the write decision
    * @param {string} u.version the authorized resource version (opaque string)
    * @param {Readonly<Record<string, string>>} u.changes validated changes: catalog write field -> value
-   * @param {(principal: object, row: object) => boolean} u.authorize the host's re-check, on the
-   *   transaction's snapshot and row (synchronous; it must not await)
-   * @returns {{ status: 'committed', row: object }
-   *   | { status: 'stale' | 'conflict' | 'denied' | 'invalid' | 'busy' }}
+   * @param {(principal: object, row: object) => { allow: boolean, evidence?: object }} u.authorize the
+   *   host's re-check, on the transaction's snapshot and row (synchronous; it must not await); on an
+   *   allow, the decision's evidence (it goes into the audit event)
+   * @param {{ operationId: string, purpose: string, fingerprint: string }} u.operation the client's
+   *   operation (I1-05)
+   * @param {{ decisionId: string, eventId: string, at: string }} u.record IDs and time of the receipt and event
+   * @returns {{ status: 'committed', row: object, receipt: object }
+   *   | { status: 'duplicate', receipt: object }
+   *   | { status: 'operation_conflict' | 'stale' | 'conflict' | 'denied' | 'invalid' | 'busy' }}
    */
-  function updateTicket({ tenantId, id, principalId, accessEpoch, version, changes, authorize }) {
+  function updateTicket({ tenantId, id, principalId, accessEpoch, version, changes, authorize, operation, record }) {
     const fields = Object.keys(changes);
     if (fields.length === 0 || fields.some((f) => !Object.hasOwn(TICKET_WRITABLE, f))) {
       // validateWrite admits only the update action's fields; anything else is a host error.
@@ -92,6 +131,9 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
     }
     let committed = false;
     try {
+      // 0. The same operation, committed already?
+      const prior = receiptStmt.get(tenantId, principalId, operation.operationId);
+      if (prior !== undefined) return prior.fingerprint === operation.fingerprint ? { status: 'duplicate', receipt: prior } : { status: 'operation_conflict' };
       // 1. The epoch, now that no other writer can commit.
       const p = snapshotStmt.get(principalId, tenantId);
       const principal = p === undefined ? undefined : snapshotOfRow(p);
@@ -100,7 +142,8 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
       const before = rowStmt.get(tenantId, id);
       if (before === undefined || String(before.version) !== version) return { status: 'conflict' };
       // 3. The permission, on this snapshot and this row.
-      if (authorize(principal, before) !== true) return { status: 'denied' };
+      const decision = authorize(principal, before);
+      if (decision?.allow !== true || typeof decision.evidence !== 'object' || decision.evidence === null) return { status: 'denied' };
       // 4. The rules on the state after the change.
       const columns = fields.map((f) => TICKET_WRITABLE[f]);
       const intended = { ...before };
@@ -117,9 +160,18 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
       if (after === undefined || after.version !== before.version + 1n || columns.some((c) => after[c] !== intended[c]) || !unchangedExcept(before, after, changed)) {
         throw new Error('the update changed more than it was asked to');
       }
+      // 7. The audit event and the receipt, in the same transaction as the change.
+      const resourceVersion = String(after.version);
+      const event = auditEventOf({
+        eventId: record.eventId, occurredAt: record.at, decisionId: record.decisionId, evidence: decision.evidence,
+        operationId: operation.operationId, purpose: operation.purpose, resourceVersion, changedFields: fields,
+      });
+      insertEvent.run(record.eventId, tenantId, record.at, JSON.stringify(event));
+      insertReceipt.run(tenantId, principalId, operation.operationId, operation.purpose, operation.fingerprint, 'Ticket', id, after.version, record.at, record.eventId);
+      const receipt = receiptStmt.get(tenantId, principalId, operation.operationId);
       db.exec('COMMIT');
       committed = true;
-      return { status: 'committed', row: after };
+      return { status: 'committed', row: after, receipt };
     } finally {
       if (!committed && db.isTransaction) db.exec('ROLLBACK');
     }

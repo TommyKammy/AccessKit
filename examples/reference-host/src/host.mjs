@@ -60,17 +60,27 @@
 //   - No total count; rows outside the plan take no place in any page.
 //
 // I1-04 (ADR-040; 03 §4 更新; ADR-016; INV-11, INV-13): PATCH /v1/tickets/:id with
-// {"expectedVersion": "<version>", "patch": {...}}, when the host has a writer (write.mjs).
+// {"operationId": "<id>", "expectedVersion": "<version>", "patch": {...}}, when the host has a
+// writer (write.mjs).
 //   - A single GET's 200 carries the version its bytes were authorized at as ETag; the client sends
 //     it back as expectedVersion.
 //   - enforceWrite decides `update` on the loaded ticket and validates the patch against the
 //     decision: only the action's fields (title, status) the grant allows; any other key refuses
 //     the whole patch. The commit runs one BEGIN IMMEDIATE transaction that checks the epoch, the
 //     version and the permission again under the database's write lock (see updateTicket).
-//   - The answer is the committed ticket authorized again for the read profile, sealed and finally
-//     checked: {"item": ...} with the new version as ETag, or 204 if withheld.
+//   - The answer is the receipt and the committed ticket authorized again for the read profile,
+//     sealed and finally checked: {"receipt": ..., "item": ...} with the item's version as ETag, or
+//     {"receipt": ...} alone if the item is withheld.
+//
+// I1-05 (ADR-041; 05 §3; INV-15; I06, I07): operation receipts and the audit outbox.
+//   - The update transaction commits the change, its receipt (tenant, principal, operationId,
+//     fingerprint of the content, committed version) and its audit event (decision and operation,
+//     no value) together.
+//   - The same operation sent again with the same content is answered from its receipt and changes
+//     nothing; with other content it is 409 operation_conflict.
+//   - GET /v1/operations/:id gives the principal's own receipt (404 for anything else).
 import { createServer } from 'node:http';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { authorize, planAccess } from '@accesskit/core';
 import { enforceRead, enforceWrite } from '@accesskit/enforcement';
 import { protectedSchemaOf } from '@accesskit/protector-json';
@@ -78,6 +88,7 @@ import { hasDuplicateKeys } from './policy.mjs';
 import { resourceOf, fieldSourceOf } from './snapshot.mjs';
 
 const ROUTE = /^\/v1\/tickets\/([^/?#]+)$/;
+const OPERATION = /^\/v1\/operations\/([^/?#]+)$/;
 const LIST = /^\/v1\/tickets(?:\?(.*))?$/;
 const LIMIT = /^([1-9][0-9]?|100)$/;
 const CURSOR = /^[A-Za-z0-9_-]{43}$/; // 32 random bytes, base64url
@@ -141,10 +152,41 @@ const MAX_BODY_BYTES = 1024 * 1024; // input JSON wire 1 MiB
 const MAX_BODY_DEPTH = 16;
 const MAX_BODY_NODES = 10000;
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-const BODY_KEYS = ['expectedVersion', 'patch'];
+const BODY_KEYS = ['operationId', 'expectedVersion', 'patch'];
 const REJECTED = Object.freeze({ status: 'rejected' });
-const ITEM_OPEN = Buffer.from('{"item":');
-const ITEM_CLOSE = Buffer.from('}');
+// I1-05: the purpose of a ticket update's operation (its receipt and audit event).
+const UPDATE_PURPOSE = 'ticket.update';
+
+/** JSON with every object's keys sorted: the same content always gives the same text. */
+const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
+  : typeof v === 'object' && v !== null ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`
+  : JSON.stringify(v));
+
+/**
+ * I1-05: the fingerprint of an operation's content: its purpose, the ticket, the expected version and
+ * the patch as sent (before validation; key order does not matter). The same operation ID with
+ * another fingerprint is a conflict (I07, contracts/11 §4 "重複キー異内容拒否").
+ */
+const fingerprintOf = (purpose, id, expectedVersion, patch) =>
+  `sha256:${createHash('sha256').update(canonical([purpose, id, expectedVersion, patch])).digest('hex')}`;
+
+/** I1-05: a receipt row as the client sees it: the operation and its committed result, no fingerprint or event. */
+const receiptOf = (row) => ({
+  operationId: row.operation_id,
+  purpose: row.purpose,
+  status: row.status,
+  resourceType: row.resource_type,
+  resourceId: row.resource_id,
+  resourceVersion: String(row.resource_version),
+  committedAt: row.committed_at,
+});
+
+/** The answer body {"receipt": ..., "item": <sealed bytes>}; the item only when there is one. */
+const receiptBody = (receipt, item) => Buffer.concat([
+  Buffer.from(`{"receipt":${JSON.stringify(receipt)}`),
+  ...(item === undefined ? [] : [Buffer.from(',"item":'), item]),
+  Buffer.from('}'),
+]);
 
 /** True if the parsed JSON value is within the DTO limits (04 §5: depth 16, 10,000 nodes). */
 function withinLimits(value) {
@@ -196,8 +238,8 @@ function readBodyBytes(req, signal) {
 
 /**
  * The PATCH body: JSON (application/json, UTF-8), at most 1 MiB, no duplicate keys, within the DTO
- * limits, exactly {"expectedVersion": "<version>", "patch": {...}}. operationId comes with the
- * operation receipt (I1-05); until then it is an unknown key. Nothing here depends on the ticket.
+ * limits, exactly {"operationId": "<id>", "expectedVersion": "<version>", "patch": {...}} (I1-05:
+ * the operation ID is required). Nothing here depends on the ticket.
  */
 async function readPatchBody(req, signal) {
   const type = req.headers['content-type'];
@@ -217,8 +259,9 @@ async function readPatchBody(req, signal) {
   if (!withinLimits(value) || !plainObject(value)) return { status: 400, code: 'bad_request' };
   const keys = Object.keys(value);
   if (keys.length !== BODY_KEYS.length || !BODY_KEYS.every((k) => Object.hasOwn(value, k))) return { status: 400, code: 'bad_request' };
+  if (typeof value.operationId !== 'string' || !OPAQUE.test(value.operationId)) return { status: 400, code: 'bad_request' };
   if (typeof value.expectedVersion !== 'string' || !OPAQUE.test(value.expectedVersion) || !plainObject(value.patch)) return { status: 400, code: 'bad_request' };
-  return { status: 'ok', expectedVersion: value.expectedVersion, patch: value.patch };
+  return { status: 'ok', operationId: value.operationId, expectedVersion: value.expectedVersion, patch: value.patch };
 }
 
 /**
@@ -266,17 +309,13 @@ export function createHost({
       res.end(bytes);
     };
     const notFound = () => send(404, { code: 'not_found', correlationId });
-    // I1-04: a committed write whose response is withheld: no body, no ETag.
-    const noContent = () => {
-      res.writeHead(204, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-      res.end();
-    };
     let route = 'GET /v1/tickets/:id';
     try {
       if (req.url === undefined || req.url.length > MAX_URL) return send(414, { code: 'uri_too_long', correlationId });
       const m = ROUTE.exec(req.url);
       const list = m === null ? LIST.exec(req.url) : null;
-      if (m === null && list === null) return send(404, { code: 'not_found', correlationId });
+      const op = m === null && list === null && writer !== undefined ? OPERATION.exec(req.url) : null;
+      if (m === null && list === null && op === null) return send(404, { code: 'not_found', correlationId });
       const writable = m !== null && writer !== undefined;
       if (req.method !== 'GET' && !(writable && req.method === 'PATCH')) {
         return send(405, { code: 'method_not_allowed', correlationId }, { allow: writable ? 'GET, PATCH' : 'GET' });
@@ -287,6 +326,10 @@ export function createHost({
       const session = token === '' ? undefined : directory.session(token);
       if (session === undefined || session.snapshot === undefined) return send(401, { code: 'unauthenticated', correlationId });
 
+      if (op !== null) {
+        route = 'GET /v1/operations/:id';
+        return getOperation(op[1], session, correlationId, send, notFound);
+      }
       if (list !== null) {
         route = 'GET /v1/tickets';
         return await listTickets(list[1], token, session, signal, correlationId, send, sendBytes, notFound);
@@ -302,7 +345,7 @@ export function createHost({
 
       if (req.method === 'PATCH') {
         route = 'PATCH /v1/tickets/:id';
-        return await updateTicket({ id, token, session, req, signal, correlationId, send, sendBytes, noContent, notFound });
+        return await updateTicket({ id, token, session, req, signal, correlationId, send, sendBytes, notFound });
       }
 
       const tenantId = session.snapshot.tenantId;
@@ -381,10 +424,17 @@ export function createHost({
    * ticket rules -> 400; expectedVersion not the loaded version, or the row changed before the
    * transaction -> 409; the epoch or the policy changed before the transaction -> the write is
    * decided once more on a refreshed session, then 503; no write lock, or the commit's outcome
-   * unknown -> 503; committed -> 200 {"item": <sealed>} with the new version as ETag, or 204 when the
-   * response is withheld (the commit stands; 04 §4).
+   * unknown -> 503; committed -> 200 {"receipt": ..., "item": <sealed>} with the item's version as
+   * ETag, or {"receipt": ...} alone when the item is withheld (the commit stands; 04 §4).
+   *
+   * I1-05 (ADR-041; I06, I07; INV-15): the body names the client's operationId. The transaction
+   * commits the change, its receipt and its audit event together. The principal's receipt of the
+   * same operation ID is looked up first (and once more in the transaction, under the lock): the
+   * same content is answered with that receipt and changes nothing again; other content is 409
+   * operation_conflict. A client that lost the answer (or got 503) sends the same request again, or
+   * reads GET /v1/operations/:id.
    */
-  async function updateTicket({ id, token, session, req, signal, correlationId, send, sendBytes, noContent, notFound }) {
+  async function updateTicket({ id, token, session, req, signal, correlationId, send, sendBytes, notFound }) {
     const route = 'PATCH /v1/tickets/:id';
     const body = await readPatchBody(req, signal);
     if (body.status !== 'ok') {
@@ -393,8 +443,13 @@ export function createHost({
       // The unread rest of the body (413, 503) is not drained: the connection is closed after the answer.
       return send(body.status, { code: body.code, correlationId }, body.status === 413 || body.status === 503 ? { connection: 'close' } : {});
     }
-    const { expectedVersion, patch } = body;
+    const { operationId, expectedVersion, patch } = body;
     const tenantId = session.snapshot.tenantId;
+    const principalId = session.snapshot.id;
+    const operation = Object.freeze({ operationId, purpose: UPDATE_PURPOSE, fingerprint: fingerprintOf(UPDATE_PURPOSE, id, expectedVersion, patch) });
+    // The same operation, committed already: answered from its receipt, before any decision.
+    const prior = store.findReceipt(tenantId, principalId, operationId);
+    if (prior !== undefined) return answerFromReceipt({ prior, operation, id, token, tenantId, signal, correlationId, route, send, sendBytes, notFound });
     for (let attempt = 0; attempt < 2; attempt++) {
       // The second attempt starts from a snapshot read from the directory now.
       const principal = attempt === 0 ? directory.session(token)?.snapshot : directory.refreshSession(token);
@@ -406,6 +461,7 @@ export function createHost({
         return notFound();
       }
       let tx; // what the transaction (or the commit's own checks) found, when the commit ran
+      let txReceipt; // the receipt the transaction wrote or found
       const r = await enforceWrite({
         compiled,
         resourceType: protection.resourceType,
@@ -439,14 +495,19 @@ export function createHost({
             version: command.target.version,
             changes: command.changes,
             // The permission again, on the transaction's snapshot and row, with the active policy:
-            // an allow for the same action that still covers every changed field.
+            // an allow for the same action that still covers every changed field. Its evidence goes
+            // into the audit event.
             authorize: (p, row) => {
-              if (!samePolicy(tenantId, compiled.policyRef)) return false;
+              if (!samePolicy(tenantId, compiled.policyRef)) return { allow: false };
               const d = authorize(compiled, { principal: p, resource: resourceOf(row), action: command.target.action, expectedAccessEpoch: p.accessEpoch });
-              return d.outcome === 'allow' && Object.keys(command.changes).every((f) => d.fields.includes(f));
+              const allow = d.outcome === 'allow' && Object.keys(command.changes).every((f) => d.fields.includes(f));
+              return allow ? { allow, evidence: d.evidence } : { allow: false };
             },
+            operation,
+            record: { decisionId: randomUUID(), eventId: randomUUID(), at: new Date(now()).toISOString() },
           });
           tx = out.status;
+          txReceipt = out.receipt;
           return out.status === 'committed' ? { status: 'committed', after: { resource: resourceOf(out.row), values: fieldSourceOf(out.row).values } } : REJECTED;
         },
         respond: { protection, finalCheck: finalCheckOf(token, tenantId, id) },
@@ -454,12 +515,16 @@ export function createHost({
       const entry = { correlationId, route, result: r.status, retried: attempt > 0, evidence: r.evidence };
       if (r.status === 'committed') {
         log(entry);
-        if (r.response === undefined) return noContent();
+        const receipt = receiptOf(txReceipt);
+        if (r.response === undefined) return sendBytes(200, receiptBody(receipt));
         const version = r.evidence.response.decision.resourceVersion;
-        return sendBytes(200, Buffer.concat([ITEM_OPEN, r.response.copyBytes(), ITEM_CLOSE]), { etag: `"${version}"` });
+        return sendBytes(200, receiptBody(receipt, r.response.copyBytes()), { etag: `"${version}"` });
       }
       if (r.status === 'rejected') {
         log({ ...entry, reason: tx });
+        // The same operation committed meanwhile (another request of it reached the lock first).
+        if (tx === 'duplicate') return answerFromReceipt({ prior: txReceipt, operation, id, token, tenantId, signal, correlationId, route, send, sendBytes, notFound });
+        if (tx === 'operation_conflict') return send(409, { code: 'operation_conflict', correlationId });
         // The epoch, the policy or the permission changed between the decision and the
         // transaction: decided once more from the start, never committed on the old decision.
         if ((tx === 'stale' || tx === 'denied') && attempt === 0) continue;
@@ -477,6 +542,52 @@ export function createHost({
       return notFound();
     }
     return send(503, { code: 'unavailable', correlationId });
+  }
+
+  /**
+   * I1-05: the answer to an operation that was committed already (I07). Other content under the same
+   * operation ID: 409. The same content: the receipt as committed, and the ticket as it is now,
+   * read like a GET (authorized again, sealed, finally checked; left out if it is not delivered).
+   * Only for a principal that is still active and a member of the tenant (else 404, as anything).
+   */
+  async function answerFromReceipt({ prior, operation, id, token, tenantId, signal, correlationId, route, send, sendBytes, notFound }) {
+    if (prior.fingerprint !== operation.fingerprint || prior.purpose !== operation.purpose) {
+      log({ correlationId, route, result: 'operation_conflict' });
+      return send(409, { code: 'operation_conflict', correlationId });
+    }
+    const principal = directory.refreshSession(token);
+    if (principal === undefined || !principal.active || !principal.membershipActive) {
+      log({ correlationId, route, result: 'replay_refused' });
+      return notFound();
+    }
+    const compiled = policies.get(tenantId);
+    const protection = protections.get(tenantId);
+    const read = compiled === undefined || protection === undefined ? undefined : await readTicket({ id, token, tenantId, compiled, protection, principal, signal });
+    log({ correlationId, route, result: 'replayed', item: read?.status === 'deliver', evidence: read?.evidence });
+    if (read?.status !== 'deliver') return sendBytes(200, receiptBody(receiptOf(prior)));
+    return sendBytes(200, receiptBody(receiptOf(prior), read.response.copyBytes()), { etag: `"${read.evidence.decision.resourceVersion}"` });
+  }
+
+  /**
+   * I1-05: GET /v1/operations/:id (contracts/11 §4): the session's principal's own receipt in the
+   * session's tenant. Unknown, another principal's or another tenant's operation, or a principal no
+   * longer active there: the same 404 (ADR-023). A 404 also means "not committed": a client that got
+   * 503 may send the same operation again.
+   */
+  function getOperation(rawId, session, correlationId, send, notFound) {
+    const route = 'GET /v1/operations/:id';
+    let operationId;
+    try {
+      operationId = decodeURIComponent(rawId);
+    } catch {
+      return notFound();
+    }
+    if (!OPAQUE.test(operationId)) return notFound();
+    const { id: principalId, tenantId } = session.snapshot;
+    const current = directory.snapshotOf(principalId, tenantId);
+    const row = current?.active && current.membershipActive ? store.findReceipt(tenantId, principalId, operationId) : undefined;
+    log({ correlationId, route, result: row === undefined ? 'not_found' : 'found' });
+    return row === undefined ? notFound() : send(200, { receipt: receiptOf(row) });
   }
 
   // I1-03: server-side cursors (03 §5, ADR-039). A handle is 32 random bytes; the record holds
