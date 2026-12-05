@@ -41,4 +41,4 @@
 | [035](ADR-035-decision-independent-projection.md) | 判定に束縛しない投影（ホストが示すfield集合） | deferred（D13。需要が確認されるまで） | — |
 | [036](ADR-036-actor-and-delegation.md) | 操作主体と委譲のモデル（requester・actor・委譲範囲） | deferred（AI・委譲の連携の前に起案） | — |
 | [037](ADR-037-postgresql-kysely-plan-adapter.md) | 一覧planのPostgreSQL・Kysely adapterとRLS併用の規則 | draft（I3-01で検証） | I3-01で検証 |
-| [038](ADR-038-query-plan-contract.md) | 一覧の`QueryPlan`の契約（contracts/11 §2の差分: `eqPrincipalId`をcoreで束縛、`attributes`・`requiredAttributes`を追加、拒否は`ReasonCode`）。planの集合は`authorize`のallowと同値。adapterは欠落の意味論（必須属性の`IS NOT NULL`）と保存値の妥当性を明示し、一覧の各行は単体の経路で読み、不一致はページ全体を拒否 | proposed（I1-02。Open questionあり） | I1-02（coreの性質試験、型の緩いSQLiteでの性質試験、一覧の試験、欠陥注入） |
+| [038](ADR-038-query-plan-contract.md) | 一覧の`QueryPlan`の契約（contracts/11 §2の差分: `eqPrincipalId`をcoreで束縛、`attributes`・`requiredAttributes`を追加、拒否は`ReasonCode`）。planの集合は`authorize`のallowと同値。adapterは欠落の意味論（必須属性の`IS NOT NULL`）と保存値の妥当性を明示し、一覧の各行は単体の経路で読み、不一致はページ全体を拒否 | proposed（I1-02）。NOT NULLでない列は03 §5に従い欠落の意味論を明示して適用（2026-12-05 PO決定） | I1-02（coreの性質試験、型の緩いSQLiteでの性質試験、一覧の試験、欠陥注入） |

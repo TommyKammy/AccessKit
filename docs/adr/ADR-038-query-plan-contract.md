@@ -107,7 +107,7 @@ adapterは、planを1つのWHERE句にする。そのWHERE句が選ぶ行は、�
 - **対応できないplan:** 型の合わないmapping、未知の演算子、型の合わない値、空のgrant集合は`unsupported`にする。一覧を拒否し、無条件の検索にはしない。
 - **mappingにない必須属性:** その属性は、どの行のsnapshotにもない（欠落）。集合は空である（WHERE句は偽）。
 
-03 §5は「全条件fieldはDB上のNOT NULLか型/欠落意味論を明示し」としている。この案は、後者（欠落の意味論を明示する）の方法を取る。NULLの列は欠落であり、`requiredAttributes`の属性が欠落した行はerrorなので、一覧に出さない。NOT NULLでない列も、そのため適用できる。
+03 §5は「全条件fieldはDB上のNOT NULLか型/欠落意味論を明示し」としている。この案は、後者（欠落の意味論を明示する）の方法を取る（2026-12-05 PO決定。§PO決定）。NULLの列は欠落であり、`requiredAttributes`の属性が欠落した行はerrorなので、一覧に出さない。NOT NULLでない列も、そのため適用できる。
 
 ### 5. 一覧の経路（参照ホスト）
 
@@ -121,7 +121,7 @@ planは、一覧の行を選ぶためだけに使う。行ごとの判定と開�
 ## Alternatives
 
 - **§2のまま（`Condition`、属性情報なし）:** adapterが型と欠落の意味論を推測する。rank 1・3・7のerrorの行が一覧に出る。却下。
-- **NOT NULLでない列の条件をunsupportedにする:** 安全だが、NULLを欠落として持つホスト（参照ホストの`owner_id`）で一覧が使えない。欠落の意味論を明示すれば、同じ安全性で適用できる。この案では採らない（PO判断の対象。§Open questions）。
+- **NOT NULLでない列の条件をunsupportedにする:** 安全だが、NULLを欠落として持つホスト（参照ホストの`owner_id`）で一覧が使えない。欠落の意味論を明示すれば、同じ安全性で適用できる。採らない（2026-12-05 PO決定。§PO決定）。
 - **planだけで一覧を返す（行ごとの`authorize`をしない）:** adapterの誤りが、そのまま漏えいになる。却下。
 - **一覧を後フィルタにする:** 件数・cursor・ページの位置から漏れる（ADR-007）。却下。
 
@@ -133,9 +133,12 @@ INV-05（欠落属性はerror）、INV-12（一覧・件数・cursorから漏ら
 
 coreの公開APIに`planAccess`・`QueryPlan`・`PlanCondition`を加える（追加だけ）。contracts/11 §2の型とは、上の表の点で違う。凍結したパック（`docs/plan/v0.1/`）は編集しない。この差分の正本はこのADRと、`packages/core/test/contract.typetest.ts`の型の検査である。
 
-## Open questions（PO判断）
+## PO決定（2026-12-05）
 
-- ADR-007の追加条件（DOC-01）には「NOT NULLでない列の条件は適用不能として一覧を拒否する」とある。この案は、03 §5の「欠落意味論を明示」の方法で、NOT NULLでない列にも適用する（§4）。ADR-007の追加条件を、03 §5の文言に合わせて読み替えてよいか。
+- **NOT NULLでない列への適用:** 03 §5に従う。ADR-007の追加条件（DOC-01）の「NOT NULLでない列の条件は適用不能として一覧を拒否する」は、03 §5の「全条件fieldはDB上のNOT NULLか型/欠落意味論を明示し、NULLでNOTがunknownになる場合は適用不能として拒否する」と読み替える。
+  - 欠落の意味論を明示したadapter（§4: NULLは欠落、`requiredAttributes`の列は`IS NOT NULL`）は、NOT NULLでない列にも適用してよい。
+  - 欠落の意味論を明示できないadapter、またはNULLでNOTがunknownになるadapterは、そのplanを`unsupported`にする。
+- ADR-038自体の採否は、引き続きPOが決める（proposed）。
 
 ## Verification evidence
 

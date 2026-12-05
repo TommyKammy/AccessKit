@@ -120,7 +120,7 @@
 | 3 | PostgreSQL・Kyselyのadapter（ADR-037）。SQLiteの`typeof`に当たる保存値の妥当性は、PostgreSQLでは列の型とCHECKで決まる部分が多い。同じ性質試験を実PostgreSQLで行う | I3-01 |
 | 4 | 一覧のN+1（行ごとに`enforceRead`で2回の主キー検索）。limit=100で最大200回。性能はI1のGateで測る | I1-08（Gate）までに |
 | 5 | 一覧の`no_policy`・`unsupported`・`page_refused`（planとauthorizeの不一致）を運用指標に出す（I1-01の引継ぎ #4と同じ） | I1-08（Gate）までに |
-| 6 | ADR-038のOpen question（NOT NULLでない列への適用と、ADR-007の追加条件の文言） | PO判断 |
+| 6 | NOT NULLでない列への適用: 2026-12-05 PO決定で03 §5に従う（ADR-007の追加条件を読み替え。ADR-038 §PO決定）。I3-01のPostgreSQL adapterも、欠落の意味論を明示するか、できなければunsupportedにする | I3-01 |
 
 GitHubのIssueは作成していない（外部サービスへの書込みは、POの指示があるときだけ行う）。
 
@@ -135,4 +135,4 @@ GitHubのIssueは作成していない（外部サービスへの書込みは、
 - **総件数は返さない:** 03 §5の初期の方針どおり。件数が必要になったら、同じWHERE句の`COUNT(*)`（性質試験で一致を確認済み）を使う。
 - **時間による手掛かり:** 一覧の応答時間は、planの集合の大きさと、行ごとの読取りの回数に依存する。未許可の行の数は、SQLの実行時間に影響し得る（索引の範囲による）。測っていない。
 - **adapterは参照ホストのSQLiteだけ:** 型を宣言しない表とSTRICTの表で確かめた。別のDB、別のmappingは、それぞれの性質試験が要る。
-- **ADR-038はproposed:** 採否とOpen questionはPOが決める。
+- **ADR-038はproposed:** 採否はPOが決める。NOT NULLでない列への適用は、2026-12-05のPO決定で03 §5に従うことが決まった。

@@ -29,7 +29,7 @@ I1で検証（I02、I04）。
   - NULL・属性欠落、mandatory deny、COUNT、ページング（ORDER BY id LIMIT kの前方一致）、未対応条件（unsupportedで一覧を拒否）: coreの性質試験と、型の緩いSQLiteの表での性質試験（実DBの取得結果）。
   - 一覧の経路: ページは単体GETの本文を並べたものと同じ。各行は単体の経路で読み、不一致はページ全体を拒否する。
   - planはDBに依存しない型付きの値で、SQLへの適用はcoreの外（参照ホストの`plan-sql.mjs`）。
-  - NOT NULLでない列: 03 §5の「欠落意味論を明示」の方法で適用した（ADR-038 §4）。この追加条件の文言（「NOT NULLでない列の条件は適用不能として一覧を拒否する」）との関係は、ADR-038のOpen questionとしてPOに諮る。
+  - NOT NULLでない列: 03 §5の「欠落意味論を明示」の方法で適用した（ADR-038 §4。下の追加条件の読み替えは2026-12-05 PO決定）。
 - 残り: cursor（scope・epoch・期限への束縛）はI1-03。I04はI1-04。
 
 ## 追加の受入条件（DOC-01、2026-12-05 PO決定）
@@ -37,6 +37,7 @@ I1で検証（I02、I04）。
 I1-02・I1-03・I3-01で、単体認可（`authorize`）と一覧（plan）の意味論の一致を、**実DBの取得結果**まで含めて検証する。次を重点的に確かめる。
 
 - NULL・属性欠落: planで欠落・NULLの行が一覧に出るか否かが、単体判定のerror（INV-05）と食い違わない。NOT NULLでない列の条件は適用不能として一覧を拒否する（03 §5）。
+  - 読み替え（2026-12-05 PO決定、ADR-038）: 03 §5に従う。DB上のNOT NULLか、欠落の意味論（NULLは欠落、必須属性の`IS NOT NULL`）を明示したadapterなら適用してよい。どちらもなく、NULLでNOTがunknownになる場合は適用不能として一覧を拒否する。
 - mandatory deny: denyの否定がNULLでunknownにならず、単体でdenyの行が一覧に出ない。
 - COUNT・ページング・cursor: 未許可行が件数・順序・cursorの位置に影響しない（INV-12）。cursorはscope・epoch・期限に束縛する。
 - 未対応条件: planに変換できない条件は、無条件検索ではなく一覧の拒否（unsupported）にする。
