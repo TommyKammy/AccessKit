@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "semanticsVersion": "strict/1",
+  "id": "project-policy",
+  "tenantId": "ws-a",
+  "revision": 1,
+  "mandatoryDenies": [
+    {
+      "id": "archived-update",
+      "principalKinds": ["human", "service"],
+      "roles": [],
+      "action": "update",
+      "subjectType": "Project",
+      "conditions": [
+        { "field": "archived", "op": "eq", "value": true }
+      ]
+    }
+  ],
+  "grants": [
+    {
+      "id": "workspace-read",
+      "principalKinds": ["human"],
+      "roles": ["member", "maintainer"],
+      "action": "read",
+      "subjectType": "Project",
+      "conditions": [
+        { "field": "visibility", "op": "eq", "value": "workspace" }
+      ],
+      "fields": ["id", "name", "status", "visibility"]
+    },
+    {
+      "id": "lead-read",
+      "principalKinds": ["human"],
+      "roles": ["member", "maintainer", "guest"],
+      "action": "read",
+      "subjectType": "Project",
+      "conditions": [
+        { "field": "leadId", "op": "eqPrincipalId" }
+      ],
+      "fields": ["id", "name", "status", "visibility", "description"]
+    },
+    {
+      "id": "maintainer-read",
+      "principalKinds": ["human"],
+      "roles": ["maintainer"],
+      "action": "read",
+      "subjectType": "Project",
+      "conditions": [],
+      "fields": ["id", "name", "status", "visibility", "description"]
+    },
+    {
+      "id": "lead-update",
+      "principalKinds": ["human"],
+      "roles": ["member", "maintainer"],
+      "action": "update",
+      "subjectType": "Project",
+      "conditions": [
+        { "field": "leadId", "op": "eqPrincipalId" }
+      ],
+      "fields": ["name", "status", "description"]
+    },
+    {
+      "id": "maintainer-update",
+      "principalKinds": ["human"],
+      "roles": ["maintainer"],
+      "action": "update",
+      "subjectType": "Project",
+      "conditions": [],
+      "fields": ["name", "status"]
+    },
+    {
+      "id": "reporter-active-read",
+      "principalKinds": ["service"],
+      "roles": ["reporter"],
+      "action": "read",
+      "subjectType": "Project",
+      "conditions": [
+        { "field": "visibility", "op": "eq", "value": "workspace" },
+        { "field": "status", "op": "eq", "value": "active" }
+      ],
+      "fields": ["id", "name", "status"]
+    }
+  ]
+}

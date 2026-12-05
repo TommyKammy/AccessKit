@@ -1,0 +1,7 @@
+{
+  "profileId": "project-read",
+  "revision": 1,
+  "resourceType": "Project",
+  "action": "read",
+  "rules": []
+}

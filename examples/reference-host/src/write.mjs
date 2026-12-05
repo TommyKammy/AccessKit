@@ -38,9 +38,12 @@
 //      only the names of the changed fields (05 §3 "body原文…は送らない"). Its scope (tenant,
 //      resource type and ID) is fixed when it is written (db.mjs triggers). If either insert fails,
 //      the business change is rolled back with it (06: "監査必須更新はtransaction rollback").
+//
+// I1-08b: the transaction is the same for every row type (openRowWriter): the table, its writable
+// columns and its rules come from the type (the Project type of the second fixture: projects.mjs).
 import { Database } from 'node:sqlite';
 import { PRINCIPAL_SNAPSHOT_SQL, snapshotOfRow } from './directory.mjs';
-import { TICKET_SELECT } from './snapshot.mjs';
+import { TICKET } from './snapshot.mjs';
 
 /** Catalog write field -> column: the only columns a general update can change (03 §4, INV-13). */
 export const TICKET_WRITABLE = Object.freeze({ title: 'title', status: 'status' });
@@ -82,18 +85,22 @@ export function auditEventOf({ eventId, occurredAt, decisionId, evidence, operat
 }
 
 /**
- * Opens the update connection of the database at `path`.
+ * Opens the update connection of the database at `path` for one row type.
  *
  * @param {string} path
- * @param {object} [options]
- * @param {number} [options.busyTimeoutMs] how long BEGIN IMMEDIATE waits for another writer (ms)
+ * @param {object} spec
+ * @param {ReturnType<typeof import('./snapshot.mjs').defineRowType>} spec.rowType the table and its type
+ * @param {Readonly<Record<string, string>>} spec.writable catalog write field -> column: the only
+ *   columns a general update can change (03 §4, INV-13)
+ * @param {(row: object) => boolean} spec.rulesHold the type's rules on the state after a change
+ * @param {number} [spec.busyTimeoutMs] how long BEGIN IMMEDIATE waits for another writer (ms)
  */
-export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
+export function openRowWriter(path, { rowType, writable, rulesHold, busyTimeoutMs = 2000 }) {
   const db = new Database(path, { readBigInts: true, timeout: busyTimeoutMs });
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA recursive_triggers = ON');
   const snapshotStmt = db.prepare(PRINCIPAL_SNAPSHOT_SQL);
-  const rowStmt = db.prepare(`SELECT ${TICKET_SELECT} FROM tickets WHERE tenant_id = ? AND id = ?`);
+  const rowStmt = db.prepare(`SELECT ${rowType.select} FROM ${rowType.table} WHERE tenant_id = ? AND id = ?`);
   const receiptStmt = db.prepare('SELECT * FROM operation_receipts WHERE tenant_id = ? AND principal_id = ? AND operation_id = ?');
   const insertEvent = db.prepare('INSERT INTO audit_outbox (event_id, tenant_id, created_at, event) VALUES (?, ?, ?, ?)');
   const insertReceipt = db.prepare(`INSERT INTO operation_receipts
@@ -101,11 +108,11 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
     VALUES (?, ?, ?, ?, ?, 'committed', ?, ?, ?, ?, ?)`);
 
   /**
-   * Updates one ticket, or changes nothing (see the header).
+   * Updates one row, or changes nothing (see the header).
    *
    * @param {object} u
    * @param {string} u.tenantId the session's tenant
-   * @param {string} u.id the ticket
+   * @param {string} u.id the row
    * @param {string} u.principalId the session's principal
    * @param {string} u.accessEpoch the access epoch of the write decision
    * @param {string} u.version the authorized resource version (opaque string)
@@ -121,9 +128,9 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
    *   | { status: 'duplicate', receipt: object }
    *   | { status: 'operation_conflict' | 'stale' | 'conflict' | 'denied' | 'invalid' | 'busy' }}
    */
-  function updateTicket({ tenantId, id, principalId, accessEpoch, version, expectedVersion, changes, authorize, operation, record }) {
+  function update({ tenantId, id, principalId, accessEpoch, version, expectedVersion, changes, authorize, operation, record }) {
     const fields = Object.keys(changes);
-    if (fields.length === 0 || fields.some((f) => !Object.hasOwn(TICKET_WRITABLE, f))) {
+    if (fields.length === 0 || fields.some((f) => !Object.hasOwn(writable, f))) {
       // validateWrite admits only the update action's fields; anything else is a host error.
       throw new Error('a general update changes only the writable fields');
     }
@@ -150,13 +157,13 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
       const decision = authorize(principal, before);
       if (decision?.allow !== true || typeof decision.evidence !== 'object' || decision.evidence === null) return { status: 'denied' };
       // 4. The rules on the state after the change.
-      const columns = fields.map((f) => TICKET_WRITABLE[f]);
+      const columns = fields.map((f) => writable[f]);
       const intended = { ...before };
-      for (const f of fields) intended[TICKET_WRITABLE[f]] = changes[f];
-      if (!ticketRulesHold(intended)) return { status: 'invalid' };
+      for (const f of fields) intended[writable[f]] = changes[f];
+      if (!rulesHold(intended)) return { status: 'invalid' };
       // 5. Only the writable columns, and the version, guarded by the version read in step 2.
       const set = columns.map((c) => `${c} = ?`).join(', ');
-      const r = db.prepare(`UPDATE tickets SET ${set}, version = version + 1 WHERE tenant_id = ? AND id = ? AND version = ?`)
+      const r = db.prepare(`UPDATE ${rowType.table} SET ${set}, version = version + 1 WHERE tenant_id = ? AND id = ? AND version = ?`)
         .run(...fields.map((f) => changes[f]), tenantId, id, before.version);
       if (Number(r.changes) !== 1) throw new Error('the guarded update did not change exactly one row');
       // 6. The change as intended, and nothing else.
@@ -172,7 +179,7 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
         operationId: operation.operationId, purpose: operation.purpose, resourceVersion, changedFields: fields,
       });
       insertEvent.run(record.eventId, tenantId, record.at, JSON.stringify(event));
-      insertReceipt.run(tenantId, principalId, operation.operationId, operation.purpose, operation.fingerprint, 'Ticket', id, after.version, record.at, record.eventId);
+      insertReceipt.run(tenantId, principalId, operation.operationId, operation.purpose, operation.fingerprint, rowType.type, id, after.version, record.at, record.eventId);
       const receipt = receiptStmt.get(tenantId, principalId, operation.operationId);
       db.exec('COMMIT');
       committed = true;
@@ -182,5 +189,11 @@ export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
     }
   }
 
-  return { updateTicket, close: () => db.close() };
+  return { update, close: () => db.close() };
+}
+
+/** The ticket update connection (openRowWriter of the Ticket type): `updateTicket` is its update. */
+export function openTicketWriter(path, { busyTimeoutMs = 2000 } = {}) {
+  const w = openRowWriter(path, { rowType: TICKET, writable: TICKET_WRITABLE, rulesHold: ticketRulesHold, busyTimeoutMs });
+  return { updateTicket: w.update, close: w.close };
 }
