@@ -543,10 +543,19 @@ export function createHost({
       }
       log(entry);
       if (r.status === 'commit_unknown') return send(503, { code: 'unavailable', correlationId });
-      // Refused: nothing was committed.
-      if (r.stage === 'validate') return send(400, { code: 'bad_request', correlationId });
-      if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
-      if (r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED') return send(503, { code: 'unavailable', correlationId });
+      // Refused: nothing was committed by this run.
+      const refused = r.stage === 'validate' ? 400
+        : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
+          : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' ? 503
+            : 404;
+      if (refused === 500) return send(500, { code: 'internal_error', correlationId });
+      if (refused === 503) return send(503, { code: 'unavailable', correlationId });
+      // A refusal by the decision (404) or the validation (400) may come from the change of another
+      // run of this same operation, committed after this run's receipt lookup and before its load
+      // (PR #23 review): the transaction's receipt lookup is never reached, so look once more.
+      const late = store.findReceipt(tenantId, principalId, operationId);
+      if (late !== undefined) return answerFromReceipt({ prior: late, operation, id, token, tenantId, signal, correlationId, route, send, sendBytes, notFound });
+      if (refused === 400) return send(400, { code: 'bad_request', correlationId });
       return notFound();
     }
     return send(503, { code: 'unavailable', correlationId });

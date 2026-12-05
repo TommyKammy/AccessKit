@@ -5,7 +5,7 @@
 // applied twice; the same operation ID with other content is a conflict. Synthetic data only.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -31,7 +31,7 @@ const row = (tenant_id, id, o = {}) => ({
   tenant_id, id, version: 1, owner_id: 'u-emp-a', restricted: 0, status: 'open', priority: 2,
   title: `title ${id}`, internal_note: `NOTE-SECRET ${id}`, ...o,
 });
-const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space', 'o-interleave', 'o-revoked-read', 'o-revoked-commit', 'o-revoked-conflict',
+const IDS = ['o-event', 'o-many', 'o-atomic', 'o-atomic2', 'o-lost', 'o-conflict', 'o-moved', 'o-race', 'o-parallel', 'o-space', 'o-interleave', 'o-revoked-read', 'o-revoked-commit', 'o-revoked-conflict', 'o-closing',
   'o-visible', 'o-restart', 'o-refused', 'o-unknown'];
 const ROWS = [...IDS.map((id) => row('org-a', id)), row('org-b', 'o-event', { owner_id: 'u-other' })];
 
@@ -349,6 +349,51 @@ test('I07: the same operation committed by another run between this run\'s recei
   assert.equal(receiptsOf('o-interleave').length, 1);
   // A real version conflict is still 409: other operation, stale expectedVersion.
   assert.equal((await patch('o-interleave', 'u-agent', { operationId: op(), expectedVersion: '1', patch: { status: 'closed' } })).status, 409);
+});
+
+test('I07: the same operation committed by another run, whose change makes this run\'s authorization fail, is answered from the receipt, not 404 (PR #23 review)', async () => {
+  // A policy that permits updates only while the ticket is open. The winner closes the ticket
+  // between the loser's receipt lookup (nothing yet) and its load; the loser's decision on the closed
+  // ticket is a refusal, before any transaction.
+  const doc = JSON.parse(readFileSync(join(fixtures, 'policy.example.json'), 'utf8'));
+  doc.grants.find((g) => g.id === 'agent-update').conditions = [{ field: 'status', op: 'eq', value: 'open' }];
+  const openOnly = join(dir, 'policy.open-only.json');
+  writeFileSync(openOnly, JSON.stringify(doc));
+  const p = activatePolicy(openOnly, join(fixtures, 'catalog.example.json'));
+  const deps = {
+    policies: new Map([[p.tenantId, p.compiled]]),
+    protections: new Map([[p.tenantId, activateProtection(p.compiled, join(config, 'ticket-read.profile.json'))]]),
+  };
+  const opId = op();
+  const body = { operationId: opId, expectedVersion: '1', patch: { status: 'closed' } };
+  let winner;
+  await withHost(deps, async (_, winnerUrl) => {
+    let started = false;
+    const slow = {
+      ...store,
+      find: async (tenant, id) => {
+        if (!started && id === 'o-closing') {
+          started = true;
+          winner = await patchAt(winnerUrl)('o-closing', 'u-agent', body);
+        }
+        return store.find(tenant, id);
+      },
+    };
+    await withHost({ ...deps, store: slow }, async (patch2) => {
+      logs.length = 0;
+      const loser = await patch2('o-closing', 'u-agent', body);
+      assert.equal(winner.status, 200);
+      assert.equal(loser.status, 200);
+      assert.deepEqual(loser.body.receipt, winner.body.receipt);
+      assert.equal(logs.at(-1).result, 'replayed');
+    });
+  });
+  assert.equal(ticket('o-closing').version, 2);
+  assert.equal(receiptsOf('o-closing').length, 1);
+  // Another operation on the closed ticket is still refused (404), with no receipt to answer from.
+  await withHost(deps, async (patch2) => {
+    assert.equal((await patch2('o-closing', 'u-agent', { operationId: op(), expectedVersion: '2', patch: { status: 'open' } })).status, 404);
+  });
 });
 
 test('operation IDs belong to one principal in one tenant: another principal\'s same ID is its own operation, and receipts are not visible to others', async () => {

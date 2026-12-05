@@ -15,7 +15,7 @@
 | `examples/reference-host/src/db.mjs` | 表`audit_outbox`・`operation_receipts`とtrigger（一度だけ挿入、削除しない。eventの内容・scope・ID・時刻を変えない。receiptを変えない）。読取り接続に`findReceipt` |
 | `src/write.mjs` | transactionの最初に同じoperationのreceiptを確かめる（`duplicate`・`operation_conflict`）。確定する更新では、同じtransactionでeventとreceiptを書く。`auditEventOf`（判定のevidenceとoperationから作る。値は入れない）。認可のcallbackは、allowのときevidenceを返す |
 | `src/host.mjs` | 本文の`operationId`を必須にした。fingerprint（正規化したJSONのSHA-256）。判定の前にreceiptを探す。receiptからの応答（`answerFromReceipt`）。`GET /v1/operations/:id`。応答を`{"receipt":…,"item":…}`にした（itemを出さないときはreceiptだけ。I1-04の204を置き換え） |
-| `test/operation.test.mjs`（新規、17件。うち4件はPR #23のレビューで追加） | §3、§5 |
+| `test/operation.test.mjs`（新規、18件。うち5件はPR #23のレビューで追加） | §3、§5 |
 | `test/write.test.mjs` | PATCHの本文に`operationId`を付ける（付いていない物には新しいIDを付ける）。本文の検査の各場合に`operationId`を入れ、`operationId`の検査を加えた。成功の応答とitemを出さない応答を、receipt付きの形に合わせた |
 | ADR | ADR-041（proposed）を追加。ADR-040・ADR-010・READMEを更新した |
 
@@ -30,7 +30,7 @@ coreとenforcementのコードは変えていない。新しい依存はない�
   - tenant、主体、operationId、purpose、fingerprint、`committed`
   - resource type・ID・確定後のversion
   - 確定時刻、event ID
-- **同じoperationの判定:** 判定の前（読取り接続）と、transactionの最初（書込みロックの下）の2か所で行う。
+- **同じoperationの判定:** 判定の前（読取り接続）と、transactionの最初（書込みロックの下）の2か所で行う。PR #23のレビューで、判定・検証の拒否の後にも行うようにした（§5 指摘6）。
   - 同じ内容なら、receiptから答える。何も変えない。
   - 違う内容なら409 `operation_conflict`。
 - **event:** `{eventId, type, occurredAt, scope{tenantId, resourceType, resourceId}, decision{subjectId, subjectKind, action, policyRef{id, revision, digest}, outcome}, operation{operationId, decisionId, status, resourceVersion, changedFields}}`。
@@ -46,7 +46,7 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた）。PR #23のレビューの修正の後は320 tests / pass 320（§5） |
+| `pnpm test`（typecheck、check:generated、check:boundariesを含む） | 316 tests / pass 316 / fail 0（I1-04の303件に13件を加えた）。PR #23のレビューの修正の後は321 tests / pass 321（§5） |
 | `node --test examples/reference-host/test/` | 81件pass |
 | `node --test examples/reference-host/test/operation.test.mjs examples/reference-host/test/write.test.mjs`（5回続けて） | 5回ともfail 0 |
 | `pnpm run package:check` | ok（exit 0）。パッケージの内容は変えていない |
@@ -126,6 +126,13 @@ coreとenforcementのコードは変えていない。新しい依存はない�
 - **試験:** membershipを無効にする場合と、主体を無効にする場合。判定の前に見つけたreceiptに別の内容で再送すると404（ログは`replay_refused`）。transactionの直前に別の内容で同じoperationを確定させ、主体を無効にすると404（ログは`rejected`と`operation_conflict`）。有効に戻すと409。修正の前に、判定の前の場合が失敗し、それを直した後も、transactionの中の場合が失敗することを確かめた。
 
 **結果:** `pnpm test`は320 tests、pass 320。
+
+**指摘6（P2）: 並んだ再送で、先の実行の変更により後の実行の判定が拒否になると、404になる。** 先の実行が、後の実行のreceiptの確認の後、ticketの読込みの前に同じoperationを確定する。その変更で後の実行の判定が拒否になると（例: openの間だけ更新を許すpolicyで、ticketをcloseした）、enforcementは判定の段階で拒否を返す。transactionに入らないので、その中のreceiptの確認（指摘1の修正）にも届かず、404を返していた。すぐに再送すれば200になる。
+
+- **修正:** 判定（404）か検証（400）で拒否したときは、答える前にreceiptをもう一度探す。あれば、receiptから答える（見え方と内容の確認を含む）。500・503の拒否はそのまま返す。
+- **試験:** `agent-update`に`status = open`の条件を加えたpolicyのホストで、後の実行のticketの読込みの直前に、先の実行が同じoperationでticketをcloseする。後の実行は200で、先の実行と同じreceipt（ログは`replayed`）。closeしたticketへの別のoperationは404のまま。この試験も修正の前に失敗した（後の実行が404）。
+
+**結果:** `pnpm test`は321 tests、pass 321。
 
 ## 6. 後続Issueへの引継ぎ
 

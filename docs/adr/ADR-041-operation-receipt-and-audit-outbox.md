@@ -42,7 +42,7 @@ I1-04の更新（ADR-040）には、まだ次がない。
 - 表`operation_receipts`の列: tenant、主体、operationId、purpose、fingerprint、`status`（`committed`だけ）、resource type・ID・確定後のversion、確定時刻、event ID。
   - 一度だけ挿入する。変更も削除もしない（trigger）。挿入の確認は、(tenant, 主体, operationId)と`event_id`の両方で行う（PR #23のレビュー）。`event_id`の一意制約への`INSERT OR REPLACE`は、`recursive_triggers`が無効な接続では、削除のtriggerを通さずに別のreceiptを消すため。
 
-### 2. 同じoperationの判定（2か所）
+### 2. 同じoperationの判定（3か所）
 
 1. **判定の前:** 主体のreceiptを読取り接続で探す。
    - fingerprintが違えば409 `operation_conflict`。
@@ -51,6 +51,9 @@ I1-04の更新（ADR-040）には、まだ次がない。
 2. **transactionの最初（書込みロックの下）:** 同じ確認をもう一度行う。
    - 同じoperationの2つの実行が並んでも、確定は1回だけになる。先にロックを取った方が確定し、後の方は`duplicate`としてreceiptから答える。
    - `expectedVersion`と読み込んだversionの比較は、この確認の後に、transactionの中で行う（PR #23のレビュー）。別の実行が、この実行のreceiptの確認の後、ticketの読込みの前に同じoperationを確定すると、この実行は新しいversionを読む。それでも409にはせず、receiptから答える。
+3. **判定・検証の拒否の後:** transactionの前に、判定（404）か検証（400）で拒否した場合は、答える前にreceiptをもう一度探す（PR #23のレビュー）。
+   - 別の実行が、この実行のreceiptの確認の後、ticketの読込みの前に同じoperationを確定し、その変更で、この実行の判定が拒否になる場合がある（例: openの間だけ更新を許すpolicyで、ticketをcloseした）。このとき、transactionの中の確認には届かない。
+   - receiptがあれば、§4のとおりreceiptから答える（見え方と内容の確認を含む）。なければ、拒否のとおりに答える。
 
 ### 3. 監査event（表`audit_outbox`）
 
