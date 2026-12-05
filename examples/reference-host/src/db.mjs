@@ -183,6 +183,13 @@ CREATE TRIGGER audit_outbox_no_delete BEFORE DELETE ON audit_outbox
 CREATE TRIGGER audit_outbox_event_fixed BEFORE UPDATE OF event_id, tenant_id, created_at, event ON audit_outbox
   WHEN NEW.event_id IS NOT OLD.event_id OR NEW.tenant_id IS NOT OLD.tenant_id OR NEW.created_at IS NOT OLD.created_at OR NEW.event IS NOT OLD.event
   BEGIN SELECT RAISE(ABORT, 'an audit event and its scope never change'); END;
+-- I1-08e (08 §2 DB一覧 "適切なindex"): the ownership attributes that rules compare with the principal
+-- (eqPrincipalId: Ticket ownerId, Project leadId). Without them, a sparse or empty list for one owner
+-- scans the tenant's rows in ID order on every page (measured: about 64 ms at 100,000 rows); with
+-- them the plan's page reads the owner's rows in ID order. Dense lists use the primary key.
+CREATE INDEX tickets_owner ON tickets (tenant_id, owner_id, id);
+CREATE INDEX projects_lead ON projects (tenant_id, lead_id, id);
+
 -- I1-07 (PR #25 review): the delivery polls only unfinished events, in order, without scanning the
 -- delivered and dead-lettered history (which only grows) while it holds the write lock.
 CREATE INDEX audit_outbox_pending ON audit_outbox (created_at, event_id) WHERE delivered_at IS NULL AND dead_at IS NULL;
