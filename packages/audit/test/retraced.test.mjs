@@ -4,7 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateAuditEvent } from '@accesskit/audit';
-import { createRetracedSink, retracedEventOf, DEFAULT_CRUD, RETRACED_API } from '@accesskit/audit/retraced';
+import { createRetracedSink, retracedEventOf, retracedTargetIdOf, DEFAULT_CRUD, RETRACED_API } from '@accesskit/audit/retraced';
 import { startRetracedMock, createEventRequestProblem } from '../../../test/support/retraced-mock.mjs';
 import { ticketEvent, publishEvent, activateEvent, DIGEST_A, DIGEST_B } from './support.mjs';
 
@@ -34,7 +34,7 @@ test('a ticket update maps exactly: scope to group and target, the subject ID to
     action: 'ticket.update', crud: 'u',
     group: { id: 'tenant-a' },
     actor: { id: 'u-agent', name: 'u-agent' },
-    target: { id: 't-1', type: 'Ticket' },
+    target: { id: 'tenant-a/Ticket/t-1', type: 'Ticket' },
     created: '2026-12-05T01:02:03.456Z',
     is_anonymous: false, is_failure: false,
     fields: {
@@ -45,9 +45,18 @@ test('a ticket update maps exactly: scope to group and target, the subject ID to
   });
 });
 
+test('the target ID is qualified by tenant and type, so distinct scopes never share a Retraced target (I1-09: Retraced keeps one target per ID in an environment, with the first type)', () => {
+  const id = (tenantId, resourceType, resourceId) => retracedTargetIdOf({ tenantId, resourceType, resourceId });
+  assert.equal(id('org-a', 'Ticket', 't-1'), 'org-a/Ticket/t-1');
+  const distinct = [id('org-a', 'Ticket', 't-1'), id('org-b', 'Ticket', 't-1'), id('org-a', 'Project', 't-1'), id('org-a/Ticket', 't-1', 'x'), id('org-a', 'Ticket/t-1', 'x'), id('org-a', 'Ticket', 't-1/x'), id('org-a%2FTicket', 't-1', 'x')];
+  assert.equal(new Set(distinct).size, distinct.length);
+  assert.equal(id('a/b', 'T%', 'c'), 'a%2Fb/T%25/c');
+  assert.equal(retracedEventOf(valid(ticketEvent())).target.id, id('tenant-a', 'Ticket', 't-1'));
+});
+
 test('PAP publish and activate map with the host\'s permission and the revisions by ID, revision and digest', () => {
   const pub = retracedEventOf(valid(publishEvent()));
-  assert.deepEqual([pub.action, pub.crud, pub.target, pub.group], ['policy.publish', 'c', { id: 'p-tickets', type: 'Policy' }, { id: 'tenant-a' }]);
+  assert.deepEqual([pub.action, pub.crud, pub.target, pub.group], ['policy.publish', 'c', { id: 'tenant-a/Policy/p-tickets', type: 'Policy' }, { id: 'tenant-a' }]);
   assert.deepEqual({ ...pub.fields }, {
     eventId: 'e-publish-1', decisionId: 'd-2', operationId: 'op-pub', outcome: 'allow', status: 'committed', resourceVersion: '2', subjectKind: 'human',
     authority: 'host', permission: 'policy.publish', targetPolicyId: 'p-tickets', targetPolicyRevision: '2', targetPolicyDigest: DIGEST_B,
@@ -115,7 +124,8 @@ test('the same event delivered twice is two Retraced events with the same fields
   assert.notEqual(a.receipt.id, b.receipt.id);
   const same = mock.events.filter((x) => x.body.fields.eventId === 'e-publish-1');
   assert.ok(same.length >= 2);
-  assert.equal(new Set(same.map((x) => x.hash)).size, 1); // the same bytes each time
+  assert.equal(new Set(same.map((x) => JSON.stringify(x.body))).size, 1); // the same bytes each time
+  assert.equal(new Set(same.map((x) => x.hash)).size, same.length); // as in Retraced, the hash covers the new event's ID (I1-09)
 });
 
 test('answers are classified; no body, header value or token reaches the result', async () => {

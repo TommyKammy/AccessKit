@@ -5,6 +5,7 @@
 - 受入: 08 §4のI1（I01〜I08・I10、実DBで更新/失効/paging/outbox。I09が未実施ならmockと区別してConditional Go）。08 §2のDB一覧とepoch粒度
 - 関係: I1-08の分割（[I1-08a](I1-08a-host-resource-types.md) §1）の5つ目、ADR-047（proposed）。引継ぎ: I1-02 #4（一覧のN+1）、I1-08c #2（比較の報告）、I1-08d #1
 - 環境: Node v26.13.0 / darwin-arm64、`node:sqlite`（同梱SQLite 3.54.1）、pnpm 12.23.0、TypeScript 6.0.3
+- 追記（I1-09、2026-12-06）: I09を実施した。判定の更新（提案: Go）は[I1-09の記録](I1-09-retraced-real.md) §9。以下は2026-12-06のI1-08eの時点の報告である
 
 ## 1. 判定: Conditional Go
 

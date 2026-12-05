@@ -1,0 +1,112 @@
+# I1-09: a minimal Retraced v1.13.1 stack for the I09 integration test (08 §4, 07 §5). Run it only
+# through run.mjs (`pnpm run test:retraced`), which generates the secrets for one run, waits for the
+# stack, bootstraps a test project, runs the test and removes everything (`down -v`).
+#
+# - Every image is pinned by its multi-arch index digest (07 §5 "コンテナはdigest固定").
+# - PG_SEARCH: Retraced searches PostgreSQL, so no Elasticsearch is needed.
+# - postgres, nsqd and the processor are on an internal network only (no egress). The API is also on
+#   a second network, only so that its port can be published, on the loopback address with an
+#   ephemeral host port (run.mjs reads it with `docker compose port`).
+# - Analytics and GeoIP sync are off. The database lives in a tmpfs; nothing is kept between runs.
+# - No secret is written here: each run passes its own random values in the environment.
+name: accesskit-retraced-i109
+
+x-retraced-env: &retraced-env
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: retraced
+  POSTGRES_PASSWORD: ${AK_RETRACED_PG_PASSWORD:?run through run.mjs}
+  POSTGRES_DATABASE: retraced
+  POSTGRES_POOL_SIZE: "10"
+  NSQD_HOST: nsqd
+  NSQD_TCP_PORT: "4150"
+  NSQD_HTTP_PORT: "4151"
+  HMAC_SECRET_ADMIN: ${AK_RETRACED_HMAC_ADMIN:?run through run.mjs}
+  HMAC_SECRET_VIEWER: ${AK_RETRACED_HMAC_VIEWER:?run through run.mjs}
+  ADMIN_ROOT_TOKEN: ${AK_RETRACED_ADMIN_ROOT_TOKEN:?run through run.mjs}
+  API_BASE_URL_PATH: /auditlog
+  RETRACED_API_BASE: http://localhost:3000/auditlog
+  EXPORT_PAGE_SIZE_INTERNAL: "100"
+  PG_SEARCH: "1"
+  LOG_LEVEL: warn
+  DO_NOT_TRACK: "1"
+  RETRACED_NO_ANALYTICS: "1"
+  RETRACED_DISABLE_GEOSYNC: "1"
+
+x-retraced: &retraced
+  image: retracedhq/retraced@sha256:4454b85971af62c5b5e44d8e31210d02fd3a509ecab720f08cc7aa5185cfcb4f # 1.13.1
+  environment: *retraced-env
+  labels:
+    org.accesskit.owner: i1-09
+  networks: [backend]
+
+services:
+  postgres:
+    image: postgres@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412 # 16.4
+    environment:
+      POSTGRES_USER: retraced
+      POSTGRES_PASSWORD: ${AK_RETRACED_PG_PASSWORD:?run through run.mjs}
+      POSTGRES_DB: retraced
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retraced -d retraced"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    labels:
+      org.accesskit.owner: i1-09
+    networks: [backend]
+
+  nsqd:
+    image: nsqio/nsq@sha256:aa1ac075d45fc3dccaafbe180b8dea5421bfc17df7a9699693987ef35b5be4ad # v1.2.1
+    command: ["/nsqd", "--data-path=/tmp"]
+    labels:
+      org.accesskit.owner: i1-09
+    networks: [backend]
+
+  # The image's cron (supercronic, shipped for amd64 only) publishes `every_second`, which drains the
+  # backlog that single events are written to. This replaces only that line of its crontab.
+  tick:
+    image: nsqio/nsq@sha256:aa1ac075d45fc3dccaafbe180b8dea5421bfc17df7a9699693987ef35b5be4ad # v1.2.1
+    entrypoint: ["sh", "-c", "while :; do wget -q -O /dev/null --post-data='{}' 'http://nsqd:4151/pub?topic=every_second'; sleep 1; done"]
+    labels:
+      org.accesskit.owner: i1-09
+    networks: [backend]
+    depends_on:
+      nsqd:
+        condition: service_started
+
+  migrate:
+    <<: *retraced
+    command: ["node", "build/src/_db/runner-lite.js", "pg"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *retraced
+    command: ["node", "build/src/index.js"]
+    ports:
+      - "127.0.0.1::3000"
+    networks: [backend, front]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      nsqd:
+        condition: service_started
+
+  processor:
+    <<: *retraced
+    command: ["node", "build/src/_processor/index.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      nsqd:
+        condition: service_started
+
+networks:
+  backend:
+    internal: true
+  front: {}

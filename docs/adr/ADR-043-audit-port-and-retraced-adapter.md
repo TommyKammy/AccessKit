@@ -4,6 +4,7 @@
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-010（ホストoutboxからRetracedへ）、ADR-041（監査outbox。eventの形）、ADR-042（PAPのevent）、05 §3、12 INV-14・INV-15、受入I06、I1-09（実結合）
+- 追記（I1-09）: 実結合の結果、targetのIDの修飾と、未知の結果の扱い（照合せず同じeventIdで再送、読む側が`fields.eventId`の完全一致でまとめる）をADR-048で提案した
 
 ## Context
 
@@ -47,7 +48,7 @@ Retracedの保守状況（G0-02の残課題）を、I1-07の着手時に確か�
 | `crud` | decisionの`action`から（create→c、read→r、update→u、delete→d、publish→c、activate→u）。表にない`action`は送らない（`rejected: invalid_event`） |
 | `group.id` | tenant（Retracedの閲覧tokenはgroupで分ける） |
 | `actor` | `id`と`name`に主体の不透明ID。氏名・メールは送らない |
-| `target` | resourceのIDとtype |
+| `target` | resourceのIDとtype（I1-09: IDは`<tenant>/<type>/<id>`に修飾。ADR-048 §1） |
 | `created` | `occurredAt` |
 | `is_anonymous` / `is_failure` | `false` / 確定・allow以外なら`true` |
 | `fields`（文字列だけ） | eventId、decisionId、operationId、outcome、status、resourceVersion、subjectKind。policyのID・revision・digest（判定に使った物、操作の対象、有効化の前の物）、ホストの権限、変えたfieldの名前（`,`区切り）、policy epoch |

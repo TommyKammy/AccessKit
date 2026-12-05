@@ -18,6 +18,7 @@
     "package:check": "node scripts/clean.mjs && tsc -b && node scripts/package-check.mjs",
     "bench": "tsc -b && node scripts/bench.mjs",
     "bench:list": "tsc -b && node examples/reference-host/bench/list.mjs",
+    "test:retraced": "tsc -b && node examples/reference-host/retraced/run.mjs",
     "clean": "node scripts/clean.mjs"
   },
   "devDependencies": {

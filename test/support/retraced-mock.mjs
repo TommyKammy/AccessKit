@@ -5,11 +5,13 @@
 //   blob at main when checked): POST /publisher/v1/project/{projectId}/event, `Authorization:
 //   token=<token>`, an application/json CreateEventRequest with `action` and `crud` (c/r/u/d);
 //   `is_anonymous` must be true when there is no actor (the swagger's description);
-// - and stricter: only the properties the swagger lists (Retraced accepts more:
-//   additionalProperties is true), strings where the swagger has strings, `fields` of strings only,
-//   an actor with `id` and `name` (the docs' "mandatory" fields).
+// - only the properties the swagger lists (the swagger says additionalProperties, but the real
+//   v1.13.1 also answers 400 to an unknown property: I1-09), strings where the swagger has strings,
+//   `fields` of strings only;
+// - and stricter: an actor with `id` and `name` (the docs' "mandatory" fields).
 //
-// The answer is the swagger's 201 `{ id, hash }` (32 and 64 hex characters). Faults are queued per
+// The answer is the swagger's 201 `{ id, hash }` (32 and 64 hex characters). As in the real server
+// (I1-09), the hash covers the new event's ID, so the same bytes sent twice get two IDs and two hashes. Faults are queued per
 // request (`fault(...)`): a status with headers and body, a redirect, a dropped connection, or a
 // delay. Everything the mock accepted is kept in `events` (with the Authorization header seen).
 // It listens on a loopback port chosen by the OS and never talks to anything else.
@@ -83,7 +85,7 @@ export async function startRetracedMock({ projectId = 'project-1', token = 'publ
     const problem = createEventRequestProblem(body);
     if (problem !== undefined) return answer(res, 400, { error: problem });
     const id = randomBytes(16).toString('hex');
-    const hash = createHash('sha256').update(raw).digest('hex');
+    const hash = createHash('sha256').update(id).update(raw).digest('hex');
     events.push({ id, hash, body, authorization: req.headers.authorization });
     return answer(res, 201, { id, hash });
   };
