@@ -17,6 +17,7 @@
 //   event's content, a response, a message or a credential (INV-14).
 import { Database } from 'node:sqlite';
 import { validateAuditEvent } from '@accesskit/audit';
+import { countingLog, setGauge } from './metrics.mjs';
 
 const RETRY_REASONS = new Set(['network', 'timeout', 'aborted', 'unavailable', 'rate_limited', 'unauthorized', 'not_found', 'unknown_response', 'sink_error']);
 const REJECT_REASONS = new Set(['invalid_event', 'too_large', 'client_error']);
@@ -29,6 +30,11 @@ const DUE = `delivered_at IS NULL AND dead_at IS NULL
     AND (next_attempt_at IS NULL OR next_attempt_at <= :now) AND (lease_until IS NULL OR lease_until <= :now)`;
 /** The oldest due event (exported for the query-plan test). */
 export const PENDING_EVENT_SQL = `SELECT event_id FROM audit_outbox WHERE ${DUE} ORDER BY created_at, event_id LIMIT 1`;
+/** I1-08d: the backlog (exported for the query-plan test): open events and dead letters, each by its partial index. */
+export const BACKLOG_SQL = `SELECT
+    (SELECT count(*) FROM audit_outbox WHERE delivered_at IS NULL AND dead_at IS NULL) AS pending,
+    (SELECT min(created_at) FROM audit_outbox WHERE delivered_at IS NULL AND dead_at IS NULL) AS oldest,
+    (SELECT count(*) FROM audit_outbox WHERE dead_at IS NOT NULL) AS dead`;
 
 /** The sink's result, or a sink error if it is not one of the port's shapes. */
 function resultOf(r) {
@@ -61,11 +67,13 @@ function resultOf(r) {
  * @param {number} [o.deliveryTimeoutMs] the deadline of one send
  * @param {(entry: object) => void} [o.log]
  * @param {number} [o.busyTimeoutMs]
+ * @param {{ increment: Function }} [o.hostMetrics] I1-08d: each settled claim is counted (`audit_delivery`)
  */
 export function openOutboxDelivery(path, {
   sink, now = Date.now, random = Math.random, leaseMs = 60_000, maxAttempts = 12, baseDelayMs = 1_000, maxDelayMs = 3_600_000,
-  batchSize = 20, deliveryTimeoutMs = 10_000, log = () => {}, busyTimeoutMs = 2_000,
+  batchSize = 20, deliveryTimeoutMs = 10_000, log: deliveryLog = () => {}, busyTimeoutMs = 2_000, hostMetrics,
 } = {}) {
+  const log = countingLog(deliveryLog, hostMetrics);
   if (typeof sink?.deliver !== 'function') throw new TypeError('sink: an AuditSink');
   for (const [k, v] of Object.entries({ leaseMs, maxAttempts, baseDelayMs, maxDelayMs, batchSize, deliveryTimeoutMs })) {
     if (!Number.isSafeInteger(v) || v < 1) throw new TypeError(`${k}: a positive integer`);
@@ -93,6 +101,8 @@ export function openOutboxDelivery(path, {
     count(*) FILTER (WHERE dead_at IS NOT NULL) AS dead,
     count(*) FILTER (WHERE delivered_at IS NULL AND dead_at IS NULL) AS pending
     FROM audit_outbox`);
+  // I1-08d: the backlog for the gauges, each part through its partial index (db.mjs), never the history.
+  const backlogStmt = db.prepare(BACKLOG_SQL);
 
   /** One due event, claimed in its own write transaction; undefined if none or busy. */
   function claim() {
@@ -212,8 +222,84 @@ export function openOutboxDelivery(path, {
       const r = countsStmt.get();
       return { delivered: Number(r.delivered), dead: Number(r.dead), pending: Number(r.pending) };
     },
+    /** I1-08d: open and dead-lettered events, and when the oldest open one was created (null if none). */
+    backlog() {
+      const r = backlogStmt.get();
+      return { pending: Number(r.pending), dead: Number(r.dead), oldestPendingAt: r.oldest ?? null };
+    },
+    /** Events per runOnce, at most (a full batch means more may be due). */
+    batchSize,
     close() {
       db.close();
+    },
+  });
+}
+
+/**
+ * I1-08d (ADR-046): runs an outbox delivery until stopped. One run at a time: a run that claimed a
+ * full batch is followed at once by the next; otherwise (none due, the database busy, a run that
+ * failed) the next run waits `intervalMs`. After each run the backlog gauges are set.
+ *
+ * `stop()` aborts the run in progress (its claim is given back: `released`, no dead letter), waits
+ * for it to end and starts no other. A run that throws (the database) is logged and counted
+ * (`audit_delivery_loop` / `run_error`), and the loop goes on.
+ *
+ * @param {ReturnType<typeof openOutboxDelivery>} delivery
+ * @param {object} [o]
+ * @param {number} [o.intervalMs] the wait between runs that found nothing more to do
+ * @param {() => number} [o.now] epoch milliseconds, for the oldest open event's age
+ * @param {(entry: object) => void} [o.log]
+ * @param {{ increment: Function, gauge?: Function }} [o.hostMetrics]
+ * @returns {{ stop(): Promise<void> }}
+ */
+export function startDeliveryLoop(delivery, { intervalMs = 5_000, now = Date.now, log: loopLog = () => {}, hostMetrics } = {}) {
+  if (typeof delivery?.runOnce !== 'function' || typeof delivery.backlog !== 'function' || !Number.isSafeInteger(delivery.batchSize)) {
+    throw new TypeError('delivery: an outbox delivery');
+  }
+  if (!Number.isSafeInteger(intervalMs) || intervalMs < 1) throw new TypeError('intervalMs: a positive integer');
+  const log = countingLog(loopLog, hostMetrics);
+  const stopper = new AbortController();
+  let timer;
+  let current = Promise.resolve();
+  let stopped = false;
+
+  const gauges = () => {
+    let b;
+    try {
+      b = delivery.backlog();
+    } catch {
+      return; // the database: the run's own error is logged
+    }
+    setGauge(hostMetrics, 'audit_outbox_pending', b.pending, loopLog);
+    setGauge(hostMetrics, 'audit_outbox_dead', b.dead, loopLog);
+    setGauge(hostMetrics, 'audit_outbox_oldest_pending_ms', b.oldestPendingAt === null ? 0 : Math.max(0, now() - Date.parse(b.oldestPendingAt)), loopLog);
+  };
+  async function run() {
+    let next = intervalMs;
+    try {
+      const s = await delivery.runOnce({ signal: stopper.signal });
+      if (s.claimed === delivery.batchSize && !s.busy) next = 0;
+    } catch (e) {
+      log({ route: 'audit_outbox_loop', result: 'run_error', error: e instanceof Error ? e.name : 'unknown' });
+    }
+    gauges();
+    schedule(next);
+  }
+  function schedule(ms) {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      current = run();
+    }, ms);
+  }
+  schedule(0);
+  return Object.freeze({
+    async stop() {
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      stopper.abort();
+      await current;
     },
   });
 }
