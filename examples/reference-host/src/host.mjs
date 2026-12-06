@@ -97,6 +97,18 @@
 // /v1/<path>/:id and /v1/<path>, the row lookup and list, the row mappings, the list filters, the
 // read profiles and the update. Without `resources`, the host serves the Ticket type of the first
 // fixture from `store`, `writer` and `protections`, as before; the behaviour above is unchanged.
+//
+// D2-02c (ADR-053; 04 §4 D and G; ADR-050): a type's DLP scanners (resources.mjs `dlp`, dlp.mjs).
+//   - Every read of the type (a single GET, each list row, a receipt's item, an update's response
+//     item) runs the `output` scanner on each string field after the read profile (dlp_output): a
+//     block withholds the bytes, redactions are sealed into them. A list page with a row withheld is
+//     refused as a whole (503, as above); an update's response item is left out (the commit stands).
+//   - An update runs the `input` scanner on the validated values before the commit (dlp_input): any
+//     block refuses the update and nothing is committed.
+//   - Answers: content refused by DLP is 404 for a read (as any refusal) and 400 bad_request for an
+//     update's input; a required detector that failed, or the deadline at a DLP stage, is 503 (the
+//     principal was already allowed to read or write: a retry may succeed). The log and the metrics
+//     get the run's DLP record (outcome and reason code; no text, field or range).
 import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { authorize, planAccess } from '@accesskit/core';
@@ -230,6 +242,10 @@ function withinLimits(value) {
   return true;
 }
 
+// D2-02c: DLP refusals that are not about the content (a detector failed, or the run was halted).
+const DLP_UNAVAILABLE = new Set(['DETECTOR_FAILED', 'DEADLINE_EXCEEDED', 'ABORTED']);
+const isDlpStage = (stage) => stage === 'dlp_input' || stage === 'dlp_output';
+
 const plainObject = (v) => typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
 
 /**
@@ -358,15 +374,17 @@ async function readActivateBody(req, signal) {
  * @param {{ increment: Function, gauge?: Function }} [deps.hostMetrics] I1-08d: the host's own counters
  *   (metrics.mjs, ADR-046): each logged outcome once, with fixed-code labels
  * @param {object[]} [deps.resources] I1-08a: the resource types served (resources.mjs descriptors).
- *   Default: the Ticket type from `store`, `writer` and `protections`. `store` also gives receipts.
+ *   Default: the Ticket type from `store`, `writer`, `protections` and `dlp`. `store` also gives receipts.
+ * @param {{ output?: object, input?: object }} [deps.dlp] D2-02c: the default Ticket type's DLP scanners
+ *   (dlp.mjs dlpScanners); ignored with `resources` (each descriptor carries its own)
  */
 export function createHost({
   policies, protections, store, directory, log: hostLog = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES,
-  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer, pap, resources, hostMetrics,
+  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer, pap, resources, hostMetrics, dlp,
 }) {
   // I1-08d: every outcome the host logs is also one counter of the host port (metrics.mjs).
   const log = countingLog(hostLog, hostMetrics);
-  const served = (resources ?? [ticketResource({ store, writer, protections })]).map(checkResource);
+  const served = (resources ?? [ticketResource({ store, writer, protections, dlp })]).map(checkResource);
   if (served.length === 0 || new Set(served.map((r) => r.path)).size !== served.length || new Set(served.map((r) => r.type)).size !== served.length) {
     throw new TypeError('resources: at least one, with distinct paths and types');
   }
@@ -476,6 +494,7 @@ export function createHost({
       if (r.status === 'deliver') return sendBytes(200, r.response.copyBytes(), { etag: `"${r.evidence.decision.resourceVersion}"` });
       if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
       if (r.stage === 'load' && r.reasonCode === 'DEADLINE_EXCEEDED') return send(503, { code: 'unavailable', correlationId });
+      if (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) return send(503, { code: 'unavailable', correlationId });
       return notFound();
     } catch (e) {
       log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
@@ -522,6 +541,8 @@ export function createHost({
       expectedAccessEpoch: epochOf(principal),
       signal,
       metrics,
+      // D2-02c: the type's output DLP on each string field after the read profile (or none).
+      dlp: resource.dlp?.output,
       // The SQL lookup is tenant-scoped; the snapshot and the field values come from this one row.
       load: async () => {
         const row = await resource.find(tenantId, id);
@@ -630,6 +651,8 @@ export function createHost({
         input: patch,
         signal,
         metrics,
+        // D2-02c: the type's input DLP on the validated values, before the commit (or none).
+        inputDlp: resource.dlp?.input,
         load: async () => {
           const row = await resource.find(tenantId, id);
           loaded = row;
@@ -674,7 +697,7 @@ export function createHost({
           txReceipt = out.receipt;
           return out.status === 'committed' ? { status: 'committed', after: { resource: resource.resourceOf(out.row), values: resource.valuesOf(out.row) } } : REJECTED;
         },
-        respond: { protection, finalCheck: (c) => { respHost = undefined; return respCheck(c); } },
+        respond: { protection, dlp: resource.dlp?.output, finalCheck: (c) => { respHost = undefined; return respCheck(c); } },
       });
       const entry = { correlationId, route, result: r.status, retried: attempt > 0, evidence: r.evidence };
       if (r.status === 'committed') {
@@ -719,10 +742,12 @@ export function createHost({
       log(entry);
       if (r.status === 'commit_unknown') return send(503, { code: 'unavailable', correlationId });
       // Refused: nothing was committed by this run.
+      // D2-02c: input content refused by DLP is a bad request; a DLP failure is 503.
       const refused = r.stage === 'validate' ? 400
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
-          : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' ? 503
-            : 404;
+          : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) ? 503
+            : r.stage === 'dlp_input' ? 400
+              : 404;
       if (refused === 500) return send(500, { code: 'internal_error', correlationId });
       if (refused === 503) return send(503, { code: 'unavailable', correlationId });
       // A refusal by the decision (404) or the validation (400) may come from the change of another

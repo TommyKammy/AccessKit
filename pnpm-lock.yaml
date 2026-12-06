@@ -230,6 +230,15 @@ importers:
       '@accesskit/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@accesskit/dlp':
+        specifier: workspace:*
+        version: link:../../packages/dlp
+      '@accesskit/dlp-detectors':
+        specifier: workspace:*
+        version: link:../../packages/dlp-detectors
+      '@accesskit/dlp-secretlint':
+        specifier: workspace:*
+        version: link:../../packages/dlp-secretlint
       '@accesskit/enforcement':
         specifier: workspace:*
         version: link:../../packages/enforcement

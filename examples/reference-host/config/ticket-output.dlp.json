@@ -1,0 +1,16 @@
+{
+  "profileId": "ticket-output",
+  "revision": 1,
+  "direction": "output",
+  "detectors": [
+    { "id": "email", "version": "1", "required": true },
+    { "id": "phone", "version": "2+libphonenumber-js.1.13.17", "required": true },
+    { "id": "secretlint", "version": "1+secretlint.14.1.0", "required": true }
+  ],
+  "classifications": {
+    "contact.email": "redact",
+    "contact.phone": "redact",
+    "secret.credential": "block"
+  },
+  "mask": "[REDACTED]"
+}
