@@ -116,6 +116,10 @@ test('S11: a detection that is not plain data naming the draft\'s string fields 
   for (const c of cases) assert.deepEqual({ ...sealDraft(draft, c) }, { status: 'error', reasonCode: 'INVALID_DETECTION' }, JSON.stringify(c));
   // A whole pair is fine.
   assert.equal(bodyOf(sealDraft(draft, note([[1, 3]]))).internalNote, 'a[REDACTED]b');
+  // A detector version entry is at most `<128>@<128>` (257 characters).
+  const longest = `${'d'.repeat(128)}@${'v'.repeat(128)}`;
+  assert.equal(sealDraft(draft, detection([], { detectorVersions: [longest] })).status, 'protected');
+  assert.deepEqual({ ...sealDraft(draft, detection([], { detectorVersions: [`${longest}v`] })) }, { status: 'error', reasonCode: 'INVALID_DETECTION' });
   // A hostile object never makes sealDraft throw.
   const hostile = new Proxy({}, { ownKeys() { throw new Error('boom'); }, getPrototypeOf: () => Object.prototype });
   assert.deepEqual({ ...sealDraft(draft, hostile) }, { status: 'error', reasonCode: 'INVALID_DETECTION' });

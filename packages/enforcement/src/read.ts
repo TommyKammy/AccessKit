@@ -38,7 +38,7 @@ import type { DlpScanner } from '@accesskit/dlp';
 import type { Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Subject } from './common.js';
 import { decideAndDraft, finalCheckContextOf, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
 import type { DlpBlockReasonCode, DlpRecord } from './dlp.js';
-import { scannerOf, sealWithDlp } from './dlp.js';
+import { newBudget, scannerOf, sealWithDlp } from './dlp.js';
 import type { ConfirmedBy, DecisionRecord, MetricEvent, MetricsPort, ProtectionRecord, RetryStage } from './evidence.js';
 import { decisionEvents, decisionRecord, meterOf, protectionEvent, protectionRecord } from './evidence.js';
 import type { AbortSignalLike } from './lifecycle.js';
@@ -131,6 +131,7 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
     const { compiled, protection, resourceId } = plan;
     const signal = signalOf(plan.signal);
     const dlp = scannerOf(plan.dlp, 'output', signal);
+    const budget = newBudget(); // per request: the stale retry's scans count too (04 §5)
     const call: CallContext = Object.freeze({ signal });
     const refresh = plan.refreshPrincipal === undefined
       ? undefined
@@ -169,7 +170,7 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
       } else {
         // 3a. Output DLP on the draft's string fields; a block refuses, redactions go to the seal.
         stage = 'dlp_output';
-        const out = await sealWithDlp(dlp, signal, drafted.draft, drafted.fields);
+        const out = await sealWithDlp(dlp, signal, drafted.draft, drafted.fields, budget);
         dlpRecord = out.record;
         if (out.status === 'blocked') return refuse('dlp_output', out.reasonCode);
         p = out.protected;

@@ -326,3 +326,63 @@ test('the response\'s output DLP: a redact is applied to the response; a block o
   const mis = await enforceWrite(writePlan({}, { dlp: input }).plan);
   assert.deepEqual(bare(mis), { status: 'committed', staleRetry: false, responseRefused: { stage: 'load', reasonCode: 'HOST_ERROR' } });
 });
+
+// --- limits per request (04 §5) ------------------------------------------------------------------
+
+const KIB64 = 64 * 1024;
+/** A read row whose four string fields total `bytes` UTF-8 bytes (id 3, status 4, title 40,000, the rest in internalNote). */
+const rowOf = (bytes) => ({ resource: structuredClone(RESOURCE), values: { ...VALUES, title: 'a'.repeat(40000), internalNote: 'b'.repeat(bytes - 3 - 4 - 40000) } });
+
+test('04 §5: the text of all scans of one read is at most 64 KiB; the scan that would exceed it is refused before any detector sees it', async () => {
+  const exact = await enforceRead(readPlan({ load: async () => rowOf(KIB64), dlp: scannerOf([finder('d', 'NOT-THERE', 'secret.key')], [true]) }).plan);
+  assert.equal(exact.status, 'deliver', JSON.stringify(exact));
+  const seen = [];
+  const over = await enforceRead(readPlan({ load: async () => rowOf(KIB64 + 1), dlp: scannerOf([finder('d', 'NOT-THERE', 'secret.key', seen)], [true]) }).plan);
+  assert.deepEqual(bare(over), { status: 'refused', stage: 'dlp_output', reasonCode: 'TEXT_TOO_LARGE', staleRetry: false });
+  assert.deepEqual([seen.length, over.evidence.dlp.scanned, over.evidence.dlp.reasonCode], [3, 3, 'TEXT_TOO_LARGE']);
+  // Multibyte: 4-byte characters count 4.
+  const emoji = { resource: structuredClone(RESOURCE), values: { ...VALUES, title: '😀'.repeat(10000), internalNote: 'b'.repeat(KIB64 - 3 - 4 - 40000) } };
+  assert.equal((await enforceRead(readPlan({ load: async () => emoji, dlp: scannerOf([finder('d', 'NOT-THERE', 'secret.key')], [true]) }).plan)).status, 'deliver');
+  emoji.values.internalNote += 'b';
+  assert.equal((await enforceRead(readPlan({ load: async () => emoji, dlp: scannerOf([finder('d', 'NOT-THERE', 'secret.key')], [true]) }).plan)).reasonCode, 'TEXT_TOO_LARGE');
+});
+
+test('04 §5: the findings of all scans of one read are at most 512; over that, the read is refused and none of them is used', async () => {
+  const many = (n) => ({ id: 'd', version: '1', port: { detect: async () => ({ status: 'ok', findings: Array.from({ length: n }, () => ({ detectorId: 'd', detectorVersion: '1', classification: 'public.code', start: 0, end: 1 })) }) } });
+  const ok = await enforceRead(readPlan({ dlp: scannerOf([many(128)], [true]) }).plan); // 4 fields × 128
+  assert.deepEqual([ok.status, ok.evidence.dlp.findingCount], ['deliver', 512]);
+  const over = await enforceRead(readPlan({ dlp: scannerOf([many(300)], [true]) }).plan); // each scan alone is under the scanner's limit
+  assert.deepEqual(bare(over), { status: 'refused', stage: 'dlp_output', reasonCode: 'TOO_MANY_FINDINGS', staleRetry: false });
+  assert.equal(over.evidence.dlp.scanned, 2);
+});
+
+test('04 §5: the budget is per request: a stale retry\'s scans count with the first attempt\'s, and a write\'s input with its response', async () => {
+  let checks = 0;
+  const retry = await enforceRead(readPlan({
+    load: async () => rowOf(40010),
+    dlp: scannerOf([finder('d', 'NOT-THERE', 'secret.key')], [true]),
+    finalCheck: async () => (++checks === 1 ? 'stale' : true),
+    refreshPrincipal: async () => ({ principal: principal('u-agent', ['agent'], 'e2'), expectedAccessEpoch: 'e2' }),
+  }).plan);
+  assert.deepEqual(bare(retry), { status: 'refused', stage: 'dlp_output', reasonCode: 'TEXT_TOO_LARGE', staleRetry: true });
+
+  const input = { title: 'a'.repeat(KIB64 - 6 - 40), status: 'closed' }; // the input leaves 40 bytes; the response has 41
+  const inScanner = scannerOf([finder('in', SECRET, 'secret.key')], [true], { direction: 'input' });
+  const alone = await enforceWrite(writePlan({ input, inputDlp: inScanner }).plan);
+  assert.equal(alone.status, 'committed');
+  assert.ok('response' in alone, 'without response DLP the response is sealed');
+  const shared = await enforceWrite(writePlan({ input, inputDlp: inScanner }, { dlp: scannerOf([finder('out', PHONE, 'contact.phone')], [true]) }).plan);
+  assert.deepEqual(bare(shared), { status: 'committed', staleRetry: false, responseRefused: { stage: 'dlp_output', reasonCode: 'TEXT_TOO_LARGE' } });
+});
+
+test('a detector ID and version of the scanner\'s maximum length (128 each) give a 257-character evidence entry the seal accepts', async () => {
+  const id = 'd'.repeat(128);
+  const version = 'v'.repeat(128);
+  const r0 = compileDlpProfile({ profileId: 'long', revision: 1, direction: 'output', detectors: [{ id, version, required: true }], classifications: CLASSES, mask: '[REDACTED]' });
+  assert.equal(r0.status, 'ok');
+  const det = { id, version, port: { detect: async () => ({ status: 'ok', findings: [] }) } };
+  const r = await enforceRead(readPlan({ dlp: createScanner(r0.profile, [det]) }).plan);
+  assert.equal(r.status, 'deliver', JSON.stringify(r));
+  assert.deepEqual([...r.response.evidence.detectorVersions], [`${id}@${version}`]);
+  assert.equal(r.response.evidence.detectorVersions[0].length, 257);
+});

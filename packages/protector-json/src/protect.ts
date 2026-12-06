@@ -98,12 +98,14 @@ export interface DraftDetection {
   /** The fixed replacement: 1-MAX_MASK_LENGTH UTF-16 units, well-formed. */
   readonly mask: string;
   readonly redactions: readonly DraftRedaction[];
-  /** `<id>@<version>` of the detectors whose results were used; at most MAX_DETECTOR_VERSIONS. */
+  /** `<id>@<version>` of the detectors whose results were used; at most MAX_DETECTOR_VERSIONS, each at most MAX_DETECTOR_VERSION_LENGTH. */
   readonly detectorVersions: readonly string[];
   readonly findingCount: number;
 }
 
 export const MAX_DETECTOR_VERSIONS = 16;
+/** `<id>@<version>` with an ID and a version of up to 128 characters each (@accesskit/dlp's label limit). */
+export const MAX_DETECTOR_VERSION_LENGTH: number = 128 + 1 + 128;
 
 interface DraftInternal {
   readonly internal: ProtectionInternal;
@@ -177,7 +179,7 @@ function checkDetection(d: DraftInternal, detection: unknown):
   const count = rec.get('findingCount');
   if (!Number.isSafeInteger(count) || (count as number) < 0) return bad;
   const versionList = dataArray(rec.get('detectorVersions'), MAX_DETECTOR_VERSIONS);
-  if (versionList === undefined || versionList.some((v) => typeof v !== 'string' || v.length < 1 || v.length > 256 || LONE_SURROGATE.test(v))) return bad;
+  if (versionList === undefined || versionList.some((v) => typeof v !== 'string' || v.length < 1 || v.length > MAX_DETECTOR_VERSION_LENGTH || LONE_SURROGATE.test(v))) return bad;
   const list = dataArray(rec.get('redactions'), Object.keys(d.out).length);
   if (list === undefined) return bad;
   const ranges = new Map<string, readonly (readonly [number, number])[]>();

@@ -16,7 +16,7 @@
 | `packages/dlp` | `DlpScanner.profile`、redactの結果の`ranges`（併合した範囲。証跡には入らない）。試験1件を追加 |
 | `packages/enforcement/src/dlp.ts`（新規） | scannerの受け取り（方向・signalの検査）、`runDlp`（値を1つずつ走査、signalと競わせる、結果の検査、証跡の集計）、`sealWithDlp` |
 | `packages/enforcement/src/read.ts`・`write.ts`・`common.ts` | 読取り: 判定とdraft → 出力DLP（`dlp_output`）→ seal → 最終チェック。書込み: 検査 → 入力DLP（`dlp_input`）→ commit → 応答（判定とdraft → 出力DLP → seal → 最終チェック）。`decideAndSeal`を`decideAndDraft`に置き換え |
-| `packages/enforcement/test/dlp.test.mjs`（新規、17件） | 下記§3 |
+| `packages/enforcement/test/dlp.test.mjs`（新規、21件） | 下記§3 |
 | 配線 | enforcementのpeer・devDependencyに`@accesskit/dlp`（型だけ）、tsconfigの参照、check-boundaries、package-check、lockfile（workspaceのlinkの3行） |
 | `test/consumer/app.mjs`・`app.ts` | インストールしたパッケージで、出力DLPつきの読取り1回。planと証跡の型 |
 | ADR | ADR-050（proposed）を追加。READMEを更新 |
@@ -33,6 +33,7 @@ core・provider-casl・audit・参照ホストは変えていない。参照ホ�
   - draftの文字列fieldを、actionの順に1つずつ走査する。最初のblockで止める（`dlp_output`）。
   - redactの範囲が書込み可能なfieldにあれば、応答全体をblockにする（`protect`/`REDACT_WRITABLE`）。
 - **入力DLP:** 検査済みのchangesの文字列の値を走査する。blockもredactも拒否し（`REDACT_IN_INPUT`）、commitは呼ばない。
+- **上限はリクエストごと（04 §5）:** 1回の実行の走査すべてで、本文の合計64 KiB、findingsの合計512。再試行と、書込みの入力・応答で共有する。
 - **締切:**
   - DLPを持つplanはsignalが必要である。
   - 各走査はsignalと競わせる。取消しは`ABORTED`、締切は`DEADLINE_EXCEEDED`。
@@ -78,6 +79,11 @@ L02の根拠:
   - throwするProxyでもthrowしない。
 - **property（300回）:** sealした本文は、draftの本文の指定した範囲だけをmaskで置き換えた物と一致する。
 - **byte上限:** redactでmaskが長くなり上限を超えたら`LIMIT_EXCEEDED`（切り詰めない）。
+- **リクエストごとの上限（04 §5、PRのレビューの指摘で追加）:**
+  - 4つのfieldの合計がちょうど64 KiBなら配送する。1 byte超えると`dlp_output`/`TEXT_TOO_LARGE`。超えるfieldはDetectorに渡さない。絵文字（4 bytes）でも同じ。
+  - findingsは4つのfieldで128件ずつ（合計512）なら配送する。300件ずつなら、2つ目の走査で`TOO_MANY_FINDINGS`（各走査はscannerの上限内）。
+  - staleの再試行の走査は、1回目と予算を共有する。書込みの入力の後の応答も共有する。
+- **Detectorの版:** 128文字のIDと版（`<id>@<version>`で257文字）を受け付ける。258文字は`INVALID_DETECTION`。
 - **planの不備:** 次はどれも、`load`の前に`HOST_ERROR`（何も呼ばない）。
   - DLPがあってsignalがない。
   - 方向の違うscanner、scannerでない値。
@@ -93,7 +99,7 @@ L02の根拠:
 
 ## 4. 欠陥注入
 
-`enforcement`・`protector-json`のsrcを1か所ずつ変え、build後に`packages/{enforcement,protector-json,dlp}/test/`を実行し、元に戻した。15件とも失敗で検出した。
+`enforcement`・`protector-json`のsrcを1か所ずつ変え、build後に`packages/{enforcement,protector-json,dlp}/test/`を実行し、元に戻した。22件とも失敗で検出した（B1〜B4・B6とV1・V2は、PRのレビューの指摘への修正で加えた）。
 
 M1・M2・M5の初回は、型の絞り込みが崩れてbuildが失敗した。型の通る形（M1'・M2'・M5'）で注入し直した物を記す。
 
@@ -114,6 +120,13 @@ M1・M2・M5の初回は、型の絞り込みが崩れてbuildが失敗した。
 | M13 証跡からDetectorの版を落とす | 3 |
 | M14 読取りの証跡からDLPの記録を落とす | 7 |
 | M15 draftの一覧から文字列fieldを1つ落とす | 6 |
+| B1 本文の予算を確かめない | 2 |
+| B2 findingsの予算を確かめない | 1 |
+| B3 本文の予算を加算しない | 2 |
+| B4 応答に別の予算を使う | 1 |
+| B6 読取りの各試行に別の予算を使う | 1 |
+| V1 版の長さの上限を256にする | 2 |
+| V2 版の長さの上限を外す | 1 |
 
 ## 5. 検証コマンドと結果
 
@@ -121,8 +134,8 @@ M1・M2・M5の初回は、型の絞り込みが崩れてbuildが失敗した。
 |---|---|
 | `node --test packages/dlp/test/` | 23件中23件pass |
 | `node --test packages/protector-json/test/` | 50件中50件pass |
-| `node --test packages/enforcement/test/` | 57件中57件pass |
-| `pnpm test`（typecheck、check:generated、check:boundaries） | 456件中456件pass、fail 0。boundariesは6パッケージでok |
+| `node --test packages/enforcement/test/` | 61件中61件pass |
+| `pnpm test`（typecheck、check:generated、check:boundaries） | 460件中460件pass、fail 0。boundariesは6パッケージでok |
 | `pnpm run package:check` | ok（consumerの実行と型の検査を含む）。tarball: enforcement 18ファイル・17,164 bytes、protector-json 20ファイル・12,818 bytes、dlp 12ファイル・10,124 bytes。bundle（gzip）: enforcement 9,294、protector-json 4,545、json-protection-profile 24,597（予算102,400）、dlp 3,526 |
 | `pnpm run bench` | `bench: ok` |
 | `pnpm audit` | No known vulnerabilities found |
@@ -141,6 +154,7 @@ M1・M2・M5の初回は、型の絞り込みが崩れてbuildが失敗した。
 
 - **参照ホストは未接続:** 参照ホストの読取り・書込みは、DLPを通らない（§6 #1）。このdeltaの判定は、enforcementの試験の範囲である。
 - **planから`dlp`を外せる:** scannerは`protection`と同じplanの設定である。ホストのコードがscannerを渡さなければ、その経路は「不要」になる（ADR-050のAlternatives、§6 #4）。
+- **予算の共有:** 上限に近い読取りは、staleの再試行の後に`TEXT_TOO_LARGE`になりうる。書込みの入力が予算を使い切ると、応答を出さない（commitは残る）。
 - **走査の回数:** fieldごとに走査する。文字列fieldが多い型では、Detectorの呼出しがfieldの数 × Detectorの数になる。全体の締切はホストのsignalが持つ（D2-03で計測）。
 - **書込み可能なfieldのredact:** 応答全体をblockにする。電話番号などを書込み可能なfieldに持つ型では、その読取りが拒否され続けうる（設定で避ける: profileでremoveする）。
 - **Detectorは信頼されたホストのコード:** ADR-049と同じ（本文を外へ送ること、同じプロセスの任意のコードからの隔離は防げない）。

@@ -42,7 +42,7 @@ import type { DlpScanner } from '@accesskit/dlp';
 import type { Allow, Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Refusal, Subject } from './common.js';
 import { authorizeAs, decideAndDraft, finalCheckContextOf, isResourceFor, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
 import type { DlpBlockReasonCode, DlpRecord, InputDlpReasonCode } from './dlp.js';
-import { runDlp, scannerOf, sealWithDlp } from './dlp.js';
+import { newBudget, runDlp, scannerOf, sealWithDlp } from './dlp.js';
 import type { ConfirmedBy, DecisionRecord, MetricEvent, MetricLabels, MetricsPort, ProtectionRecord } from './evidence.js';
 import { decisionEvents, decisionRecord, meterOf, protectionEvent, protectionRecord } from './evidence.js';
 import type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';
@@ -163,6 +163,7 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
   let stage: WriteStage = 'load';
   let decision: DecisionRecord | undefined;
   let inputDlp: DlpRecord | undefined;
+  const budget = newBudget(); // per request: the input's and the response's scans share it (04 §5)
   // The result is fixed before its counters are sent; the evidence then counts the port's failures.
   const end = (outcome: WriteEvidence['outcome'], labels: MetricLabels, fields: object, response?: ResponseEvidence, withheld?: MetricEvent): WriteEvidence => {
     meter.send([...events, ['enforcement_result', { operation: 'write', outcome, ...labels }], ...(withheld === undefined ? [] : [withheld])]);
@@ -221,7 +222,7 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
       // 3a. Input DLP on the validated string values; the commit gets them unchanged, or nothing.
       stage = 'dlp_input';
       const values = Object.keys(changes).filter((k) => typeof changes[k] === 'string').map((k) => ({ field: k, text: changes[k] as string }));
-      const run = await runDlp(inScanner, s0, values);
+      const run = await runDlp(inScanner, s0, values, budget);
       inputDlp = run.record;
       if (run.status === 'blocked') return refuse('dlp_input', run.reasonCode);
     }
@@ -287,7 +288,7 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
       p = sealDraft(drafted.draft); // no await since the decision
     } else {
       rstage = 'dlp_output';
-      const out = await sealWithDlp(outScanner, signal, drafted.draft, drafted.fields);
+      const out = await sealWithDlp(outScanner, signal, drafted.draft, drafted.fields, budget);
       rdlp = out.record;
       if (out.status === 'blocked') return withheld('dlp_output', out.reasonCode);
       p = out.protected;

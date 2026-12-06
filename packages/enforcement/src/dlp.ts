@@ -19,6 +19,13 @@
 // content is refused): a redact result refuses the write (REDACT_IN_INPUT), and the commit gets the
 // validated changes as they were.
 //
+// Limits per request (04 §5): the text of all scans of one run (a read with its stale retry; a
+// write's input and its response) is at most DLP_REQUEST_LIMITS.textBytes UTF-8 bytes, and their
+// findings at most DLP_REQUEST_LIMITS.findings. Each scan also keeps the scanner's own limits. The
+// run's budget is checked before each scan (a text that would exceed it is never sent to the
+// detectors: TEXT_TOO_LARGE) and after it (findings over the total: TOO_MANY_FINDINGS); either
+// blocks, nothing is truncated or partly used.
+//
 // The evidence of the DLP step counts what was scanned and found, and names the detector versions
 // used and the optional detectors skipped; it holds no text, field name, range or classification.
 import type { DlpReasonCode, DlpScanner } from '@accesskit/dlp';
@@ -49,6 +56,34 @@ export interface DlpRecord {
   readonly detectorVersions: readonly string[];
   /** Optional detectors that did not answer `ok` in some scan (ADR-008: recorded, never silent). */
   readonly skipped: readonly string[];
+}
+
+/**
+ * 04 §5 "DLP text合計 64 KiB UTF-8/request" and "findings 512/request": the same values as the
+ * scanner's per-scan limits (@accesskit/dlp DLP_LIMITS; a test keeps them equal).
+ */
+export const DLP_REQUEST_LIMITS: Readonly<{ textBytes: number; findings: number }> = Object.freeze({ textBytes: 64 * 1024, findings: 512 });
+
+/** What one run has used of DLP_REQUEST_LIMITS, shared by all its scans. */
+export interface DlpBudget {
+  textBytes: number;
+  findings: number;
+}
+export const newBudget = (): DlpBudget => ({ textBytes: 0, findings: 0 });
+
+/** UTF-8 bytes of `text`, counting only until it exceeds `limit` (then `limit + 1`); a lone surrogate counts 3 (the scanner refuses it). */
+function utf8Upto(text: string, limit: number): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length && bytes <= limit; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) bytes += 1;
+    else if (c < 0x800) bytes += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return Math.min(bytes, limit + 1);
 }
 
 /** A plan's scanner, read once and checked for the direction it is used in. Throws a TypeError for anything else. */
@@ -84,7 +119,7 @@ export type DlpRun =
  * against each scan. Throws a Halt if the signal aborts, a TypeError (or what the scanner throws) if
  * the scanner answers outside its contract; the caller makes either a refusal at its DLP stage.
  */
-export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, values: readonly Pick<DraftField, 'field' | 'text'>[]): Promise<DlpRun> {
+export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, values: readonly Pick<DraftField, 'field' | 'text'>[], budget: DlpBudget): Promise<DlpRun> {
   const { profile } = scanner;
   const order = profile.detectors.map((d) => `${d.id}@${d.version}`);
   const used = new Set<string>();
@@ -100,7 +135,13 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
     detectorVersions: Object.freeze(order.filter((v) => used.has(v))),
     skipped: Object.freeze(profile.detectors.map((d) => d.id).filter((id) => skipped.has(id))),
   });
+  const block = (reasonCode: InputDlpReasonCode): DlpRun => Object.freeze({ status: 'blocked', reasonCode, record: record('blocked', reasonCode) });
   for (const { field, text } of values) {
+    // The run's text budget, before the detectors see the text.
+    const left = DLP_REQUEST_LIMITS.textBytes - budget.textBytes;
+    const bytes = utf8Upto(text, left);
+    if (bytes > left) return block('TEXT_TOO_LARGE');
+    budget.textBytes += bytes;
     // guard: not called on an aborted signal; a result that arrives once it aborted is discarded.
     const r: unknown = await guard(signal, () => scanner.scan(text, { signal: signal as AbortSignalLike }));
     scanned += 1;
@@ -113,16 +154,20 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
       used.add(v);
     }
     for (const id of strings(e.skipped, order.length)) skipped.add(id);
-    findingCount += count(e.findingCount);
+    const found = count(e.findingCount);
+    findingCount += found;
+    budget.findings += found;
     if (status === 'blocked') {
       const reasonCode = (r as { reasonCode?: unknown }).reasonCode;
       if (typeof reasonCode !== 'string' || !BLOCK_CODES.has(reasonCode)) throw new TypeError('result');
-      return Object.freeze({ status: 'blocked', reasonCode: reasonCode as DlpBlockReasonCode, record: record('blocked', reasonCode as DlpBlockReasonCode) });
+      return block(reasonCode as DlpBlockReasonCode);
     }
+    // The run's findings budget: over the total, nothing of them is used.
+    if (budget.findings > DLP_REQUEST_LIMITS.findings) return block('TOO_MANY_FINDINGS');
     if (status === 'redact') {
       redactedRanges += count(e.redactedRanges);
       if (profile.direction === 'input') {
-        return Object.freeze({ status: 'blocked', reasonCode: 'REDACT_IN_INPUT', record: record('blocked', 'REDACT_IN_INPUT') });
+        return block('REDACT_IN_INPUT');
       }
       // The ranges are checked again by sealDraft, against its own copy of the field.
       const ranges = (r as { ranges?: unknown }).ranges;
@@ -144,8 +189,8 @@ export type OutputSealed =
  * Output DLP on a draft: scans its string fields, then seals it with the redactions and the
  * profile's mask (sealDraft checks them against its own copy). Throws as runDlp.
  */
-export async function sealWithDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, draft: ReadDraft, fields: readonly DraftField[]): Promise<OutputSealed> {
-  const run = await runDlp(scanner, signal, fields);
+export async function sealWithDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, draft: ReadDraft, fields: readonly DraftField[], budget: DlpBudget): Promise<OutputSealed> {
+  const run = await runDlp(scanner, signal, fields, budget);
   if (run.status === 'blocked') return Object.freeze({ status: 'blocked', reasonCode: run.reasonCode as DlpBlockReasonCode, record: run.record });
   const sealed = sealDraft(draft, {
     mask: scanner.profile.mask, redactions: run.redactions, detectorVersions: run.record.detectorVersions, findingCount: run.record.findingCount,

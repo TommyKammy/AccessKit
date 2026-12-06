@@ -38,7 +38,7 @@ ADR-026は、書込みactionが受け付けるfieldへのmaskを、profileの検
     - draftの文字列fieldでない、profileがmaskしたfield、同じfieldが2回。
     - 範囲が空・逆順・範囲外・重なる・並んでいない、surrogate pairを分ける。
     - maskが1〜64文字の整形式でない。
-    - versionsが16を超える、countが非負の整数でない。
+    - versionsが16を超える、1つが257文字（128文字のIDと版と`@`）を超える、countが非負の整数でない。
   - **書込み可能なfield:** redactの範囲が、書込みactionの受け付けるfieldにあれば、応答全体を`blocked`/`REDACT_WRITABLE`にする（ADR-026の`mask_writable`と同じ理由）。
   - 証跡（`ProtectionEvidence`）: `detectorVersions`と`findingCount`はdetectionの値。`outcome`は、profileかDLPが何かを置き換えたら`redact`（ADR-026の拡張）。
 
@@ -70,7 +70,14 @@ draftはsealの時点で、判定と同じ行の写しだけを持つ。走査�
   - **不要:** scannerがなければ、これまでと同じ（Detectorの停止の影響を受けない）。
   - **任意・必須:** Detectorごとの`required`はscannerのcompileしたprofileが持ち、Enforcementは変えない。
 
-### 5. 証跡と指標
+### 5. 上限はリクエストごと（04 §5）
+
+- 1回の実行（読取りとそのstaleの再試行、書込みの入力とその応答）の走査すべてで、本文の合計はUTF-8で64 KiB以下、findingsの合計は512以下とする。各走査は、scannerの上限（1回の走査で64 KiB・512）も守る。
+- **本文:** 走査の前に、残りの予算と比べる（上限で数えるのをやめる）。超える値はDetectorに渡さず、`TEXT_TOO_LARGE`で拒否する。
+- **findings:** 走査の後に合計を数え、512を超えたら`TOO_MANY_FINDINGS`で拒否する（一部だけ使わない）。
+- 予算は再試行と応答でも共有する。上限に近い読取りは、staleの再試行の後に`TEXT_TOO_LARGE`になりうる。また、書込みの入力が予算を使い切ると、応答を出さない（commitは`committed`のまま）。
+
+### 6. 証跡と指標
 
 - **証跡:** 読取りの`evidence.dlp`、書込みの`evidence.dlp`（入力）・`evidence.response.dlp`（応答）。
   - 含めるもの: 方向、profileのIDと版、結果（allow・redact・blocked）と理由、走査した値の数、findingsの数、置換した範囲の数、使ったDetectorの版、飛ばした任意Detector。
