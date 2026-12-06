@@ -1,23 +1,40 @@
-// protectRead (D1-02; 04 §2 steps 3-5; contracts/11 §3; ADR-005, ADR-026; INV-09, INV-10).
-// projectRead (D1-01) -> protection profile -> final schema check -> UTF-8 bytes under the byte
-// limit -> a sealed ProtectedResponse. The bytes are fixed inside the package; the response hands
-// out a fresh copy on every call and holds no reference to the decision, the source or the DTO.
+// protectRead (D1-02; 04 §2 steps 3-5; contracts/11 §3; ADR-005, ADR-026), in two steps so that
+// output DLP (04 §4 G; ADR-050) can run between them:
 //
-// Results (first that applies; never throws):
+//   draftRead   projectRead (D1-01) -> the protection profile's remove / mask / block, on a copy of
+//               the projected values taken in the same synchronous step as the decision
+//   sealDraft   optional redactions of the draft's string fields (ranges replaced by a fixed mask)
+//               -> final schema check -> UTF-8 bytes under the byte limit -> a sealed ProtectedResponse
+//
+// protectRead is draftRead then sealDraft with no redaction. The bytes are fixed inside the package;
+// the response hands out a fresh copy on every call and holds no reference to the decision, the
+// source, the DTO or the draft.
+//
+// draftRead results (first that applies; never throws):
 //   error   INVALID_PROFILE   the protection did not come from compileProtectionProfile
 //   error   NOT_ALLOWED / BINDING_MISMATCH / INVALID_SOURCE   from projectRead
 //   error   PROFILE_MISMATCH  the decision is for another resource type or action than the profile
 //   blocked BLOCKED_FIELD     an allowed, present field has a block rule (whole response withheld)
+//   draft                     the draft
+// sealDraft results (first that applies; never throws):
+//   error   INVALID_DRAFT     the draft did not come from draftRead
+//   error   INVALID_DETECTION the redactions are not plain data naming the draft's string fields
+//                             (each at most once) with sorted, non-overlapping, in-range ranges
+//                             that split no surrogate pair, a valid mask, versions and a count
+//   blocked REDACT_WRITABLE   a redaction falls in a field a write action accepts (a client could
+//                             write the replaced text back over the original; as ADR-026's mask)
 //   error   OUTPUT_INVALID    the protected object does not conform to the profile's schema
 //   error   LIMIT_EXCEEDED    the UTF-8 bytes exceed maxOutputBytes (counted before serializing, nothing truncated)
 //   protected                 the sealed response
 import type { AuthorizationDecision } from '@accesskit/core';
 import type { CompiledProtection } from './profile.js';
-import { protectionOf } from './profile.js';
+import type { ProtectionInternal } from './profile.js';
+import { MAX_MASK_LENGTH, protectionOf } from './profile.js';
 import type { FieldSource } from './project.js';
 import { projectRead } from './project.js';
 import type { OutputSchema } from './schema.js';
 import { conforms } from './schema.js';
+import { dataArray, dataRecord, LONE_SURROGATE } from './record.js';
 import { encodeUtf8, jsonUtf8Length } from './utf8.js';
 
 /** contracts/11 §3. */
@@ -38,8 +55,10 @@ export interface ProtectedResponse {
 
 export const PROTECTION_ERROR_CODES: readonly [
   'INVALID_PROFILE', 'NOT_ALLOWED', 'BINDING_MISMATCH', 'INVALID_SOURCE', 'PROFILE_MISMATCH', 'BLOCKED_FIELD', 'OUTPUT_INVALID', 'LIMIT_EXCEEDED',
+  'INVALID_DRAFT', 'INVALID_DETECTION', 'REDACT_WRITABLE',
 ] = Object.freeze([
   'INVALID_PROFILE', 'NOT_ALLOWED', 'BINDING_MISMATCH', 'INVALID_SOURCE', 'PROFILE_MISMATCH', 'BLOCKED_FIELD', 'OUTPUT_INVALID', 'LIMIT_EXCEEDED',
+  'INVALID_DRAFT', 'INVALID_DETECTION', 'REDACT_WRITABLE',
 ] as const);
 export type ProtectionErrorCode = (typeof PROTECTION_ERROR_CODES)[number];
 
@@ -50,16 +69,62 @@ export type ProtectionResult =
 
 const fail = (status: 'blocked' | 'error', reasonCode: ProtectionErrorCode): ProtectionResult => Object.freeze({ status, reasonCode });
 
+/** A protected read before its seal. Only its profile's identity is visible; its values stay inside the package. */
+export interface ReadDraft {
+  readonly profileId: string;
+  readonly revision: number;
+}
+
+/** A string field of a draft that output DLP may scan: its value after the profile (never a masked or removed field). */
+export interface DraftField {
+  readonly field: string;
+  readonly text: string;
+  /** A write action of the type accepts the field: a redaction in it blocks the seal (REDACT_WRITABLE). */
+  readonly writable: boolean;
+}
+
+export type DraftResult =
+  | { readonly status: 'draft'; readonly draft: ReadDraft; readonly fields: readonly DraftField[] }
+  | { readonly status: 'blocked' | 'error'; readonly reasonCode: ProtectionErrorCode };
+
+/** Ranges of one string field of a draft to replace by the mask: half-open UTF-16 offsets, sorted, not overlapping. */
+export interface DraftRedaction {
+  readonly field: string;
+  readonly ranges: readonly (readonly [number, number])[];
+}
+
+/** What output DLP found on a draft (ADR-050): the redactions to apply, and the evidence's detector versions and finding count. */
+export interface DraftDetection {
+  /** The fixed replacement: 1-MAX_MASK_LENGTH UTF-16 units, well-formed. */
+  readonly mask: string;
+  readonly redactions: readonly DraftRedaction[];
+  /** `<id>@<version>` of the detectors whose results were used; at most MAX_DETECTOR_VERSIONS. */
+  readonly detectorVersions: readonly string[];
+  readonly findingCount: number;
+}
+
+export const MAX_DETECTOR_VERSIONS = 16;
+
+interface DraftInternal {
+  readonly internal: ProtectionInternal;
+  /** The values after the profile: a frozen null-prototype object of primitives (see draftRead). */
+  readonly out: Readonly<Record<string, string | number | boolean>>;
+  /** The profile removed or masked a field. */
+  readonly redacted: boolean;
+}
+
+const drafts = new WeakMap<ReadDraft, DraftInternal>();
+
 /**
- * Protects the read that `decision` allows: projection of `source` (the same row the decision was
- * made on), then the profile's remove / mask / block, then the sealed UTF-8 bytes.
+ * Drafts the read that `decision` allows: projection of `source` (the same row the decision was
+ * made on), then the profile's remove / mask / block, copied into the draft.
  */
-export function protectRead(protection: CompiledProtection, decision: AuthorizationDecision, source: FieldSource): ProtectionResult {
+export function draftRead(protection: CompiledProtection, decision: AuthorizationDecision, source: FieldSource): DraftResult {
   const internal = protectionOf(protection);
-  if (internal === undefined) return fail('error', 'INVALID_PROFILE');
+  if (internal === undefined) return fail('error', 'INVALID_PROFILE') as DraftResult;
 
   const projected = projectRead(internal.compiled, decision, source);
-  if (projected.status !== 'ok') return fail('error', projected.reasonCode);
+  if (projected.status !== 'ok') return fail('error', projected.reasonCode) as DraftResult;
   // projectRead accepted the decision, so it is an allow of this compiled policy for a read.
   let sameAction: boolean;
   try {
@@ -68,16 +133,17 @@ export function protectRead(protection: CompiledProtection, decision: Authorizat
   } catch {
     sameAction = false;
   }
-  if (!sameAction) return fail('error', 'PROFILE_MISMATCH');
+  if (!sameAction) return fail('error', 'PROFILE_MISMATCH') as DraftResult;
 
   const dto = projected.dto;
   const names = Object.keys(dto); // the action's order
-  if (names.some((n) => internal.effects.get(n) === 'block')) return fail('blocked', 'BLOCKED_FIELD');
+  if (names.some((n) => internal.effects.get(n) === 'block')) return fail('blocked', 'BLOCKED_FIELD') as DraftResult;
 
   // A new null-prototype object of primitives: JSON.stringify looks up toJSON only on objects (the
   // values here are primitives) and on this object itself, which has no prototype to inherit one
   // from, so a polluted Object.prototype cannot change the sealed text.
   const out: Record<string, string | number | boolean> = Object.create(null);
+  const fields: DraftField[] = [];
   let redacted = false;
   for (const name of names) {
     const effect = internal.effects.get(name);
@@ -90,7 +156,101 @@ export function protectRead(protection: CompiledProtection, decision: Authorizat
       redacted = true;
       continue;
     }
-    out[name] = dto[name] as string | number | boolean;
+    const v = dto[name] as string | number | boolean;
+    out[name] = v;
+    if (typeof v === 'string') fields.push(Object.freeze({ field: name, text: v, writable: internal.writable.has(name) }));
+  }
+  const draft: ReadDraft = Object.freeze({ profileId: internal.identity.profileId, revision: internal.identity.revision });
+  drafts.set(draft, Object.freeze({ internal, out: Object.freeze(out), redacted }));
+  return Object.freeze({ status: 'draft', draft, fields: Object.freeze(fields) });
+}
+
+/** The detection checked against the draft: per field its ranges, or why it is refused. */
+function checkDetection(d: DraftInternal, detection: unknown):
+  | { readonly ok: true; readonly mask: string; readonly ranges: ReadonlyMap<string, readonly (readonly [number, number])[]>; readonly versions: readonly string[]; readonly count: number }
+  | { readonly ok: false; readonly reasonCode: 'INVALID_DETECTION' | 'REDACT_WRITABLE' } {
+  const bad = { ok: false, reasonCode: 'INVALID_DETECTION' } as const;
+  const rec = dataRecord(detection, 4);
+  if (rec === undefined || rec.size !== 4 || !['mask', 'redactions', 'detectorVersions', 'findingCount'].every((k) => rec.has(k))) return bad;
+  const mask = rec.get('mask');
+  if (typeof mask !== 'string' || mask.length < 1 || mask.length > MAX_MASK_LENGTH || LONE_SURROGATE.test(mask)) return bad;
+  const count = rec.get('findingCount');
+  if (!Number.isSafeInteger(count) || (count as number) < 0) return bad;
+  const versionList = dataArray(rec.get('detectorVersions'), MAX_DETECTOR_VERSIONS);
+  if (versionList === undefined || versionList.some((v) => typeof v !== 'string' || v.length < 1 || v.length > 256 || LONE_SURROGATE.test(v))) return bad;
+  const list = dataArray(rec.get('redactions'), Object.keys(d.out).length);
+  if (list === undefined) return bad;
+  const ranges = new Map<string, readonly (readonly [number, number])[]>();
+  let writable = false;
+  for (const item of list) {
+    const r = dataRecord(item, 2);
+    if (r === undefined || r.size !== 2 || !r.has('field') || !r.has('ranges')) return bad;
+    const field = r.get('field');
+    // Only a string field the draft kept as it was (the profile's masked fields hold the mask).
+    if (typeof field !== 'string' || ranges.has(field) || !Object.hasOwn(d.out, field) || d.internal.effects.get(field) === 'mask') return bad;
+    const text = d.out[field];
+    if (typeof text !== 'string') return bad;
+    const pairs = dataArray(r.get('ranges'), text.length);
+    if (pairs === undefined || pairs.length === 0) return bad;
+    const checked: (readonly [number, number])[] = [];
+    let at = 0;
+    for (const pair of pairs) {
+      const p = dataArray(pair, 2);
+      if (p === undefined || p.length !== 2) return bad;
+      const [s, e] = p;
+      if (!Number.isSafeInteger(s) || !Number.isSafeInteger(e)) return bad;
+      const start = s as number;
+      const end = e as number;
+      if (start < at || end <= start || end > text.length || splitsPair(text, start) || splitsPair(text, end)) return bad;
+      checked.push(Object.freeze([start, end] as const));
+      at = end;
+    }
+    if (d.internal.writable.has(field)) writable = true;
+    ranges.set(field, Object.freeze(checked));
+  }
+  if (writable) return { ok: false, reasonCode: 'REDACT_WRITABLE' };
+  return { ok: true, mask, ranges, versions: Object.freeze(versionList as string[]), count: count as number };
+}
+
+const isHigh = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
+const isLow = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff;
+/** True if offset `i` falls between the two halves of a surrogate pair of `text`. */
+const splitsPair = (text: string, i: number): boolean => i > 0 && i < text.length && isHigh(text.charCodeAt(i - 1)) && isLow(text.charCodeAt(i));
+
+/**
+ * Seals a draft of draftRead: the detection's redactions (each range of a field replaced by the
+ * mask), then the schema check and the UTF-8 bytes. Without a detection, the draft as it is.
+ */
+export function sealDraft(draft: ReadDraft, detection?: DraftDetection): ProtectionResult {
+  const d = typeof draft === 'object' && draft !== null ? drafts.get(draft) : undefined;
+  if (d === undefined) return fail('error', 'INVALID_DRAFT');
+  const { internal } = d;
+  let checked: ReturnType<typeof checkDetection> | undefined;
+  if (detection !== undefined) {
+    try {
+      checked = checkDetection(d, detection);
+    } catch {
+      checked = { ok: false, reasonCode: 'INVALID_DETECTION' }; // a Proxy trap in the host's object
+    }
+    if (!checked.ok) return fail(checked.reasonCode === 'REDACT_WRITABLE' ? 'blocked' : 'error', checked.reasonCode);
+  }
+
+  // A new null-prototype object again (see draftRead), with the redacted texts.
+  const out: Record<string, string | number | boolean> = Object.create(null);
+  for (const name of Object.keys(d.out)) {
+    const v = d.out[name] as string | number | boolean;
+    const ranges = checked?.ok === true ? checked.ranges.get(name) : undefined;
+    if (ranges === undefined || typeof v !== 'string') {
+      out[name] = v;
+      continue;
+    }
+    let text = '';
+    let at = 0;
+    for (const [s, e] of ranges) {
+      text += v.slice(at, s) + (checked as { mask: string }).mask;
+      at = e;
+    }
+    out[name] = text + v.slice(at);
   }
   if (!conforms(internal.schema, out)) return fail('error', 'OUTPUT_INVALID');
 
@@ -100,12 +260,13 @@ export function protectRead(protection: CompiledProtection, decision: Authorizat
   const bytes = encodeUtf8(JSON.stringify(out), internal.maxOutputBytes);
   if (bytes === undefined) return fail('error', 'LIMIT_EXCEEDED');
 
+  const dlpRedacted = checked?.ok === true && checked.ranges.size > 0;
   const evidence: Readonly<ProtectionEvidence> = Object.freeze({
     profileId: internal.identity.profileId,
     revision: internal.identity.revision,
-    outcome: redacted ? 'redact' : 'allow',
-    detectorVersions: Object.freeze([]),
-    findingCount: 0,
+    outcome: d.redacted || dlpRedacted ? 'redact' : 'allow',
+    detectorVersions: checked?.ok === true ? checked.versions : Object.freeze([]),
+    findingCount: checked?.ok === true ? checked.count : 0,
   });
   const response: ProtectedResponse = Object.freeze({
     contentType: 'application/json',
@@ -113,6 +274,15 @@ export function protectRead(protection: CompiledProtection, decision: Authorizat
     evidence,
   });
   return Object.freeze({ status: 'protected', response });
+}
+
+/**
+ * Protects the read that `decision` allows: projection of `source` (the same row the decision was
+ * made on), then the profile's remove / mask / block, then the sealed UTF-8 bytes.
+ */
+export function protectRead(protection: CompiledProtection, decision: AuthorizationDecision, source: FieldSource): ProtectionResult {
+  const r = draftRead(protection, decision, source);
+  return r.status === 'draft' ? sealDraft(r.draft) : r;
 }
 
 /** The schema every protected response of `protection` conforms to; undefined for anything else. */

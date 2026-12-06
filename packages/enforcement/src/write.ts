@@ -6,14 +6,19 @@
 //   2 authorize     the write action on that snapshot; on STALE_CONTEXT at most one retry
 //   3 validate      validateWrite: the input against that decision, in the same synchronous step
 //                   (unknown / not allowed / ill-typed: the whole input is refused)
+//   3a input DLP    optional (D2-01b, ADR-050): each string value of the validated changes scanned by
+//                   the plan's input scanner. A block refuses (stage dlp_input); a redact refuses too
+//                   (REDACT_IN_INPUT): the commit never gets changed input (04 §4)
 //   4 commit        the host's guarded command gets only the validated changes, the target
 //                   (resource version and action) and the access epoch of the write decision
 //                   (E02). It re-checks epoch, version and permission in
 //                   its transaction and commits the change, its operation result and audit outbox
 //                   together (03 §4), or rejects it
 //   5 response      optional: the committed resource, authorized again for the read profile's
-//                   action and sealed by protectRead (04 §4 "結果本文は再認可する"), then the
-//                   final check. A refused response does not undo the commit (04 §4).
+//                   action, drafted by draftRead, scanned by the response's output scanner if it
+//                   has one (stage dlp_output), sealed (04 §4 "結果本文は再認可する"), then the
+//                   final check. A refused response does not undo the commit (04 §4: an output DLP
+//                   failure after the commit is never taken as undoing it).
 //
 // The commit is never called unless steps 1-3 passed, and nothing of the input but the validated
 // changes reaches it. Never throws: a callback that throws before the commit refuses the write; a
@@ -31,10 +36,13 @@
 // says that nobody knows (05 §3). Once the result is fixed, its counters go to the plan's
 // MetricsPort (E05); the port cannot change the result.
 import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
-import type { CompiledProtection, FlatDto, ProtectedResponse, ProtectionErrorCode, WriteErrorCode, WriteTarget, WriteValidationResult } from '@accesskit/protector-json';
-import { validateWrite } from '@accesskit/protector-json';
+import type { CompiledProtection, FlatDto, ProtectedResponse, ProtectionErrorCode, ProtectionResult, WriteErrorCode, WriteTarget, WriteValidationResult } from '@accesskit/protector-json';
+import { sealDraft, validateWrite } from '@accesskit/protector-json';
+import type { DlpScanner } from '@accesskit/dlp';
 import type { Allow, Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Refusal, Subject } from './common.js';
-import { authorizeAs, decideAndSeal, finalCheckContextOf, isResourceFor, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
+import { authorizeAs, decideAndDraft, finalCheckContextOf, isResourceFor, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
+import type { DlpBlockReasonCode, DlpRecord, InputDlpReasonCode } from './dlp.js';
+import { runDlp, scannerOf, sealWithDlp } from './dlp.js';
 import type { ConfirmedBy, DecisionRecord, MetricEvent, MetricLabels, MetricsPort, ProtectionRecord } from './evidence.js';
 import { decisionEvents, decisionRecord, meterOf, protectionEvent, protectionRecord } from './evidence.js';
 import type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';
@@ -67,6 +75,11 @@ export interface WritePlan {
   /** Reads the resource's snapshot before the change: a ResourceSnapshot, or undefined if none. */
   load(context: CallContext): Awaitable<unknown>;
   refreshPrincipal?(context: CallContext): Awaitable<Subject | undefined>;
+  /**
+   * Input DLP (ADR-050): a scanner of an `input` DLP profile, run on each string value of the
+   * validated changes before the commit. Requires `signal`.
+   */
+  inputDlp?: DlpScanner | undefined;
   /** The guarded command (called at most once, only with validated changes). */
   commit(command: WriteCommand, context: CallContext): Awaitable<CommitOutcome>;
   /** Optional response: the committed resource (`after`: a LoadedResource) sealed with this read profile. */
@@ -74,16 +87,18 @@ export interface WritePlan {
     protection: CompiledProtection;
     /** `true` delivers; anything else (`'stale'` too: the commit is not repeated) withholds. */
     finalCheck?(context: FinalCheckContext): Awaitable<FinalCheckVerdict>;
+    /** Output DLP of the response (ADR-050): a scanner of an `output` DLP profile. Requires the plan's `signal`. */
+    dlp?: DlpScanner | undefined;
   };
   /** Operational counters (ADR-018); sent once the result is fixed, and never able to change it. */
   metrics?: MetricsPort | undefined;
 }
 
 /** `commit`: the signal aborted when the commit was the next step; it was not called. */
-export type WriteStage = 'load' | 'authorize' | 'validate' | 'commit';
-export type ResponseStage = 'load' | 'authorize' | 'protect' | 'final_check';
-export type WriteReasonCode = DecisionReasonCode | WriteErrorCode | EnforcementReasonCode;
-export type ResponseReasonCode = DecisionReasonCode | ProtectionErrorCode | EnforcementReasonCode;
+export type WriteStage = 'load' | 'authorize' | 'validate' | 'dlp_input' | 'commit';
+export type ResponseStage = 'load' | 'authorize' | 'protect' | 'dlp_output' | 'final_check';
+export type WriteReasonCode = DecisionReasonCode | WriteErrorCode | InputDlpReasonCode | EnforcementReasonCode;
+export type ResponseReasonCode = DecisionReasonCode | ProtectionErrorCode | DlpBlockReasonCode | EnforcementReasonCode;
 
 /** The response of a committed write: delivered, or withheld and why; its own decision and protection. */
 export interface ResponseEvidence {
@@ -92,6 +107,8 @@ export interface ResponseEvidence {
   readonly reasonCode?: ResponseReasonCode;
   readonly decision?: DecisionRecord;
   readonly protection?: ProtectionRecord;
+  /** The response's output DLP, if it has a scanner and the scans ended. */
+  readonly dlp?: DlpRecord;
   /** On a delivery: the step that confirmed the authorization of the bytes (03 §2). */
   readonly confirmedBy?: ConfirmedBy;
 }
@@ -110,6 +127,8 @@ export interface WriteEvidence {
   readonly reasonCode?: WriteReasonCode;
   readonly retry?: 'authorize';
   readonly decision?: DecisionRecord;
+  /** The input DLP, if the plan has a scanner and the scans ended. */
+  readonly dlp?: DlpRecord;
   readonly response?: ResponseEvidence;
   /** Counters the MetricsPort failed to take. */
   readonly metricsFailures: number;
@@ -143,12 +162,14 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
   let staleRetry = false;
   let stage: WriteStage = 'load';
   let decision: DecisionRecord | undefined;
+  let inputDlp: DlpRecord | undefined;
   // The result is fixed before its counters are sent; the evidence then counts the port's failures.
   const end = (outcome: WriteEvidence['outcome'], labels: MetricLabels, fields: object, response?: ResponseEvidence, withheld?: MetricEvent): WriteEvidence => {
     meter.send([...events, ['enforcement_result', { operation: 'write', outcome, ...labels }], ...(withheld === undefined ? [] : [withheld])]);
     return Object.freeze({
       operation: 'write', outcome, ...fields,
-      ...(staleRetry ? { retry: 'authorize' } : {}), ...(decision === undefined ? {} : { decision }), ...(response === undefined ? {} : { response }),
+      ...(staleRetry ? { retry: 'authorize' } : {}), ...(decision === undefined ? {} : { decision }),
+      ...(inputDlp === undefined ? {} : { dlp: inputDlp }), ...(response === undefined ? {} : { response }),
       metricsFailures: meter.failures,
     }) as WriteEvidence;
   };
@@ -167,6 +188,7 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
     compiled = plan.compiled;
     const { resourceType, action, resourceId } = plan;
     signal = signalOf(plan.signal);
+    const inScanner = scannerOf(plan.inputDlp, 'input', signal);
     call = Object.freeze({ signal });
     const s0 = signal;
     const c0 = call;
@@ -194,6 +216,15 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
     if (r.validated === undefined) return refuse('authorize', r.decision.reasonCode);
     stage = 'validate';
     if (r.validated.status !== 'ok') return refuse('validate', r.validated.reasonCode);
+    const changes = r.validated.changes;
+    if (inScanner !== undefined) {
+      // 3a. Input DLP on the validated string values; the commit gets them unchanged, or nothing.
+      stage = 'dlp_input';
+      const values = Object.keys(changes).filter((k) => typeof changes[k] === 'string').map((k) => ({ field: k, text: changes[k] as string }));
+      const run = await runDlp(inScanner, s0, values);
+      inputDlp = run.record;
+      if (run.status === 'blocked') return refuse('dlp_input', run.reasonCode);
+    }
     command = Object.freeze({ target: r.target, changes: r.validated.changes, accessEpoch: r.decision.evidence.accessEpoch });
   } catch (e) {
     return refuse(stage, e instanceof Halt ? e.reasonCode : 'HOST_ERROR');
@@ -221,8 +252,10 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
   // 5. Response: re-authorized on the committed resource and sealed. Never undoes the commit.
   let rdecision: DecisionRecord | undefined;
   let rsealed: ProtectionRecord | undefined;
+  let rdlp: DlpRecord | undefined;
   const responseEvidence = (outcome: ResponseEvidence['outcome'], refusal: object, confirmed: object): ResponseEvidence => Object.freeze({
-    outcome, ...refusal, ...(rdecision === undefined ? {} : { decision: rdecision }), ...(rsealed === undefined ? {} : { protection: rsealed }), ...confirmed,
+    outcome, ...refusal, ...(rdecision === undefined ? {} : { decision: rdecision }), ...(rsealed === undefined ? {} : { protection: rsealed }),
+    ...(rdlp === undefined ? {} : { dlp: rdlp }), ...confirmed,
   }) as ResponseEvidence;
   const withheld = (s: ResponseStage, reasonCode: ResponseReasonCode): WriteEnforcement =>
     Object.freeze({
@@ -235,20 +268,36 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
     if (respond === undefined) return Object.freeze({ status: 'committed', staleRetry, evidence: end('committed', {}, {}) });
     checkHalt(signal);
     const { protection } = respond;
+    // A misconfigured response scanner withholds the response (load, HOST_ERROR); the commit stands.
+    const outScanner = scannerOf(respond.dlp, 'output', signal);
     const after = (outcome as { after?: unknown }).after;
     if (after === undefined) return withheld('load', 'NOT_FOUND');
     const loaded = takeLoaded(after, protection.resourceType, command.target.id);
     if (loaded === undefined) return withheld('load', 'RESOURCE_MISMATCH');
     rstage = 'authorize';
-    const r = decideAndSeal(compiled, protection, subject, loaded);
+    const r = decideAndDraft(compiled, protection, subject, loaded);
     events.push(...decisionEvents(r.decision));
     rdecision = decisionRecord(r.decision);
-    if (r.protected === undefined) return withheld('authorize', r.decision.reasonCode);
-    rsealed = protectionRecord(protection, r.protected);
+    if (r.drafted === undefined) return withheld('authorize', r.decision.reasonCode);
+    const drafted = r.drafted;
+    let p: ProtectionResult;
+    if (drafted.status !== 'draft') {
+      p = drafted;
+    } else if (outScanner === undefined) {
+      p = sealDraft(drafted.draft); // no await since the decision
+    } else {
+      rstage = 'dlp_output';
+      const out = await sealWithDlp(outScanner, signal, drafted.draft, drafted.fields);
+      rdlp = out.record;
+      if (out.status === 'blocked') return withheld('dlp_output', out.reasonCode);
+      p = out.protected;
+    }
+    rsealed = protectionRecord(protection, p);
     const blocked = protectionEvent(rsealed);
     if (blocked !== undefined) events.push(blocked);
-    if (r.protected.status !== 'protected') return withheld('protect', r.protected.reasonCode);
+    if (p.status !== 'protected') return withheld('protect', p.reasonCode);
     rstage = 'final_check';
+    const sealedResponse = p.response;
     const check = await runFinalCheck(
       signal,
       respond.finalCheck === undefined ? undefined : (c) => (respond.finalCheck as (c: FinalCheckContext) => Awaitable<FinalCheckVerdict>).call(respond, c),
@@ -259,7 +308,7 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
     // The signal once more, with no await between this check and the result.
     checkHalt(signal);
     const confirmedBy: ConfirmedBy = check === 'ok' ? 'final_check' : 'decision';
-    return Object.freeze({ status: 'committed', staleRetry, response: r.protected.response, evidence: end('committed', {}, {}, responseEvidence('deliver', {}, { confirmedBy })) });
+    return Object.freeze({ status: 'committed', staleRetry, response: sealedResponse, evidence: end('committed', {}, {}, responseEvidence('deliver', {}, { confirmedBy })) });
   } catch (e) {
     return withheld(rstage, e instanceof Halt ? e.reasonCode : 'HOST_ERROR');
   }

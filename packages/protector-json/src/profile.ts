@@ -63,6 +63,8 @@ export interface ProtectionInternal {
   readonly resourceType: string;
   readonly action: string;
   readonly effects: ReadonlyMap<string, ProtectionEffect>;
+  /** Fields a write action of the type accepts (a client could write a replaced text back). */
+  readonly writable: ReadonlySet<string>;
   readonly mask: string | undefined;
   readonly maxOutputBytes: number;
   readonly schema: OutputSchema;
@@ -160,6 +162,7 @@ function compile(compiled: CompiledPolicy, profile: JsonProtectionProfile, optio
     resourceType,
     action,
     effects,
+    writable: new Set(desc.writableFields),
     mask,
     maxOutputBytes,
     schema,

@@ -72,8 +72,17 @@ export interface DlpEvidence {
   readonly metricsErrors: number;
 }
 
+/** A merged half-open UTF-16 range of the scanned text that a redact result replaced by the mask. */
+export type DlpRange = readonly [start: number, end: number];
+
 export type DlpScanResult =
-  | { readonly status: 'allow' | 'redact'; readonly text: string; readonly evidence: DlpEvidence }
+  | { readonly status: 'allow'; readonly text: string; readonly evidence: DlpEvidence }
+  /**
+   * `text` is the scanned text with each of `ranges` (merged, sorted, of the scanned text) replaced
+   * by the profile's mask. The ranges are for the caller that applies the same redaction to its own
+   * copy (enforcement); they are never in the evidence.
+   */
+  | { readonly status: 'redact'; readonly text: string; readonly ranges: readonly DlpRange[]; readonly evidence: DlpEvidence }
   | { readonly status: 'blocked'; readonly reasonCode: Exclude<DlpReasonCode, 'ABORTED'>; readonly evidence: DlpEvidence }
   | { readonly status: 'aborted'; readonly reasonCode: 'ABORTED'; readonly evidence: DlpEvidence };
 
@@ -86,6 +95,8 @@ export interface DlpMetricsPort {
 }
 
 export interface DlpScanner {
+  /** The compiled profile the scanner was made with (its direction, detectors, mask). */
+  readonly profile: CompiledDlpProfile;
   /** Scans one text. `signal` is required: it carries the host's deadline. Never rejects for a detector's behaviour. */
   scan(text: unknown, options: { readonly signal: AbortSignalLike }): Promise<DlpScanResult>;
 }
@@ -221,6 +232,7 @@ export function createScanner(profile: CompiledDlpProfile, detectors: readonly R
   const context: DetectorContext = Object.freeze({ direction: profile.direction, profileId: profile.profileId });
 
   return Object.freeze({
+    profile,
     async scan(text: unknown, scanOptions: { readonly signal: AbortSignalLike }): Promise<DlpScanResult> {
       const signal = scanOptions?.signal;
       if (!isSignal(signal)) throw new TypeError('signal: an AbortSignal (the host\'s deadline)');
@@ -339,7 +351,10 @@ export function createScanner(profile: CompiledDlpProfile, detectors: readonly R
         at = e;
       }
       out += text.slice(at);
-      return Object.freeze({ status: 'redact', text: out, evidence: evidence('redact', undefined, { effects, redactedRanges: ranges.length }) });
+      return Object.freeze({
+        status: 'redact', text: out, ranges: Object.freeze(ranges.map((r) => Object.freeze([r[0], r[1]] as const))),
+        evidence: evidence('redact', undefined, { effects, redactedRanges: ranges.length }),
+      });
     },
   });
 }

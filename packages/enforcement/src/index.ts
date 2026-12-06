@@ -3,8 +3,11 @@
 // a host delivers is a sealed ProtectedResponse. E1-02: the request's signal (cancel, deadline),
 // the final check on the decision's epoch and version, and the ownership of the latest run.
 // E1-03: the evidence of every result (no body, value or ID) and the operational metrics port.
+// D2-01b: optional input DLP (before the commit) and output DLP (before the seal) with scanners of
+// @accesskit/dlp (ADR-050).
 export type { Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, LoadedResource, Subject } from './common.js';
 export { ENFORCEMENT_REASON_CODES } from './common.js';
+export type { DlpBlockReasonCode, DlpRecord, InputDlpReasonCode } from './dlp.js';
 export type { ConfirmedBy, DecisionRecord, MetricLabels, MetricName, MetricsPort, ProtectionRecord, RetryStage } from './evidence.js';
 export { METRIC_NAMES } from './evidence.js';
 export type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';

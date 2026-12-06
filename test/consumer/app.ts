@@ -41,6 +41,7 @@ import {
   METRIC_NAMES,
   type AbortSignalLike,
   type DecisionRecord,
+  type DlpRecord,
   type MetricName,
   type MetricsPort,
   type ReadEvidence,
@@ -55,7 +56,7 @@ import {
 } from '@accesskit/enforcement';
 import { validateAuditEvent, type AbortSignalLike as AuditSignal, type AuditDeliveryResult, type AuditEvent, type AuditSink } from '@accesskit/audit';
 import { createRetracedSink, retracedEventOf, type FetchLike, type RetracedEvent } from '@accesskit/audit/retraced';
-import { compileDlpProfile, createScanner, type AbortSignalLike as DlpSignal, type DetectorPort, type DlpScanResult, type RegisteredDetector } from '@accesskit/dlp';
+import { compileDlpProfile, createScanner, type AbortSignalLike as DlpSignal, type DetectorPort, type DlpScanner, type DlpScanResult, type RegisteredDetector } from '@accesskit/dlp';
 
 declare const policy: PolicyDefinition;
 declare const catalog: CatalogDefinition;
@@ -227,6 +228,15 @@ if (dlpChecked.status === 'ok') {
 }
 // @ts-expect-error the scan needs the host's signal
 void createScanner({} as never, []).scan('text');
+// D2-01b: enforcement plans take dlp scanners; the evidence carries the DLP record.
+declare const dlpScanner: DlpScanner;
+export const dlpReadPlan: ReadPlan = { ...({} as ReadPlan), signal: dlpSignal, dlp: dlpScanner };
+export const dlpWritePlan: WritePlan = { ...({} as WritePlan), signal: dlpSignal, inputDlp: dlpScanner, respond: { protection: {} as never, dlp: dlpScanner } };
+export const dlpOfRead = (e: ReadEvidence): DlpRecord | undefined => e.dlp;
+export const dlpOfWrite = (e: WriteEvidence): DlpRecord | undefined => e.dlp ?? e.response?.dlp;
+export const redactRanges = (r: DlpScanResult): number => (r.status === 'redact' ? r.ranges.length : 0);
+// @ts-expect-error an allow result has no ranges
+export const noRanges = (r: Extract<DlpScanResult, { status: 'allow' }>): unknown => r.ranges;
 // @ts-expect-error the internal modules are not exported
 import('@accesskit/dlp/dist/scan.js');
 // @ts-expect-error the internal modules are not exported

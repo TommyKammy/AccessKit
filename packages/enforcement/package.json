@@ -2,7 +2,7 @@
   "name": "@accesskit/enforcement",
   "version": "0.0.0",
   "private": true,
-  "description": "AccessKit enforcement (E1, ADR-028): composes authorization, projection, protection and the host's read or guarded command in a fixed order, and delivers only sealed bytes. No runtime dependencies.",
+  "description": "AccessKit enforcement (E1, ADR-028): composes authorization, projection, protection and the host's read or guarded command in a fixed order, and delivers only sealed bytes; optional input and output DLP with @accesskit/dlp scanners (ADR-050). No runtime dependencies.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -21,10 +21,12 @@
   ],
   "peerDependencies": {
     "@accesskit/core": "workspace:*",
+    "@accesskit/dlp": "workspace:*",
     "@accesskit/protector-json": "workspace:*"
   },
   "devDependencies": {
     "@accesskit/core": "workspace:*",
+    "@accesskit/dlp": "workspace:*",
     "@accesskit/protector-json": "workspace:*"
   }
 }

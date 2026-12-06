@@ -5,8 +5,12 @@
 //   1 load          the host reads the row once: the snapshot to authorize and its field values
 //   2 authorize     the protection's action on that snapshot; on STALE_CONTEXT at most one retry
 //                   with the principal the host refreshed (03 §2)
-//   3 protect       protectRead: projection of exactly the allowed fields of the same row, the
-//                   protection profile, sealed UTF-8 bytes (D1-01, D1-02)
+//   3 protect       draftRead: projection of exactly the allowed fields of the same row and the
+//                   protection profile, copied into a draft (D1-01, D1-02)
+//   3a output DLP   optional (D2-01b, ADR-050): each string field of the draft scanned by the plan's
+//                   output scanner; a block refuses (stage dlp_output), redactions are applied by
+//                   sealDraft to the draft's own copy
+//   3b seal         sealDraft: schema check, sealed UTF-8 bytes
 //   4 final check   the host's re-check just before delivery (03 §2), given the policy ref, epoch
 //                   and resource version the bytes were decided on. It can withhold the sealed
 //                   bytes, never change them. 'stale' (they changed): the bytes are discarded and,
@@ -14,8 +18,9 @@
 //                   principal (a refresh that gives none refuses); else STALE_CONTEXT
 //   5 deliver       only the ProtectedResponse
 //
-// Each decision and its protectRead run in one synchronous step, with no await between them, so
-// the bytes come from the same state of the loaded row as the decision. A step that refuses ends
+// Each decision and its draftRead run in one synchronous step, with no await between them, so
+// the bytes come from the same state of the loaded row as the decision (with output DLP, the scans
+// run on the draft's copy and the seal uses only that copy). A step that refuses ends
 // the read: no later host callback is called. The plan's signal (cancel, deadline) is checked
 // before each callback and raced against each await: once it aborts, the read stops waiting and
 // discards what the callbacks settle with later (ABORTED, DEADLINE_EXCEEDED at that stage); the
@@ -27,9 +32,13 @@
 // Once the result is fixed, its counters go to the plan's MetricsPort (E05); the port cannot
 // change the result.
 import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
-import type { CompiledProtection, ProtectedResponse, ProtectionErrorCode } from '@accesskit/protector-json';
+import type { CompiledProtection, ProtectedResponse, ProtectionErrorCode, ProtectionResult } from '@accesskit/protector-json';
+import { sealDraft } from '@accesskit/protector-json';
+import type { DlpScanner } from '@accesskit/dlp';
 import type { Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Subject } from './common.js';
-import { decideAndSeal, finalCheckContextOf, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
+import { decideAndDraft, finalCheckContextOf, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
+import type { DlpBlockReasonCode, DlpRecord } from './dlp.js';
+import { scannerOf, sealWithDlp } from './dlp.js';
 import type { ConfirmedBy, DecisionRecord, MetricEvent, MetricsPort, ProtectionRecord, RetryStage } from './evidence.js';
 import { decisionEvents, decisionRecord, meterOf, protectionEvent, protectionRecord } from './evidence.js';
 import type { AbortSignalLike } from './lifecycle.js';
@@ -54,10 +63,15 @@ export interface ReadPlan {
   finalCheck?(context: FinalCheckContext): Awaitable<FinalCheckVerdict>;
   /** Operational counters (ADR-018); sent once the result is fixed, and never able to change it. */
   metrics?: MetricsPort | undefined;
+  /**
+   * Output DLP (ADR-050): a scanner of an `output` DLP profile, run on each string field before the
+   * seal. Requires `signal` (the deadline of the scans). Its metrics go to the scanner's own port.
+   */
+  dlp?: DlpScanner | undefined;
 }
 
-export type ReadStage = 'load' | 'authorize' | 'protect' | 'final_check';
-export type ReadReasonCode = DecisionReasonCode | ProtectionErrorCode | EnforcementReasonCode;
+export type ReadStage = 'load' | 'authorize' | 'protect' | 'dlp_output' | 'final_check';
+export type ReadReasonCode = DecisionReasonCode | ProtectionErrorCode | DlpBlockReasonCode | EnforcementReasonCode;
 
 /**
  * How a read ended, without a body, a field value, an attribute value, a host error or an ID of a
@@ -72,6 +86,8 @@ export interface ReadEvidence {
   readonly retry?: RetryStage;
   readonly decision?: DecisionRecord;
   readonly protection?: ProtectionRecord;
+  /** The output DLP of the last attempt, if the plan has a scanner and the scans ended (allow, redact or a block). */
+  readonly dlp?: DlpRecord;
   /** On a delivery: the step that confirmed the authorization of the bytes (03 §2). */
   readonly confirmedBy?: ConfirmedBy;
   /** Counters the MetricsPort failed to take. */
@@ -91,6 +107,7 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
   let stage: ReadStage = 'load';
   let decision: DecisionRecord | undefined;
   let sealed: ProtectionRecord | undefined;
+  let dlpRecord: DlpRecord | undefined;
   const retried = (at: RetryStage): void => {
     staleRetry = true;
     retry = at;
@@ -100,7 +117,7 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
   const evidenceOf = (outcome: ReadEvidence['outcome'], refusal: object, confirmed: object): ReadEvidence => Object.freeze({
     operation: 'read', outcome, ...refusal,
     ...(retry === undefined ? {} : { retry }), ...(decision === undefined ? {} : { decision }), ...(sealed === undefined ? {} : { protection: sealed }),
-    ...confirmed, metricsFailures: meter.failures,
+    ...(dlpRecord === undefined ? {} : { dlp: dlpRecord }), ...confirmed, metricsFailures: meter.failures,
   }) as ReadEvidence;
   const refuse = (at: ReadStage, reasonCode: ReadReasonCode): ReadEnforcement => {
     meter.send([...events, ['enforcement_result', { operation: 'read', outcome: 'refused', stage: at, reasonCode }]]);
@@ -113,6 +130,7 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
   try {
     const { compiled, protection, resourceId } = plan;
     const signal = signalOf(plan.signal);
+    const dlp = scannerOf(plan.dlp, 'output', signal);
     const call: CallContext = Object.freeze({ signal });
     const refresh = plan.refreshPrincipal === undefined
       ? undefined
@@ -124,15 +142,16 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
       stage = 'load';
       decision = undefined;
       sealed = undefined;
+      dlpRecord = undefined;
       const raw = await guard(signal, () => plan.load(call));
       if (raw === undefined) return refuse('load', 'NOT_FOUND');
       const loaded = takeLoaded(raw, protection.resourceType, resourceId);
       if (loaded === undefined) return refuse('load', 'RESOURCE_MISMATCH');
 
-      // 2-3. Authorize and seal in one step; one retry on a stale principal (if none was used yet).
+      // 2-3. Authorize and draft in one step; one retry on a stale principal (if none was used yet).
       stage = 'authorize';
       const run = await withStaleRetry(subject, staleRetry ? undefined : refresh, (s) => {
-        const r = decideAndSeal(compiled, protection, s, loaded);
+        const r = decideAndDraft(compiled, protection, s, loaded);
         events.push(...decisionEvents(r.decision));
         decision = decisionRecord(r.decision);
         return r;
@@ -140,8 +159,21 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
       if (run.staleRetry) retried('authorize');
       subject = run.subject;
       const r = run.result;
-      if (r.protected === undefined) return refuse('authorize', r.decision.reasonCode);
-      const p = r.protected;
+      if (r.drafted === undefined) return refuse('authorize', r.decision.reasonCode);
+      const drafted = r.drafted;
+      let p: ProtectionResult;
+      if (drafted.status !== 'draft') {
+        p = drafted;
+      } else if (dlp === undefined) {
+        p = sealDraft(drafted.draft); // no await since the decision
+      } else {
+        // 3a. Output DLP on the draft's string fields; a block refuses, redactions go to the seal.
+        stage = 'dlp_output';
+        const out = await sealWithDlp(dlp, signal, drafted.draft, drafted.fields);
+        dlpRecord = out.record;
+        if (out.status === 'blocked') return refuse('dlp_output', out.reasonCode);
+        p = out.protected;
+      }
       sealed = protectionRecord(protection, p);
       const blocked = protectionEvent(sealed);
       if (blocked !== undefined) events.push(blocked);
