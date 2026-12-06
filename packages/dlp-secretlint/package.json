@@ -1,0 +1,32 @@
+{
+  "name": "@accesskit/dlp-secretlint",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AccessKit Secretlint adapter (D2-02b, ADR-008, ADR-052): a detector for the @accesskit/dlp Detector port that runs a fixed list of Secretlint's built-in rules (@secretlint/core, pinned) in process. Only rule IDs and UTF-16 ranges leave the adapter, never Secretlint's messages; every range is checked against the scanned text. Node only (@secretlint/core needs Node built-ins); a separate package so that the other detectors stay free of it.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@accesskit/dlp-detectors": "workspace:*",
+    "@secretlint/core": "14.1.0"
+  },
+  "peerDependencies": {
+    "@accesskit/dlp": "workspace:*"
+  },
+  "devDependencies": {
+    "@accesskit/dlp": "workspace:*"
+  }
+}

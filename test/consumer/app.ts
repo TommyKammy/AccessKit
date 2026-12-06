@@ -59,6 +59,7 @@ import { createRetracedSink, retracedEventOf, type FetchLike, type RetracedEvent
 import { emailDetector, findEmails, EMAIL_DETECTOR_VERSION } from '@accesskit/dlp-detectors/email';
 import { phoneDetector, findPhones, PHONE_DETECTOR_VERSION } from '@accesskit/dlp-detectors/phone';
 import { codePointRangeToUtf16, isRangeOf } from '@accesskit/dlp-detectors/offsets';
+import { secretlintDetector, SECRETLINT_DETECTOR_VERSION, SECRETLINT_RULE_IDS } from '@accesskit/dlp-secretlint';
 import { compileDlpProfile, createScanner, type AbortSignalLike as DlpSignal, type DetectorPort, type DlpScanner, type DlpScanResult, type RegisteredDetector } from '@accesskit/dlp';
 
 declare const policy: PolicyDefinition;
@@ -248,6 +249,13 @@ export const toUtf16 = (text: string): readonly [number, number] | undefined => 
 export const checked: boolean = isRangeOf('text', 0 as unknown, 1 as unknown);
 // @ts-expect-error a version is a constant of the detector
 export const wrongVersion: '1' = PHONE_DETECTOR_VERSION;
+// D2-02b: the Secretlint adapter is a detector like the others; its rule list is read-only.
+export const secretDetector: RegisteredDetector = secretlintDetector();
+export const secretVersion: `1+secretlint.${string}` = SECRETLINT_DETECTOR_VERSION;
+// @ts-expect-error the rule list is read-only
+SECRETLINT_RULE_IDS.push('x');
+// @ts-expect-error the port module is not exported
+import('@accesskit/dlp-secretlint/dist/port.js');
 // @ts-expect-error the package has no root entry
 import('@accesskit/dlp-detectors');
 // @ts-expect-error the internal modules are not exported

@@ -25,6 +25,7 @@
     "@accesskit/audit": "workspace:*",
     "@accesskit/dlp": "workspace:*",
     "@accesskit/dlp-detectors": "workspace:*",
+    "@accesskit/dlp-secretlint": "workspace:*",
     "@accesskit/core": "workspace:*",
     "@accesskit/enforcement": "workspace:*",
     "@accesskit/protector-json": "workspace:*",
