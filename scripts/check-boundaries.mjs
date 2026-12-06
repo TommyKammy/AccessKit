@@ -31,6 +31,9 @@ export const BOUNDARIES = Object.freeze({
   dlp: { pure: true, allowedDependencies: [] },
   // D2-02: fixed detectors; libphonenumber-js for ./phone, @accesskit/dlp for its types.
   'dlp-detectors': { pure: true, allowedDependencies: ['@accesskit/dlp', 'libphonenumber-js'] },
+  // D2-02b: the Secretlint adapter. Its own sources stay pure; @secretlint/core needs Node at run
+  // time (package-check bundles it for Node), so it is a package of its own (ADR-052).
+  'dlp-secretlint': { pure: true, allowedDependencies: ['@accesskit/dlp', '@accesskit/dlp-detectors', '@secretlint/core'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];

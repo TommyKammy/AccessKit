@@ -1,0 +1,101 @@
+# ADR-052 | Secretlintのadapter（選択rules、文中の無効化の排除、Node専用の別パッケージ）
+
+- Status: proposed（D2-02b、2026-12-06。採否はPO）
+- Date: 2026-12-06
+- Owner: PO（G0-05 D9。体制ができたら見直す）
+- 関係: 02（秘密情報: Secretlint、coreと選択rulesだけ。CLI/ファイル走査依存、出力漏えい、time budget、Node境界を調査）、04 §3（Secretlintの選択rules、offsetの厳密変換）、04 §5、ADR-008（外部adapterは別entry・別パッケージ）、ADR-019、ADR-049、ADR-051（`./offsets`）、INV-16、S11、S16、受入L03
+
+## Context
+
+04 §3は、必須の定型Detectorの候補として、秘密情報（Secretlintの選択rules）を挙げる。02は、Secretlintの採用の条件として、次の調査を求める。
+
+- CLI・ファイル走査への依存
+- 出力の漏えい
+- time budget
+- Node境界
+
+D2-02bで、`@secretlint/core` 14.1.0を調べた（記録§2）。
+
+- **規則はcoreに入った:** v14から、規則はcoreの組込みになった。`@secretlint/secretlint-rule-preset-recommend`はdeprecated（「coreに組み込まれた」）。規則のパッケージを別に入れる必要はない。
+- **API:** `lintSource({ source: { content, filePath, contentType }, options: { config, maskSecrets, noPhysicFilePath } })`。ファイル・CLI・設定ファイルを読まずに、文字列を検査できる。
+- **範囲:** 結果のmessageの`range`は、検査した文字列へのUTF-16のindex（絵文字の後で確かめた）。
+- **message:** 本文（秘密そのもの）を`data`と`message`に持つ。`maskSecrets: true`で`****`になる。
+- **文中の無効化:** 推奨の規則の`filter-comments`は、本文中の`secretlint-disable`の注釈で、findingを消す。検査される本文が、自分の検査を止められる。
+- **Node境界:** profilerが`node:perf_hooks`を、`debug`が`tty`・`util`をimportする。neutralのplatformではbundleできない（Node専用）。
+- **推移的な依存:** 8つ（`@secretlint/profiler`・`types`、`@textlint/regexp-string-matcher`、`debug`、`ms`、`picomatch`、`structured-source`、`boundary`）。
+
+## Decision（提案）
+
+### 1. 別パッケージ`@accesskit/dlp-secretlint`（private、Node専用）
+
+- `@accesskit/dlp-detectors`のentryにはしない（ADR-008）。そうすると、メールと電話だけを使うホストにも、Secretlintの依存8つが入るからである。
+- 依存は`@secretlint/core 14.1.0`（厳密pin）と、`@accesskit/dlp-detectors`（`./offsets`の`isRangeOf`）。`@accesskit/dlp`はpeer（型だけ）。
+- パッケージのソースは、Node・DOMの型も、`node:`のimportも使わない（check-boundariesのpure）。Nodeが要るのは依存である。package-checkは、このbundleをNodeのplatformで作る。
+- 公開するのは、`secretlintDetector()`、ID・版・分類・規則の一覧の定数だけ。Secretlintの型は公開しない。
+
+### 2. 選択rules: 推奨の規則から`filter-comments`を除いた27個
+
+- 一覧は、規則のIDの固定の配列（`SECRETLINT_RULE_IDS`）。各IDを`getBuiltinRule`で取り出し、組込みの規則でなければ、`secretlintDetector()`がthrowする（起動時の設定の誤り）。
+- `filter-comments`を除くので、本文中の`secretlint-disable`は効かない。他の規則は、注釈を読まない。
+- 推奨でない規則（canary、`pattern`）は入れない。規則のoptionは既定のまま（AWSのアクセスキーIDは、既定では報告されない。IDであり秘密ではない、という上流の判断）。
+- 一覧を変えたら、版を変える。
+
+### 3. 出力の漏えいを防ぐ
+
+- messageからは、`ruleId`と`range`だけを読む。`message`・`data`は読まない。`maskSecrets: true`で、ライブラリの中でも秘密を伏せる。
+- findingは`{ detectorId, detectorVersion, classification, start, end }`だけ。
+- 分類はすべての規則で1つ（`secret.credential`）。profileは、秘密に対して1つの効果を決める（取引先ごとには決めない）。規則の名前は、証跡にも出ない。
+- `debug`は、環境変数`DEBUG`で有効になると、filePath（固定の名前）とoptions（規則の設定）をstderrに書く。本文は書かない（D2-02bで確かめた）。
+
+### 4. 結果の検査（04 §3）
+
+次のどれかなら、`error`にする。findingを一部だけ返すことはしない。
+
+| 条件 | code |
+|---|---|
+| ライブラリのthrow、`messages`が配列でない結果 | `LIBRARY_ERROR` |
+| 一覧にない`ruleId` | `UNEXPECTED_RULE` |
+| `range`が2要素の配列でない、`isRangeOf`を満たさない（空・逆・範囲外・整数でない・surrogate pairを分ける） | `OFFSET_MISMATCH` |
+
+必須のDetectorの`error`は、拒否になる（ADR-049）。
+
+### 5. 締切
+
+- `lintSource`は、1つのpromiseの後ろの同期の仕事である。signalは、呼ぶ前と後に確かめる（中断なら`timeout`/`ABORTED`）。
+- 実行中に締切が過ぎた場合は、scannerが締切で打ち切る（ADR-049）。ただし、実行中の計算は止められない。
+- 64 KiBの悪意のある入力で最悪約15 ms（記録§3）。
+
+### 6. 版
+
+`1+secretlint.14.1.0`。adapterの改訂とライブラリの版をつなぐ。ライブラリを上げると版が変わり、古い版を固定したprofileはscannerの作成で失敗する（ADR-049）。
+
+## Alternatives
+
+- **`@accesskit/dlp-detectors`の`./secretlint`にする:** メールと電話だけのホストに、Secretlintの依存が入る。別パッケージにした。
+- **推奨の規則をそのまま使う（`presetRecommend`）:** `filter-comments`が入り、本文が自分の検査を止められる（試験で確かめた）。採らない。
+- **規則ごとに分類を分ける（`secret.github`など）:** profileが27個の分類を並べることになり、上流が規則を加えると、未知の分類（block）が出る。1つにした。
+- **`isRangeOf`をこのパッケージに複製する:** 範囲の検査の実装が2つになる。`@accesskit/dlp-detectors/offsets`を使う（bundleに入るのは`fold.js`だけで、電話のライブラリは入らない）。
+- **ワーカーで実行して、締切で止める:** 実行中の計算を止められる。一方で、本文をスレッドの境界を越えて渡し、起動の費用もかかる。計測した最悪の値（約15 ms）では不要と判断した。D2-03の締切の計測で見直す。
+
+## Security invariants
+
+- L03: 範囲は、検査した文字列のUTF-16のindex。報告の前に`isRangeOf`で検査する。誤りは`error`。
+- INV-16: ライブラリのthrow、未知の規則、範囲の誤りは`error`（必須なら拒否）。
+- S11: 範囲を推測で直さない。誤った結果の一部を使わない。
+- S16: findingと証跡に、本文・規則の名前・messageを含めない。
+- 検査される本文は、検査を止められない（`filter-comments`を除く）。
+
+## Compatibility
+
+- 新しいパッケージ。既存のパッケージの公開面は変えていない。
+- package-checkに、bundleのplatformの指定と、consumerでの製品パッケージ同士の解決（overrides）を加えた。
+- 依存の追加: `@secretlint/core 14.1.0`と推移的な8つ（ADR-019の条件を満たす。記録§5）。
+- 参照ホストは変えていない（D2-02c）。
+
+## Verification evidence
+
+D2-02b（[記録](../measurements/D2-02b-secretlint-adapter.md)）。
+
+## Rollback
+
+`@accesskit/dlp-secretlint`を使わない（scannerにDetectorを登録しない）。他のパッケージは、このパッケージに依存しない。

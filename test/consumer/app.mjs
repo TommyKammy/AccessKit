@@ -15,6 +15,7 @@ import * as dlp from '@accesskit/dlp';
 import * as dlpEmail from '@accesskit/dlp-detectors/email';
 import * as dlpPhone from '@accesskit/dlp-detectors/phone';
 import * as dlpOffsets from '@accesskit/dlp-detectors/offsets';
+import * as dlpSecretlint from '@accesskit/dlp-secretlint';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
 const bare = ({ evidence, ...rest }) => rest;
@@ -28,7 +29,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -49,7 +50,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -221,5 +222,23 @@ const contactScan = await dlp.createScanner(contacts.profile, [dlpEmail.emailDet
   .scan('mail user@example.invalid or call ０９０−１２３４−５６７８.', { signal: AbortSignal.timeout(2000) });
 assert.deepEqual([contactScan.status, contactScan.text], ['redact', 'mail [REDACTED] or call [REDACTED].']);
 assert.deepEqual(dlpOffsets.codePointRangeToUtf16('\u{1F600}ab', 1, 3), [2, 4]);
+
+// D2-02b: the Secretlint adapter from the installed package (its offsets come from the installed
+// dlp-detectors tarball), through the installed scanner.
+assert.deepEqual(Object.keys(dlpSecretlint).sort(), ['SECRETLINT_CLASSIFICATION', 'SECRETLINT_DETECTOR_ID', 'SECRETLINT_DETECTOR_VERSION', 'SECRETLINT_RULE_IDS', 'secretlintDetector']);
+const secretlintHere = createRequire(resolveHere('@accesskit/dlp-secretlint'));
+const secretlintLib = JSON.parse(readFileSync(secretlintHere.resolve('@secretlint/core/package.json'), 'utf8')).version;
+assert.equal(dlpSecretlint.SECRETLINT_DETECTOR_VERSION.split('+secretlint.')[1], secretlintLib);
+assert.ok(realpathSync(secretlintHere.resolve('@accesskit/dlp-detectors/offsets')).startsWith(realpathSync(process.cwd())));
+const secrets = dlp.compileDlpProfile({
+  profileId: 'consumer-secrets', revision: 1, direction: 'output',
+  detectors: [{ id: 'secretlint', version: dlpSecretlint.SECRETLINT_DETECTOR_VERSION, required: true }],
+  classifications: { 'secret.credential': 'redact' }, mask: '[REDACTED]',
+});
+assert.equal(secrets.status, 'ok', JSON.stringify(secrets));
+const syntheticToken = ['gh', 'p_', 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'].join(''); // synthetic, assembled at run time
+const secretScan = await dlp.createScanner(secrets.profile, [dlpSecretlint.secretlintDetector()])
+  .scan(`😀 token ${syntheticToken} end`, { signal: AbortSignal.timeout(2000) });
+assert.deepEqual([secretScan.status, secretScan.text], ['redact', '😀 token [REDACTED] end']);
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));

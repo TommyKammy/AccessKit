@@ -52,10 +52,15 @@ export const PACKAGES = Object.freeze({
     name: '@accesskit/dlp-detectors', dependencies: { 'libphonenumber-js': '1.13.17' }, peerDependencies: { '@accesskit/dlp': '0.0.0' }, runtimePeers: [],
     entries: ['email', 'phone', 'offsets'],
   },
+  // D2-02b: the Secretlint adapter; @secretlint/core (Node only) and the offsets of dlp-detectors.
+  'dlp-secretlint': {
+    name: '@accesskit/dlp-secretlint', dependencies: { '@accesskit/dlp-detectors': '0.0.0', '@secretlint/core': '14.1.0' }, peerDependencies: { '@accesskit/dlp': '0.0.0' }, runtimePeers: [],
+  },
 });
 
 /**
  * Bundles a consumer could build, and what each may contain (08 §2 budgets, gzip -9 bytes).
+ * `platform`: esbuild's platform (default neutral: no Node built-ins).
  * `modules` limits which package files the bundle pulls in: unused features must not be mixed in.
  */
 export const BUNDLES = Object.freeze({
@@ -118,6 +123,14 @@ export const BUNDLES = Object.freeze({
     source: "export { compileDlpProfile, createScanner } from '@accesskit/dlp';\nexport { emailDetector } from '@accesskit/dlp-detectors/email';\nexport { phoneDetector } from '@accesskit/dlp-detectors/phone';",
     modules: (p) => /^(@accesskit\/(dlp|dlp-detectors)|libphonenumber-js)\//.test(p),
   },
+  // D2-02b: for Node (@secretlint/core imports node:perf_hooks, and debug imports tty and util). The
+  // adapter pulls in only fold.js of dlp-detectors, never the phone library.
+  'dlp-secretlint': {
+    source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",
+    platform: 'node',
+    modules: (p) => p.startsWith('@accesskit/dlp-secretlint/') || p === '@accesskit/dlp-detectors/dist/offsets.js' || p === '@accesskit/dlp-detectors/dist/fold.js'
+      || /^(@secretlint\/(core|profiler|types)|@textlint\/regexp-string-matcher|debug|ms|picomatch|structured-source|boundary)\//.test(p),
+  },
 });
 
 // Static and dynamic import/export specifiers (as in check-boundaries.mjs).
@@ -179,7 +192,10 @@ try {
     name: 'accesskit-consumer', private: true, type: 'module',
     dependencies: Object.fromEntries(Object.values(PACKAGES).map(({ name }) => [name, tarballOf(name)])),
   }, null, 2));
-  writeFileSync(join(consumer, 'pnpm-workspace.yaml'), 'minimumReleaseAge: 20160\nonlyBuiltDependencies: []\n');
+  // A product package that depends on another (dlp-secretlint on dlp-detectors) resolves it to the
+  // tarball too, never to a registry.
+  const overrides = Object.values(PACKAGES).map(({ name }) => `  '${name}': ${tarballOf(name)}\n`).join('');
+  writeFileSync(join(consumer, 'pnpm-workspace.yaml'), `minimumReleaseAge: 20160\nonlyBuiltDependencies: []\noverrides:\n${overrides}`);
   for (const f of ['app.mjs', 'app.ts', 'tsconfig.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   run('pnpm', ['install', '--ignore-scripts', '--prefer-offline', '--config.confirmModulesPurge=false'], consumer);
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
@@ -215,7 +231,7 @@ try {
     const entry = join(consumer, `${name}.entry.mjs`);
     writeFileSync(entry, `${spec.source}\n`);
     const result = await esbuild.build({
-      entryPoints: [entry], bundle: true, minify: true, format: 'esm', platform: 'neutral',
+      entryPoints: [entry], bundle: true, minify: true, format: 'esm', platform: spec.platform ?? 'neutral',
       mainFields: ['module', 'main'], write: false, metafile: true, logLevel: 'silent', absWorkingDir: consumer,
     });
     const code = result.outputFiles[0].contents;
