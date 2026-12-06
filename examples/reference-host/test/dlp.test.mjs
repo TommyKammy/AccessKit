@@ -46,6 +46,7 @@ const ROWS = [
   row('d-patch-secret', { status: 'closed', internal_note: `key ${TOKEN}` }),
   row('d-refused'),
   row('d-fail'),
+  row('d-restrict', { status: 'resolved' }), // becomes restricted during a scan
 ];
 
 let dir, path, store, directory, writer, policy, policies, protections, host, base, logs, counted;
@@ -98,6 +99,15 @@ const stored = (id) => {
   }
 };
 const lastLog = (route) => logs.filter((e) => e.route === route).at(-1);
+/** A change of a row by another writer (its version moves, as any change of a row). */
+const changeRow = (id, restricted) => {
+  const db = new Database(path);
+  try {
+    db.prepare('UPDATE tickets SET restricted = ?, version = version + 1 WHERE tenant_id = ? AND id = ?').run(restricted, 'org-a', id);
+  } finally {
+    db.close();
+  }
+};
 
 /** Another host on the same store with these detectors (each one registered under its own ID and version). */
 async function withDetectors(detectors, run, o = {}) {
@@ -318,6 +328,55 @@ test('without host authorization too, a DLP answer other than 404 needs the prin
   await withDetectors(replacing('phone', failing), async (url) => assert.equal((await call(url, '/v1/tickets/d-contact', 'u-agent-2')).status, 503));
   assert.equal((await call(base, '/v1/tickets/d-refused', 'u-agent-2', { method: 'PATCH', body: { expectedVersion: '1', patch: { title: `call ${PHONE}` } } })).status, 400);
   assert.deepEqual([stored('d-refused').version, stored('d-refused').title], [1, 'title d-refused']);
+});
+
+test('a DLP answer other than 404 needs the row unchanged since the decision: a row made restricted during the scan is 404 (PR #36 review)', async () => {
+  const phone = fixedDetectors().find((d) => d.id === 'phone');
+  const failing = { detect: async () => ({ status: 'error', code: 'SYNTHETIC' }) };
+  const restricting = (port) => Object.freeze({ detect: async (...a) => { if (stored('d-restrict').restricted === 0) changeRow('d-restrict', 1); return port.detect(...a); } });
+  try {
+    await withDetectors(replacing('phone', restricting(failing)), async (url) => {
+      const r = await get('d-restrict', 'u-agent', url);
+      assert.deepEqual([r.status, lastLog('GET /v1/tickets/:id').evidence.reasonCode], [404, 'DETECTOR_FAILED']);
+      changeRow('d-restrict', 0);
+      const w = await patch('d-restrict', { expectedVersion: String(stored('d-restrict').version), patch: { title: 'never' } }, url);
+      assert.deepEqual([w.status, lastLog('PATCH /v1/tickets/:id').evidence.reasonCode], [404, 'DETECTOR_FAILED']);
+    });
+    changeRow('d-restrict', 0);
+    await withDetectors(replacing('phone', restricting(phone.port)), async (url) => {
+      const w = await patch('d-restrict', { expectedVersion: String(stored('d-restrict').version), patch: { title: `call ${PHONE}` } }, url);
+      assert.deepEqual([w.status, lastLog('PATCH /v1/tickets/:id').evidence.reasonCode], [404, 'BLOCK_FINDING']);
+    });
+  } finally {
+    changeRow('d-restrict', 0);
+  }
+  assert.equal(stored('d-restrict').title, 'title d-restrict');
+});
+
+test('with the host\'s authorization, the principal\'s epoch and the policy are confirmed after the row lookup, not before it (PR #36 review)', async () => {
+  // The host allows everyone; the principal stops being an agent while the confirming lookup runs.
+  const hostAuthorization = Object.freeze({ check: () => 'allow', listClause: () => undefined });
+  const failing = Object.freeze({ detect: async () => ({ status: 'error', code: 'SYNTHETIC' }) });
+  let calls = 0;
+  const base_ = ticketResource({ store, writer, protections, dlp: dlpScanners({ ...PROFILES, detectors: replacing('phone', failing) }) });
+  const typed = {
+    ...base_, hostAuthorization,
+    find: async (t, i) => {
+      if (++calls % 2 === 0) directory.update('u-agent-2', { roles: ['employee'] }); // the confirming lookup
+      return store.find(t, i);
+    },
+  };
+  try {
+    await withDetectors(undefined, async (url) => {
+      const r = await call(url, '/v1/tickets/d-contact', 'u-agent-2');
+      assert.deepEqual([r.status, lastLog('GET /v1/tickets/:id').evidence.reasonCode], [404, 'DETECTOR_FAILED']);
+      directory.update('u-agent-2', { roles: ['agent'] });
+      const w = await call(url, '/v1/tickets/d-refused', 'u-agent-2', { method: 'PATCH', body: { expectedVersion: '1', patch: { title: 'never' } } });
+      assert.deepEqual([w.status, lastLog('PATCH /v1/tickets/:id').evidence.reasonCode, calls], [404, 'DETECTOR_FAILED', 4]);
+    }, { resources: [typed] });
+  } finally {
+    directory.update('u-agent-2', { roles: ['agent'] });
+  }
 });
 
 test('a host without DLP is unchanged: no scan, no DLP record (the ADR-008 path "不要")', async () => {

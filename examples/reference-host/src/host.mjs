@@ -245,7 +245,7 @@ function withinLimits(value) {
 // D2-02c: DLP refusals that are not about the content (a detector failed, or the run was halted).
 const DLP_UNAVAILABLE = new Set(['DETECTOR_FAILED', 'DEADLINE_EXCEEDED', 'ABORTED']);
 const isDlpStage = (stage) => stage === 'dlp_input' || stage === 'dlp_output';
-const LOOKUP_ABORTED = Symbol('lookup aborted'); // hostAllowsNow: the request's signal aborted first
+const UNCONFIRMED = Symbol('unconfirmed'); // rowWithin: no row confirmed in time
 
 const plainObject = (v) => typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
 
@@ -526,41 +526,49 @@ export function createHost({
     log({ correlationId, route, result: 'shadow_diff', resourceType: resource.type, resourceId: id, principalId: principal.id, action, accesskit, host });
   // D2-02c (PR #36 review): a DLP stage runs after AccessKit's allow, and enforcement returns on its
   // refusal without the final check or the transaction. An answer that tells a DLP refusal or failure
-  // apart from 404 is given only when the authorization still stands now; else it would tell a caller
-  // no longer allowed that the row exists. Two parts:
-  //   1. the principal (every type): the session's principal as the directory has it now (not the
-  //      cached snapshot) is active, an active member, at the decision's epoch, under the decision's
-  //      policy. Synchronous: no lookup, so it holds even past the deadline (a DLP deadline stays 503);
-  //   2. with the type's host authorization: the host allows the action on the row now (the final
-  //      check and the transaction check it only later). The row lookup is bounded by the request's
-  //      signal: past the deadline, or with a lookup that fails, the allow is not confirmed.
-  // Anything not confirmed is the indistinguishable 404.
+  // apart from 404 is given only when the decision still stands now, confirmed as the final check
+  // confirms it (03 §2); else it would tell a caller no longer allowed that the row exists:
+  //   - the row is read first; then, with no await between them and the verdict, the session's
+  //     principal as the directory has it now (not the cached snapshot) is active, an active member,
+  //     at the decision's epoch, under the decision's policy, and the row is at the decision's version
+  //     (a change of the row, such as becoming restricted, moves its version);
+  //   - with the type's host authorization, the host allows the action on that row for that principal.
+  // The row lookup is bounded by the request's signal: a lookup that has not answered when the signal
+  // aborts, or that fails, confirms nothing. A synchronous store answers at once, also past the
+  // deadline (a DLP deadline then stays 503). Anything not confirmed is the indistinguishable 404.
   const disclosableNow = async (resource, token, tenantId, id, action, decision, signal) => {
-    if (decision?.policyRef === undefined || decision.accessEpoch === undefined) return false;
+    if (decision?.policyRef === undefined || decision.accessEpoch === undefined || decision.resourceVersion === undefined) return false;
+    const row = await rowWithin(resource, tenantId, id, signal);
+    if (row === UNCONFIRMED || row === undefined) return false;
     const s = directory.session(token);
     const current = s === undefined ? undefined : directory.snapshotOf(s.principalId, s.tenantId);
-    if (current === undefined || !current.active || !current.membershipActive
-      || current.accessEpoch !== decision.accessEpoch || !samePolicy(tenantId, decision.policyRef)) return false;
-    return resource.hostAuthorization === undefined || hostAllowsNow(resource, token, tenantId, id, action, signal);
+    if (current === undefined || !current.active || !current.membershipActive || current.accessEpoch !== decision.accessEpoch
+      || !samePolicy(tenantId, decision.policyRef) || resource.resourceOf(row).version !== decision.resourceVersion) return false;
+    return resource.hostAuthorization === undefined || hostOutcome(resource, current, action, row) === 'allow';
   };
-  const hostAllowsNow = async (resource, token, tenantId, id, action, signal) => {
-    if (signal.aborted) return false;
+  // The row now, or UNCONFIRMED: the lookup failed, or had not answered when the request's signal aborted.
+  const rowWithin = async (resource, tenantId, id, signal) => {
+    let found;
+    try {
+      found = resource.find(tenantId, id);
+    } catch {
+      return UNCONFIRMED;
+    }
+    if (typeof found?.then !== 'function') return found;
+    if (signal.aborted) {
+      found.then(undefined, () => {});
+      return UNCONFIRMED;
+    }
     let onAbort;
     const aborted = new Promise((resolve) => {
-      onAbort = () => resolve(LOOKUP_ABORTED);
+      onAbort = () => resolve(UNCONFIRMED);
       signal.addEventListener('abort', onAbort, { once: true });
     });
     try {
-      const row = await Promise.race([Promise.resolve().then(() => resource.find(tenantId, id)), aborted]);
-      if (row === LOOKUP_ABORTED || signal.aborted) return false;
-      // The principal as the directory has it now, after the lookup (PR #36 review), not the session's
-      // cached snapshot: a deactivation, or a membership or role change, during the scan is seen.
-      const s = directory.session(token);
-      const current = s === undefined ? undefined : directory.snapshotOf(s.principalId, s.tenantId);
-      return row !== undefined && current !== undefined && current.active && current.membershipActive
-        && hostOutcome(resource, current, action, row) === 'allow';
+      const row = await Promise.race([found, aborted]);
+      return signal.aborted ? UNCONFIRMED : row;
     } catch {
-      return false;
+      return UNCONFIRMED;
     } finally {
       signal.removeEventListener('abort', onAbort);
     }
