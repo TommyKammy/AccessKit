@@ -179,7 +179,8 @@ test('limits: the text is at most 64 KiB of UTF-8 and well-formed, or the scan i
     ['a'.repeat(DLP_LIMITS.textBytes - 2) + 'あ', 'TEXT_TOO_LARGE'],
     ['a\uD800b', 'INVALID_TEXT'],
     ['a\uDC00', 'INVALID_TEXT'],
-    ['a'.repeat(DLP_LIMITS.textBytes + 10) + '\uD800', 'INVALID_TEXT'],
+    ['a'.repeat(DLP_LIMITS.textBytes + 10) + '\uD800', 'TEXT_TOO_LARGE'], // the check stops at the limit; what follows is not read
+    ['a'.repeat(DLP_LIMITS.textBytes - 1) + '\uD800', 'INVALID_TEXT'],
     [42, 'INVALID_TEXT'],
     [undefined, 'INVALID_TEXT'],
   ]) {
@@ -253,6 +254,22 @@ test('a cancel (an abort that is not a deadline) gives `aborted`: no text, whate
   let called = false;
   const r2 = await createScanner(profile({ detectors: [['a', true]] }), [detector('a', () => { called = true; return never(); })]).scan('abc', { signal: pre.signal });
   assert.deepEqual([r2.status, called], ['aborted', false]);
+});
+
+test('a cancel from the metrics port (host code) after the detectors answered still gives `aborted`: no text', async () => {
+  for (const [found, before] of [[[], 'allow'], [[['contact.phone', 0, 3]], 'redact']]) {
+    const ac = new AbortController();
+    const events = [];
+    const metrics = { increment(name, labels) { events.push(name); ac.abort(new Error('client went away')); } };
+    const r = await createScanner(profile({ detectors: [['d1', true]] }), [detector('d1', finds('d1', () => found))], { metrics }).scan('abc-def', { signal: ac.signal });
+    assert.deepEqual([r.status, r.reasonCode, 'text' in r, r.evidence.outcome, r.evidence.detectors[0].status], ['aborted', 'ABORTED', false, 'aborted', 'ok'], before);
+    assert.deepEqual(events, ['dlp_result']);
+  }
+  // A block stays blocked (it returns no text either way).
+  const ac = new AbortController();
+  const metrics = { increment() { ac.abort(new Error('client went away')); } };
+  const b = await createScanner(profile({ detectors: [['d1', true]] }), [detector('d1', finds('d1', () => [['secret.key', 0, 3]]))], { metrics }).scan('abc', { signal: ac.signal });
+  assert.deepEqual([b.status, b.reasonCode, 'text' in b], ['blocked', 'BLOCK_FINDING', false]);
 });
 
 test('every abort listener the scan adds is removed when its detector settles', async () => {

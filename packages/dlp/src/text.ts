@@ -5,7 +5,8 @@ const isLow = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff;
 
 /**
  * The UTF-8 byte length of a well-formed string, counting only until it exceeds `limit` (then
- * `limit + 1`); undefined if the string has a lone surrogate (not well-formed UTF-16).
+ * `limit + 1`, without reading further); undefined if a lone surrogate (not well-formed UTF-16)
+ * comes before that point.
  */
 export function utf8LengthUpTo(text: string, limit: number): number | undefined {
   let bytes = 0;
@@ -19,17 +20,8 @@ export function utf8LengthUpTo(text: string, limit: number): number | undefined 
       i++;
     } else if (isLow(c)) return undefined;
     else bytes += 3;
-    if (bytes > limit) {
-      // Past the limit, the rest still has to be well-formed for the answer to mean "too large".
-      for (let j = i + 1; j < text.length; j++) {
-        const d = text.charCodeAt(j);
-        if (isHigh(d)) {
-          if (j + 1 >= text.length || !isLow(text.charCodeAt(j + 1))) return undefined;
-          j++;
-        } else if (isLow(d)) return undefined;
-      }
-      return limit + 1;
-    }
+    // Past the limit the scan is blocked either way: stop here, without reading the rest (04 §5).
+    if (bytes > limit) return limit + 1;
   }
   return bytes;
 }

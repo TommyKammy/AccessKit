@@ -237,12 +237,14 @@ export function createScanner(profile: CompiledDlpProfile, detectors: readonly R
           metricsErrors++;
         }
       };
-      const finish = (outcome: DlpEvidence['outcome'], reasonCode: DlpReasonCode | undefined, extra: { effects?: Record<DlpEffect, number>; redactedRanges?: number } = {}): DlpEvidence => {
-        const used = outcomes.map((o, i) => [o, bound[i]!] as const).filter(([o]) => o.status === 'ok');
+      const emit = (outcome: DlpEvidence['outcome'], reasonCode: DlpReasonCode | undefined): void => {
         for (let i = 0; i < bound.length; i++) {
           if (outcomes[i]!.status !== 'not_run') send('dlp_result', { detectorId: bound[i]!.spec.id, outcome: outcomes[i]!.status });
         }
         if (outcome === 'blocked' && reasonCode !== undefined) send('protection_blocked', { reasonCode });
+      };
+      const evidence = (outcome: DlpEvidence['outcome'], reasonCode: DlpReasonCode | undefined, extra: { effects?: Record<DlpEffect, number>; redactedRanges?: number } = {}): DlpEvidence => {
+        const used = outcomes.map((o, i) => [o, bound[i]!] as const).filter(([o]) => o.status === 'ok');
         return Object.freeze({
           profileId: profile.profileId,
           revision: profile.revision,
@@ -260,8 +262,13 @@ export function createScanner(profile: CompiledDlpProfile, detectors: readonly R
           metricsErrors,
         });
       };
+      const finish = (outcome: DlpEvidence['outcome'], reasonCode: DlpReasonCode | undefined, extra?: { effects?: Record<DlpEffect, number> }): DlpEvidence => {
+        emit(outcome, reasonCode);
+        return evidence(outcome, reasonCode, extra);
+      };
       const blocked = (reasonCode: Exclude<DlpReasonCode, 'ABORTED'>, extra?: { effects?: Record<DlpEffect, number> }): DlpScanResult =>
         Object.freeze({ status: 'blocked', reasonCode, evidence: finish('blocked', reasonCode, extra) });
+      const aborted = (): DlpScanResult => Object.freeze({ status: 'aborted', reasonCode: 'ABORTED', evidence: evidence('aborted', 'ABORTED') });
 
       // 1. The text.
       if (typeof text !== 'string') return blocked('INVALID_TEXT');
@@ -300,7 +307,8 @@ export function createScanner(profile: CompiledDlpProfile, detectors: readonly R
       await Promise.all(Array.from({ length: Math.min(DLP_LIMITS.concurrency, bound.length) }, () => worker()));
 
       if (haltOf(signal) === 'cancel') {
-        return Object.freeze({ status: 'aborted', reasonCode: 'ABORTED', evidence: finish('aborted', 'ABORTED') });
+        emit('aborted', 'ABORTED');
+        return aborted();
       }
 
       // 3. Combination.
@@ -317,8 +325,11 @@ export function createScanner(profile: CompiledDlpProfile, detectors: readonly R
       }
       if (unknown) return blocked('UNKNOWN_CLASSIFICATION', { effects });
       if (effects.block > 0) return blocked('BLOCK_FINDING', { effects });
+      // The metrics are host code and may cancel the scan: check again before returning any text.
+      emit(effects.redact === 0 ? 'allow' : 'redact', undefined);
+      if (haltOf(signal) === 'cancel') return aborted();
       if (effects.redact === 0) {
-        return Object.freeze({ status: 'allow', text, evidence: finish('allow', undefined, { effects }) });
+        return Object.freeze({ status: 'allow', text, evidence: evidence('allow', undefined, { effects }) });
       }
       const ranges = mergeRanges(findings.filter((f) => profile.effectOf(f.classification) === 'redact').map((f) => [f.start, f.end] as const));
       let out = '';
@@ -328,7 +339,7 @@ export function createScanner(profile: CompiledDlpProfile, detectors: readonly R
         at = e;
       }
       out += text.slice(at);
-      return Object.freeze({ status: 'redact', text: out, evidence: finish('redact', undefined, { effects, redactedRanges: ranges.length }) });
+      return Object.freeze({ status: 'redact', text: out, evidence: evidence('redact', undefined, { effects, redactedRanges: ranges.length }) });
     },
   });
 }

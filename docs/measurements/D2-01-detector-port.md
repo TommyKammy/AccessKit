@@ -11,7 +11,7 @@
 | 対象 | 内容 |
 |---|---|
 | `packages/dlp`（新規、製品パッケージ`@accesskit/dlp`、private） | `src/detector.ts`: contracts/11 §3のport（`Finding`・`DetectionResult`・`DetectorPort`）、`RegisteredDetector`、`AbortSignalLike`。`src/profile.ts`: `compileDlpProfile`、`DLP_LIMITS`。`src/scan.ts`: `createScanner`（走査と統合、証跡、指標）。`src/text.ts`: UTF-8の長さ（上限で打切り）と整形式の検査、surrogate pairの分割の判定。依存なし |
-| `packages/dlp/test`（新規、21件） | `profile.test.mjs`（4件）、`scan.test.mjs`（17件）、`support.mjs` |
+| `packages/dlp/test`（新規、22件） | `profile.test.mjs`（4件）、`scan.test.mjs`（18件）、`support.mjs` |
 | `scripts/check-boundaries.mjs` | `dlp`（pure、依存なし） |
 | `scripts/package-check.mjs` | パッケージ`@accesskit/dlp`（依存・peerなし）。bundle `dlp` |
 | `test/consumer/app.mjs`・`app.ts` | 公開面、深いimportの拒否、インストールしたパッケージでの1回のredact、型の検査（blockedに本文なし、signal必須） |
@@ -34,7 +34,7 @@ core・provider-casl・protector-json・enforcement・audit・参照ホストは
   5. block → block
   6. redact → 範囲を併合してmaskで置換
   7. それ以外 → allow
-- **締切:** ホストのsignalが持つ（パッケージはtimerを持たない）。締切は`timeout`、取消しは`aborted`。中断後に届いた結果は捨てる。
+- **締切:** ホストのsignalが持つ（パッケージはtimerを持たない）。締切は`timeout`、取消しは`aborted`。中断後に届いた結果は捨てる。指標portの呼出しの後にも取消しを確かめ、取り消されていれば本文を返さない。
 
 ## 3. 受入
 
@@ -73,14 +73,18 @@ L02の根拠:
 
 - **上限:**
   - ASCIIで64 KiBちょうどは許す。日本語と絵文字の混在で64 KiBちょうども許す。
-  - 1 byte超えると`TEXT_TOO_LARGE`。lone surrogateと文字列でない値は`INVALID_TEXT`。いずれもDetectorは呼ばれない。
+  - 1 byte超えると`TEXT_TOO_LARGE`。上限を超えた時点で検査をやめ、残りは読まない（上限より後のlone surrogateも`TEXT_TOO_LARGE`）。
+  - 上限までにあるlone surrogateと、文字列でない値は`INVALID_TEXT`。
+  - いずれもDetectorは呼ばれない。
   - findingsは512件なら許し、513件（1つのDetector）や300 + 213件（2つ）はblock。
 - **同時実行:** 4つのDetectorで同時に動いたのは最大2つ。各Detectorに同じ本文と凍結したcontextが渡る。
 - **締切（`AbortSignal.timeout`）:**
   - 必須の未決着は`timeout`でblock。
   - 3つ目のDetectorは開始されない。
   - 任意の未決着は`skipped`。
-- **取消し:** `aborted`で本文なし。事前に中断済みなら、Detectorを呼ばない。
+- **取消し:**
+  - `aborted`で本文なし。事前に中断済みなら、Detectorを呼ばない。
+  - 指標port（ホストのコード）が同期に取り消しても、allow・redactは`aborted`になる。blockはblockのまま（どちらも本文なし）。
 - **中断後の結果:** listenerがまだ呼ばれていなくても捨てる。
 - **listener:** 追加した数だけ外す。
 - **signal:** ない・不正なら`TypeError`。
@@ -92,7 +96,7 @@ L02の根拠:
 
 ## 4. 欠陥注入
 
-`packages/dlp/src/scan.ts`を1か所ずつ変えて、`packages/dlp/test/`を実行し、元に戻した。12件とも失敗で検出した。
+`packages/dlp/src/scan.ts`（と`text.ts`）を1か所ずつ変えて、`packages/dlp/test/`を実行し、元に戻した。14件とも失敗で検出した。最後の2件は、PRのレビュー（Codex）の指摘への修正で加えた。
 
 | mutant | 失敗した試験の数 |
 |---|---|
@@ -108,14 +112,16 @@ L02の根拠:
 | 締切を取消しとして扱う | 1 |
 | 同時実行を4にする | 2 |
 | findingのIDと版を照合しない | 1 |
+| 指標portの後に取消しを確かめない | 1 |
+| 上限を超えた後も残りの本文を検査する（`text.ts`） | 1 |
 
 ## 5. 検証コマンドと結果
 
 | コマンド | 結果 |
 |---|---|
-| `node --test packages/dlp/test/` | 21件中21件pass |
-| `pnpm test`（typecheck、check:generated、check:boundaries） | 429件中429件pass、fail 0。boundariesはdlpを含む6パッケージでok |
-| `pnpm run package:check` | ok。`@accesskit/dlp`のtarballは12ファイル、9,850 bytes。bundle `dlp`はgzip 3,494 bytes（`@accesskit/dlp`だけ）。consumerの実行と型の検査はok |
+| `node --test packages/dlp/test/` | 22件中22件pass |
+| `pnpm test`（typecheck、check:generated、check:boundaries） | 430件中430件pass、fail 0。boundariesはdlpを含む6パッケージでok |
+| `pnpm run package:check` | ok。`@accesskit/dlp`のtarballは12ファイル、9,901 bytes。bundle `dlp`はgzip 3,503 bytes（`@accesskit/dlp`だけ）。consumerの実行と型の検査はok |
 | `pnpm run bench` | `bench: ok` |
 | `pnpm audit` | No known vulnerabilities found |
 | `docs/plan/v0.1`で`shasum -a 256 -c MANIFEST.sha256` | ok |

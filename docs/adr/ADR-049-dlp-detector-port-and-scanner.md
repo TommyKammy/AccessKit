@@ -49,7 +49,7 @@ D2-01は、そのportと結果の統合（01 §5「Detector port、結果統合�
 
 ### 3. 走査と統合（`createScanner(...).scan(text, { signal })`）
 
-1. **本文:** 整形式のUTF-16で、UTF-8で64 KiB以下。違えば、Detectorを呼ぶ前にblockする（`INVALID_TEXT`・`TEXT_TOO_LARGE`。切り詰めない）。
+1. **本文:** 整形式のUTF-16で、UTF-8で64 KiB以下。違えば、Detectorを呼ぶ前にblockする（`INVALID_TEXT`・`TEXT_TOO_LARGE`。切り詰めない）。長さの検査は上限を超えた時点でやめ、残りは読まない（04 §5の上限の分だけの仕事）。
 2. **Detectorの実行:**
    - 同時に2つまで。各Detectorに同じ本文、凍結した`{ direction, profileId }`、ホストのsignalを渡す。
    - 結果は検査してから複製する。次のどれかなら、そのDetectorの失敗（`invalid`）とし、findingsとしては使わない。
@@ -62,6 +62,7 @@ D2-01は、そのportと結果の統合（01 §5「Detector port、結果統合�
    - **締切（`TimeoutError`）:** 実行中・未開始のDetectorは`timeout`。
    - **それ以外の中断:** 結果は`aborted`で、本文は返さない。
    - signalの中断後に届いた結果は捨てる。abortのlistenerは、Detectorが決着したら外す。
+   - 指標port（ホストのコード）の呼出しの後にも取消しを確かめ、取り消されていればallow・redactの本文を返さず`aborted`にする。
 4. **統合**（この順）:
    1. 必須Detectorが`ok`でない → block（`DETECTOR_FAILED`）。
    2. 任意Detectorが`ok`でない → 飛ばし、証跡の`skipped`と指標に残す。
