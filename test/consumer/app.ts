@@ -56,6 +56,9 @@ import {
 } from '@accesskit/enforcement';
 import { validateAuditEvent, type AbortSignalLike as AuditSignal, type AuditDeliveryResult, type AuditEvent, type AuditSink } from '@accesskit/audit';
 import { createRetracedSink, retracedEventOf, type FetchLike, type RetracedEvent } from '@accesskit/audit/retraced';
+import { emailDetector, findEmails, EMAIL_DETECTOR_VERSION } from '@accesskit/dlp-detectors/email';
+import { phoneDetector, findPhones, PHONE_DETECTOR_VERSION } from '@accesskit/dlp-detectors/phone';
+import { codePointRangeToUtf16, isRangeOf } from '@accesskit/dlp-detectors/offsets';
 import { compileDlpProfile, createScanner, type AbortSignalLike as DlpSignal, type DetectorPort, type DlpScanner, type DlpScanResult, type RegisteredDetector } from '@accesskit/dlp';
 
 declare const policy: PolicyDefinition;
@@ -237,6 +240,18 @@ export const dlpOfWrite = (e: WriteEvidence): DlpRecord | undefined => e.dlp ?? 
 export const redactRanges = (r: DlpScanResult): number => (r.status === 'redact' ? r.ranges.length : 0);
 // @ts-expect-error an allow result has no ranges
 export const noRanges = (r: Extract<DlpScanResult, { status: 'allow' }>): unknown => r.ranges;
+// D2-02a: the fixed detectors register with the scanner; ranges are read-only pairs.
+export const fixedDetectors: readonly RegisteredDetector[] = [emailDetector(), phoneDetector()];
+export const detectorVersions: readonly [string, string] = [EMAIL_DETECTOR_VERSION, PHONE_DETECTOR_VERSION];
+export const contactRanges = (text: string): [number, number][] => [...findEmails(text), ...findPhones(text)];
+export const toUtf16 = (text: string): readonly [number, number] | undefined => codePointRangeToUtf16(text, 0, 1);
+export const checked: boolean = isRangeOf('text', 0 as unknown, 1 as unknown);
+// @ts-expect-error a version is a constant of the detector
+export const wrongVersion: '1' = PHONE_DETECTOR_VERSION;
+// @ts-expect-error the package has no root entry
+import('@accesskit/dlp-detectors');
+// @ts-expect-error the internal modules are not exported
+import('@accesskit/dlp-detectors/dist/fold.js');
 // @ts-expect-error the internal modules are not exported
 import('@accesskit/dlp/dist/scan.js');
 // @ts-expect-error the internal modules are not exported

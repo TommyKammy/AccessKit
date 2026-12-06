@@ -29,6 +29,8 @@ export const BOUNDARIES = Object.freeze({
   audit: { pure: true, allowedDependencies: [] },
   // D2-01: the Detector port, the DLP profile and the scanner. No dependencies, not even the core (ADR-008).
   dlp: { pure: true, allowedDependencies: [] },
+  // D2-02: fixed detectors; libphonenumber-js for ./phone, @accesskit/dlp for its types.
+  'dlp-detectors': { pure: true, allowedDependencies: ['@accesskit/dlp', 'libphonenumber-js'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];

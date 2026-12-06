@@ -194,6 +194,9 @@ importers:
       '@accesskit/dlp':
         specifier: workspace:*
         version: link:packages/dlp
+      '@accesskit/dlp-detectors':
+        specifier: workspace:*
+        version: link:packages/dlp-detectors
       '@accesskit/enforcement':
         specifier: workspace:*
         version: link:packages/enforcement
@@ -239,6 +242,16 @@ importers:
   packages/core: {}
 
   packages/dlp: {}
+
+  packages/dlp-detectors:
+    dependencies:
+      libphonenumber-js:
+        specifier: 1.13.17
+        version: 1.13.17
+    devDependencies:
+      '@accesskit/dlp':
+        specifier: workspace:*
+        version: link:../dlp
 
   packages/enforcement:
     devDependencies:
@@ -462,6 +475,9 @@ packages:
   json-schema-traverse@1.0.0:
     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
 
+  libphonenumber-js@1.13.17:
+    resolution: {integrity: sha512-V92dxRHhYTsHF5B6IjR8rtKW6qL7xKuERPFFqZt7XQl8A+NikbwEzjhxGpM+R6JnWjaL7/wokWSdTG/eyYAscQ==}
+
   pure-rand@8.4.2:
     resolution: {integrity: sha512-vvuOGgcuPJAirlHvuQw1TrOiw7ptaIXXmIbNuiNOY6lNGJJH49PQ1Kj4nd783nPdQhQdicgOjVI2yI/9BD6/Ng==}
 
@@ -619,6 +635,8 @@ snapshots:
   fast-uri@3.1.9: {}
 
   json-schema-traverse@1.0.0: {}
+
+  libphonenumber-js@1.13.17: {}
 
   pure-rand@8.4.2: {}
 
