@@ -494,7 +494,7 @@ export function createHost({
       if (r.status === 'deliver') return sendBytes(200, r.response.copyBytes(), { etag: `"${r.evidence.decision.resourceVersion}"` });
       if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
       if (r.stage === 'load' && r.reasonCode === 'DEADLINE_EXCEEDED') return send(503, { code: 'unavailable', correlationId });
-      if (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) return send(503, { code: 'unavailable', correlationId });
+      if (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode) && await hostAllowsNow(resource, token, tenantId, id, 'read')) return send(503, { code: 'unavailable', correlationId });
       return notFound();
     } catch (e) {
       log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
@@ -523,6 +523,16 @@ export function createHost({
   const decided = (reasonCode) => reasonCode !== 'STALE_CONTEXT' && reasonCode !== 'DEADLINE_EXCEEDED' && reasonCode !== 'ABORTED' && reasonCode !== 'HOST_ERROR';
   const shadowDiff = (resource, { correlationId, route }, { id, principal, action, accesskit, host }) =>
     log({ correlationId, route, result: 'shadow_diff', resourceType: resource.type, resourceId: id, principalId: principal.id, action, accesskit, host });
+  // D2-02c (PR #36 review): a DLP stage runs after AccessKit's allow, but the host's own authorization
+  // is checked only later (the final check, the transaction). An answer that tells a DLP refusal or
+  // failure apart from 404 is given only when the host also allows the action on the row now, for the
+  // current snapshot: else it would tell a caller the host refuses that the row exists.
+  const hostAllowsNow = async (resource, token, tenantId, id, action) => {
+    if (resource.hostAuthorization === undefined) return true;
+    const row = await resource.find(tenantId, id);
+    const current = directory.session(token)?.snapshot;
+    return row !== undefined && current !== undefined && hostOutcome(resource, current, action, row) === 'allow';
+  };
 
   /**
    * One protected read of one row (E1-01, E1-02): the same for GET /v1/<path>/:id and each list row.
@@ -743,11 +753,13 @@ export function createHost({
       if (r.status === 'commit_unknown') return send(503, { code: 'unavailable', correlationId });
       // Refused: nothing was committed by this run.
       // D2-02c: input content refused by DLP is a bad request; a DLP failure is 503.
+      // Either only when the host also allows the update on the row now (PR #36 review); else 404.
       const refused = r.stage === 'validate' ? 400
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
-          : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) ? 503
-            : r.stage === 'dlp_input' ? 400
-              : 404;
+          : isDlpStage(r.stage) && !(await hostAllowsNow(resource, token, tenantId, id, resource.writeAction)) ? 404
+            : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) ? 503
+              : r.stage === 'dlp_input' ? 400
+                : 404;
       if (refused === 500) return send(500, { code: 'internal_error', correlationId });
       if (refused === 503) return send(503, { code: 'unavailable', correlationId });
       // A refusal by the decision (404) or the validation (400) may come from the change of another

@@ -15,7 +15,7 @@
 | `examples/reference-host/config/ticket-output.dlp.json`・`ticket-input.dlp.json`（新規） | Ticketのprofile（ADR-053 §3） |
 | `examples/reference-host/src/resources.mjs` | 記述子の任意の`dlp`（方向を作成時に検査）。`ticketResource({ dlp })` |
 | `examples/reference-host/src/host.mjs` | `createHost({ dlp })`。読取りの計画に`dlp`、更新の計画に`inputDlp`と`respond.dlp`。DLPの段階の応答（ADR-053 §4） |
-| `examples/reference-host/test/dlp.test.mjs`（新規、9件） | 下記§3 |
+| `examples/reference-host/test/dlp.test.mjs`（新規、10件） | 下記§3 |
 | `examples/reference-host/package.json`・lockfile | `@accesskit/dlp`・`dlp-detectors`・`dlp-secretlint`（workspace）。lockfileは9行（workspaceのlinkだけ） |
 | ADR | ADR-053（proposed）を追加。READMEを更新 |
 
@@ -40,11 +40,12 @@
   | 一覧に出さない行がある | ページ全体を503 |
   | 応答のitemが拒否された | itemを出さない（commitは残る） |
 
+- **ホストの認可との合成（PR #36のレビュー）:** DLPの段階はAccessKitのallowの後に走り、ホストの認可（`hostAuthorization`）は最終確認と更新のトランザクションで確かめる。そのため、404以外のDLPの応答（503、400）は、ホストがその行への操作を今も許す利用者にだけ返す。ホストが拒む利用者には、存在しない行と同じ404を返す（存在の手がかりにしない）。ログには拒否の原因（`DETECTOR_FAILED`など）を残す。
 - **指標:** scannerはホストの`MetricsPort`を共有し、Detectorごとの`dlp_result`を`profileId`つきで数える。
 
 ## 3. 受入
 
-`examples/reference-host/test/dlp.test.mjs`（9件）。実loopback HTTP、実SQLiteのファイル、合成のprincipal・ticket・連絡先・秘密を使う（秘密は実行時に断片をつないで作る）。
+`examples/reference-host/test/dlp.test.mjs`（10件）。実loopback HTTP、実SQLiteのファイル、合成のprincipal・ticket・連絡先・秘密を使う（秘密は実行時に断片をつないで作る）。
 
 | 試験 | 確かめること |
 |---|---|
@@ -56,13 +57,14 @@
 | PATCH（応答） | 秘密のない更新はcommitし、応答のitemの`internalNote`は置き換わる（保存された行は変わらない）。同じoperationの再送は、受領証から答える。commitした行が秘密を持てば、itemを出さずに受領証を返す（commitは残る） |
 | Detectorの失敗 | 電話のDetectorが`error`を返すと、GETは503（`DETECTOR_FAILED`）、PATCHは503で何もcommitしない |
 | 締切 | signalの中断まで答えないDetectorでは、締切（300 ms）で503（`dlp_output`） |
+| ホストの認可との合成 | ホストが拒む行では、必須のDetectorの失敗（GET、PATCH）と入力の拒否（PATCH）が、存在しない行と同じ404になる（本文も同じ）。ホストが許す行は503・400のまま。どちらも何もcommitしない |
 | DLPなし | `dlp`を渡さないホストは、連絡先をそのまま返し、DLPの記録を持たない（「不要」の経路） |
 
-この9件は3回続けて実行し、3回ともpassした（1回約0.6秒）。
+この9件は3回続けて実行し、3回ともpassした（1回約0.6秒）。PR #36のレビューで加えた1件を含む10件も、passした。
 
 ## 4. 欠陥注入
 
-`examples/reference-host`の`src`・`config`を1か所ずつ変え、`examples/reference-host/test/`の全体を実行し、元に戻した。14件とも失敗で検出した。
+`examples/reference-host`の`src`・`config`を1か所ずつ変え、`examples/reference-host/test/`の全体を実行し、元に戻した。14件とも失敗で検出した。PR #36のレビューの修正では、H15・H16を加えて検出した（新しい試験だけを実行）。
 
 | mutant | 失敗した試験の数 |
 |---|---|
@@ -80,14 +82,16 @@
 | H12 既定の型が`dlp`を無視する | 7 |
 | H13 `dlpScanners`が方向を確かめない | 1 |
 | H14 Secretlintを登録しない | 10 |
+| H15 GETのDLPの503の前にホストの認可を確かめない | 1 |
+| H16 PATCHのDLPの応答の前にホストの認可を確かめない | 1 |
 
 ## 5. 検証コマンドと結果
 
 | コマンド | 結果 |
 |---|---|
-| `node --test examples/reference-host/test/dlp.test.mjs` | 9件中9件pass（3回） |
-| `node --test "examples/reference-host/test/**/*.test.mjs"` | 157件中157件pass（既存の148件は変えずにpass） |
-| `pnpm test`（typecheck、check:generated、check:boundaries） | 488件中488件pass、fail 0 |
+| `node --test examples/reference-host/test/dlp.test.mjs` | 9件中9件pass（3回）。レビューの修正の後、10件中10件pass |
+| `node --test "examples/reference-host/test/**/*.test.mjs"` | 158件中158件pass（既存の148件は変えずにpass） |
+| `pnpm test`（typecheck、check:generated、check:boundaries） | 489件中489件pass、fail 0 |
 | `pnpm run package:check` | ok（製品パッケージは変えていない） |
 | `pnpm run bench` | `bench: ok` |
 | `pnpm audit` | No known vulnerabilities found |

@@ -233,6 +233,30 @@ test('the deadline passing during a scan is 503; nothing is delivered (04 §6, E
   }, { deadlineMs: 300 });
 });
 
+test('with the host\'s own authorization, a DLP answer other than 404 is given only to a caller the host allows (PR #36 review: no existence oracle)', async () => {
+  // The existing host refuses d-clean and d-fail to everyone; AccessKit allows the agent on both.
+  const hostAuthorization = Object.freeze({ check: ({ row: r }) => (r.id === 'd-clean' || r.id === 'd-fail' ? 'deny' : 'allow'), listClause: () => undefined });
+  const typed = (detectors) => ({ ...ticketResource({ store, writer, protections, dlp: dlpScanners({ ...PROFILES, detectors }) }), hostAuthorization });
+  const failing = Object.freeze({ detect: async () => ({ status: 'error', code: 'SYNTHETIC' }) });
+  await withDetectors(undefined, async (url) => {
+    // A failing required detector: 503 only where the host allows; a refused row answers as a missing one.
+    assert.equal((await get('d-contact', 'u-agent', url)).status, 503);
+    const denied = await get('d-clean', 'u-agent', url);
+    assert.equal(lastLog('GET /v1/tickets/:id').evidence.reasonCode, 'DETECTOR_FAILED'); // the log keeps the cause
+    const missing = await get('d-none', 'u-agent', url);
+    assert.deepEqual([denied.status, denied.text], [missing.status, missing.text.replace(missing.body.correlationId, denied.body.correlationId)]);
+    assert.equal(denied.status, 404);
+    assert.deepEqual([(await patch('d-refused', { expectedVersion: '1', patch: { title: 'never' } }, url)).status, (await patch('d-fail', { expectedVersion: '1', patch: { title: 'never' } }, url)).status], [503, 404]);
+    assert.equal(lastLog('PATCH /v1/tickets/:id').evidence.reasonCode, 'DETECTOR_FAILED');
+  }, { resources: [typed(replacing('phone', failing))] });
+  await withDetectors(undefined, async (url) => {
+    // Input content refused by DLP: 400 only where the host allows the update.
+    assert.deepEqual([(await patch('d-refused', { expectedVersion: '1', patch: { title: `call ${PHONE}` } }, url)).status, (await patch('d-fail', { expectedVersion: '1', patch: { title: `call ${PHONE}` } }, url)).status], [400, 404]);
+    assert.deepEqual([lastLog('PATCH /v1/tickets/:id').evidence.stage, lastLog('PATCH /v1/tickets/:id').evidence.reasonCode], ['dlp_input', 'BLOCK_FINDING']);
+  }, { resources: [typed(fixedDetectors())] });
+  for (const id of ['d-refused', 'd-fail']) assert.deepEqual([stored(id).version, stored(id).title], [1, `title ${id}`]);
+});
+
 test('a host without DLP is unchanged: no scan, no DLP record (the ADR-008 path "不要")', async () => {
   const h = createHost({ policies, protections, store, directory, log: (e) => logs.push(e) });
   const url = await h.listen();
