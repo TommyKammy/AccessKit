@@ -117,6 +117,7 @@
 | 1 | precision/recall（L05）、1/16/64 KiBでのDetectorごとのp50/p95/p99、既定の締切（Detectorごと2秒、全体5秒）、L04（listenerの解放）。一覧（最大100行 × 文字列field × 3つのDetector）での走査の費用の計測 | D2-03 |
 | 2 | ProjectなどTicket以外の型のDLP profile | 必要になったとき |
 | 3 | ADR-053の採否（profileの選び方、応答の対応） | PO |
+| 4 | DLPで拒否した結果の確認を、enforcementに移す。今は参照ホストの`disclosableNow`が、DLPの拒否の後に最終確認と同じ確認（行の版、利用者の今の状態とepoch・policy、ホストの認可）を作り直している（PR #36のレビュー）。enforcementが、DLPの拒否でも最終確認を走らせ、その結果を返すようにする。製品パッケージ（`packages/enforcement`）の契約の変更になる | 別Issue（POの決定、2026-12-06。IDは未定） |
 
 ## 8. 安全上の残余リスク
 
