@@ -541,8 +541,12 @@ export function createHost({
     try {
       const row = await Promise.race([Promise.resolve().then(() => resource.find(tenantId, id)), aborted]);
       if (row === LOOKUP_ABORTED || signal.aborted) return false;
-      const current = directory.session(token)?.snapshot;
-      return row !== undefined && current !== undefined && hostOutcome(resource, current, action, row) === 'allow';
+      // The principal as the directory has it now, after the lookup (PR #36 review), not the session's
+      // cached snapshot: a deactivation, or a membership or role change, during the scan is seen.
+      const s = directory.session(token);
+      const current = s === undefined ? undefined : directory.snapshotOf(s.principalId, s.tenantId);
+      return row !== undefined && current !== undefined && current.active && current.membershipActive
+        && hostOutcome(resource, current, action, row) === 'allow';
     } catch {
       return false;
     } finally {

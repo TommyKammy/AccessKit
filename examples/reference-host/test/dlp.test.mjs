@@ -31,6 +31,7 @@ const EMAIL = 'taro@example.jp';
 const PRINCIPALS = [
   { id: 'u-agent', kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: ['agent'] },
   { id: 'u-emp-a', kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: ['employee'] },
+  { id: 'u-agent-2', kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: ['agent'] }, // its roles change during a scan
 ];
 const row = (id, o = {}) => ({
   tenant_id: 'org-a', id, version: 1, owner_id: 'u-emp-a', restricted: 0, status: 'open', priority: 2,
@@ -267,6 +268,25 @@ test('with the host\'s own authorization, a DLP answer other than 404 is given o
     assert.deepEqual([r.status, w.status, calls], [404, 404, 4]);
     assert.ok(Date.now() - started < 5000);
   }, { resources: [stalling], deadlineMs: 300 });
+  assert.deepEqual([stored('d-refused').version, stored('d-refused').title], [1, 'title d-refused']);
+});
+
+test('the host\'s check before a DLP answer uses the principal as the directory has it now, not the session\'s cached snapshot (PR #36 review)', async () => {
+  // The existing host allows agents only. The detector fails, and while it runs the principal stops being an agent.
+  const hostAuthorization = Object.freeze({ check: ({ principal }) => (principal.roles.includes('agent') ? 'allow' : 'deny'), listClause: () => undefined });
+  const demoting = Object.freeze({ detect: async () => { directory.update('u-agent-2', { roles: ['employee'] }); return { status: 'error', code: 'SYNTHETIC' }; } });
+  const typed = { ...ticketResource({ store, writer, protections, dlp: dlpScanners({ ...PROFILES, detectors: replacing('phone', demoting) }) }), hostAuthorization };
+  try {
+    await withDetectors(undefined, async (url) => {
+      const r = await call(url, '/v1/tickets/d-contact', 'u-agent-2');
+      assert.deepEqual([r.status, lastLog('GET /v1/tickets/:id').evidence.reasonCode], [404, 'DETECTOR_FAILED']);
+      directory.update('u-agent-2', { roles: ['agent'] });
+      const w = await call(url, '/v1/tickets/d-refused', 'u-agent-2', { method: 'PATCH', body: { expectedVersion: '1', patch: { title: 'never' } } });
+      assert.deepEqual([w.status, lastLog('PATCH /v1/tickets/:id').evidence.reasonCode], [404, 'DETECTOR_FAILED']);
+    }, { resources: [typed] });
+  } finally {
+    directory.update('u-agent-2', { roles: ['agent'] });
+  }
   assert.deepEqual([stored('d-refused').version, stored('d-refused').title], [1, 'title d-refused']);
 });
 
