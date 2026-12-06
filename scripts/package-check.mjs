@@ -42,6 +42,8 @@ export const PACKAGES = Object.freeze({
   },
   // I1-07: the audit port (root) and the Retraced adapter (subpath ./retraced); fetch is injected.
   audit: { name: '@accesskit/audit', dependencies: {}, peerDependencies: {} },
+  // D2-01: the Detector port, the DLP profile and the scanner; no dependency on the core (ADR-008).
+  dlp: { name: '@accesskit/dlp', dependencies: {}, peerDependencies: {} },
 });
 
 /**
@@ -88,6 +90,11 @@ export const BUNDLES = Object.freeze({
   'audit-retraced': {
     source: "export { validateAuditEvent } from '@accesskit/audit';\nexport { createRetracedSink } from '@accesskit/audit/retraced';",
     modules: (p) => p.startsWith('@accesskit/audit/'),
+  },
+  // D2-01: the scanner alone pulls in only the dlp package (no core, no detector).
+  dlp: {
+    source: "export { compileDlpProfile, createScanner } from '@accesskit/dlp';",
+    modules: (p) => p.startsWith('@accesskit/dlp/'),
   },
 });
 

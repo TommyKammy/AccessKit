@@ -11,6 +11,7 @@ import * as protector from '@accesskit/protector-json';
 import * as enforcement from '@accesskit/enforcement';
 import * as audit from '@accesskit/audit';
 import * as retraced from '@accesskit/audit/retraced';
+import * as dlp from '@accesskit/dlp';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
 const bare = ({ evidence, ...rest }) => rest;
@@ -24,7 +25,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -45,7 +46,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -168,5 +169,16 @@ const sink = retraced.createRetracedSink({
 assert.deepEqual(await sink.deliver(checked.event, { signal: AbortSignal.timeout(1000) }), { status: 'delivered', receipt: { id: 'a1', hash: 'h1' } });
 assert.equal(sent[0].url, 'https://audit.example.invalid/publisher/v1/project/p1/event');
 assert.equal(JSON.parse(sent[0].init.body).fields.eventId, 'e-consumer');
+
+// D2-01: a scan through the installed DLP package, with an in-process detector.
+assert.deepEqual(Object.keys(dlp).sort(), ['DLP_LIMITS', 'compileDlpProfile', 'createScanner']);
+const dlpProfile = dlp.compileDlpProfile({
+  profileId: 'consumer', revision: 1, direction: 'output', detectors: [{ id: 'phone', version: '1', required: true }],
+  classifications: { 'contact.phone': 'redact' }, mask: '[REDACTED]',
+});
+assert.equal(dlpProfile.status, 'ok');
+const phone = { id: 'phone', version: '1', port: { detect: async (text) => ({ status: 'ok', findings: [{ detectorId: 'phone', detectorVersion: '1', classification: 'contact.phone', start: 5, end: 18 }] }) } };
+const scanned = await dlp.createScanner(dlpProfile.profile, [phone]).scan('call 090-0000-0000 now', { signal: AbortSignal.timeout(1000) });
+assert.deepEqual([scanned.status, scanned.text], ['redact', 'call [REDACTED] now']);
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));

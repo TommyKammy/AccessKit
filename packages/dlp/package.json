@@ -1,0 +1,22 @@
+{
+  "name": "@accesskit/dlp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AccessKit DLP (D2-01, ADR-008, ADR-049): the Detector port, a validated DLP profile, and the scanner that combines detector results into one effect (block > redact > allow; a required check that fails blocks). No runtime dependencies and no dependency on the authorization core; detectors are injected and the host owns deadlines (AbortSignal).",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ]
+}
