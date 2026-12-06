@@ -30,7 +30,8 @@ const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : und
  * Product packages, the runtime dependencies each tarball may declare, and its peers.
  * `runtimePeers`: peers the runtime code imports. @accesskit/core must be one instance per
  * application (its CompiledPolicy registry is module state), so packages that call into it take it
- * as a peer, never as a dependency of their own.
+ * as a peer, never as a dependency of their own. `entries`: the dist files every export points at
+ * (default: index).
  */
 export const PACKAGES = Object.freeze({
   core: { name: '@accesskit/core', dependencies: {}, peerDependencies: {} },
@@ -45,6 +46,12 @@ export const PACKAGES = Object.freeze({
   audit: { name: '@accesskit/audit', dependencies: {}, peerDependencies: {} },
   // D2-01: the Detector port, the DLP profile and the scanner; no dependency on the core (ADR-008).
   dlp: { name: '@accesskit/dlp', dependencies: {}, peerDependencies: {} },
+  // D2-02a: the fixed detectors, one entry each (no root entry: importing ./email must not load the
+  // phone library); @accesskit/dlp for its types only (ADR-051).
+  'dlp-detectors': {
+    name: '@accesskit/dlp-detectors', dependencies: { 'libphonenumber-js': '1.13.17' }, peerDependencies: { '@accesskit/dlp': '0.0.0' }, runtimePeers: [],
+    entries: ['email', 'phone', 'offsets'],
+  },
 });
 
 /**
@@ -97,6 +104,20 @@ export const BUNDLES = Object.freeze({
     source: "export { compileDlpProfile, createScanner } from '@accesskit/dlp';",
     modules: (p) => p.startsWith('@accesskit/dlp/'),
   },
+  // D2-02a: the email detector pulls in no library; the phone detector only libphonenumber-js (min
+  // metadata). Neither pulls in the scanner (the port is a type).
+  'dlp-email': {
+    source: "export { emailDetector } from '@accesskit/dlp-detectors/email';",
+    modules: (p) => p === '@accesskit/dlp-detectors/dist/email.js' || p === '@accesskit/dlp-detectors/dist/fold.js',
+  },
+  'dlp-phone': {
+    source: "export { phoneDetector } from '@accesskit/dlp-detectors/phone';",
+    modules: (p) => p === '@accesskit/dlp-detectors/dist/phone.js' || p === '@accesskit/dlp-detectors/dist/fold.js' || p.startsWith('libphonenumber-js/'),
+  },
+  'dlp-contacts': {
+    source: "export { compileDlpProfile, createScanner } from '@accesskit/dlp';\nexport { emailDetector } from '@accesskit/dlp-detectors/email';\nexport { phoneDetector } from '@accesskit/dlp-detectors/phone';",
+    modules: (p) => /^(@accesskit\/(dlp|dlp-detectors)|libphonenumber-js)\//.test(p),
+  },
 });
 
 // Static and dynamic import/export specifiers (as in check-boundaries.mjs).
@@ -127,13 +148,15 @@ try {
     for (const e of entries) {
       check(/^package\/(package\.json|LICENSE|dist\/[A-Za-z0-9/_-]+(\.d\.ts|\.js))$/.test(e), `${spec.name}: unexpected file in tarball: ${e}`);
     }
-    check(entries.includes('package/dist/index.js') && entries.includes('package/dist/index.d.ts'), `${spec.name}: entry point missing`);
+    for (const ep of spec.entries ?? ['index']) {
+      check(entries.includes(`package/dist/${ep}.js`) && entries.includes(`package/dist/${ep}.d.ts`), `${spec.name}: entry point ${ep} missing`);
+    }
     const manifest = JSON.parse(run('tar', ['-xzOf', join(tarballs, file), 'package/package.json']));
     check(!JSON.stringify(manifest).includes('workspace:'), `${spec.name}: workspace: specifier left in the packed package.json`);
     check(JSON.stringify(manifest.dependencies ?? {}) === JSON.stringify(spec.dependencies), `${spec.name}: dependencies ${JSON.stringify(manifest.dependencies ?? {})}`);
     check(JSON.stringify(manifest.peerDependencies ?? {}) === JSON.stringify(spec.peerDependencies), `${spec.name}: peerDependencies ${JSON.stringify(manifest.peerDependencies ?? {})}`);
     check(manifest.private === true, `${spec.name}: must stay private (no publish before PO approval)`);
-    // Every import in the packed files: relative, or a declared package. Runtime code may use the
+    // Every import in the packed files: relative, or a declared package (or one of its subpaths). Runtime code may use the
     // dependencies and its runtime peers; declarations may also name the other peers (provider-casl
     // uses core for types only).
     const unpacked = join(work, 'unpacked', dir);
@@ -142,7 +165,7 @@ try {
     for (const e of entries.filter((x) => /\.(js|d\.ts)$/.test(x))) {
       const allowed = Object.keys(spec.dependencies).concat(e.endsWith('.d.ts') ? Object.keys(spec.peerDependencies) : (spec.runtimePeers ?? []));
       for (const [, , s] of readFileSync(join(unpacked, e), 'utf8').matchAll(SPECIFIER)) {
-        check(s.startsWith('./') || s.startsWith('../') || allowed.includes(s), `${spec.name}: ${e.slice('package/'.length)} imports "${s}"`);
+        check(s.startsWith('./') || s.startsWith('../') || allowed.includes(s) || allowed.includes(packageOf(s)), `${spec.name}: ${e.slice('package/'.length)} imports "${s}"`);
       }
     }
     report.packages[spec.name] = { tarball: file, files: entries.length, bytes: readFileSync(join(tarballs, file)).length };

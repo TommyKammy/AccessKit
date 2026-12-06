@@ -12,6 +12,9 @@ import * as enforcement from '@accesskit/enforcement';
 import * as audit from '@accesskit/audit';
 import * as retraced from '@accesskit/audit/retraced';
 import * as dlp from '@accesskit/dlp';
+import * as dlpEmail from '@accesskit/dlp-detectors/email';
+import * as dlpPhone from '@accesskit/dlp-detectors/phone';
+import * as dlpOffsets from '@accesskit/dlp-detectors/offsets';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
 const bare = ({ evidence, ...rest }) => rest;
@@ -25,7 +28,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -46,7 +49,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -200,5 +203,23 @@ const withDlp = await enforcement.enforceRead({
 assert.equal(withDlp.status, 'deliver', JSON.stringify(withDlp));
 assert.deepEqual([withDlp.evidence.dlp.outcome, withDlp.evidence.dlp.scanned, [...withDlp.response.evidence.detectorVersions]], ['allow', seenByDetector.length, ['quiet@1']]);
 assert.ok(!seenByDetector.includes('synthetic note'), 'a field the profile masks is not scanned');
+
+// D2-02a: the fixed detectors from the installed package, through the installed scanner.
+assert.deepEqual(Object.keys(dlpEmail).sort(), ['EMAIL_CLASSIFICATION', 'EMAIL_DETECTOR_ID', 'EMAIL_DETECTOR_VERSION', 'emailDetector', 'findEmails']);
+assert.deepEqual(Object.keys(dlpPhone).sort(), ['PHONE_CLASSIFICATION', 'PHONE_DETECTOR_ID', 'PHONE_DETECTOR_VERSION', 'findPhones', 'phoneDetector', 'phoneFold']);
+assert.deepEqual(Object.keys(dlpOffsets).sort(), ['codePointRangeToUtf16', 'isRangeOf', 'widthFold']);
+// The library the installed phone detector loads (its own dependency, not the consumer's).
+const libphonenumber = JSON.parse(readFileSync(createRequire(resolveHere('@accesskit/dlp-detectors/phone')).resolve('libphonenumber-js/package.json'), 'utf8')).version;
+assert.equal(dlpPhone.PHONE_DETECTOR_VERSION.split('+libphonenumber-js.')[1], libphonenumber);
+const contacts = dlp.compileDlpProfile({
+  profileId: 'consumer-contacts', revision: 1, direction: 'output',
+  detectors: [{ id: 'email', version: dlpEmail.EMAIL_DETECTOR_VERSION, required: true }, { id: 'phone', version: dlpPhone.PHONE_DETECTOR_VERSION, required: true }],
+  classifications: { 'contact.email': 'redact', 'contact.phone': 'redact' }, mask: '[REDACTED]',
+});
+assert.equal(contacts.status, 'ok', JSON.stringify(contacts));
+const contactScan = await dlp.createScanner(contacts.profile, [dlpEmail.emailDetector(), dlpPhone.phoneDetector()])
+  .scan('mail user@example.invalid or call ０９０−１２３４−５６７８.', { signal: AbortSignal.timeout(2000) });
+assert.deepEqual([contactScan.status, contactScan.text], ['redact', 'mail [REDACTED] or call [REDACTED].']);
+assert.deepEqual(dlpOffsets.codePointRangeToUtf16('\u{1F600}ab', 1, 3), [2, 4]);
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));

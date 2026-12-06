@@ -1,0 +1,39 @@
+{
+  "name": "@accesskit/dlp-detectors",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AccessKit fixed DLP detectors (D2-02, ADR-008, ADR-051): in-process, deterministic detectors for the @accesskit/dlp Detector port, one entry each so that a host loads only what it uses. ./email: a hand-written linear scanner (no dependency). ./phone: Japanese phone numbers with libphonenumber-js. ./offsets: range checks and exact code point to UTF-16 conversion for adapters. Offsets are UTF-16 of the scanned text; the only normalization is a 1:1 width fold, so every finding maps back exactly.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    "./email": {
+      "types": "./dist/email.d.ts",
+      "default": "./dist/email.js"
+    },
+    "./phone": {
+      "types": "./dist/phone.d.ts",
+      "default": "./dist/phone.js"
+    },
+    "./offsets": {
+      "types": "./dist/offsets.d.ts",
+      "default": "./dist/offsets.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "libphonenumber-js": "1.13.17"
+  },
+  "peerDependencies": {
+    "@accesskit/dlp": "workspace:*"
+  },
+  "devDependencies": {
+    "@accesskit/dlp": "workspace:*"
+  }
+}
