@@ -290,6 +290,36 @@ test('the host\'s check before a DLP answer uses the principal as the directory 
   assert.deepEqual([stored('d-refused').version, stored('d-refused').title], [1, 'title d-refused']);
 });
 
+test('without host authorization too, a DLP answer other than 404 needs the principal\'s authorization to stand now (PR #36 review)', async () => {
+  // While a detector runs, the principal is deactivated (or loses its membership): the default Ticket type, no host check.
+  const phone = fixedDetectors().find((d) => d.id === 'phone');
+  for (const change of [{ active: false }, { membershipActive: false }, { roles: ['employee'] }]) {
+    const revoking = (port) => Object.freeze({ detect: async (...a) => { directory.update('u-agent-2', change); return port.detect(...a); } });
+    const failing = { detect: async () => ({ status: 'error', code: 'SYNTHETIC' }) };
+    try {
+      await withDetectors(replacing('phone', revoking(failing)), async (url) => {
+        const r = await call(url, '/v1/tickets/d-contact', 'u-agent-2');
+        assert.deepEqual([r.status, lastLog('GET /v1/tickets/:id').evidence.reasonCode], [404, 'DETECTOR_FAILED'], JSON.stringify(change));
+        directory.update('u-agent-2', { active: true, membershipActive: true, roles: ['agent'] });
+        const w = await call(url, '/v1/tickets/d-refused', 'u-agent-2', { method: 'PATCH', body: { expectedVersion: '1', patch: { title: 'never' } } });
+        assert.deepEqual([w.status, lastLog('PATCH /v1/tickets/:id').evidence.reasonCode], [404, 'DETECTOR_FAILED'], JSON.stringify(change));
+      });
+      directory.update('u-agent-2', { active: true, membershipActive: true, roles: ['agent'] });
+      await withDetectors(replacing('phone', revoking(phone.port)), async (url) => {
+        const w = await call(url, '/v1/tickets/d-refused', 'u-agent-2', { method: 'PATCH', body: { expectedVersion: '1', patch: { title: `call ${PHONE}` } } });
+        assert.deepEqual([w.status, lastLog('PATCH /v1/tickets/:id').evidence.reasonCode], [404, 'BLOCK_FINDING'], JSON.stringify(change));
+      });
+    } finally {
+      directory.update('u-agent-2', { active: true, membershipActive: true, roles: ['agent'] });
+    }
+  }
+  // Unrevoked, the same principal still gets the 503 and the 400.
+  const failing = { detect: async () => ({ status: 'error', code: 'SYNTHETIC' }) };
+  await withDetectors(replacing('phone', failing), async (url) => assert.equal((await call(url, '/v1/tickets/d-contact', 'u-agent-2')).status, 503));
+  assert.equal((await call(base, '/v1/tickets/d-refused', 'u-agent-2', { method: 'PATCH', body: { expectedVersion: '1', patch: { title: `call ${PHONE}` } } })).status, 400);
+  assert.deepEqual([stored('d-refused').version, stored('d-refused').title], [1, 'title d-refused']);
+});
+
 test('a host without DLP is unchanged: no scan, no DLP record (the ADR-008 path "不要")', async () => {
   const h = createHost({ policies, protections, store, directory, log: (e) => logs.push(e) });
   const url = await h.listen();

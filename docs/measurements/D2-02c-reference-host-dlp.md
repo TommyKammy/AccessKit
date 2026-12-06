@@ -15,7 +15,7 @@
 | `examples/reference-host/config/ticket-output.dlp.json`・`ticket-input.dlp.json`（新規） | Ticketのprofile（ADR-053 §3） |
 | `examples/reference-host/src/resources.mjs` | 記述子の任意の`dlp`（方向を作成時に検査）。`ticketResource({ dlp })` |
 | `examples/reference-host/src/host.mjs` | `createHost({ dlp })`。読取りの計画に`dlp`、更新の計画に`inputDlp`と`respond.dlp`。DLPの段階の応答（ADR-053 §4） |
-| `examples/reference-host/test/dlp.test.mjs`（新規、11件） | 下記§3 |
+| `examples/reference-host/test/dlp.test.mjs`（新規、12件） | 下記§3 |
 | `examples/reference-host/package.json`・lockfile | `@accesskit/dlp`・`dlp-detectors`・`dlp-secretlint`（workspace）。lockfileは9行（workspaceのlinkだけ） |
 | ADR | ADR-053（proposed）を追加。READMEを更新 |
 
@@ -40,12 +40,12 @@
   | 一覧に出さない行がある | ページ全体を503 |
   | 応答のitemが拒否された | itemを出さない（commitは残る） |
 
-- **ホストの認可との合成（PR #36のレビュー）:** DLPの段階はAccessKitのallowの後に走り、ホストの認可（`hostAuthorization`）は最終確認と更新のトランザクションで確かめる。そのため、404以外のDLPの応答（503、400）は、ホストがその行への操作を今も許す利用者にだけ返す。ホストが拒む利用者には、存在しない行と同じ404を返す（存在の手がかりにしない）。ログには拒否の原因（`DETECTOR_FAILED`など）を残す。この確認の行の取得はリクエストのsignalで締切に縛り、締切を過ぎたとき・取得が失敗したときは許可を確かめられないので404にする。利用者は、セッションのキャッシュではなく、取得の後にディレクトリから読んだ今の状態（有効、所属が有効、ロール）で確かめる。
+- **DLPの応答の前の確認（PR #36のレビュー）:** DLPの段階はAccessKitのallowの後に走り、enforcementはDLPの拒否で、最終確認やトランザクションを経ずに返る。そのため、404以外のDLPの応答（503、400）は、認可が今も成り立つときだけ返す。(1) どの型でも、利用者をセッションのキャッシュではなくディレクトリから今の状態で読み、有効・所属が有効・判定の時のepoch・判定の時のpolicyであることを確かめる（同期。締切の後でも確かめられるので、DLPの締切は503のまま）。(2) 型がホストの認可（`hostAuthorization`）を持つときは、ホストが行への操作を今も許すことを確かめる。この行の取得はリクエストのsignalで締切に縛り、締切を過ぎたとき・取得が失敗したときは確かめられない。確かめられないときは、存在しない行と同じ404を返す（存在の手がかりにしない）。ログには拒否の原因（`DETECTOR_FAILED`など）を残す。
 - **指標:** scannerはホストの`MetricsPort`を共有し、Detectorごとの`dlp_result`を`profileId`つきで数える。
 
 ## 3. 受入
 
-`examples/reference-host/test/dlp.test.mjs`（11件）。実loopback HTTP、実SQLiteのファイル、合成のprincipal・ticket・連絡先・秘密を使う（秘密は実行時に断片をつないで作る）。
+`examples/reference-host/test/dlp.test.mjs`（12件）。実loopback HTTP、実SQLiteのファイル、合成のprincipal・ticket・連絡先・秘密を使う（秘密は実行時に断片をつないで作る）。
 
 | 試験 | 確かめること |
 |---|---|
@@ -58,14 +58,15 @@
 | Detectorの失敗 | 電話のDetectorが`error`を返すと、GETは503（`DETECTOR_FAILED`）、PATCHは503で何もcommitしない |
 | 締切 | signalの中断まで答えないDetectorでは、締切（300 ms）で503（`dlp_output`） |
 | ホストの認可との合成 | ホストが拒む行では、必須のDetectorの失敗（GET、PATCH）と入力の拒否（PATCH）が、存在しない行と同じ404になる（本文も同じ）。ホストが許す行は503・400のまま。どちらも何もcommitしない。確認の行の取得が答えないとき、締切（300 ms）で404になる |
+| 今の利用者（ホストの認可のない型） | Detectorの実行中に利用者が無効になる・所属を失う・ロールが変わると、Detectorの失敗（GET、PATCH）と入力の拒否（PATCH）が404になる。変わらなければ503・400のまま。何もcommitしない |
 | ホストの認可と今の利用者 | Detectorの実行中に利用者がagentでなくなると（ホストはagentだけを許す）、GETもPATCHも404になる（セッションのキャッシュはagentのまま）。何もcommitしない |
 | DLPなし | `dlp`を渡さないホストは、連絡先をそのまま返し、DLPの記録を持たない（「不要」の経路） |
 
-この9件は3回続けて実行し、3回ともpassした（1回約0.6秒）。PR #36のレビューで加えた2件を含む11件も、passした。
+この9件は3回続けて実行し、3回ともpassした（1回約0.6秒）。PR #36のレビューで加えた3件を含む12件も、passした。
 
 ## 4. 欠陥注入
 
-`examples/reference-host`の`src`・`config`を1か所ずつ変え、`examples/reference-host/test/`の全体を実行し、元に戻した。14件とも失敗で検出した。PR #36のレビューの修正では、H15〜H18を加えて検出した（新しい試験だけを実行）。
+`examples/reference-host`の`src`・`config`を1か所ずつ変え、`examples/reference-host/test/`の全体を実行し、元に戻した。14件とも失敗で検出した。PR #36のレビューの修正では、H15〜H19を加えて検出した（新しい試験だけを実行）。
 
 | mutant | 失敗した試験の数 |
 |---|---|
@@ -87,14 +88,15 @@
 | H16 PATCHのDLPの応答の前にホストの認可を確かめない | 1 |
 | H17 ホストの認可の確認の取得を締切に縛らない | 1（試験の時間切れ） |
 | H18 ホストの認可の確認にセッションのキャッシュの利用者を使う | 1 |
+| H19 ホストの認可のない型で、利用者の今の状態を確かめない | 1 |
 
 ## 5. 検証コマンドと結果
 
 | コマンド | 結果 |
 |---|---|
-| `node --test examples/reference-host/test/dlp.test.mjs` | 9件中9件pass（3回）。レビューの修正の後、11件中11件pass |
-| `node --test "examples/reference-host/test/**/*.test.mjs"` | 159件中159件pass（既存の148件は変えずにpass） |
-| `pnpm test`（typecheck、check:generated、check:boundaries） | 490件中490件pass、fail 0 |
+| `node --test examples/reference-host/test/dlp.test.mjs` | 9件中9件pass（3回）。レビューの修正の後、12件中12件pass |
+| `node --test "examples/reference-host/test/**/*.test.mjs"` | 160件中160件pass（既存の148件は変えずにpass） |
+| `pnpm test`（typecheck、check:generated、check:boundaries） | 491件中491件pass、fail 0 |
 | `pnpm run package:check` | ok（製品パッケージは変えていない） |
 | `pnpm run bench` | `bench: ok` |
 | `pnpm audit` | No known vulnerabilities found |

@@ -495,7 +495,7 @@ export function createHost({
       if (r.status === 'deliver') return sendBytes(200, r.response.copyBytes(), { etag: `"${r.evidence.decision.resourceVersion}"` });
       if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
       if (r.stage === 'load' && r.reasonCode === 'DEADLINE_EXCEEDED') return send(503, { code: 'unavailable', correlationId });
-      if (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode) && await hostAllowsNow(resource, token, tenantId, id, 'read', signal)) return send(503, { code: 'unavailable', correlationId });
+      if (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode) && await disclosableNow(resource, token, tenantId, id, 'read', r.evidence?.decision, signal)) return send(503, { code: 'unavailable', correlationId });
       return notFound();
     } catch (e) {
       log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
@@ -524,14 +524,26 @@ export function createHost({
   const decided = (reasonCode) => reasonCode !== 'STALE_CONTEXT' && reasonCode !== 'DEADLINE_EXCEEDED' && reasonCode !== 'ABORTED' && reasonCode !== 'HOST_ERROR';
   const shadowDiff = (resource, { correlationId, route }, { id, principal, action, accesskit, host }) =>
     log({ correlationId, route, result: 'shadow_diff', resourceType: resource.type, resourceId: id, principalId: principal.id, action, accesskit, host });
-  // D2-02c (PR #36 review): a DLP stage runs after AccessKit's allow, but the host's own authorization
-  // is checked only later (the final check, the transaction). An answer that tells a DLP refusal or
-  // failure apart from 404 is given only when the host also allows the action on the row now, for the
-  // current snapshot: else it would tell a caller the host refuses that the row exists.
-  // The lookup is bounded by the request's signal (PR #36 review): past the deadline, or with a lookup
-  // that fails, the allow is not confirmed and the answer is the indistinguishable 404.
+  // D2-02c (PR #36 review): a DLP stage runs after AccessKit's allow, and enforcement returns on its
+  // refusal without the final check or the transaction. An answer that tells a DLP refusal or failure
+  // apart from 404 is given only when the authorization still stands now; else it would tell a caller
+  // no longer allowed that the row exists. Two parts:
+  //   1. the principal (every type): the session's principal as the directory has it now (not the
+  //      cached snapshot) is active, an active member, at the decision's epoch, under the decision's
+  //      policy. Synchronous: no lookup, so it holds even past the deadline (a DLP deadline stays 503);
+  //   2. with the type's host authorization: the host allows the action on the row now (the final
+  //      check and the transaction check it only later). The row lookup is bounded by the request's
+  //      signal: past the deadline, or with a lookup that fails, the allow is not confirmed.
+  // Anything not confirmed is the indistinguishable 404.
+  const disclosableNow = async (resource, token, tenantId, id, action, decision, signal) => {
+    if (decision?.policyRef === undefined || decision.accessEpoch === undefined) return false;
+    const s = directory.session(token);
+    const current = s === undefined ? undefined : directory.snapshotOf(s.principalId, s.tenantId);
+    if (current === undefined || !current.active || !current.membershipActive
+      || current.accessEpoch !== decision.accessEpoch || !samePolicy(tenantId, decision.policyRef)) return false;
+    return resource.hostAuthorization === undefined || hostAllowsNow(resource, token, tenantId, id, action, signal);
+  };
   const hostAllowsNow = async (resource, token, tenantId, id, action, signal) => {
-    if (resource.hostAuthorization === undefined) return true;
     if (signal.aborted) return false;
     let onAbort;
     const aborted = new Promise((resolve) => {
@@ -776,7 +788,7 @@ export function createHost({
       // Either only when the host also allows the update on the row now (PR #36 review); else 404.
       const refused = r.stage === 'validate' ? 400
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
-          : isDlpStage(r.stage) && !(await hostAllowsNow(resource, token, tenantId, id, resource.writeAction, signal)) ? 404
+          : isDlpStage(r.stage) && !(await disclosableNow(resource, token, tenantId, id, resource.writeAction, r.evidence?.decision, signal)) ? 404
             : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) ? 503
               : r.stage === 'dlp_input' ? 400
                 : 404;
