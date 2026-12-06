@@ -245,6 +245,7 @@ function withinLimits(value) {
 // D2-02c: DLP refusals that are not about the content (a detector failed, or the run was halted).
 const DLP_UNAVAILABLE = new Set(['DETECTOR_FAILED', 'DEADLINE_EXCEEDED', 'ABORTED']);
 const isDlpStage = (stage) => stage === 'dlp_input' || stage === 'dlp_output';
+const LOOKUP_ABORTED = Symbol('lookup aborted'); // hostAllowsNow: the request's signal aborted first
 
 const plainObject = (v) => typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
 
@@ -494,7 +495,7 @@ export function createHost({
       if (r.status === 'deliver') return sendBytes(200, r.response.copyBytes(), { etag: `"${r.evidence.decision.resourceVersion}"` });
       if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
       if (r.stage === 'load' && r.reasonCode === 'DEADLINE_EXCEEDED') return send(503, { code: 'unavailable', correlationId });
-      if (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode) && await hostAllowsNow(resource, token, tenantId, id, 'read')) return send(503, { code: 'unavailable', correlationId });
+      if (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode) && await hostAllowsNow(resource, token, tenantId, id, 'read', signal)) return send(503, { code: 'unavailable', correlationId });
       return notFound();
     } catch (e) {
       log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
@@ -527,11 +528,26 @@ export function createHost({
   // is checked only later (the final check, the transaction). An answer that tells a DLP refusal or
   // failure apart from 404 is given only when the host also allows the action on the row now, for the
   // current snapshot: else it would tell a caller the host refuses that the row exists.
-  const hostAllowsNow = async (resource, token, tenantId, id, action) => {
+  // The lookup is bounded by the request's signal (PR #36 review): past the deadline, or with a lookup
+  // that fails, the allow is not confirmed and the answer is the indistinguishable 404.
+  const hostAllowsNow = async (resource, token, tenantId, id, action, signal) => {
     if (resource.hostAuthorization === undefined) return true;
-    const row = await resource.find(tenantId, id);
-    const current = directory.session(token)?.snapshot;
-    return row !== undefined && current !== undefined && hostOutcome(resource, current, action, row) === 'allow';
+    if (signal.aborted) return false;
+    let onAbort;
+    const aborted = new Promise((resolve) => {
+      onAbort = () => resolve(LOOKUP_ABORTED);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      const row = await Promise.race([Promise.resolve().then(() => resource.find(tenantId, id)), aborted]);
+      if (row === LOOKUP_ABORTED || signal.aborted) return false;
+      const current = directory.session(token)?.snapshot;
+      return row !== undefined && current !== undefined && hostOutcome(resource, current, action, row) === 'allow';
+    } catch {
+      return false;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
   };
 
   /**
@@ -756,7 +772,7 @@ export function createHost({
       // Either only when the host also allows the update on the row now (PR #36 review); else 404.
       const refused = r.stage === 'validate' ? 400
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
-          : isDlpStage(r.stage) && !(await hostAllowsNow(resource, token, tenantId, id, resource.writeAction)) ? 404
+          : isDlpStage(r.stage) && !(await hostAllowsNow(resource, token, tenantId, id, resource.writeAction, signal)) ? 404
             : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) ? 503
               : r.stage === 'dlp_input' ? 400
                 : 404;
