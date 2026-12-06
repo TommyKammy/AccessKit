@@ -39,8 +39,8 @@ const err = (r, reasonCode, msg) => assert.deepEqual({ ...r }, { status: 'error'
 
 test('exports: projection (D1-01), protection (D1-02) and write validation (D1-03), with the closed lists of reason codes', () => {
   assert.deepEqual(Object.keys(protector).sort(), [
-    'MAX_MASK_LENGTH', 'MAX_OUTPUT_BYTES', 'PROFILE_ERROR_DETAILS', 'PROJECTION_ERROR_CODES', 'PROTECTION_ERROR_CODES',
-    'WRITE_ERROR_CODES', 'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'validateWrite', 'writeSchemaOf',
+    'MAX_DETECTOR_VERSIONS', 'MAX_MASK_LENGTH', 'MAX_OUTPUT_BYTES', 'PROFILE_ERROR_DETAILS', 'PROJECTION_ERROR_CODES', 'PROTECTION_ERROR_CODES',
+    'WRITE_ERROR_CODES', 'compileProtectionProfile', 'draftRead', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'sealDraft', 'validateWrite', 'writeSchemaOf',
   ]);
   assert.deepEqual(protector.PROJECTION_ERROR_CODES, ['NOT_ALLOWED', 'BINDING_MISMATCH', 'INVALID_SOURCE']);
   assert.ok(Object.isFrozen(protector.PROJECTION_ERROR_CODES));

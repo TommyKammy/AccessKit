@@ -7,5 +7,5 @@
     "types": []
   },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../core" }, { "path": "../protector-json" }]
+  "references": [{ "path": "../core" }, { "path": "../protector-json" }, { "path": "../dlp" }]
 }

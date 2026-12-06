@@ -38,7 +38,8 @@ export const PACKAGES = Object.freeze({
   'protector-json': { name: '@accesskit/protector-json', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0' }, runtimePeers: ['@accesskit/core'] },
   enforcement: {
     name: '@accesskit/enforcement', dependencies: {},
-    peerDependencies: { '@accesskit/core': '0.0.0', '@accesskit/protector-json': '0.0.0' }, runtimePeers: ['@accesskit/core', '@accesskit/protector-json'],
+    // D2-01b: @accesskit/dlp is a peer for its types only (the scanner is the host's object).
+    peerDependencies: { '@accesskit/core': '0.0.0', '@accesskit/dlp': '0.0.0', '@accesskit/protector-json': '0.0.0' }, runtimePeers: ['@accesskit/core', '@accesskit/protector-json'],
   },
   // I1-07: the audit port (root) and the Retraced adapter (subpath ./retraced); fetch is injected.
   audit: { name: '@accesskit/audit', dependencies: {}, peerDependencies: {} },

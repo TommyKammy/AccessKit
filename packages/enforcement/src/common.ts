@@ -1,8 +1,8 @@
 // Shared pieces of the enforcement composition (E1-01, E1-02; 04 §4; ADR-028, ADR-029).
 import type { AuthorizationDecision, CompiledPolicy, PolicyRef, PrincipalSnapshot, ResourceSnapshot } from '@accesskit/core';
 import { authorize } from '@accesskit/core';
-import type { CompiledProtection, ProtectionResult } from '@accesskit/protector-json';
-import { protectRead } from '@accesskit/protector-json';
+import type { CompiledProtection, DraftResult } from '@accesskit/protector-json';
+import { draftRead } from '@accesskit/protector-json';
 import type { AbortSignalLike } from './lifecycle.js';
 import { checkHalt, guard, Halt } from './lifecycle.js';
 
@@ -58,20 +58,21 @@ export async function withStaleRetry<R extends { readonly decision: Authorizatio
 export type Refusal = Extract<AuthorizationDecision, { outcome: 'deny' | 'error' }>;
 export type Allow = Extract<AuthorizationDecision, { outcome: 'allow' }>;
 
-/** A decision, and protectRead's result if it was an allow. */
-export type Sealed =
-  | { readonly decision: Refusal; readonly protected: undefined }
-  | { readonly decision: Allow; readonly protected: ProtectionResult };
+/** A decision, and draftRead's result if it was an allow. */
+export type Drafted =
+  | { readonly decision: Refusal; readonly drafted: undefined }
+  | { readonly decision: Allow; readonly drafted: DraftResult };
 
 /**
- * Decides the protection's action on `loaded` and, in the same synchronous step, seals it with
- * protectRead (projection of the same row, the profile, the bytes).
+ * Decides the protection's action on `loaded` and, in the same synchronous step, drafts it with
+ * draftRead (projection of the same row and the profile, copied into the draft). With output DLP,
+ * the draft is sealed after the scans (ADR-050); the bytes still come only from this copy.
  */
-export function decideAndSeal(compiled: CompiledPolicy, protection: CompiledProtection, subject: Subject, loaded: LoadedResource): Sealed {
+export function decideAndDraft(compiled: CompiledPolicy, protection: CompiledProtection, subject: Subject, loaded: LoadedResource): Drafted {
   const decision = authorizeAs(compiled, subject, loaded.resource, protection.action);
-  if (decision.outcome !== 'allow') return { decision, protected: undefined };
+  if (decision.outcome !== 'allow') return { decision, drafted: undefined };
   const { resource, values } = loaded;
-  return { decision, protected: protectRead(protection, decision, { type: resource.type, id: resource.id, tenantId: resource.tenantId, version: resource.version, values }) };
+  return { decision, drafted: draftRead(protection, decision, { type: resource.type, id: resource.id, tenantId: resource.tenantId, version: resource.version, values }) };
 }
 
 /** What every host callback receives: the run's signal, to cancel its own work (it may ignore it). */

@@ -4,5 +4,5 @@
 export type { AbortSignalLike, DetectionResult, DetectorContext, DetectorPort, Finding, RegisteredDetector } from './detector.js';
 export type { CompiledDlpProfile, DlpEffect, DlpProfileDetector, DlpProfileDocument, DlpProfileResult } from './profile.js';
 export { compileDlpProfile, DLP_LIMITS } from './profile.js';
-export type { DetectorStatus, DlpDetectorRecord, DlpEvidence, DlpMetricsPort, DlpReasonCode, DlpScanner, DlpScanResult } from './scan.js';
+export type { DetectorStatus, DlpDetectorRecord, DlpEvidence, DlpMetricsPort, DlpRange, DlpReasonCode, DlpScanner, DlpScanResult } from './scan.js';
 export { createScanner } from './scan.js';

@@ -245,6 +245,9 @@ importers:
       '@accesskit/core':
         specifier: workspace:*
         version: link:../core
+      '@accesskit/dlp':
+        specifier: workspace:*
+        version: link:../dlp
       '@accesskit/protector-json':
         specifier: workspace:*
         version: link:../protector-json

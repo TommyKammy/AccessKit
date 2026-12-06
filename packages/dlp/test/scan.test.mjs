@@ -167,6 +167,20 @@ test('S11: a finding outside the text, empty, reversed, inside a surrogate pair,
   assert.deepEqual([gr.status, called], ['blocked', false]);
 });
 
+test('a redact result carries its merged ranges of the scanned text (never in the evidence); the scanner exposes its compiled profile', async () => {
+  const p = profile({ detectors: [['a', true], ['b', true]] });
+  const s = createScanner(p, [detector('a', finds('a', () => [['contact.phone', 2, 5], ['contact.email', 9, 11]])), detector('b', finds('b', () => [['contact.phone', 4, 7]]))]);
+  assert.equal(s.profile, p);
+  const r = await s.scan('0123456789abc', { signal: live() });
+  assert.equal(r.status, 'redact');
+  assert.deepEqual(r.ranges.map((x) => [...x]), [[2, 7], [9, 11]]);
+  assert.ok(Object.isFrozen(r.ranges) && r.ranges.every(Object.isFrozen));
+  assert.equal(r.text, '01[REDACTED]78[REDACTED]bc');
+  assert.ok(!('ranges' in r.evidence));
+  const allow = await s.scan('abc', { signal: live() });
+  assert.ok(!('ranges' in allow));
+});
+
 test('limits: the text is at most 64 KiB of UTF-8 and well-formed, or the scan is blocked before any detector runs; findings over 512 block', async () => {
   let calls = 0;
   const d = detector('d1', async (t) => { calls++; return { status: 'ok', findings: [] }; });

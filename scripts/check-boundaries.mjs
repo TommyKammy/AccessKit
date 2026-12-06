@@ -24,7 +24,7 @@ export const BOUNDARIES = Object.freeze({
   core: { pure: true, allowedDependencies: [] },
   'provider-casl': { pure: true, allowedDependencies: ['@casl/ability', '@accesskit/core'] },
   'protector-json': { pure: true, allowedDependencies: ['@accesskit/core'] },
-  enforcement: { pure: true, allowedDependencies: ['@accesskit/core', '@accesskit/protector-json'] },
+  enforcement: { pure: true, allowedDependencies: ['@accesskit/core', '@accesskit/protector-json', '@accesskit/dlp'] },
   // I1-07: the audit port and its Retraced adapter. No dependencies; fetch is injected (no network import).
   audit: { pure: true, allowedDependencies: [] },
   // D2-01: the Detector port, the DLP profile and the scanner. No dependencies, not even the core (ADR-008).

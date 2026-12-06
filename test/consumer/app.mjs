@@ -36,8 +36,8 @@ assert.deepEqual(Object.keys(core).sort(), [
 ]);
 assert.deepEqual(Object.keys(casl).sort(), ['CASL_VERSION', 'PACKAGE_VERSION', 'PROVIDER_VERSION', 'createCaslProvider']);
 assert.deepEqual(Object.keys(protector).sort(), [
-  'MAX_MASK_LENGTH', 'MAX_OUTPUT_BYTES', 'PROFILE_ERROR_DETAILS', 'PROJECTION_ERROR_CODES', 'PROTECTION_ERROR_CODES',
-  'WRITE_ERROR_CODES', 'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'validateWrite', 'writeSchemaOf',
+  'MAX_DETECTOR_VERSIONS', 'MAX_MASK_LENGTH', 'MAX_OUTPUT_BYTES', 'PROFILE_ERROR_DETAILS', 'PROJECTION_ERROR_CODES', 'PROTECTION_ERROR_CODES',
+  'WRITE_ERROR_CODES', 'compileProtectionProfile', 'draftRead', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'sealDraft', 'validateWrite', 'writeSchemaOf',
 ]);
 
 assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite']);
@@ -180,5 +180,25 @@ assert.equal(dlpProfile.status, 'ok');
 const phone = { id: 'phone', version: '1', port: { detect: async (text) => ({ status: 'ok', findings: [{ detectorId: 'phone', detectorVersion: '1', classification: 'contact.phone', start: 5, end: 18 }] }) } };
 const scanned = await dlp.createScanner(dlpProfile.profile, [phone]).scan('call 090-0000-0000 now', { signal: AbortSignal.timeout(1000) });
 assert.deepEqual([scanned.status, scanned.text], ['redact', 'call [REDACTED] now']);
+assert.deepEqual(scanned.ranges.map((x) => [...x]), [[5, 18]]);
+
+// D2-01b: a read through the installed enforcement with an output scanner of the installed dlp
+// (one protector-json instance: the draft of enforcement is sealed by the same package).
+const allowedRead = load('authorization-cases.json').cases.find((c) => c.action === 'read' && c.expected.outcome === 'allow');
+const seenByDetector = [];
+const quiet = { id: 'quiet', version: '1', port: { detect: async (text) => { seenByDetector.push(text); return { status: 'ok', findings: [] }; } } };
+const outProfile = dlp.compileDlpProfile({
+  profileId: 'consumer-read', revision: 1, direction: 'output', detectors: [{ id: 'quiet', version: '1', required: true }],
+  classifications: { 'contact.phone': 'redact' }, mask: '[REDACTED]',
+});
+assert.equal(outProfile.status, 'ok');
+const withDlp = await enforcement.enforceRead({
+  compiled: r.compiled, protection: profile.protection, resourceId: allowedRead.resource.id, principal: allowedRead.principal, expectedAccessEpoch: allowedRead.expectedAccessEpoch,
+  signal: AbortSignal.timeout(1000), dlp: dlp.createScanner(outProfile.profile, [quiet]),
+  load: () => ({ resource: allowedRead.resource, values: { id: allowedRead.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }),
+});
+assert.equal(withDlp.status, 'deliver', JSON.stringify(withDlp));
+assert.deepEqual([withDlp.evidence.dlp.outcome, withDlp.evidence.dlp.scanned, [...withDlp.response.evidence.detectorVersions]], ['allow', seenByDetector.length, ['quiet@1']]);
+assert.ok(!seenByDetector.includes('synthetic note'), 'a field the profile masks is not scanned');
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));
