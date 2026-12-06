@@ -6,7 +6,8 @@
 // all (detectors are injected, and it does not depend on the core: ADR-008).
 // Every package is checked for:
 // - no dependencies in package.json beyond its allow-list;
-// - compiler settings expose neither DOM nor Node types (lib without DOM, types: []);
+// - compiler settings expose neither DOM nor Node types (lib without DOM unless the rule lists it in
+//   allowedLibs, types: []);
 // - sources import relative modules inside the package, or the allow-listed packages only
 //   (no other bare, node: or URL specifiers);
 // - no ambient escapes (/// <reference>, declare global/module) and no clock or randomness
@@ -34,6 +35,10 @@ export const BOUNDARIES = Object.freeze({
   // D2-02b: the Secretlint adapter. Its own sources stay pure; @secretlint/core needs Node at run
   // time (package-check bundles it for Node), so it is a package of its own (ADR-052).
   'dlp-secretlint': { pure: true, allowedDependencies: ['@accesskit/dlp', '@accesskit/dlp-detectors', '@secretlint/core'] },
+  // I3-01a: the Kysely plan adapter (ADR-037). Kysely is the host's instance (a peer); the core for
+  // its types. Kysely's own declarations name AbortSignal, Blob and File, so the package compiles
+  // with lib "dom" for those names only: its sources still import nothing outside the allow-list.
+  'plan-kysely': { pure: true, allowedDependencies: ['@accesskit/core', 'kysely'], allowedLibs: ['dom'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
@@ -60,7 +65,7 @@ export function effectiveCompilerOptions(tsconfigPath) {
 }
 
 /** Returns violation strings for one package directory. */
-export function checkPackage(pkgDir, { pure = true, allowedDependencies = [] } = {}) {
+export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [] } = {}) {
   const v = [];
   const rel = (p) => relative(root, p).split(sep).join('/');
   const pkg = readJson(join(pkgDir, 'package.json'));
@@ -75,7 +80,7 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [] } =
     if (!existsSync(tsconfig)) v.push(`${rel(pkgDir)}: tsconfig.json missing`);
     else {
       const o = effectiveCompilerOptions(tsconfig);
-      if (!Array.isArray(o.lib) || o.lib.some((l) => DOM_LIBS.test(l))) v.push(`${rel(tsconfig)}: lib must be set and exclude DOM (${JSON.stringify(o.lib)})`);
+      if (!Array.isArray(o.lib) || o.lib.some((l) => DOM_LIBS.test(l) && !allowedLibs.includes(l))) v.push(`${rel(tsconfig)}: lib must be set and exclude DOM (${JSON.stringify(o.lib)})`);
       if (!Array.isArray(o.types) || o.types.length !== 0) v.push(`${rel(tsconfig)}: types must be [] (${JSON.stringify(o.types)})`);
     }
   }

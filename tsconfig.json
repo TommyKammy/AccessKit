@@ -1,4 +1,4 @@
 {
   "files": [],
-  "references": [{ "path": "./packages/core" }, { "path": "./packages/provider-casl" }, { "path": "./packages/protector-json" }, { "path": "./packages/enforcement" }, { "path": "./packages/audit" }, { "path": "./packages/dlp" }, { "path": "./packages/dlp-detectors" }, { "path": "./packages/dlp-secretlint" }]
+  "references": [{ "path": "./packages/core" }, { "path": "./packages/provider-casl" }, { "path": "./packages/protector-json" }, { "path": "./packages/enforcement" }, { "path": "./packages/audit" }, { "path": "./packages/dlp" }, { "path": "./packages/dlp-detectors" }, { "path": "./packages/dlp-secretlint" }, { "path": "./packages/plan-kysely" }]
 }

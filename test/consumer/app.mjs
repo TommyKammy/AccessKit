@@ -16,6 +16,8 @@ import * as dlpEmail from '@accesskit/dlp-detectors/email';
 import * as dlpPhone from '@accesskit/dlp-detectors/phone';
 import * as dlpOffsets from '@accesskit/dlp-detectors/offsets';
 import * as dlpSecretlint from '@accesskit/dlp-secretlint';
+import * as planKysely from '@accesskit/plan-kysely';
+import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
 const bare = ({ evidence, ...rest }) => rest;
@@ -29,7 +31,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -50,7 +52,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/plan-kysely/dist/index.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -240,5 +242,24 @@ const syntheticToken = ['gh', 'p_', 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'].join
 const secretScan = await dlp.createScanner(secrets.profile, [dlpSecretlint.secretlintDetector()])
   .scan(`😀 token ${syntheticToken} end`, { signal: AbortSignal.timeout(2000) });
 assert.deepEqual([secretScan.status, secretScan.text], ['redact', '😀 token [REDACTED] end']);
+
+// I3-01a: the plan adapter with the consumer's own Kysely (one instance: the adapter's peer resolves
+// to it), compiled for PostgreSQL without a connection. The plan comes from the installed core.
+assert.deepEqual(Object.keys(planKysely).sort(), ['attributesOf', 'checkMapping', 'pageOf', 'whereOf']);
+const kyselyHere = realpathSync(resolveHere('kysely'));
+assert.equal(realpathSync(createRequire(resolveHere('@accesskit/plan-kysely')).resolve('kysely')), kyselyHere);
+const pgDb = new Kysely({ dialect: { createAdapter: () => new PostgresAdapter(), createDriver: () => new DummyDriver(), createIntrospector: (k) => new PostgresIntrospector(k), createQueryCompiler: () => new PostgresQueryCompiler() } });
+const listPlan = core.planAccess(r.compiled, { id: 'user-a', kind: 'human', tenantId: 'org-a', roles: ['employee'], active: true, membershipActive: true, accessEpoch: '1' }, 'Ticket', 'read', '1');
+assert.equal(listPlan.status, 'ok', JSON.stringify(listPlan));
+const ticketMapping = { tenantColumn: 'tenant_id', idColumn: 'id', attributes: {
+  ownerId: { column: 'owner_id', type: 'string', columnType: 'text' }, restricted: { column: 'restricted', type: 'boolean', columnType: 'boolean' },
+  status: { column: 'status', type: 'string', columnType: 'text' }, priority: { column: 'priority', type: 'integer', columnType: 'bigint' },
+} };
+const listPage = planKysely.pageOf(pgDb.selectFrom('tickets').select('id'), listPlan, ticketMapping, { limit: 21 });
+assert.equal(listPage.status, 'ok');
+const listSql = listPage.query.compile();
+assert.match(listSql.sql, /^select "id" from "tickets" where \(.*\) order by "id" collate "C" limit \$[0-9]+$/);
+assert.ok(listSql.parameters.includes('org-a') && listSql.parameters.includes('user-a') && !listSql.sql.includes('user-a'));
+await pgDb.destroy();
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));
