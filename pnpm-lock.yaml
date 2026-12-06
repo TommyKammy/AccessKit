@@ -191,6 +191,9 @@ importers:
       '@accesskit/core':
         specifier: workspace:*
         version: link:packages/core
+      '@accesskit/dlp':
+        specifier: workspace:*
+        version: link:packages/dlp
       '@accesskit/enforcement':
         specifier: workspace:*
         version: link:packages/enforcement
@@ -234,6 +237,8 @@ importers:
   packages/audit: {}
 
   packages/core: {}
+
+  packages/dlp: {}
 
   packages/enforcement:
     devDependencies:

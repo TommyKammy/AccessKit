@@ -2,7 +2,8 @@
 // @accesskit/core (A1-01) has no dependencies at all; @accesskit/provider-casl (A1-04) may use
 // only @casl/ability and the core contract types; @accesskit/protector-json (D1-01) only the core;
 // @accesskit/enforcement (E1-01) only the core and protector-json (never a provider: 01 §5);
-// @accesskit/audit (I1-07) nothing at all (the host injects fetch).
+// @accesskit/audit (I1-07) nothing at all (the host injects fetch); @accesskit/dlp (D2-01) nothing at
+// all (detectors are injected, and it does not depend on the core: ADR-008).
 // Every package is checked for:
 // - no dependencies in package.json beyond its allow-list;
 // - compiler settings expose neither DOM nor Node types (lib without DOM, types: []);
@@ -26,6 +27,8 @@ export const BOUNDARIES = Object.freeze({
   enforcement: { pure: true, allowedDependencies: ['@accesskit/core', '@accesskit/protector-json'] },
   // I1-07: the audit port and its Retraced adapter. No dependencies; fetch is injected (no network import).
   audit: { pure: true, allowedDependencies: [] },
+  // D2-01: the Detector port, the DLP profile and the scanner. No dependencies, not even the core (ADR-008).
+  dlp: { pure: true, allowedDependencies: [] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];

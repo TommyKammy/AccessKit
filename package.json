@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@accesskit/audit": "workspace:*",
+    "@accesskit/dlp": "workspace:*",
     "@accesskit/core": "workspace:*",
     "@accesskit/enforcement": "workspace:*",
     "@accesskit/protector-json": "workspace:*",

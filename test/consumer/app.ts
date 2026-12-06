@@ -55,6 +55,7 @@ import {
 } from '@accesskit/enforcement';
 import { validateAuditEvent, type AbortSignalLike as AuditSignal, type AuditDeliveryResult, type AuditEvent, type AuditSink } from '@accesskit/audit';
 import { createRetracedSink, retracedEventOf, type FetchLike, type RetracedEvent } from '@accesskit/audit/retraced';
+import { compileDlpProfile, createScanner, type AbortSignalLike as DlpSignal, type DetectorPort, type DlpScanResult, type RegisteredDetector } from '@accesskit/dlp';
 
 declare const policy: PolicyDefinition;
 declare const catalog: CatalogDefinition;
@@ -209,6 +210,25 @@ if (auditChecked.status === 'ok') {
 }
 // @ts-expect-error an event's scope is fixed and read-only
 export const rescope = (e: AuditEvent): void => { e.scope.tenantId = 'other'; };
+// D2-01: the DLP profile and scanner.
+declare const dlpInput: unknown;
+declare const dlpSignal: DlpSignal;
+declare const detectorPort: DetectorPort;
+const dlpChecked = compileDlpProfile(dlpInput);
+const registered: RegisteredDetector = { id: 'phone', version: '1', port: detectorPort };
+if (dlpChecked.status === 'ok') {
+  void createScanner(dlpChecked.profile, [registered]).scan('text', { signal: dlpSignal }).then((r: DlpScanResult) => {
+    if (r.status === 'redact' || r.status === 'allow') void (r.text satisfies string);
+    // @ts-expect-error a blocked scan has no text
+    else if (r.status === 'blocked') void r.text;
+  });
+} else {
+  void (dlpChecked.path satisfies string);
+}
+// @ts-expect-error the scan needs the host's signal
+void createScanner({} as never, []).scan('text');
+// @ts-expect-error the internal modules are not exported
+import('@accesskit/dlp/dist/scan.js');
 // @ts-expect-error the internal modules are not exported
 import('@accesskit/audit/dist/retraced.js');
 // @ts-expect-error the internal modules are not exported
