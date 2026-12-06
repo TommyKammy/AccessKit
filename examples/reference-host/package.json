@@ -11,6 +11,9 @@
   "dependencies": {
     "@accesskit/audit": "workspace:*",
     "@accesskit/core": "workspace:*",
+    "@accesskit/dlp": "workspace:*",
+    "@accesskit/dlp-detectors": "workspace:*",
+    "@accesskit/dlp-secretlint": "workspace:*",
     "@accesskit/enforcement": "workspace:*",
     "@accesskit/protector-json": "workspace:*",
     "@accesskit/provider-casl": "workspace:*"
