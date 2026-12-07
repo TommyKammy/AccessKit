@@ -14,7 +14,7 @@
 |---|---|
 | `packages/plan-kysely/test/pg-cursor.mjs`（新規） | cursorの共有store（§2） |
 | `packages/plan-kysely/test/pg-list.mjs`（新規） | 一覧の1ページ（batchedとper_row）、一覧のindexと統計（§3、§4） |
-| `packages/plan-kysely/test/list.pg.mjs`（新規、8件） | §6 |
+| `packages/plan-kysely/test/list.pg.mjs`（新規、9件） | §6 |
 | `packages/plan-kysely/bench/list.mjs`（新規）、`pnpm run bench:postgres` | 10万行の計測（§5） |
 | `packages/plan-kysely/test/run-postgres.mjs` | `--run <script>`: 試験の代わりに、使い捨てのコンテナでscriptを走らせる（計測用） |
 | `packages/plan-kysely/test/pg-support.mjs` | `connect`の`count`: 送った文（BEGIN・COMMITを含む）を数える |
@@ -46,11 +46,14 @@ SQLiteの参照ホストは、cursorの記録をprocessのメモリに持つ（I
 | 読み方 | 文 | 1ページ（100行）の文の数 |
 |---|---|---|
 | per_row（SQLiteのホストの形、I1-02） | planの句でIDを読む。各行をloadし、`authorize`で判定し、単体の読取りの最終確認として読み直す。ページの確認で全行をもう一度読む（versionとfilter） | 9 + 300（次のページは10 + 300） |
-| batched | planの句で行そのものを読む。その1回の読取りから各行を`authorize`で判定する | 9（次のページは10） |
+| batched | planの句で行そのものを読む。その1回の読取りから各行を`authorize`で判定する。ページの確認は1文（ページの行をまとめて読み直し、versionとfilterを比べる） | 10（次のページは11） |
 
-どちらも、行の後に主体のsnapshotを読み直し、計画したepochと比べる。違えば作り直す（1回、その後は`unavailable`）。数はBEGIN・COMMIT、`set_config`、snapshot（2回）、cursorの確認（次のページ）・発行（3文）を含む。最後のページはcursorを発行しない。
+どちらも、行の後にページの行（versionとfilter）と主体のsnapshotを読み直し、行は判定したversionのまま、epochは計画したものと比べる。違えば作り直す（1回、その後は`unavailable`）。数はBEGIN・COMMIT、`set_config`、snapshot（2回）、cursorの確認（次のページ）・発行（3文）を含む。最後のページはcursorを発行しない。
 
-- **batchedの安全性:** 判定と返す行は同じ文から来るので、その間に行は変わらない。ページの途中で変わりうるのは主体とpolicy（epoch）で、行の後の確認が捕まえる（§6の失効の試験）。per_rowは、IDの読取りと各行のloadの間の隙をversionの確認で閉じる。
+- **ページの確認（03 §4、INV-11）:** READ COMMITTEDでは、行を読んだ後に、別のtransactionがページの行の変更をcommitできる。例えばticketを閉じると、versionは進むが、どのepochも進まない。そのため、行の後の確認はepochだけでなく、ページの行のversionとfilterも比べる。
+  - batchedは1文でまとめて読み直す。最初の版はepochだけを確かめていた（PR #42のレビュー）。
+  - per_rowは、行ごとの読み直しとページの読み直しで確かめる。
+  - §6の途中の変更・失効・有効化の試験が、それぞれを確かめる。
 - **判定:** どちらも同じ`authorize`を、同じsnapshotと同じ列で呼ぶ。planの句が選んだ行を`authorize`が許さなければ、ページを拒否する（後から除かない、INV-12）。
 - **policy（PR #42のレビュー）:** 呼出し側は、compileしたpolicyと、それを読んだ時のtenant policy epochを一緒に渡す。
   - ページは、tenantsの行がそのepochの間だけ判定する。snapshotを読んだ時、または行の後の確認で、epochが違えば（ページの途中の有効化）、ページを拒否する（`unavailable`、`policy_changed`）。
@@ -82,54 +85,57 @@ SQLiteの参照ホストは、cursorの記録をprocessのメモリに持つ（I
 
 ### 5.2 結果（`--raw docs/measurements/I3-01d-list-bench-raw.json`）
 
-`bench:postgres: ok (3 runs)`、failures 0。
+`bench:postgres: ok (3 runs)`、failures 0。PR #42のレビューでbatchedにページの確認の1文を足した後に測り直した値（raw samplesもこの実行の物）。
 
 | scenario | 一覧 | batched p95（run 1 / 2 / 3、ms） | per_row p95（run 1 / 2 / 3、ms） | p99の最大（batched / per_row） | 1ページの文（batched / per_row） |
 |---|---|---|---|---|---|
-| `ticket.agent` | restricted以外の全部（約95%） | 6.845 / 9.448 / 9.932 | 124.499 / 118.486 / 117.165 | 11.435 / 133.346 | 10 / 310 |
-| `ticket.agent.status` | agentのfilter`status=open`（約32%） | 7.404 / 9.375 / 9.585 | 123.045 / 117.353 / 120.065 | 11.578 / 130.311 | 10 / 310 |
-| `ticket.employee` | 自分の行だけ（約1%） | 7.467 / 9.604 / 9.568 | 117.705 / 119.100 / 122.529 | 11.585 / 132.881 | 10 / 310 |
-| `ticket.auditor` | resolved・closedでpriority 1（約16%） | 8.914 / 9.514 / 8.104 | 118.185 / 120.632 / 126.540 | 11.656 / 133.168 | 10 / 310 |
-| `ticket.l1` | serviceのopen（約32%） | 8.700 / 10.115 / 9.593 | 121.948 / 118.580 / 133.119 | 11.915 / 154.229 | 10 / 310 |
+| `ticket.agent` | restricted以外の全部（約95%） | 7.626 / 8.019 / 7.957 | 129.179 / 127.592 / 124.303 | 8.806 / 149.721 | 11 / 310 |
+| `ticket.agent.status` | agentのfilter`status=open`（約32%） | 7.245 / 8.673 / 8.199 | 132.975 / 119.315 / 124.759 | 10.663 / 225.073 | 11 / 310 |
+| `ticket.employee` | 自分の行だけ（約1%） | 8.547 / 8.454 / 8.466 | 123.524 / 118.016 / 125.812 | 10.757 / 137.078 | 11 / 310 |
+| `ticket.auditor` | resolved・closedでpriority 1（約16%） | 8.728 / 8.768 / 8.562 | 131.778 / 127.701 / 125.897 | 9.808 / 153.455 | 11 / 310 |
+| `ticket.l1` | serviceのopen（約32%） | 8.948 / 8.083 / 8.166 | 122.019 / 126.235 / 125.224 | 10.281 / 137.602 | 11 / 310 |
 
-- **batched:** 全scenario・全runで、p95は予算（100 ms）の内。最も遅いp95は10.115 ms、最大は15.936 ms。1ページの文は、ページの大きさによらず10（最後のページはcursorを発行しないので7）。
-- **per_row:** 全scenario・全runで、p95が予算を超えた（117〜133 ms）。中央値も110〜115 ms。時間はほぼ文の往復（310回）で決まる。SQLiteの参照ホストでは同じ形でp95が約10〜12.5 msだった（I1-08e §3.2。往復がprocessの中なので）。
-- 文の数は、最初のページ9、次のページ10、最後のページ7（batched）。per_rowの最小（employee 193、auditor 169）は、最後のページの行が少ない時の数。
+- **batched:** 全scenario・全runで、p95は予算（100 ms）の内。最も遅いp95は8.948 ms、最大は19.541 ms。
+- **per_row:** 全scenario・全runで、p95が予算を超えた（118〜133 ms）。中央値も112〜120 ms。時間はほぼ文の往復（310回）で決まる。SQLiteの参照ホストでは同じ形でp95が約10〜12.5 msだった（I1-08e §3.2。往復がprocessの中なので）。
+- **文の数:** 1ページの文は、ページの大きさによらず一定。batchedは最初のページ10、次のページ11、最後のページ8（cursorを発行しない）。per_rowの最小（employee 193、auditor 169）は、最後のページの行が少ない時の数。
+- **確認を足す前との比較:** 確認の1文を足す前の実行（同じ条件）では、batchedのp95は6.8〜10.1 ms、per_rowは117〜133 msだった。
 
 ### 5.3 スキーマの状態と最初のページの計画
 
 | scenario | 主キーだけ | indexだけ（統計なし） | 一覧のスキーマ |
 |---|---|---|---|
-| `ticket.agent` | 並べ替え（並列のSeq ScanとSort）、26.1 ms | 同じ、25.3 ms | `tickets_list`をたどる、0.088 ms |
-| `ticket.agent.status` | 並べ替え、12.9 ms | 同じ、12.8 ms | `tickets_list`、0.081 ms |
-| `ticket.employee` | 並べ替え、5.9 ms | `tickets_owner_list`、0.149 ms | `tickets_owner_list`のbitmapと約1,000行の並べ替え、1.149 ms |
-| `ticket.auditor` | 並べ替え、10.6 ms | 同じ、10.5 ms | `tickets_list`、0.165 ms |
-| `ticket.l1` | 並べ替え、13.4 ms | 同じ、12.7 ms | `tickets_list`、0.081 ms |
+| `ticket.agent` | 並べ替え（並列のSeq ScanとSort）、25.5 ms | 同じ、25.6 ms | `tickets_list`をたどる、0.086 ms |
+| `ticket.agent.status` | 並べ替え、12.8 ms | 同じ、12.7 ms | `tickets_list`、0.084 ms |
+| `ticket.employee` | 並べ替え、6.7 ms | `tickets_owner_list`のbitmapと約1,000行の並べ替え、1.173 ms | `tickets_owner_list`をたどる、0.139 ms |
+| `ticket.auditor` | 並べ替え、10.6 ms | 同じ、11.0 ms | `tickets_list`、0.152 ms |
+| `ticket.l1` | 並べ替え、13.3 ms | 同じ、12.8 ms | `tickets_list`、0.084 ms |
 
 時間は最初のページの文の実行時間（`EXPLAIN ANALYZE`）。
 
 - 主キーだけでは、どのscenarioもtenantの行を読んで並べる。
 - indexを足しても、統計がなければ、ownerの条件を持つemployee以外は並べ替えのまま（§4）。
-- 一覧のスキーマでは、密な一覧はindexをたどって101行で止まる。employee（約1,000行）は、indexから該当行を集めて並べる計画になった（1.1 ms）。tenantの全行は読まない。
-- 各状態の100回のbatchedのp95（ms）は、主キーだけで21〜42、indexだけで7〜140、一覧のスキーマで5.8〜7.5。回数が少なく、作成直後でぶれが大きいので、参考に留める。
+- 一覧のスキーマでは、どのscenarioもindexをたどって101行で止まる。
+- employeeの計画は実行ごとに変わった。1回目の実行では、一覧のスキーマでもbitmapと並べ替え（1.1 ms）、indexだけの状態ではindexをたどる計画だった。約1,000行の一覧では2つの計画の費用が近く、どちらもtenantの全行は読まない。
+- 各状態の100回のbatchedのp95（ms）は、主キーだけで21〜46、indexだけで7.3〜61、一覧のスキーマで7.5〜8.3。回数が少なく、作成直後でぶれが大きいので、参考に留める。
 
 ### 5.4 判断
 
 - **N+1（I1-08e §3.4の「計測して決める」）:** PostgreSQLのadapterでは、1ページをbatchedにする。per_rowの約300往復は、同じ機械のloopbackのコンテナでも予算を超える。
-- **08 §2のDB一覧:** batchedと一覧のスキーマで、10万行・100件のページ・同一tenantのfilter・単体一致確認（行ごとの`authorize`）込みで、p95は予算の内（最大10.1 ms）。
+- **08 §2のDB一覧:** batchedと一覧のスキーマで、10万行・100件のページ・同一tenantのfilter・単体一致確認（行ごとの`authorize`とページの確認）込みで、p95は予算の内（最大8.9 ms）。
 
-## 6. 試験（`pnpm run test:postgres`、50件中50件pass。うちI3-01dの新規8件）
+## 6. 試験（`pnpm run test:postgres`、51件中51件pass。うちI3-01dの新規9件）
 
-### `list.pg.mjs`（8件）
+### `list.pg.mjs`（9件）
 
 | 試験 | 確かめたこと |
 |---|---|
 | 一致 | 5つの主体・filter（agent、agentの`status=open`、employee、auditor、L1 service）で、cursorでたどった全ページが、`authorize`が許す行のID順（byte順）と同じ。batchedとper_rowのページが同じ。大文字のID（`T-900`）は小文字の前。可視ASCIIでないIDは返らない。org-bの主体は行を得ない（policyはorg-aの物）。L1の項目は`id`・`title`だけ |
-| 文の数 | 10行と100行のページで、batchedは最初9・次10、per_rowはそれに3×行を足した数 |
+| 文の数 | 10行と100行のページで、batchedは最初10・次11、per_rowは最初9・次10に3×行を足した数 |
 | 共有store | 1つのpoolで発行したcursorを、別のpoolで続けられる。表の行はhandleを持たず、主キーはhandleのSHA-256。位置はページの最後のID |
 | 拒否 | 未知のhandle。別の主体（`actor`）・filter（`filter`）は拒否し、記録は残り、持ち主は続けられる。別のtenantのセッションでは見つからない（`unknown`）。期限切れ（300 ms）は`expired`で消える。主体のepochが進めば`stale`で消える。tenantのpolicy epochが進んでも`stale`。主体のroleがなくなれば`plan`で消える |
 | 大きさ | 上限3で5回発行すると3件で、最も古いものが消える。別の主体の記録は数えない。期限切れは、同じtenantの次の発行で消え、別のtenantの物は`sweepExpired`で消える |
 | 途中の失効 | ページの行を読んだ直後（試験のpluginが結果を受けてから）に、主体のroleを消してcommitする。batchedもper_rowも、行の後のepochの確認で作り直し、新しいsnapshotではplanがないので空になる。古い判定の行は返らない |
+| 途中の行の変更（PR #42のレビュー） | ページの行を読んだ直後に、最初のticketを閉じてcommitする（versionが進み、epochは進まない）。L1は閉じたticketを見られない。batchedはページの確認で気付いて作り直し、閉じたticketを除いた10件を返す。per_rowは、その行のloadで判定が拒否になり、ページを拒否する。古い内容は返らない |
 | 途中の有効化（PR #42のレビュー） | ページの行を読んだ直後に、tenantのpolicy epochを進めてcommitする。batchedもper_rowも`policy_changed`で拒否し、行を返さない。同じ古いpolicyでの次の要求も、行を読む前に`policy_changed`。新しいepochで読み直したpolicyなら返る |
 | index | 3万行の表で、主キーだけでは並べ替え（Sort）。一覧のindexを足しても、統計がなければ並べ替えのまま。統計を足すと、agentは`tickets_list`、employeeは`tickets_owner_list`をたどり、並べ替えがない |
 
@@ -137,7 +143,12 @@ SQLiteの参照ホストは、cursorの記録をprocessのメモリに持つ（I
 
 ## 7. 欠陥注入
 
-1つずつ注入し、実PostgreSQLの試験（その時点の49件。PR #42のレビューで足した1件の前）を走らせた。13件すべてを検出した。レビューの修正は、2つのpolicyの確認を外すと、足した試験が失敗することを確かめた（49件pass、1件fail）。
+1つずつ注入し、実PostgreSQLの試験（その時点の49件。PR #42のレビューで足した2件の前）を走らせた。13件すべてを検出した。
+
+レビューの2つの修正は、それぞれ外して確かめた。
+
+- 2つのpolicyの確認を外すと、途中の有効化の試験が失敗した（49件pass、1件fail）。
+- batchedのページの確認を外すと、途中の行の変更の試験と文の数の試験が失敗した（49件pass、2件fail）。
 
 | 注入 | 失敗した試験 |
 |---|---|
@@ -161,7 +172,7 @@ planの句と`authorize`が食い違った行を、ページを拒否せずに�
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm run test:postgres` | 50件中50件pass（I3-01aの8件、I3-01bの13件、I3-01cの21件、I3-01dの8件）。所要は約14秒（コンテナの起動を除く） |
+| `pnpm run test:postgres` | 51件中51件pass（I3-01aの8件、I3-01bの13件、I3-01cの21件、I3-01dの9件）。所要は約14秒（コンテナの起動を除く） |
 | `pnpm run bench:postgres -- --raw docs/measurements/I3-01d-list-bench-raw.json` | `ok (3 runs)`、failures 0（§5）。所要は約10分 |
 | `pnpm test` | 500件中500件pass（`check:boundaries`を含む） |
 | `pnpm run package:check` | ok。plan-kyselyのtarballは4ファイル・7,573 bytes（変わらず） |

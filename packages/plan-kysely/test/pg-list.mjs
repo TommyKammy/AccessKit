@@ -7,15 +7,16 @@
 //   per_row (the SQLite host's way, I1-02): the clause selects IDs; each row is loaded on its own and
 //     read again for the single read's final check, and the page reads every row once more to confirm
 //     it (1 + 3 x rows statements: the N+1 of I1-02 #4);
-//   batched: the clause selects the rows themselves, each is decided from that one read, and one more
-//     statement reads the principal's epoch again.
+//   batched: the clause selects the rows themselves, each is decided from that one read; then one
+//     statement reads the page's rows again (each still at the version it was decided on and still
+//     matching the filters) and one reads the principal's epoch again.
 //
-// Both decide each row with the same authorize on the same snapshot and the same columns. In batched,
-// a row's decision and the row returned come from one statement, so no row can change between them;
-// what can change during the page is the principal or the policy, which the confirmation reads after
-// the rows (a revocation committed after the snapshot and before the confirmation refuses the page:
-// tried once more, then `unavailable`). per_row keeps the gap between the ID query and each load, and
-// closes it with the version checks.
+// Both decide each row with the same authorize on the same snapshot and the same columns, and both
+// confirm the page after its rows (03 §4, INV-11): under READ COMMITTED another transaction can
+// commit a change of a page row after the rows were read (a ticket closed: the version moves, no
+// epoch does; PR #42 review), and the principal or the policy can change. A row no longer at its
+// version, or a revocation committed after the snapshot, refuses the page: tried once more (the
+// second try reads the rows and the snapshot again), then `unavailable`.
 //
 // The policy (PR #42 review): the caller passes the compiled policy with the tenant policy epoch it
 // was loaded at. The page is decided only while the tenants row has that epoch: a different epoch
@@ -143,6 +144,18 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
           // disagree; the page is refused, never filtered afterwards (INV-12).
           if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
           items.push(itemOf(row, d.fields));
+        }
+        // The page's confirmation in one statement: every row still at the version it was decided on
+        // and still matching the filters.
+        if (pageRows.length > 0) {
+          const ids = pageRows.map((r) => r.id);
+          const now = new Map((await sql`select ${sql.join(COLUMNS.map((c) => sql.ref(c)))} from tickets
+            where tenant_id = ${tenantId} and id = any(cast(${ids} as text[]))`.execute(t)).rows.map((r) => [r.id, r]));
+          changed = pageRows.some((row) => {
+            const again = now.get(row.id);
+            const attrs = again === undefined ? {} : attributesOf(again, TICKET_MAPPING);
+            return again?.version !== row.version || !pageFilters.every((f) => attrs[f.attribute] === f.value);
+          });
         }
       } else {
         const versions = [];

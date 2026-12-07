@@ -68,9 +68,10 @@
   - 束縛する項目と拒否の理由・消す条件は、SQLiteのホストと同じ。期限はDBの時計で決める。
   - 表にtenantのRLS policyを置き、確認はセッションのtenantで行う。別のtenantのhandleは見つからず、未知のhandleと同じ400になる（記録は残る）。
   - 大きさは主体ごとに限る（既定100件、古いものから消す）。SQLiteのホストの全体の上限（`maxCursors`）を共有storeに置くと、1人の主体のcursorが他の主体のcursorを押し出せる。発行のたびに、そのtenantの期限切れを一定数消す。全tenantの掃除は保守の役割（`sweepExpired`）。
-- **一覧の1ページ（N+1、I1-08e §3.4）:** planの句で行そのものを読み、その1回の読取りから各行を`authorize`で判定する（batched）。行の後に主体のepochをもう一度読み、計画したepochと違えばページを作り直す（1回、その後は`unavailable`）。ページ全体を1つのREAD COMMITTEDのtransactionで行う。
-  - 1ページの文は、ページの大きさによらず一定（BEGIN・COMMIT、cursorの確認と発行を含めて、最初のページ9、次のページ10）。SQLiteのホストの形（IDを読み、行ごとにloadと最終確認、ページで読み直す: 1 + 3×行）は、実PostgreSQLの10万行で、p95が初期の予算（100 ms）を超えた（[I3-01dの記録](../measurements/I3-01d-list-cursor-index.md) §5）。
-  - 判定と返す行は同じ文から来るので、その間に行は変わらない。ページの途中で変わりうるのは主体とpolicyで、行の後のepochの確認が捕まえる。
+- **一覧の1ページ（N+1、I1-08e §3.4）:** planの句で行そのものを読み、その1回の読取りから各行を`authorize`で判定する（batched）。ページ全体を1つのREAD COMMITTEDのtransactionで行う。
+  - 行の後にページの確認をする（03 §4）。ページの行を1文でまとめて読み直して判定したversionとfilterのままかを確かめ、主体のepochも読み直す。違えばページを作り直す（1回、その後は`unavailable`）。
+  - 1ページの文は、ページの大きさによらず一定（BEGIN・COMMIT、cursorの確認と発行を含めて、最初のページ10、次のページ11）。SQLiteのホストの形（IDを読み、行ごとにloadと最終確認、ページで読み直す: 1 + 3×行）は、実PostgreSQLの10万行で、p95が初期の予算（100 ms）を超えた（[I3-01dの記録](../measurements/I3-01d-list-cursor-index.md) §5）。
+  - READ COMMITTEDでは、行を読んだ後に、別のtransactionがページの行の変更をcommitできる（例: ticketを閉じると、versionは進むが、どのepochも進まない）。行の後の確認が、versionとepochの両方でそれを捕まえる（PR #42のレビュー）。
   - policyは、それを読んだ時のtenant policy epochと一緒に渡す。tenantのepochが違えば（ページの途中の有効化を含む）、ページを拒否し、同じpolicyで作り直さない。ホストはpolicyを読み直して頼み直す（PR #42のレビュー）。主体のepochだけが違えば、1回作り直す。
 - **indexと統計:** 句は文字列を`COLLATE "C"`で比べ、並べる。
   - データベースのcollation（例: C.UTF-8）の主キーは、この比較と並びに使われない。一覧のindexは`COLLATE "C"`で宣言する。tenantとIDの物、`eqPrincipalId`で比べる属性はtenant・その列・IDの物（ADR-047 §2）。
@@ -102,7 +103,7 @@ coreの契約は変えない（planの型はADR-007・I1-02で定める）。
 - [I3-01aの記録](../measurements/I3-01a-plan-kysely.md): 実PostgreSQL 17.12で、単体認可と一覧の一致（NULL、属性の欠落、mandatory deny、COUNT、ページングの先頭、keysetのページとfilter、未対応の条件）を、型の違う2つの表で確かめた。欠陥注入9件はすべて検出。
 - [I3-01bの記録](../measurements/I3-01b-toctou-rls.md): 実PostgreSQL 17.12で、判定の後の失効（4種）・途中の失効・途中の更新・I10・同じticketの更新・lock_timeoutを、2つの接続で順序を作って確かめた。RLSの回避の経路を`checkRls`が報告し、その回避が実際に起きること、contextが接続の再利用で残らないこと、RLSとplanのANDを確かめた。欠陥注入10件はすべて検出。
 
-- [I3-01dの記録](../measurements/I3-01d-list-cursor-index.md): 実PostgreSQL 17.12で、cursorの共有store（複数のpool、拒否、digestだけの保存、主体ごとの上限）、一覧の1ページ（batchedとper_rowが同じページ、途中の失効）、`COLLATE "C"`のindexと長さの確認の統計を確かめた。10万行の計測で、batchedのp95は最大10.1 ms、per_rowは117〜133 ms。
+- [I3-01dの記録](../measurements/I3-01d-list-cursor-index.md): 実PostgreSQL 17.12で、cursorの共有store（複数のpool、拒否、digestだけの保存、主体ごとの上限）、一覧の1ページ（batchedとper_rowが同じページ、途中の失効）、`COLLATE "C"`のindexと長さの確認の統計を確かめた。10万行の計測で、batchedのp95は最大8.9 ms、per_rowは118〜133 ms。
 
 ## Rollback
 

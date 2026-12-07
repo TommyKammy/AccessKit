@@ -5,6 +5,8 @@
 //   - per_row and batched pages are the same, and walking the cursor gives exactly the rows
 //     authorize allows, in byte order, for each principal and with the status filter;
 //   - a page's statements: batched is a constant number, per_row 3 more per row;
+//   - a page row changed after the rows were read (a later version): the page is not delivered with
+//     its old contents (both modes);
 //   - a cursor issued through one pool continues through another (a second process of the host);
 //   - the cursor's refusals (the SQLite host's): unknown, expired (deleted), another principal,
 //     tenant or filter (kept), a changed epoch (deleted), another plan (deleted); the table keeps
@@ -163,9 +165,10 @@ test('a page\'s statements: batched is a constant number; per_row is 3 more per 
       counts[`${mode}.${rows}`] = { first: firstCount, next: count.n };
     }
   }
-  // BEGIN, set_config, snapshot, rows, snapshot, the cursor's 3 statements, COMMIT; a next page also looks its cursor up.
-  assert.deepEqual(counts['batched.10'], { first: 9, next: 10 });
-  assert.deepEqual(counts['batched.100'], { first: 9, next: 10 });
+  // BEGIN, set_config, snapshot, rows, the page's confirmation (batched: one statement), snapshot, the
+  // cursor's 3 statements, COMMIT; a next page also looks its cursor up.
+  assert.deepEqual(counts['batched.10'], { first: 10, next: 11 });
+  assert.deepEqual(counts['batched.100'], { first: 10, next: 11 });
   assert.deepEqual(counts['per_row.10'], { first: 9 + 30, next: 10 + 30 });
   assert.deepEqual(counts['per_row.100'], { first: 9 + 300, next: 10 + 300 });
 });
@@ -298,6 +301,36 @@ test('a policy activated during the page, or before it: the page is refused (pol
     assert.deepEqual(await listPage(app(), { compiled, policyEpoch: loadedAt, tenantId: 'org-a', principalId: 'agent-1', limit: 10, mode }), { status: 'unavailable', reason: 'policy_changed' });
     // The policy loaded again at the new epoch: the page is served.
     assert.equal((await list(app(), { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 10, mode })).status, 'ok');
+  }
+});
+
+test('a page row changed after the rows were read (closed: a later version, no epoch moves): its old contents are not delivered (both modes)', T, async () => {
+  for (const mode of ['batched', 'per_row']) {
+    let changedId;
+    // After the statement that returns the page's rows, the owner closes the first ticket (L1 sees
+    // only open ones) and commits.
+    const db = app().withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async ({ result }) => {
+        if (changedId === undefined && result.rows.length > 1 && result.rows.every((r) => 'id' in r)) {
+          changedId = result.rows[0].id;
+          await sql`update tickets set status = 'closed', version = version + 1 where tenant_id = 'org-a' and id = ${changedId}`.execute(owner);
+        }
+        return result;
+      },
+    });
+    const page = await list(db, { compiled, tenantId: 'org-a', principalId: 'svc-l1', limit: 10, mode });
+    assert.ok(changedId !== undefined);
+    // batched: the confirmation sees the new version, and the second try leaves the closed ticket out.
+    // per_row: the row's own load sees it closed and refuses the page.
+    if (mode === 'batched') {
+      assert.equal(page.status, 'ok', JSON.stringify(page));
+      assert.equal(page.retried, true);
+      assert.equal(page.items.some((i) => i.id === changedId), false);
+      assert.equal(page.items.length, 10);
+    } else {
+      assert.deepEqual(page, { status: 'unavailable', reason: 'row_refused' });
+    }
   }
 });
 
