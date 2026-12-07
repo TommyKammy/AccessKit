@@ -20,6 +20,7 @@
     "bench:list": "tsc -b && node examples/reference-host/bench/list.mjs",
     "test:retraced": "tsc -b && node examples/reference-host/retraced/run.mjs",
     "test:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs",
+    "bench:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run packages/plan-kysely/bench/list.mjs",
     "clean": "node scripts/clean.mjs"
   },
   "devDependencies": {

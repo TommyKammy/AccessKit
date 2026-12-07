@@ -55,6 +55,11 @@ contracts/11 §4は一覧に「allow-listed filter」を置く。I1-02の一覧�
   - クライアントは、cursorなしで最初からやり直す（04 §5「拒否／再取得」）。
 - **ページの中での作り直し:** ページの最終確認で作り直したplanのepochがcursorと違えば、cursorを拒否する（作り直しのページを、古いcursorの続きとして返さない）。
 - **epochの粒度:** epochは`t<tenant policy epoch>.p<主体のepoch>`（ADR-032）。無関係な主体のrole変更はcursorを失効させない。主体自身の変更と、tenantのpolicy epochの変更は失効させる（I10）。
+- **複数のprocessでの共有（I3-01d、ADR-037）:** 記録をホストの表に置く（参照実装はPostgreSQLの`list_cursors`、試験側）。
+  - 束縛の項目、拒否の理由、消す条件は上と同じ。
+  - 表はhandleを持たず、そのSHA-256を主キーにする。期限はDBの時計で決める。
+  - 表にtenantのRLS policyを置き、確認はセッションのtenantで行う。別のtenantのhandleは`unknown`になる。
+  - 記録の数は、全体ではなく主体ごとに限る。全体の上限では、1人の主体のcursorが他の主体のcursorを押し出せる。
 
 ## Alternatives
 
@@ -74,7 +79,7 @@ INV-12（一覧・件数・cursorから漏らさない）、INV-11（epoch・pol
 
 ## Verification evidence
 
-I1-03（[記録](../measurements/I1-03-list-cursor.md)）。
+I1-03（[記録](../measurements/I1-03-list-cursor.md)）。共有storeはI3-01d（[記録](../measurements/I3-01d-list-cursor-index.md)）。
 
 ## Rollback
 

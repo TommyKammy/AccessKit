@@ -6,10 +6,12 @@
 // 2. `docker run` of the official image pinned by digest (pulls nothing that is not pinned), data on a
 //    tmpfs, the port published on the loopback address only (an ephemeral port), labelled
 //    org.accesskit.owner=i3-01a. Waits until the server accepts TCP connections.
-// 3. Runs `node --test` on the *.pg.mjs files with the connection in the environment.
+// 3. Runs `node --test` on the *.pg.mjs files with the connection in the environment; or, with
+//    `--run <script> [args...]` (I3-01d), runs that script with node instead (the list benchmark).
 // 4. Always removes the container (unless --keep), even when a step fails.
 //
 // Usage: pnpm run test:postgres [-- --keep]     (needs Docker)
+//        pnpm run bench:postgres [-- <the benchmark's options>]
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readdirSync } from 'node:fs';
@@ -20,7 +22,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 // postgres:17 (17.12, Debian 13), the multi-arch index digest (docs/measurements/I3-01a-plan-kysely.md §2).
 const IMAGE = 'postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9';
 const OWNER_LABEL = 'org.accesskit.owner=i3-01a';
-const keep = process.argv.includes('--keep');
+const runAt = process.argv.indexOf('--run');
+const script = runAt === -1 ? undefined : process.argv[runAt + 1];
+const scriptArgs = runAt === -1 ? [] : process.argv.slice(runAt + 2);
+const keep = process.argv.slice(2, runAt === -1 ? undefined : runAt).includes('--keep');
+if (runAt !== -1 && script === undefined) throw new Error('--run <script>');
 const name = `accesskit-pg-i301a-${randomBytes(4).toString('hex')}`;
 const password = randomBytes(18).toString('hex');
 const env = { ...process.env, POSTGRES_PASSWORD: password };
@@ -53,7 +59,8 @@ try {
   if (!ready) throw new Error('PostgreSQL did not become ready');
   const [host, p] = port.split(':');
   const files = readdirSync(here).filter((f) => f.endsWith('.pg.mjs')).map((f) => join(here, f));
-  const t = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...files], {
+  const argv = script === undefined ? ['--test', '--test-concurrency=1', ...files] : [script, ...scriptArgs];
+  const t = spawnSync(process.execPath, argv, {
     stdio: 'inherit',
     env: { ...env, AK_PG_HOST: host, AK_PG_PORT: p, AK_PG_USER: 'accesskit_owner', AK_PG_PASSWORD: password, AK_PG_DATABASE: 'accesskit' },
   });

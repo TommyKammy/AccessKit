@@ -1,0 +1,315 @@
+// I3-01d: the list page on a real PostgreSQL: the shared cursor store, the page's statements (the N+1
+// of I1-02 #4 against a batched read) and the COLLATE "C" indexes (ADR-037, ADR-039, ADR-047; INV-11,
+// INV-12, INV-14). Not part of `pnpm test`: run with `pnpm run test:postgres`.
+//
+//   - per_row and batched pages are the same, and walking the cursor gives exactly the rows
+//     authorize allows, in byte order, for each principal and with the status filter;
+//   - a page's statements: batched is a constant number, per_row 3 more per row;
+//   - a cursor issued through one pool continues through another (a second process of the host);
+//   - the cursor's refusals (the SQLite host's): unknown, expired (deleted), another principal,
+//     tenant or filter (kept), a changed epoch (deleted), another plan (deleted); the table keeps
+//     only the handle's digest; the per-principal bound and the sweep;
+//   - a revocation committed after the page's rows were read: the page is not delivered on the old
+//     decision (both modes);
+//   - the page's query uses the COLLATE "C" indexes (no sort) once the clause's length guards have
+//     statistics; the primary key under the database collation, or the indexes alone, do not.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { sql } from 'kysely';
+import { authorize, compilePolicy, planAccess } from '@accesskit/core';
+import { createCaslProvider } from '@accesskit/provider-casl';
+import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
+import { catalog, catalogRef, policy } from '../../../test/support/fixtures.mjs';
+import { SCHEMA, TICKET_MAPPING, grantsTo, snapshotOf } from './pg-host.mjs';
+import { CURSOR_SCHEMA, cursorGrantsTo, findCursor, issueCursor, sweepExpired } from './pg-cursor.mjs';
+import { LIST_INDEXES, LIST_SCHEMA, LIST_STATISTICS, listPage } from './pg-list.mjs';
+import { connect, createDatabase, createRole } from './pg-support.mjs';
+
+const DATABASE = 'i301d_list';
+const APP = 'ak_list_app';
+const T = { timeout: 60000 };
+const compiled = (() => {
+  const r = compilePolicy(policy, { id: policy.id, revision: policy.revision, digest: 'sha256:test-policy', semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
+  assert.equal(r.status, 'ok');
+  return r.compiled;
+})();
+
+let owner;
+let appPassword;
+const opened = [];
+const app = (o = {}) => {
+  const db = connect({ database: DATABASE, user: APP, password: appPassword, max: 1, ...o });
+  opened.push(db);
+  return db;
+};
+const PRINCIPALS = [
+  ['agent-1', 'human', 'org-a', 'agent'],
+  ['agent-2', 'human', 'org-a', 'agent'],
+  ['emp-3', 'human', 'org-a', 'employee'],
+  ['auditor-1', 'human', 'org-a', 'auditor'],
+  ['svc-l1', 'service', 'org-a', 'l1-responder'],
+  ['agent-b', 'human', 'org-b', 'agent'],
+  ['churn-1', 'human', 'org-a', 'agent'],
+];
+const pad = (n) => String(n).padStart(3, '0');
+
+before(async () => {
+  owner = await createDatabase(DATABASE);
+  appPassword = await createRole(owner, APP, 'nosuperuser nobypassrls');
+  for (const s of [...SCHEMA, ...CURSOR_SCHEMA, ...LIST_SCHEMA, ...grantsTo(APP), ...cursorGrantsTo(APP)]) await sql.raw(s).execute(owner);
+  await sql`insert into tenants (tenant_id) values ('org-a'), ('org-b')`.execute(owner);
+  for (const [id, kind, tenant, role] of PRINCIPALS) {
+    await sql`insert into principals (id, kind, active) values (${id}, ${kind}, true)`.execute(owner);
+    await sql`insert into memberships (principal_id, tenant_id, active) values (${id}, ${tenant}, true)`.execute(owner);
+    await sql`insert into role_assignments (principal_id, tenant_id, role) values (${id}, ${tenant}, ${role})`.execute(owner);
+  }
+  const rows = [];
+  for (let i = 0; i < 450; i++) {
+    rows.push(['org-a', `t-${pad(i)}`, `emp-${i % 7}`, i % 20 === 0, ['open', 'resolved', 'closed'][i % 3], `ticket ${i}`, 1 + (i % 4)]);
+  }
+  // Byte order: 'T-…' sorts before 't-…'; an ID outside visible ASCII is refused by the clause and by authorize.
+  rows.push(['org-a', 'T-900', 'emp-3', false, 'open', 'upper', 1], ['org-a', 'é-1', 'emp-3', false, 'open', 'non-ascii', 1]);
+  for (let i = 0; i < 50; i++) rows.push(['org-b', `t-${pad(i)}`, 'emp-3', false, 'open', `other ${i}`, 1]);
+  for (const r of rows) {
+    await sql`insert into tickets (tenant_id, id, owner_id, restricted, status, title, priority) values (${r[0]}, ${r[1]}, ${r[2]}, ${r[3]}, ${r[4]}, ${r[5]}, ${r[6]})`.execute(owner);
+  }
+});
+after(async () => {
+  for (const db of opened) await db.destroy();
+  await owner?.destroy();
+});
+
+/** The rows authorize allows the principal, in byte order of the ID: what the walk must return. */
+async function expected(principalId, tenantId, status) {
+  const principal = await snapshotOf(owner, principalId, tenantId);
+  const rows = (await sql`select * from tickets where tenant_id = ${tenantId}`.execute(owner)).rows;
+  return rows
+    .filter((row) => authorize(compiled, {
+      principal,
+      resource: { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), attributes: attributesOf(row, TICKET_MAPPING) },
+      action: 'read', expectedAccessEpoch: principal.accessEpoch,
+    }).outcome === 'allow')
+    .filter((row) => status === undefined || row.status === status)
+    .map((row) => row.id)
+    .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+}
+/** Walks every page; the IDs in order and the pages. */
+async function walk(db, o) {
+  const ids = [];
+  const pages = [];
+  let cursor;
+  for (let n = 0; n < 100; n++) {
+    const page = await listPage(db, { compiled, ...o, cursor });
+    assert.equal(page.status, 'ok', JSON.stringify(page));
+    pages.push(page);
+    ids.push(...page.items.map((i) => i.id));
+    if (page.nextCursor === undefined) return { ids, pages };
+    cursor = page.nextCursor;
+  }
+  throw new Error('no end');
+}
+const digest = (handle) => createHash('sha256').update(handle).digest();
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+test('per_row and batched: the same pages, exactly the allowed rows in byte order, for each principal and with the filter', T, async () => {
+  const db = app();
+  const cases = [
+    { tenantId: 'org-a', principalId: 'agent-1' },
+    { tenantId: 'org-a', principalId: 'agent-1', filters: [{ name: 'status', value: 'open' }] },
+    { tenantId: 'org-a', principalId: 'emp-3' },
+    { tenantId: 'org-a', principalId: 'auditor-1' },
+    { tenantId: 'org-a', principalId: 'svc-l1' },
+  ];
+  for (const c of cases) {
+    const want = await expected(c.principalId, c.tenantId, c.filters?.[0]?.value);
+    assert.ok(want.length > 0, `${c.principalId}: some rows`);
+    const batched = await walk(db, { ...c, limit: 37, mode: 'batched' });
+    const perRow = await walk(db, { ...c, limit: 37, mode: 'per_row' });
+    assert.deepEqual(batched.ids, want, `${c.principalId} batched`);
+    assert.deepEqual(perRow.ids, want, `${c.principalId} per_row`);
+    assert.deepEqual(batched.pages.map((p) => p.items), perRow.pages.map((p) => p.items), `${c.principalId}: the same items`);
+  }
+  // The policy is org-a's: an org-b principal gets no row of either tenant.
+  assert.deepEqual(await expected('agent-b', 'org-b'), []);
+  for (const mode of ['batched', 'per_row']) {
+    const b = await listPage(db, { compiled, tenantId: 'org-b', principalId: 'agent-b', mode });
+    assert.ok(b.status === 'empty' || (b.status === 'ok' && b.items.length === 0), JSON.stringify(b));
+  }
+  // The items carry the fields the row's decision discloses: L1 sees id and title only.
+  const l1 = await listPage(db, { compiled, tenantId: 'org-a', principalId: 'svc-l1', limit: 1 });
+  assert.deepEqual(Object.keys(l1.items[0]).sort(), ['id', 'title']);
+});
+
+test('a page\'s statements: batched is a constant number; per_row is 3 more per row (the N+1)', T, async () => {
+  const counts = {};
+  for (const mode of ['batched', 'per_row']) {
+    const count = { n: 0 };
+    const db = app({ count });
+    await sql`select 1`.execute(db); // the pool's connection, before counting
+    for (const rows of [10, 100]) {
+      count.n = 0;
+      const first = await listPage(db, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: rows, mode });
+      assert.equal(first.items.length, rows);
+      const firstCount = count.n;
+      count.n = 0;
+      const second = await listPage(db, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: rows, mode, cursor: first.nextCursor });
+      assert.equal(second.items.length, rows);
+      counts[`${mode}.${rows}`] = { first: firstCount, next: count.n };
+    }
+  }
+  // BEGIN, set_config, snapshot, rows, snapshot, the cursor's 3 statements, COMMIT; a next page also looks its cursor up.
+  assert.deepEqual(counts['batched.10'], { first: 9, next: 10 });
+  assert.deepEqual(counts['batched.100'], { first: 9, next: 10 });
+  assert.deepEqual(counts['per_row.10'], { first: 9 + 30, next: 10 + 30 });
+  assert.deepEqual(counts['per_row.100'], { first: 9 + 300, next: 10 + 300 });
+});
+
+test('the shared store: a cursor issued through one pool continues through another; the table keeps only the handle\'s digest', T, async () => {
+  const a = app();
+  const b = app();
+  const first = await listPage(a, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 50 });
+  const second = await listPage(b, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 50, cursor: first.nextCursor });
+  assert.equal(second.status, 'ok');
+  const want = await expected('agent-1', 'org-a');
+  assert.deepEqual([...first.items, ...second.items].map((i) => i.id), want.slice(0, 100));
+  const stored = (await sql`select * from list_cursors where handle_digest = ${digest(first.nextCursor)}`.execute(owner)).rows;
+  assert.equal(stored.length, 1);
+  assert.ok(!JSON.stringify(Object.values(stored[0]).map(String)).includes(first.nextCursor), 'no column holds the handle');
+  assert.equal(stored[0].position, first.items.at(-1).id);
+});
+
+test('cursor refusals: unknown; another principal, tenant or filter (kept); expired (deleted); a changed epoch (deleted); another plan (deleted)', T, async () => {
+  const db = app();
+  const page = (o) => listPage(db, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 10, ...o });
+  const issued = async (o = {}) => (await page(o)).nextCursor;
+  const exists = async (h) => (await sql`select count(*)::int as n from list_cursors where handle_digest = ${digest(h)}`.execute(owner)).rows[0].n === 1;
+
+  assert.deepEqual(await page({ cursor: 'A'.repeat(43) }), { status: 'invalid_cursor', reason: 'unknown' });
+  const c = await issued();
+  assert.deepEqual(await page({ cursor: c, principalId: 'agent-2' }), { status: 'invalid_cursor', reason: 'actor' });
+  assert.deepEqual(await page({ cursor: c, filters: [{ name: 'status', value: 'open' }] }), { status: 'invalid_cursor', reason: 'filter' });
+  // Another tenant's session: the tenant policy hides the record (unknown); it is kept.
+  assert.deepEqual(await listPage(db, { compiled, tenantId: 'org-b', principalId: 'agent-b', limit: 10, cursor: c }), { status: 'invalid_cursor', reason: 'unknown' });
+  assert.equal(await exists(c), true);
+  assert.equal((await page({ cursor: c })).status, 'ok', 'the owner continues');
+
+  const short = await issued({ cursorOptions: { ttlMs: 300 } });
+  await sleep(500);
+  assert.deepEqual(await page({ cursor: short }), { status: 'invalid_cursor', reason: 'expired' });
+  assert.equal(await exists(short), false);
+
+  // The principal's epoch moves (a role assigned and removed): the cursor is stale and deleted.
+  const churn = (o) => listPage(db, { compiled, tenantId: 'org-a', principalId: 'churn-1', limit: 10, ...o });
+  const s = (await churn()).nextCursor;
+  await sql`insert into role_assignments (principal_id, tenant_id, role) values ('churn-1', 'org-a', 'employee')`.execute(owner);
+  await sql`delete from role_assignments where principal_id = 'churn-1' and role = 'employee'`.execute(owner);
+  assert.deepEqual(await churn({ cursor: s }), { status: 'invalid_cursor', reason: 'stale' });
+  assert.equal(await exists(s), false);
+  // The tenant's policy epoch moves: stale for every principal's cursor.
+  const t = await issued();
+  await sql`update tenants set policy_epoch = policy_epoch + 1 where tenant_id = 'org-a'`.execute(owner);
+  assert.deepEqual(await page({ cursor: t }), { status: 'invalid_cursor', reason: 'stale' });
+  // The principal no longer has a plan (its only role removed): another plan, deleted.
+  const p = (await churn()).nextCursor;
+  await sql`delete from role_assignments where principal_id = 'churn-1'`.execute(owner);
+  assert.deepEqual(await churn({ cursor: p }), { status: 'invalid_cursor', reason: 'plan' });
+  assert.equal(await exists(p), false);
+  await sql`insert into role_assignments (principal_id, tenant_id, role) values ('churn-1', 'org-a', 'agent')`.execute(owner);
+});
+
+test('the store\'s size: each issue trims the principal\'s oldest records beyond the bound and the tenant\'s expired ones; the sweep ends every tenant\'s', T, async () => {
+  const db = app();
+  const record = (principalId, tenantId = 'org-a') => ({
+    tenantId, principalId, subjectType: 'Ticket', action: 'read', policyDigest: 'sha256:test-policy', policyRevision: 1,
+    accessEpoch: 't1.p1', filterKey: '[]', sort: 'id', position: 't-000',
+  });
+  const issue = (r, o) => withAuthzContext(db, { 'accesskit.tenant_id': r.tenantId }, (t) => issueCursor(t, r, o));
+  const find = (h, tenantId = 'org-a') => withAuthzContext(db, { 'accesskit.tenant_id': tenantId }, (t) => findCursor(t, h));
+  await sql`delete from list_cursors`.execute(owner);
+  const handles = [];
+  for (let i = 0; i < 5; i++) handles.push(await issue(record('bound-1'), { maxPerPrincipal: 3 }));
+  await issue(record('bound-2'), { maxPerPrincipal: 3 });
+  const n = async (principalId) => (await sql`select count(*)::int as n from list_cursors where principal_id = ${principalId}`.execute(owner)).rows[0].n;
+  assert.equal(await n('bound-1'), 3);
+  assert.equal(await find(handles[0]), undefined, 'the oldest went first');
+  assert.equal((await find(handles[4]))?.principalId, 'bound-1');
+  assert.equal(await n('bound-2'), 1, 'another principal\'s records are not counted');
+
+  // The tenant's expired records go on the next issue in that tenant; another tenant's stay until the sweep.
+  await issue(record('exp-a'), { ttlMs: 1 });
+  await issue(record('exp-b', 'org-b'), { ttlMs: 1 });
+  await sleep(50);
+  await issue(record('fresh-a'));
+  assert.equal(await n('exp-a'), 0);
+  assert.equal(await n('exp-b'), 1);
+  assert.equal(await sweepExpired(owner), 1);
+  assert.equal(await n('exp-b'), 0);
+});
+
+test('a revocation committed after the page\'s rows were read: the page is not delivered on the old decision (both modes)', T, async () => {
+  for (const mode of ['batched', 'per_row']) {
+    await sql`insert into role_assignments (principal_id, tenant_id, role) values ('churn-1', 'org-a', 'agent') on conflict do nothing`.execute(owner);
+    let fired = false;
+    // After the statement that returns the page's rows (the first result of more than one row), the
+    // owner removes the principal's role and commits, before the page reads the epoch again.
+    const db = app().withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async ({ result }) => {
+        if (!fired && result.rows.length > 1 && result.rows.every((r) => 'id' in r)) {
+          fired = true;
+          await sql`delete from role_assignments where principal_id = 'churn-1'`.execute(owner);
+        }
+        return result;
+      },
+    });
+    const page = await listPage(db, { compiled, tenantId: 'org-a', principalId: 'churn-1', limit: 10, mode });
+    assert.equal(fired, true);
+    // Tried again on the new snapshot: no role, no plan, an empty list; never the rows decided before.
+    assert.equal(page.status, 'empty', mode);
+  }
+  await sql`insert into role_assignments (principal_id, tenant_id, role) values ('churn-1', 'org-a', 'agent') on conflict do nothing`.execute(owner);
+});
+
+test('the page\'s query uses the COLLATE "C" indexes, without a sort, once the length guards have statistics; neither the primary key under the database collation nor the indexes alone avoid the sort', T, async () => {
+  const name = 'i301d_index';
+  const o = await createDatabase(name);
+  try {
+    for (const s of SCHEMA) await sql.raw(s).execute(o);
+    await sql`insert into tenants (tenant_id) values ('org-a'), ('org-b')`.execute(o);
+    await sql`insert into principals (id, kind, active) values ('emp-3', 'human', true), ('agent-1', 'human', true)`.execute(o);
+    await sql`insert into tickets (tenant_id, id, owner_id, restricted, status, title, priority)
+      select case when i % 10 = 0 then 'org-b' else 'org-a' end, 't-' || lpad(i::text, 6, '0'), 'emp-' || (i % 100), i % 20 = 0,
+        (array['open', 'resolved', 'closed'])[1 + i % 3], 'ticket ' || i, 1 + i % 4
+      from generate_series(0, 29999) as i`.execute(o);
+    const snap = (id, role) => Object.freeze({ id, kind: 'human', tenantId: 'org-a', active: true, membershipActive: true, roles: [role], accessEpoch: 't1.p1' });
+    const nodes = async (principal) => {
+      const plan = planAccess(compiled, principal, 'Ticket', 'read', 't1.p1');
+      const page = pageOf(o.selectFrom('tickets').selectAll(), plan, TICKET_MAPPING, { limit: 101 });
+      const [{ 'QUERY PLAN': [explained] }] = await page.query.explain('json');
+      const out = [];
+      const visit = (n) => { out.push({ type: n['Node Type'], index: n['Index Name'] }); for (const c of n.Plans ?? []) visit(c); };
+      visit(explained.Plan);
+      return out;
+    };
+    await sql`analyze tickets`.execute(o);
+    const before = await nodes(snap('agent-1', 'agent'));
+    assert.ok(before.some((n) => n.type === 'Sort' || n.type === 'Incremental Sort'), JSON.stringify(before));
+    // The indexes alone: the length guards are estimated at 0.5% each, and the planner still sorts.
+    for (const s of LIST_INDEXES) await sql.raw(s).execute(o);
+    await sql`analyze tickets`.execute(o);
+    const indexOnly = await nodes(snap('agent-1', 'agent'));
+    assert.ok(indexOnly.some((n) => /Sort/.test(n.type)), JSON.stringify(indexOnly));
+    // With the statistics on the guards: the index, no sort.
+    for (const s of LIST_STATISTICS) await sql.raw(s).execute(o);
+    await sql`analyze tickets`.execute(o);
+    const agent = await nodes(snap('agent-1', 'agent'));
+    assert.ok(agent.some((n) => n.index === 'tickets_list'), JSON.stringify(agent));
+    assert.ok(!agent.some((n) => /Sort/.test(n.type)), JSON.stringify(agent));
+    const employee = await nodes(snap('emp-3', 'employee'));
+    assert.ok(employee.some((n) => n.index === 'tickets_owner_list'), JSON.stringify(employee));
+    assert.ok(!employee.some((n) => /Sort/.test(n.type)), JSON.stringify(employee));
+  } finally {
+    await o.destroy();
+  }
+});

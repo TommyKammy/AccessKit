@@ -11,10 +11,20 @@ export function env() {
   return { host: process.env.AK_PG_HOST, port: Number(process.env.AK_PG_PORT), user: process.env.AK_PG_USER, password: process.env.AK_PG_PASSWORD, database: process.env.AK_PG_DATABASE };
 }
 
-/** A Kysely over a pool of `max` connections to `database` as `user` (the container's owner by default). */
-export function connect({ database, user, password, max = 1 } = {}) {
+/**
+ * A Kysely over a pool of `max` connections to `database` as `user` (the container's owner by
+ * default). With `count` (an object with a number `n`), every statement sent to the server (BEGIN and
+ * COMMIT included) adds one to `count.n`: the round trips (I3-01d).
+ */
+export function connect({ database, user, password, max = 1, count } = {}) {
   const e = env();
   const pool = new pg.Pool({ host: e.host, port: e.port, user: user ?? e.user, password: password ?? e.password, database: database ?? e.database, max });
+  if (count !== undefined) {
+    pool.on('connect', (client) => {
+      const query = client.query.bind(client);
+      client.query = (...args) => { count.n++; return query(...args); };
+    });
+  }
   return new Kysely({ dialect: new PostgresDialect({ pool }) });
 }
 

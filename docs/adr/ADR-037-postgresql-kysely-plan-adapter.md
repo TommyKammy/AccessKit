@@ -1,6 +1,6 @@
 # ADR-037 | 一覧planのPostgreSQL・Kysely adapterとRLS併用の規則
 
-- Status: proposed（一覧の部分: I3-01a、更新のTOCTOU・RLSの部分: I3-01b、receipt・outbox・PAPの部分: I3-01c、いずれも2026-12-07。cursorの共有store・N+1・indexと10万行の計測はI3-01dで検証する。採否はPO）。起案はDOC-01（2026-12-05、draft）
+- Status: proposed（一覧の部分: I3-01a、更新のTOCTOU・RLSの部分: I3-01b、receipt・outbox・PAPの部分: I3-01c、cursorの共有store・N+1・indexと統計・10万行の計測: I3-01d、いずれも2026-12-07。採否はPO）。起案はDOC-01（2026-12-05、draft）
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-007（限定query plan）、ADR-016（二層のepoch）、ADR-002（pure core）、03 §5、ADR-033
@@ -60,6 +60,21 @@
   - **権限:** 主体の行とPAPの権限の行を`FOR SHARE`でロックしてから読む。失効（権限の行の削除、主体のepochの前進）が途中なら、操作はそのCOMMITを待ち、`denied`になる。
 - **ロックの順序:** どのtransactionも、主体（と権限）の行、tenantの行（または公開のadvisory lock）、業務の行の順にロックを取る。
 
+### I3-01dで決めた形（提案）
+
+- **置き場所（I3-01cのPO決定と同じ）:** 製品APIは増やさない。cursorのstore、一覧の1ページ、indexと統計はホストの表に依存するので、試験側の参照実装（`pg-cursor.mjs`、`pg-list.mjs`）にする。I3-02はその形に従う。
+- **cursorの共有store（ADR-039のPostgreSQL版）:** 記録は表の行にする。ホストのどのprocessも同じcursorを続けられる。
+  - 表はhandleを持たず、そのSHA-256だけを主キーにする。表を読める者（backup、replica、運用者）も、cursorを使えない。
+  - 束縛する項目と拒否の理由・消す条件は、SQLiteのホストと同じ。期限はDBの時計で決める。
+  - 表にtenantのRLS policyを置き、確認はセッションのtenantで行う。別のtenantのhandleは見つからず、未知のhandleと同じ400になる（記録は残る）。
+  - 大きさは主体ごとに限る（既定100件、古いものから消す）。SQLiteのホストの全体の上限（`maxCursors`）を共有storeに置くと、1人の主体のcursorが他の主体のcursorを押し出せる。発行のたびに、そのtenantの期限切れを一定数消す。全tenantの掃除は保守の役割（`sweepExpired`）。
+- **一覧の1ページ（N+1、I1-08e §3.4）:** planの句で行そのものを読み、その1回の読取りから各行を`authorize`で判定する（batched）。行の後に主体のepochをもう一度読み、計画したepochと違えばページを作り直す（1回、その後は`unavailable`）。ページ全体を1つのREAD COMMITTEDのtransactionで行う。
+  - 1ページの文は、ページの大きさによらず一定（BEGIN・COMMIT、cursorの確認と発行を含めて、最初のページ9、次のページ10）。SQLiteのホストの形（IDを読み、行ごとにloadと最終確認、ページで読み直す: 1 + 3×行）は、実PostgreSQLの10万行で、p95が初期の予算（100 ms）を超えた（[I3-01dの記録](../measurements/I3-01d-list-cursor-index.md) §5）。
+  - 判定と返す行は同じ文から来るので、その間に行は変わらない。ページの途中で変わりうるのは主体とpolicyで、行の後のepochの確認が捕まえる。
+- **indexと統計:** 句は文字列を`COLLATE "C"`で比べ、並べる。
+  - データベースのcollation（例: C.UTF-8）の主キーは、この比較と並びに使われない。一覧のindexは`COLLATE "C"`で宣言する。tenantとIDの物、`eqPrincipalId`で比べる属性はtenant・その列・IDの物（ADR-047 §2）。
+  - indexだけでは足りない。句は`authorize`と一致させるための長さの確認（`octet_length`）を持つ。PostgreSQLはこの式の分布を知らず、範囲を0.5%と見積もる。そのため、密な一覧でもindexを使わず、tenantの全行を読んで並べる。IDと、mappingの各文字列の列の`octet_length`に、式の統計（`CREATE STATISTICS … ON (octet_length(col))`、PostgreSQL 14以降）を置く。ホストの起動時の確認（`checkMapping`）は、indexと統計を確かめない（ホストの責任）。
+
 ### I3-01の受入条件
 
 - 単体認可と一覧の意味論の一致を、実PostgreSQLの取得結果で確かめる（ADR-007の追加条件: NULL、属性欠落、mandatory deny、COUNT、ページング、cursor、未対応条件）。
@@ -85,6 +100,8 @@ coreの契約は変えない（planの型はADR-007・I1-02で定める）。
 
 - [I3-01aの記録](../measurements/I3-01a-plan-kysely.md): 実PostgreSQL 17.12で、単体認可と一覧の一致（NULL、属性の欠落、mandatory deny、COUNT、ページングの先頭、keysetのページとfilter、未対応の条件）を、型の違う2つの表で確かめた。欠陥注入9件はすべて検出。
 - [I3-01bの記録](../measurements/I3-01b-toctou-rls.md): 実PostgreSQL 17.12で、判定の後の失効（4種）・途中の失効・途中の更新・I10・同じticketの更新・lock_timeoutを、2つの接続で順序を作って確かめた。RLSの回避の経路を`checkRls`が報告し、その回避が実際に起きること、contextが接続の再利用で残らないこと、RLSとplanのANDを確かめた。欠陥注入10件はすべて検出。
+
+- [I3-01dの記録](../measurements/I3-01d-list-cursor-index.md): 実PostgreSQL 17.12で、cursorの共有store（複数のpool、拒否、digestだけの保存、主体ごとの上限）、一覧の1ページ（batchedとper_rowが同じページ、途中の失効）、`COLLATE "C"`のindexと長さの確認の統計を確かめた。10万行の計測で、batchedのp95は最大10.1 ms、per_rowは117〜133 ms。
 
 ## Rollback
 

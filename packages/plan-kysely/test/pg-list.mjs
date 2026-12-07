@@ -1,0 +1,171 @@
+// I3-01d: a reference of one list page on PostgreSQL (test side, not product code; 03 §4-§5, ADR-007,
+// ADR-037, ADR-038, ADR-039; INV-11, INV-12; I1-08e §3.4). The plan's clause (pageOf) selects the
+// rows; every row on the page is decided by authorize on its own snapshot, as a single read is; the
+// page is then confirmed against the epoch it was planned on; the next page's cursor goes to the
+// shared store (pg-cursor.mjs). Two ways to read the page's rows:
+//
+//   per_row (the SQLite host's way, I1-02): the clause selects IDs; each row is loaded on its own and
+//     read again for the single read's final check, and the page reads every row once more to confirm
+//     it (1 + 3 x rows statements: the N+1 of I1-02 #4);
+//   batched: the clause selects the rows themselves, each is decided from that one read, and one more
+//     statement reads the principal's epoch again.
+//
+// Both decide each row with the same authorize on the same snapshot and the same columns. In batched,
+// a row's decision and the row returned come from one statement, so no row can change between them;
+// what can change during the page is the principal or the policy, which the confirmation reads after
+// the rows (a revocation committed after the snapshot and before the confirmation refuses the page:
+// tried once more, then `unavailable`). per_row keeps the gap between the ID query and each load, and
+// closes it with the version checks.
+//
+// The whole page runs in one READ COMMITTED transaction in the session's tenant (withAuthzContext:
+// the tickets' RLS policy ANDs with the plan).
+//
+// Indexes and statistics (LIST_SCHEMA):
+// - The clause compares and orders strings under COLLATE "C" (ADR-037). An index serves that only if
+//   its columns have the same collation; a primary key under the database's collation (C.UTF-8 here,
+//   a libc collation) does not, and every page then reads the tenant's rows and sorts them. So the
+//   list's indexes are declared with COLLATE "C": the tenant and the ID (the order of every page)
+//   and, for the rule that compares the owner with the principal (eqPrincipalId, ADR-047 §2), the
+//   tenant, the owner and the ID.
+// - The indexes alone are not enough. The clause also carries the guards that make it agree with
+//   authorize (an ID of 1-256 bytes, strings of at most 2,048 bytes: octet_length(...)). PostgreSQL
+//   has no statistics for an expression it has not been told about and estimates such a range at
+//   0.5%; for the dense list of 27,000 rows it estimated 14 and chose to read every row and sort them
+//   rather than walk the index. Statistics on each guarded expression (CREATE STATISTICS on
+//   octet_length of the ID and of every mapped string column; PostgreSQL 14 and later) give the real
+//   estimate, and the index is used.
+import { sql } from 'kysely';
+import { authorize, planAccess } from '@accesskit/core';
+import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
+import { TICKET_MAPPING, snapshotOf } from './pg-host.mjs';
+import { findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan } from './pg-cursor.mjs';
+
+export const LIST_INDEXES = [
+  `create index tickets_list on tickets (tenant_id collate "C", id collate "C")`,
+  `create index tickets_owner_list on tickets (tenant_id collate "C", owner_id collate "C", id collate "C")`,
+];
+/** Statistics on the clause's length guards (the ID and each mapped string column), so the planner estimates them. */
+export const LIST_STATISTICS = [
+  `create statistics tickets_id_octets on (octet_length(id)) from tickets`,
+  `create statistics tickets_owner_octets on (octet_length(owner_id)) from tickets`,
+  `create statistics tickets_status_octets on (octet_length(status)) from tickets`,
+];
+/** What a list of tickets needs beyond the table (then ANALYZE). */
+export const LIST_SCHEMA = [...LIST_INDEXES, ...LIST_STATISTICS];
+
+/** The allow-listed filters: query name -> catalog field (disclosedFields) and attribute (SQL). */
+export const TICKET_FILTERS = Object.freeze({ status: Object.freeze({ field: 'status', attribute: 'status' }) });
+/** Catalog field -> column, for the items (the fields this table has). */
+const FIELD_COLUMNS = Object.freeze({ id: 'id', title: 'title', status: 'status' });
+const COLUMNS = ['tenant_id', 'id', 'version', 'owner_id', 'restricted', 'status', 'title', 'priority'];
+export const MAX_LIMIT = 100;
+
+const decide = (compiled, principal, row) => authorize(compiled, {
+  principal,
+  resource: { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), attributes: attributesOf(row, TICKET_MAPPING) },
+  action: 'read',
+  expectedAccessEpoch: principal.accessEpoch,
+});
+const itemOf = (row, fields) => Object.fromEntries(fields.filter((f) => Object.hasOwn(FIELD_COLUMNS, f)).map((f) => [f, row[FIELD_COLUMNS[f]]]));
+const loadRow = async (t, tenantId, id) => (await sql`select ${sql.join(COLUMNS.map((c) => sql.ref(c)))} from tickets
+  where tenant_id = ${tenantId} and id = ${id}`.execute(t)).rows[0];
+
+/**
+ * One page of the principal's tickets.
+ *
+ * @param {import('kysely').Kysely<any>} db the application role's connection
+ * @param {object} o
+ * @param {object} o.compiled the tenant's active policy (compiled); its epoch is the tenants row's
+ * @param {string} o.tenantId @param {string} o.principalId
+ * @param {readonly { name: string, value: string }[]} [o.filters] allow-listed filters (TICKET_FILTERS)
+ * @param {string} [o.cursor] the handle of the previous page's cursor
+ * @param {number} [o.limit] 1-100
+ * @param {'batched' | 'per_row'} [o.mode]
+ * @param {object} [o.cursorOptions] issueCursor's options
+ * @returns {Promise<{ status: 'ok', items: object[], nextCursor?: string, retried: boolean }
+ *   | { status: 'invalid_cursor', reason: string } | { status: 'empty', reasonCode: string }
+ *   | { status: 'unsupported', reason: string } | { status: 'unavailable', reason: string }>}
+ */
+export async function listPage(db, { compiled, tenantId, principalId, filters = [], cursor, limit = MAX_LIMIT, mode = 'batched', cursorOptions }) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new TypeError('limit: 1-100');
+  if (mode !== 'batched' && mode !== 'per_row') throw new TypeError('mode');
+  if (filters.some((f) => !Object.hasOwn(TICKET_FILTERS, f.name) || typeof f.value !== 'string')) return { status: 'unsupported', reason: 'filter' };
+  const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value]));
+  return db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
+    let bound;
+    if (cursor !== undefined) {
+      bound = await findCursor(t, cursor);
+      const refused = refusalBeforePlan(bound, { tenantId, principalId, filterKey });
+      if (refused !== undefined) {
+        if (refused.forget) await forgetCursor(t, cursor);
+        return { status: 'invalid_cursor', reason: refused.reason };
+      }
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const principal = await snapshotOf(t, principalId, tenantId);
+      if (principal === undefined) return { status: 'empty', reasonCode: 'NO_PRINCIPAL' };
+      const plan = planAccess(compiled, principal, 'Ticket', 'read', principal.accessEpoch);
+      if (bound !== undefined) {
+        const refused = refusalAfterPlan(bound, plan);
+        if (refused !== undefined) {
+          await forgetCursor(t, cursor);
+          return { status: 'invalid_cursor', reason: refused.reason };
+        }
+      }
+      if (plan.status !== 'ok') return { status: 'empty', reasonCode: plan.reasonCode };
+      const pageFilters = filters.map((f) => ({ ...TICKET_FILTERS[f.name], value: f.value }));
+      const select = db.selectFrom('tickets').select(mode === 'batched' ? COLUMNS : ['id']);
+      const page = pageOf(select, plan, TICKET_MAPPING, { filters: pageFilters, after: bound?.position, limit: limit + 1 });
+      if (page.status !== 'ok') return { status: 'unsupported', reason: page.reason };
+      const listed = (await t.executeQuery(page.query.compile())).rows;
+      const pageRows = listed.slice(0, limit);
+      const more = listed.length > limit;
+      const items = [];
+      let changed = false;
+      if (mode === 'batched') {
+        for (const row of pageRows) {
+          const d = decide(compiled, principal, row);
+          // A row the clause selected that authorize does not allow: the plan and the per-row path
+          // disagree; the page is refused, never filtered afterwards (INV-12).
+          if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
+          items.push(itemOf(row, d.fields));
+        }
+      } else {
+        const versions = [];
+        for (const { id } of pageRows) {
+          const row = await loadRow(t, tenantId, id);
+          if (row === undefined) return { status: 'unavailable', reason: 'row_refused' };
+          const d = decide(compiled, principal, row);
+          if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
+          // The single read's final check: the row is still at the version it was decided on.
+          const again = await loadRow(t, tenantId, id);
+          if (again?.version !== row.version) return { status: 'unavailable', reason: 'row_refused' };
+          items.push(itemOf(row, d.fields));
+          versions.push(row.version);
+        }
+        // The page's confirmation: every row still at its version and still matching the filters.
+        for (const [i, { id }] of pageRows.entries()) {
+          const row = await loadRow(t, tenantId, id);
+          const attrs = row === undefined ? {} : attributesOf(row, TICKET_MAPPING);
+          if (row?.version !== versions[i] || !pageFilters.every((f) => attrs[f.attribute] === f.value)) changed = true;
+        }
+      }
+      // The confirmation of the epoch (a statement after the rows): a revocation committed since the
+      // snapshot refuses this page.
+      const latest = await snapshotOf(t, principalId, tenantId);
+      if (changed || latest?.accessEpoch !== plan.accessEpoch) {
+        if (attempt === 0) continue;
+        return { status: 'unavailable', reason: 'stale' };
+      }
+      const nextCursor = more
+        ? await issueCursor(t, {
+            tenantId, principalId: plan.principalId, subjectType: plan.subjectType, action: plan.action,
+            policyDigest: plan.policyRef.digest, policyRevision: plan.policyRef.revision, accessEpoch: plan.accessEpoch,
+            filterKey, sort: 'id', position: pageRows.at(-1).id,
+          }, cursorOptions)
+        : undefined;
+      return { status: 'ok', items, ...(nextCursor === undefined ? {} : { nextCursor }), retried: attempt > 0 };
+    }
+    return { status: 'unavailable', reason: 'stale' };
+  }));
+}
