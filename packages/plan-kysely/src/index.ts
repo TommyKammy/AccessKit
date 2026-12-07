@@ -35,6 +35,10 @@
 // well-formed Unicode (the driver's UTF-8 encoding would replace a lone surrogate with U+FFFD, so the
 // database would compare another string) or that has a NUL character (a text parameter cannot hold
 // it, so the query would fail).
+//
+// I3-01b adds the RLS side (ADR-037): checkRls (start-up: the serving connection cannot skip the
+// policies) and withAuthzContext (the policies' context, transaction-local). The update transaction
+// against revocation depends on the host's schema; its reference is test/pg-host.mjs (row locks).
 import type { AttributeType, PlanCondition, QueryPlan, Scalar } from '@accesskit/core';
 import { sql } from 'kysely';
 import type { Expression, Kysely, RawBuilder, SelectQueryBuilder, SqlBool } from 'kysely';
@@ -305,6 +309,82 @@ export async function checkMapping(
     const t = actual.get(column);
     if (t === undefined) problems.push(`column_missing:${column}`);
     else if (!types.includes(t)) problems.push(`column_type:${column}`);
+  }
+  return problems.length === 0 ? Object.freeze({ status: 'ok' }) : Object.freeze({ status: 'mismatch', problems: Object.freeze(problems) });
+}
+
+// I3-01b: RLS alongside the plan (ADR-037: RLS never replaces authorize and the plan; it is a second
+// fence whose own failure modes are checked here). A table's policy compares its tenant column with a
+// setting of the authorization context (for example `current_setting('accesskit.tenant_id', true)`),
+// which withAuthzContext sets for one transaction only.
+
+/** A custom setting name: `<prefix>.<name>`, plain lower-case parts (PostgreSQL custom options have a dot). */
+const SETTING = /^[a-z_][a-z0-9_]{0,62}\.[a-z_][a-z0-9_]{0,62}$/;
+
+/**
+ * Runs `fn` in a transaction whose authorization context is `context` (setting name -> value), set
+ * with `set_config(name, value, true)`: transaction-local, so the values end with the transaction
+ * (COMMIT or ROLLBACK) and a pooled connection never carries them into its next use. On a
+ * transaction (`db.isTransaction`), the context is set on that transaction and `fn` runs in it;
+ * otherwise a new transaction is opened with Kysely's defaults.
+ *
+ * A name that is not `<prefix>.<name>`, or a value that is empty or would not reach PostgreSQL
+ * unchanged (a lone surrogate or NUL), is refused (TypeError) before any query.
+ */
+export async function withAuthzContext<DB, T>(
+  db: Kysely<DB>,
+  context: Readonly<Record<string, string>>,
+  fn: (trx: Kysely<DB>) => Promise<T>,
+): Promise<T> {
+  const entries = typeof context === 'object' && context !== null ? Object.entries(context) : [];
+  if (entries.length === 0 || !entries.every(([k, v]) => SETTING.test(k) && typeof v === 'string' && v.length > 0 && roundTrips(v))) {
+    throw new TypeError('withAuthzContext: settings are <prefix>.<name> with non-empty well-formed values without NUL');
+  }
+  if (typeof fn !== 'function') throw new TypeError('withAuthzContext: fn is a function');
+  const run = async (trx: Kysely<DB>): Promise<T> => {
+    for (const [name, value] of entries) await sql`select set_config(${name}, ${value}, true)`.execute(trx);
+    return fn(trx);
+  };
+  return db.isTransaction ? run(db) : db.transaction().execute(run);
+}
+
+/**
+ * Checks, once at start-up and on the connection the host serves requests with, that RLS on
+ * `tables` cannot be bypassed by that connection (ADR-037, I3-01b):
+ * - the role is not a superuser and has no BYPASSRLS (either skips every policy);
+ * - each table exists, has row level security enabled and at least one policy;
+ * - the role does not have the privileges of the table's owner (an owner, or a member that inherits
+ *   the owner's privileges, skips the policies) unless the table forces row level security.
+ * Problems are listed; the host refuses the routes on any. What a policy compares is the host's
+ * (this check reads only the catalog).
+ */
+export async function checkRls(
+  // Any database: only the catalog is read.
+  db: Kysely<any>,
+  tables: readonly string[],
+  { schema = 'public' }: { readonly schema?: string } = {},
+): Promise<{ readonly status: 'ok' } | { readonly status: 'mismatch'; readonly problems: readonly string[] }> {
+  if (!Array.isArray(tables) || tables.length === 0 || !tables.every((t) => typeof t === 'string' && COLUMN.test(t)) || !COLUMN.test(schema)) {
+    return Object.freeze({ status: 'mismatch', problems: Object.freeze(['table_name']) });
+  }
+  const problems: string[] = [];
+  const role = await sql<{ rolsuper: boolean; rolbypassrls: boolean }>`select rolsuper, rolbypassrls from pg_roles where rolname = current_user`.execute(db);
+  const r = role.rows[0];
+  if (r?.rolsuper !== false) problems.push('role_superuser');
+  if (r?.rolbypassrls !== false) problems.push('role_bypassrls');
+  const result = await sql<{ relname: string; enabled: boolean; forced: boolean; owner_privileges: boolean; policies: number }>`
+    select c.relname, c.relrowsecurity as enabled, c.relforcerowsecurity as forced,
+      pg_has_role(current_user, c.relowner, 'USAGE') as owner_privileges,
+      (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and c.relname = any(cast(${[...tables]} as text[])) and c.relkind in ('r', 'p')`.execute(db);
+  const found = new Map(result.rows.map((row) => [row.relname, row]));
+  for (const t of tables) {
+    const row = found.get(t);
+    if (row === undefined) { problems.push(`table_missing:${t}`); continue; }
+    if (row.enabled !== true) problems.push(`rls_disabled:${t}`);
+    if (row.owner_privileges !== false && row.forced !== true) problems.push(`owner_bypasses:${t}`);
+    if (!(row.policies > 0)) problems.push(`no_policy:${t}`);
   }
   return problems.length === 0 ? Object.freeze({ status: 'ok' }) : Object.freeze({ status: 'mismatch', problems: Object.freeze(problems) });
 }

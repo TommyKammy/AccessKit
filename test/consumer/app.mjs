@@ -245,7 +245,7 @@ assert.deepEqual([secretScan.status, secretScan.text], ['redact', '😀 token [R
 
 // I3-01a: the plan adapter with the consumer's own Kysely (one instance: the adapter's peer resolves
 // to it), compiled for PostgreSQL without a connection. The plan comes from the installed core.
-assert.deepEqual(Object.keys(planKysely).sort(), ['attributesOf', 'checkMapping', 'pageOf', 'whereOf']);
+assert.deepEqual(Object.keys(planKysely).sort(), ['attributesOf', 'checkMapping', 'checkRls', 'pageOf', 'whereOf', 'withAuthzContext']);
 const kyselyHere = realpathSync(resolveHere('kysely'));
 assert.equal(realpathSync(createRequire(resolveHere('@accesskit/plan-kysely')).resolve('kysely')), kyselyHere);
 const pgDb = new Kysely({ dialect: { createAdapter: () => new PostgresAdapter(), createDriver: () => new DummyDriver(), createIntrospector: (k) => new PostgresIntrospector(k), createQueryCompiler: () => new PostgresQueryCompiler() } });
