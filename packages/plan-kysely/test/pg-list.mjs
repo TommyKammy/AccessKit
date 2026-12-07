@@ -17,6 +17,14 @@
 // tried once more, then `unavailable`). per_row keeps the gap between the ID query and each load, and
 // closes it with the version checks.
 //
+// The policy (PR #42 review): the caller passes the compiled policy with the tenant policy epoch it
+// was loaded at. The page is decided only while the tenants row has that epoch: a different epoch
+// when the snapshot is read, or at the confirmation after the rows (an activation committed during
+// the page), refuses the page (`unavailable`, `policy_changed`) and is never tried again with the
+// same compiled policy, which would decide the rows with the old policy under the new epoch. The
+// host loads the active policy again and asks for the page again (the SQLite host reloads the policy
+// on each attempt and confirms the page against it, samePolicy).
+//
 // The whole page runs in one READ COMMITTED transaction in the session's tenant (withAuthzContext:
 // the tickets' RLS policy ANDs with the plan).
 //
@@ -75,7 +83,8 @@ const loadRow = async (t, tenantId, id) => (await sql`select ${sql.join(COLUMNS.
  *
  * @param {import('kysely').Kysely<any>} db the application role's connection
  * @param {object} o
- * @param {object} o.compiled the tenant's active policy (compiled); its epoch is the tenants row's
+ * @param {object} o.compiled the tenant's active policy (compiled)
+ * @param {number} o.policyEpoch the tenant policy epoch `compiled` was loaded at (tenants.policy_epoch)
  * @param {string} o.tenantId @param {string} o.principalId
  * @param {readonly { name: string, value: string }[]} [o.filters] allow-listed filters (TICKET_FILTERS)
  * @param {string} [o.cursor] the handle of the previous page's cursor
@@ -85,12 +94,16 @@ const loadRow = async (t, tenantId, id) => (await sql`select ${sql.join(COLUMNS.
  * @returns {Promise<{ status: 'ok', items: object[], nextCursor?: string, retried: boolean }
  *   | { status: 'invalid_cursor', reason: string } | { status: 'empty', reasonCode: string }
  *   | { status: 'unsupported', reason: string } | { status: 'unavailable', reason: string }>}
+ *   `unavailable` with `policy_changed`: the tenant's policy epoch is not `policyEpoch` (load the policy again)
  */
-export async function listPage(db, { compiled, tenantId, principalId, filters = [], cursor, limit = MAX_LIMIT, mode = 'batched', cursorOptions }) {
+export async function listPage(db, { compiled, policyEpoch, tenantId, principalId, filters = [], cursor, limit = MAX_LIMIT, mode = 'batched', cursorOptions }) {
+  if (!Number.isSafeInteger(policyEpoch) || policyEpoch < 1) throw new TypeError('policyEpoch: the epoch the policy was loaded at');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new TypeError('limit: 1-100');
   if (mode !== 'batched' && mode !== 'per_row') throw new TypeError('mode');
   if (filters.some((f) => !Object.hasOwn(TICKET_FILTERS, f.name) || typeof f.value !== 'string')) return { status: 'unsupported', reason: 'filter' };
   const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value]));
+  // The snapshot's access epoch is t<tenant policy epoch>.p<principal epoch> (pg-host.mjs).
+  const policyHolds = (snapshot) => snapshot.accessEpoch.startsWith(`t${policyEpoch}.`);
   return db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
     let bound;
     if (cursor !== undefined) {
@@ -104,6 +117,7 @@ export async function listPage(db, { compiled, tenantId, principalId, filters = 
     for (let attempt = 0; attempt < 2; attempt++) {
       const principal = await snapshotOf(t, principalId, tenantId);
       if (principal === undefined) return { status: 'empty', reasonCode: 'NO_PRINCIPAL' };
+      if (!policyHolds(principal)) return { status: 'unavailable', reason: 'policy_changed' };
       const plan = planAccess(compiled, principal, 'Ticket', 'read', principal.accessEpoch);
       if (bound !== undefined) {
         const refused = refusalAfterPlan(bound, plan);
@@ -153,6 +167,8 @@ export async function listPage(db, { compiled, tenantId, principalId, filters = 
       // The confirmation of the epoch (a statement after the rows): a revocation committed since the
       // snapshot refuses this page.
       const latest = await snapshotOf(t, principalId, tenantId);
+      // A policy activated during the page: refused, not tried again with this policy.
+      if (latest !== undefined && !policyHolds(latest)) return { status: 'unavailable', reason: 'policy_changed' };
       if (changed || latest?.accessEpoch !== plan.accessEpoch) {
         if (attempt === 0) continue;
         return { status: 'unavailable', reason: 'stale' };

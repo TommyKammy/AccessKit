@@ -14,7 +14,7 @@
 |---|---|
 | `packages/plan-kysely/test/pg-cursor.mjs`（新規） | cursorの共有store（§2） |
 | `packages/plan-kysely/test/pg-list.mjs`（新規） | 一覧の1ページ（batchedとper_row）、一覧のindexと統計（§3、§4） |
-| `packages/plan-kysely/test/list.pg.mjs`（新規、7件） | §6 |
+| `packages/plan-kysely/test/list.pg.mjs`（新規、8件） | §6 |
 | `packages/plan-kysely/bench/list.mjs`（新規）、`pnpm run bench:postgres` | 10万行の計測（§5） |
 | `packages/plan-kysely/test/run-postgres.mjs` | `--run <script>`: 試験の代わりに、使い捨てのコンテナでscriptを走らせる（計測用） |
 | `packages/plan-kysely/test/pg-support.mjs` | `connect`の`count`: 送った文（BEGIN・COMMITを含む）を数える |
@@ -52,6 +52,11 @@ SQLiteの参照ホストは、cursorの記録をprocessのメモリに持つ（I
 
 - **batchedの安全性:** 判定と返す行は同じ文から来るので、その間に行は変わらない。ページの途中で変わりうるのは主体とpolicy（epoch）で、行の後の確認が捕まえる（§6の失効の試験）。per_rowは、IDの読取りと各行のloadの間の隙をversionの確認で閉じる。
 - **判定:** どちらも同じ`authorize`を、同じsnapshotと同じ列で呼ぶ。planの句が選んだ行を`authorize`が許さなければ、ページを拒否する（後から除かない、INV-12）。
+- **policy（PR #42のレビュー）:** 呼出し側は、compileしたpolicyと、それを読んだ時のtenant policy epochを一緒に渡す。
+  - ページは、tenantsの行がそのepochの間だけ判定する。snapshotを読んだ時、または行の後の確認で、epochが違えば（ページの途中の有効化）、ページを拒否する（`unavailable`、`policy_changed`）。
+  - 同じpolicyで作り直さない。作り直すと、新しいepochの下で古いpolicyのまま行を判定してしまう。
+  - ホストは有効なpolicyを読み直して、もう一度頼む。SQLiteのホストは、試行ごとにpolicyを読み直し、ページをそれと照合する（`samePolicy`）。
+  - 主体のepochだけが違う場合は、同じpolicyで1回作り直す（主体の変更はpolicyを変えない）。
 
 **決定（提案）:** batchedにする。§5のとおり、per_rowは10万行でp95が予算（100 ms）を超えた。
 
@@ -113,9 +118,9 @@ SQLiteの参照ホストは、cursorの記録をprocessのメモリに持つ（I
 - **N+1（I1-08e §3.4の「計測して決める」）:** PostgreSQLのadapterでは、1ページをbatchedにする。per_rowの約300往復は、同じ機械のloopbackのコンテナでも予算を超える。
 - **08 §2のDB一覧:** batchedと一覧のスキーマで、10万行・100件のページ・同一tenantのfilter・単体一致確認（行ごとの`authorize`）込みで、p95は予算の内（最大10.1 ms）。
 
-## 6. 試験（`pnpm run test:postgres`、49件中49件pass。うちI3-01dの新規7件）
+## 6. 試験（`pnpm run test:postgres`、50件中50件pass。うちI3-01dの新規8件）
 
-### `list.pg.mjs`（7件）
+### `list.pg.mjs`（8件）
 
 | 試験 | 確かめたこと |
 |---|---|
@@ -125,13 +130,14 @@ SQLiteの参照ホストは、cursorの記録をprocessのメモリに持つ（I
 | 拒否 | 未知のhandle。別の主体（`actor`）・filter（`filter`）は拒否し、記録は残り、持ち主は続けられる。別のtenantのセッションでは見つからない（`unknown`）。期限切れ（300 ms）は`expired`で消える。主体のepochが進めば`stale`で消える。tenantのpolicy epochが進んでも`stale`。主体のroleがなくなれば`plan`で消える |
 | 大きさ | 上限3で5回発行すると3件で、最も古いものが消える。別の主体の記録は数えない。期限切れは、同じtenantの次の発行で消え、別のtenantの物は`sweepExpired`で消える |
 | 途中の失効 | ページの行を読んだ直後（試験のpluginが結果を受けてから）に、主体のroleを消してcommitする。batchedもper_rowも、行の後のepochの確認で作り直し、新しいsnapshotではplanがないので空になる。古い判定の行は返らない |
+| 途中の有効化（PR #42のレビュー） | ページの行を読んだ直後に、tenantのpolicy epochを進めてcommitする。batchedもper_rowも`policy_changed`で拒否し、行を返さない。同じ古いpolicyでの次の要求も、行を読む前に`policy_changed`。新しいepochで読み直したpolicyなら返る |
 | index | 3万行の表で、主キーだけでは並べ替え（Sort）。一覧のindexを足しても、統計がなければ並べ替えのまま。統計を足すと、agentは`tickets_list`、employeeは`tickets_owner_list`をたどり、並べ替えがない |
 
 既存の42件（I3-01aの8件、I3-01bの13件、I3-01cの21件）も同じ実行でpass。
 
 ## 7. 欠陥注入
 
-1つずつ注入し、実PostgreSQLの試験（49件）を走らせた。13件すべてを検出した。
+1つずつ注入し、実PostgreSQLの試験（その時点の49件。PR #42のレビューで足した1件の前）を走らせた。13件すべてを検出した。レビューの修正は、2つのpolicyの確認を外すと、足した試験が失敗することを確かめた（49件pass、1件fail）。
 
 | 注入 | 失敗した試験 |
 |---|---|
@@ -155,7 +161,7 @@ planの句と`authorize`が食い違った行を、ページを拒否せずに�
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm run test:postgres` | 49件中49件pass（I3-01aの8件、I3-01bの13件、I3-01cの21件、I3-01dの7件）。所要は約14秒（コンテナの起動を除く） |
+| `pnpm run test:postgres` | 50件中50件pass（I3-01aの8件、I3-01bの13件、I3-01cの21件、I3-01dの8件）。所要は約14秒（コンテナの起動を除く） |
 | `pnpm run bench:postgres -- --raw docs/measurements/I3-01d-list-bench-raw.json` | `ok (3 runs)`、failures 0（§5）。所要は約10分 |
 | `pnpm test` | 500件中500件pass（`check:boundaries`を含む） |
 | `pnpm run package:check` | ok。plan-kyselyのtarballは4ファイル・7,573 bytes（変わらず） |

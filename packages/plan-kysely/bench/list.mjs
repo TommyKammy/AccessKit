@@ -85,7 +85,7 @@ async function walk(db, count, sc, mode, warmup, samples) {
   for (let i = 0; i < warmup + samples; i++) {
     count.n = 0;
     const t0 = performance.now();
-    const page = await listPage(db, { compiled, tenantId: 'org-a', principalId: sc.who, filters: sc.filters ?? [], cursor, limit: LIMIT, mode });
+    const page = await listPage(db, { compiled, policyEpoch: 1, tenantId: 'org-a', principalId: sc.who, filters: sc.filters ?? [], cursor, limit: LIMIT, mode });
     const ms = performance.now() - t0;
     if (page.status !== 'ok' || page.items.length > LIMIT) {
       if (failures.length < 5) failures.push(`${mode}: ${JSON.stringify(page).slice(0, 120)}`);

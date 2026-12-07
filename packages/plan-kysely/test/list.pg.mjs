@@ -10,7 +10,8 @@
 //     tenant or filter (kept), a changed epoch (deleted), another plan (deleted); the table keeps
 //     only the handle's digest; the per-principal bound and the sweep;
 //   - a revocation committed after the page's rows were read: the page is not delivered on the old
-//     decision (both modes);
+//     decision (both modes); a policy activated then, or before the page with the old policy passed:
+//     the page is refused (policy_changed), never decided again with the old policy;
 //   - the page's query uses the COLLATE "C" indexes (no sort) once the clause's length guards have
 //     statistics; the primary key under the database collation, or the indexes alone, do not.
 import { after, before, test } from 'node:test';
@@ -100,7 +101,7 @@ async function walk(db, o) {
   const pages = [];
   let cursor;
   for (let n = 0; n < 100; n++) {
-    const page = await listPage(db, { compiled, ...o, cursor });
+    const page = await list(db, { compiled, ...o, cursor });
     assert.equal(page.status, 'ok', JSON.stringify(page));
     pages.push(page);
     ids.push(...page.items.map((i) => i.id));
@@ -109,6 +110,10 @@ async function walk(db, o) {
   }
   throw new Error('no end');
 }
+/** The tenant's policy epoch now: the host loads the active policy with it (the policy document does not change here). */
+const policyEpochOf = async (tenantId) => Number((await sql`select policy_epoch from tenants where tenant_id = ${tenantId}`.execute(owner)).rows[0].policy_epoch);
+/** listPage with the tenant's current policy epoch (read outside the page's connection: it adds no statement to the page). */
+const list = async (db, o) => listPage(db, { policyEpoch: await policyEpochOf(o.tenantId), ...o });
 const digest = (handle) => createHash('sha256').update(handle).digest();
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
@@ -133,11 +138,11 @@ test('per_row and batched: the same pages, exactly the allowed rows in byte orde
   // The policy is org-a's: an org-b principal gets no row of either tenant.
   assert.deepEqual(await expected('agent-b', 'org-b'), []);
   for (const mode of ['batched', 'per_row']) {
-    const b = await listPage(db, { compiled, tenantId: 'org-b', principalId: 'agent-b', mode });
+    const b = await list(db, { compiled, tenantId: 'org-b', principalId: 'agent-b', mode });
     assert.ok(b.status === 'empty' || (b.status === 'ok' && b.items.length === 0), JSON.stringify(b));
   }
   // The items carry the fields the row's decision discloses: L1 sees id and title only.
-  const l1 = await listPage(db, { compiled, tenantId: 'org-a', principalId: 'svc-l1', limit: 1 });
+  const l1 = await list(db, { compiled, tenantId: 'org-a', principalId: 'svc-l1', limit: 1 });
   assert.deepEqual(Object.keys(l1.items[0]).sort(), ['id', 'title']);
 });
 
@@ -149,11 +154,11 @@ test('a page\'s statements: batched is a constant number; per_row is 3 more per 
     await sql`select 1`.execute(db); // the pool's connection, before counting
     for (const rows of [10, 100]) {
       count.n = 0;
-      const first = await listPage(db, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: rows, mode });
+      const first = await list(db, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: rows, mode });
       assert.equal(first.items.length, rows);
       const firstCount = count.n;
       count.n = 0;
-      const second = await listPage(db, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: rows, mode, cursor: first.nextCursor });
+      const second = await list(db, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: rows, mode, cursor: first.nextCursor });
       assert.equal(second.items.length, rows);
       counts[`${mode}.${rows}`] = { first: firstCount, next: count.n };
     }
@@ -168,8 +173,8 @@ test('a page\'s statements: batched is a constant number; per_row is 3 more per 
 test('the shared store: a cursor issued through one pool continues through another; the table keeps only the handle\'s digest', T, async () => {
   const a = app();
   const b = app();
-  const first = await listPage(a, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 50 });
-  const second = await listPage(b, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 50, cursor: first.nextCursor });
+  const first = await list(a, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 50 });
+  const second = await list(b, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 50, cursor: first.nextCursor });
   assert.equal(second.status, 'ok');
   const want = await expected('agent-1', 'org-a');
   assert.deepEqual([...first.items, ...second.items].map((i) => i.id), want.slice(0, 100));
@@ -181,7 +186,7 @@ test('the shared store: a cursor issued through one pool continues through anoth
 
 test('cursor refusals: unknown; another principal, tenant or filter (kept); expired (deleted); a changed epoch (deleted); another plan (deleted)', T, async () => {
   const db = app();
-  const page = (o) => listPage(db, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 10, ...o });
+  const page = (o) => list(db, { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 10, ...o });
   const issued = async (o = {}) => (await page(o)).nextCursor;
   const exists = async (h) => (await sql`select count(*)::int as n from list_cursors where handle_digest = ${digest(h)}`.execute(owner)).rows[0].n === 1;
 
@@ -190,7 +195,7 @@ test('cursor refusals: unknown; another principal, tenant or filter (kept); expi
   assert.deepEqual(await page({ cursor: c, principalId: 'agent-2' }), { status: 'invalid_cursor', reason: 'actor' });
   assert.deepEqual(await page({ cursor: c, filters: [{ name: 'status', value: 'open' }] }), { status: 'invalid_cursor', reason: 'filter' });
   // Another tenant's session: the tenant policy hides the record (unknown); it is kept.
-  assert.deepEqual(await listPage(db, { compiled, tenantId: 'org-b', principalId: 'agent-b', limit: 10, cursor: c }), { status: 'invalid_cursor', reason: 'unknown' });
+  assert.deepEqual(await list(db, { compiled, tenantId: 'org-b', principalId: 'agent-b', limit: 10, cursor: c }), { status: 'invalid_cursor', reason: 'unknown' });
   assert.equal(await exists(c), true);
   assert.equal((await page({ cursor: c })).status, 'ok', 'the owner continues');
 
@@ -200,7 +205,7 @@ test('cursor refusals: unknown; another principal, tenant or filter (kept); expi
   assert.equal(await exists(short), false);
 
   // The principal's epoch moves (a role assigned and removed): the cursor is stale and deleted.
-  const churn = (o) => listPage(db, { compiled, tenantId: 'org-a', principalId: 'churn-1', limit: 10, ...o });
+  const churn = (o) => list(db, { compiled, tenantId: 'org-a', principalId: 'churn-1', limit: 10, ...o });
   const s = (await churn()).nextCursor;
   await sql`insert into role_assignments (principal_id, tenant_id, role) values ('churn-1', 'org-a', 'employee')`.execute(owner);
   await sql`delete from role_assignments where principal_id = 'churn-1' and role = 'employee'`.execute(owner);
@@ -263,12 +268,37 @@ test('a revocation committed after the page\'s rows were read: the page is not d
         return result;
       },
     });
-    const page = await listPage(db, { compiled, tenantId: 'org-a', principalId: 'churn-1', limit: 10, mode });
+    const page = await list(db, { compiled, tenantId: 'org-a', principalId: 'churn-1', limit: 10, mode });
     assert.equal(fired, true);
     // Tried again on the new snapshot: no role, no plan, an empty list; never the rows decided before.
     assert.equal(page.status, 'empty', mode);
   }
   await sql`insert into role_assignments (principal_id, tenant_id, role) values ('churn-1', 'org-a', 'agent') on conflict do nothing`.execute(owner);
+});
+
+test('a policy activated during the page, or before it: the page is refused (policy_changed), never decided again with the old policy (both modes)', T, async () => {
+  for (const mode of ['batched', 'per_row']) {
+    const loadedAt = await policyEpochOf('org-a');
+    let fired = false;
+    // After the page's rows, the owner activates a policy (the tenant policy epoch moves) and commits.
+    const db = app().withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async ({ result }) => {
+        if (!fired && result.rows.length > 1 && result.rows.every((r) => 'id' in r)) {
+          fired = true;
+          await sql`update tenants set policy_epoch = policy_epoch + 1 where tenant_id = 'org-a'`.execute(owner);
+        }
+        return result;
+      },
+    });
+    const page = await listPage(db, { compiled, policyEpoch: loadedAt, tenantId: 'org-a', principalId: 'agent-1', limit: 10, mode });
+    assert.equal(fired, true);
+    assert.deepEqual(page, { status: 'unavailable', reason: 'policy_changed' }, mode);
+    // The same old policy on the next request: refused before any row is read.
+    assert.deepEqual(await listPage(app(), { compiled, policyEpoch: loadedAt, tenantId: 'org-a', principalId: 'agent-1', limit: 10, mode }), { status: 'unavailable', reason: 'policy_changed' });
+    // The policy loaded again at the new epoch: the page is served.
+    assert.equal((await list(app(), { compiled, tenantId: 'org-a', principalId: 'agent-1', limit: 10, mode })).status, 'ok');
+  }
 });
 
 test('the page\'s query uses the COLLATE "C" indexes, without a sort, once the length guards have statistics; neither the primary key under the database collation nor the indexes alone avoid the sort', T, async () => {

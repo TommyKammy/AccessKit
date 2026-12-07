@@ -71,6 +71,7 @@
 - **一覧の1ページ（N+1、I1-08e §3.4）:** planの句で行そのものを読み、その1回の読取りから各行を`authorize`で判定する（batched）。行の後に主体のepochをもう一度読み、計画したepochと違えばページを作り直す（1回、その後は`unavailable`）。ページ全体を1つのREAD COMMITTEDのtransactionで行う。
   - 1ページの文は、ページの大きさによらず一定（BEGIN・COMMIT、cursorの確認と発行を含めて、最初のページ9、次のページ10）。SQLiteのホストの形（IDを読み、行ごとにloadと最終確認、ページで読み直す: 1 + 3×行）は、実PostgreSQLの10万行で、p95が初期の予算（100 ms）を超えた（[I3-01dの記録](../measurements/I3-01d-list-cursor-index.md) §5）。
   - 判定と返す行は同じ文から来るので、その間に行は変わらない。ページの途中で変わりうるのは主体とpolicyで、行の後のepochの確認が捕まえる。
+  - policyは、それを読んだ時のtenant policy epochと一緒に渡す。tenantのepochが違えば（ページの途中の有効化を含む）、ページを拒否し、同じpolicyで作り直さない。ホストはpolicyを読み直して頼み直す（PR #42のレビュー）。主体のepochだけが違えば、1回作り直す。
 - **indexと統計:** 句は文字列を`COLLATE "C"`で比べ、並べる。
   - データベースのcollation（例: C.UTF-8）の主キーは、この比較と並びに使われない。一覧のindexは`COLLATE "C"`で宣言する。tenantとIDの物、`eqPrincipalId`で比べる属性はtenant・その列・IDの物（ADR-047 §2）。
   - indexだけでは足りない。句は`authorize`と一致させるための長さの確認（`octet_length`）を持つ。PostgreSQLはこの式の分布を知らず、範囲を0.5%と見積もる。そのため、密な一覧でもindexを使わず、tenantの全行を読んで並べる。IDと、mappingの各文字列の列の`octet_length`に、式の統計（`CREATE STATISTICS … ON (octet_length(col))`、PostgreSQL 14以降）を置く。ホストの起動時の確認（`checkMapping`）は、indexと統計を確かめない（ホストの責任）。
