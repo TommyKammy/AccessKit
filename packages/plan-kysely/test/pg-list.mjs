@@ -92,17 +92,21 @@ const loadRow = async (t, tenantId, id) => (await sql`select ${sql.join(COLUMNS.
  * @param {number} [o.limit] 1-100
  * @param {'batched' | 'per_row'} [o.mode]
  * @param {object} [o.cursorOptions] issueCursor's options
+ * @param {(principal: object) => import('kysely').Expression<import('kysely').SqlBool>} [o.host] the existing host's own
+ *   read rule as a condition on tickets, from the snapshot's principal (I3-02 dual, ADR-045, ADR-054): ANDed with the
+ *   plan's clause before LIMIT (pageOf host). A cursor of such a list is bound to it (`filterKey`).
  * @returns {Promise<{ status: 'ok', items: object[], nextCursor?: string, retried: boolean }
  *   | { status: 'invalid_cursor', reason: string } | { status: 'empty', reasonCode: string }
  *   | { status: 'unsupported', reason: string } | { status: 'unavailable', reason: string }>}
  *   `unavailable` with `policy_changed`: the tenant's policy epoch is not `policyEpoch` (load the policy again)
  */
-export async function listPage(db, { compiled, policyEpoch, tenantId, principalId, filters = [], cursor, limit = MAX_LIMIT, mode = 'batched', cursorOptions }) {
+export async function listPage(db, { compiled, policyEpoch, tenantId, principalId, filters = [], cursor, limit = MAX_LIMIT, mode = 'batched', cursorOptions, host }) {
   if (!Number.isSafeInteger(policyEpoch) || policyEpoch < 1) throw new TypeError('policyEpoch: the epoch the policy was loaded at');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new TypeError('limit: 1-100');
   if (mode !== 'batched' && mode !== 'per_row') throw new TypeError('mode');
   if (filters.some((f) => !Object.hasOwn(TICKET_FILTERS, f.name) || typeof f.value !== 'string')) return { status: 'unsupported', reason: 'filter' };
-  const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value]));
+  if (host !== undefined && typeof host !== 'function') throw new TypeError('host: a function of the principal');
+  const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value])) + (host === undefined ? '' : '+host');
   // The snapshot's access epoch is t<tenant policy epoch>.p<principal epoch> (pg-host.mjs).
   const policyHolds = (snapshot) => snapshot.accessEpoch.startsWith(`t${policyEpoch}.`);
   return db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
@@ -130,7 +134,7 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
       if (plan.status !== 'ok') return { status: 'empty', reasonCode: plan.reasonCode };
       const pageFilters = filters.map((f) => ({ ...TICKET_FILTERS[f.name], value: f.value }));
       const select = db.selectFrom('tickets').select(mode === 'batched' ? COLUMNS : ['id']);
-      const page = pageOf(select, plan, TICKET_MAPPING, { filters: pageFilters, after: bound?.position, limit: limit + 1 });
+      const page = pageOf(select, plan, TICKET_MAPPING, { filters: pageFilters, after: bound?.position, limit: limit + 1, ...(host === undefined ? {} : { host: host(principal) }) });
       if (page.status !== 'ok') return { status: 'unsupported', reason: page.reason };
       const listed = (await t.executeQuery(page.query.compile())).rows;
       const pageRows = listed.slice(0, limit);

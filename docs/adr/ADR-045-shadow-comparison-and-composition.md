@@ -100,3 +100,7 @@ I1-08c（[記録](../measurements/I1-08c-shadow-and-composition.md)）。実loop
 ## Rollback
 
 descriptorに`hostAuthorization`を渡さなければ、合成は行われない（I1-08bと同じ）。
+
+## 追記（I3-02a、2026-12-08）
+
+既存業務ホストへの適用（I3-02、D17）では、このADRのAND合成を2段目（Dual Enforcement）とし、その前に、既存ホストの結果を変えずにAccessKitを記録だけで評価する段階（Shadow Evaluation）を置く。Alternativesで退けた「既存ホストだけを強制し、AccessKitは記録だけ（観察）」を、D17により最初の段階として採る。題の「shadow比較」は、このADRではAND合成を指す。詳しくは[ADR-054](ADR-054-shadow-evaluation-and-dual-enforcement.md)。
