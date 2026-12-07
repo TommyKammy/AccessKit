@@ -19,15 +19,17 @@
     "bench": "tsc -b && node scripts/bench.mjs",
     "bench:list": "tsc -b && node examples/reference-host/bench/list.mjs",
     "test:retraced": "tsc -b && node examples/reference-host/retraced/run.mjs",
+    "test:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs",
     "clean": "node scripts/clean.mjs"
   },
   "devDependencies": {
     "@accesskit/audit": "workspace:*",
+    "@accesskit/core": "workspace:*",
     "@accesskit/dlp": "workspace:*",
     "@accesskit/dlp-detectors": "workspace:*",
     "@accesskit/dlp-secretlint": "workspace:*",
-    "@accesskit/core": "workspace:*",
     "@accesskit/enforcement": "workspace:*",
+    "@accesskit/plan-kysely": "workspace:*",
     "@accesskit/protector-json": "workspace:*",
     "@accesskit/provider-casl": "workspace:*",
     "ajv": "8.20.0",

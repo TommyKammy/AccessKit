@@ -56,7 +56,14 @@ export const PACKAGES = Object.freeze({
   'dlp-secretlint': {
     name: '@accesskit/dlp-secretlint', dependencies: { '@accesskit/dlp-detectors': '0.0.0', '@secretlint/core': '14.1.0' }, peerDependencies: { '@accesskit/dlp': '0.0.0' }, runtimePeers: [],
   },
+  // I3-01a: the Kysely plan adapter; Kysely is the host's instance (a runtime peer), the core is for types (ADR-037).
+  'plan-kysely': {
+    name: '@accesskit/plan-kysely', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0', kysely: '0.29.9' }, runtimePeers: ['kysely'],
+  },
 });
+
+/** Third-party peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
+export const CONSUMER_PEERS = Object.freeze({ kysely: '0.29.9' });
 
 /**
  * Bundles a consumer could build, and what each may contain (08 §2 budgets, gzip -9 bytes).
@@ -125,6 +132,11 @@ export const BUNDLES = Object.freeze({
   },
   // D2-02b: for Node (@secretlint/core imports node:perf_hooks, and debug imports tty and util). The
   // adapter pulls in only fold.js of dlp-detectors, never the phone library.
+  // I3-01a: the plan adapter pulls in only itself and Kysely (neutral platform: no Node built-ins).
+  'plan-kysely': {
+    source: "export { whereOf, pageOf, attributesOf, checkMapping } from '@accesskit/plan-kysely';",
+    modules: (p) => p.startsWith('@accesskit/plan-kysely/') || p.startsWith('kysely/'),
+  },
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",
     platform: 'node',
@@ -190,19 +202,22 @@ try {
   const tarballOf = (name) => `file:../tarballs/${report.packages[name].tarball}`;
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({
     name: 'accesskit-consumer', private: true, type: 'module',
-    dependencies: Object.fromEntries(Object.values(PACKAGES).map(({ name }) => [name, tarballOf(name)])),
+    dependencies: { ...Object.fromEntries(Object.values(PACKAGES).map(({ name }) => [name, tarballOf(name)])), ...CONSUMER_PEERS },
   }, null, 2));
   // A product package that depends on another (dlp-secretlint on dlp-detectors) resolves it to the
   // tarball too, never to a registry.
   const overrides = Object.values(PACKAGES).map(({ name }) => `  '${name}': ${tarballOf(name)}\n`).join('');
   writeFileSync(join(consumer, 'pnpm-workspace.yaml'), `minimumReleaseAge: 20160\nonlyBuiltDependencies: []\noverrides:\n${overrides}`);
-  for (const f of ['app.mjs', 'app.ts', 'tsconfig.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
+  for (const f of ['app.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   run('pnpm', ['install', '--ignore-scripts', '--prefer-offline', '--config.confirmModulesPurge=false'], consumer);
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
 
   report.consumer.runtime = JSON.parse(run(process.execPath, ['app.mjs', join(root, 'docs/plan/v0.1/fixtures')], consumer).trim().split('\n').pop());
   try {
     run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'], consumer);
+    // I3-01a: Kysely's declarations name AbortSignal, Blob and File, so the plan adapter is checked
+    // with lib "dom" (a host has those names from lib dom or Node's types); app.ts stays without it.
+    run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.plan-kysely.json'], consumer);
     report.consumer.typecheck = 'ok';
   } catch (e) {
     check(false, `consumer: tsc failed\n${e.stdout}${e.stderr}`);

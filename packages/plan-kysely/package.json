@@ -1,0 +1,31 @@
+{
+  "name": "@accesskit/plan-kysely",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AccessKit list-plan adapter for PostgreSQL through Kysely (I3-01a, ADR-037): turns a QueryPlan of @accesskit/core into a Kysely expression whose rows are exactly those the per-row authorize allows, and pages it by keyset. Identifiers come only from the host's mapping, every value is a bound parameter, and a plan or mapping it cannot express is refused. The host's Kysely instance and PostgreSQL driver are used; this package executes nothing on its own except the mapping check.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "@accesskit/core": "workspace:*",
+    "kysely": "0.29.9"
+  },
+  "devDependencies": {
+    "@accesskit/core": "workspace:*",
+    "kysely": "0.29.9",
+    "pg": "8.23.1"
+  }
+}
