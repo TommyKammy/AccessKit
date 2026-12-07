@@ -11,6 +11,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { connect } from 'node:net';
+import { request } from 'node:http';
 import { Database } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
@@ -86,6 +87,39 @@ async function send(url, path_, who, { method = 'PATCH', body: given, headers = 
   const res = await fetch(`${url}${path_}`, init);
   const text = await res.text();
   return { status: res.status, headers: res.headers, text, body: text === '' ? undefined : JSON.parse(text) };
+}
+/**
+ * A PATCH whose body is over the host's 1 MiB limit. The host answers 413 from the declared
+ * Content-Length and closes the connection without reading the rest of the body (by design), so a
+ * client still writing the body can see EPIPE or ECONNRESET instead of the answer (a fetch() of the
+ * whole body did, once, on macOS CI). This client declares the whole body's length, sends only its
+ * first KiB and reads the answer; a write error after the answer is ignored.
+ */
+function oversized(url, path_, who, body) {
+  const bytes = Buffer.from(body);
+  return new Promise((resolve, reject) => {
+    let answered = false;
+    const req = request(`${url}${path_}`, {
+      method: 'PATCH',
+      agent: false,
+      headers: { ...auth(who), 'content-type': 'application/json', 'content-length': String(bytes.length) },
+    });
+    req.on('response', (res) => {
+      answered = true;
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
+        req.destroy();
+      });
+      res.on('error', reject);
+    });
+    req.on('error', (e) => {
+      if (answered && (e.code === 'EPIPE' || e.code === 'ECONNRESET')) return;
+      reject(e);
+    });
+    req.write(bytes.subarray(0, 1024));
+  });
 }
 const patch = (id, who, body, opts = {}) => send(base, `/v1/tickets/${id}`, who, { ...opts, body });
 const get = (id, who) => send(base, `/v1/tickets/${id}`, who, { method: 'GET' });
@@ -280,7 +314,6 @@ test('the body: JSON only, 1 MiB, no duplicate keys, the DTO limits, exactly ope
     ['"x"', 'application/json', 400],
     [b({ expectedVersion: '1', patch: { title: nested(14) } }), 'application/json', 400], // depth 17
     [b({ expectedVersion: '1', patch: { title: Array.from({ length: 10000 }, () => 0) } }), 'application/json', 400], // nodes
-    [b({ expectedVersion: '1', patch: { title: 'x'.repeat(1024 * 1024) } }), 'application/json', 413],
   ];
   for (const [body, type, status] of bad) {
     const headers = type === undefined ? { 'content-type': '' } : { 'content-type': type };
@@ -288,6 +321,14 @@ test('the body: JSON only, 1 MiB, no duplicate keys, the DTO limits, exactly ope
     assert.equal(r.status, status, `${String(body).slice(0, 60)} ${type}`);
     // The same answers for a ticket that does not exist: nothing here depends on the ticket.
     assert.equal((await patch('w-none', 'u-agent', body, { headers })).status, status);
+  }
+  // Over 1 MiB: 413, the connection closed, the rest of the body not read (see oversized()).
+  const big = b({ expectedVersion: '1', patch: { title: 'x'.repeat(1024 * 1024) } });
+  for (const id of ['w-body', 'w-none']) {
+    const r = await oversized(base, `/v1/tickets/${id}`, 'u-agent', big);
+    assert.equal(r.status, 413, id);
+    assert.equal(r.headers.connection, 'close', id);
+    assert.equal(JSON.parse(r.text).code, 'payload_too_large', id);
   }
   assert.equal(stored('w-body').version, 1);
   // Authentication comes first; the method list names PATCH where a writer is configured.
