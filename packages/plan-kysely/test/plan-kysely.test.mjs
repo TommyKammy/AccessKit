@@ -67,6 +67,15 @@ test('a plan or mapping the adapter cannot express is unsupported, never a broad
   assert.equal(reason({ ...PLAN, anyGrant: [[{ field: 'priority', op: 'eq', value: 2 ** 53 }]] }), 'grant_condition');
   assert.equal(reason({ ...PLAN, anyGrant: [[{ field: 'priority', op: 'eq', value: '1' }]] }), 'grant_condition');
   assert.equal(reason({ ...PLAN, noDeny: [[{ field: 'restricted', op: 'eq', value: 1 }]] }), 'deny_condition');
+  // A string the driver would not send unchanged (a lone surrogate becomes U+FFFD in UTF-8).
+  assert.equal(reason({ ...PLAN, anyGrant: [[{ field: 'status', op: 'eq', value: '\ud800' }]] }), 'grant_condition');
+  assert.equal(reason({ ...PLAN, anyGrant: [[{ field: 'status', op: 'in', values: ['open', 'x\udfff'] }]] }), 'grant_condition');
+  assert.equal(reason({ ...PLAN, noDeny: [[{ field: 'ownerId', op: 'eq', value: '\udc00\ud800' }]] }), 'deny_condition');
+  assert.equal(reason({ ...PLAN, tenantId: 'org-\ud83d' }), 'tenant');
+  assert.equal(reason({ ...PLAN, anyGrant: [[{ field: 'status', op: 'eq', value: '\u{1F600}' }]] }), 'ok'); // a pair is well-formed
+  // A mapped attribute outside the plan's catalog (authorize answers INVALID_INPUT for it).
+  assert.equal(reason(PLAN, { ...MAPPING, attributes: { ...MAPPING.attributes, team: { column: 'team', type: 'string', columnType: 'text' } } }), 'attribute_not_in_catalog');
+  assert.equal(reason({ ...PLAN, attributes: PLAN.attributes.filter((a) => a.name !== 'priority'), noDeny: [] }), 'attribute_not_in_catalog');
 });
 
 test('pageOf: keyset position, filters on disclosed fields only, bounded limit, the host condition', () => {
@@ -85,6 +94,8 @@ test('pageOf: keyset position, filters on disclosed fields only, bounded limit, 
   assert.deepEqual(page({ limit: 10, filters: [{ field: 'status', attribute: 'nope', value: 'x' }] }), { status: 'unsupported', reason: 'filter_attribute' });
   assert.deepEqual(page({ limit: 10, filters: [{ field: 'status', attribute: 'status', value: 1 }] }), { status: 'unsupported', reason: 'filter_value' });
   assert.deepEqual(page({ limit: 10, after: 7 }), { status: 'unsupported', reason: 'position' });
+  assert.deepEqual(page({ limit: 10, after: 't-\ud800' }), { status: 'unsupported', reason: 'position' });
+  assert.deepEqual(page({ limit: 10, filters: [{ field: 'status', attribute: 'status', value: 'open\udc00' }] }), { status: 'unsupported', reason: 'filter_value' });
   assert.deepEqual(page({ limit: 10, host: 'team = 1' }), { status: 'unsupported', reason: 'host_condition' });
   assert.deepEqual(page({ limit: 10 }, { status: 'error', reasonCode: 'INVALID_INPUT' }), { status: 'unsupported', reason: 'plan_not_ok' });
 });

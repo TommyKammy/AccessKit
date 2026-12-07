@@ -29,7 +29,10 @@
 // server encoding is UTF8 (so a stored string is the string the driver returns), and each mapped
 // column has the PostgreSQL type the mapping declares (a bigint column, not numeric; text, not
 // json). A required attribute the mapping does not have is missing from every snapshot, so no row is
-// in the set (the clause is false).
+// in the set (the clause is false). The adapter itself refuses (`unsupported`) a mapped attribute
+// outside the plan's catalog (authorize would answer INVALID_INPUT for it, rank 3) and any string of
+// the plan, a filter or a position that is not well-formed Unicode (the driver's UTF-8 encoding would
+// replace a lone surrogate with U+FFFD, so the database would compare another string).
 import type { AttributeType, PlanCondition, QueryPlan, Scalar } from '@accesskit/core';
 import { sql } from 'kysely';
 import type { Expression, Kysely, RawBuilder, SelectQueryBuilder, SqlBool } from 'kysely';
@@ -110,9 +113,17 @@ function validity(m: MappedAttribute): RawBuilder<SqlBool> | undefined {
   return undefined; // integer, smallint, boolean: every stored value is valid
 }
 
-/** A plan value as the parameter compared with the stored value, or undefined if the types differ. */
+/**
+ * A string the driver sends unchanged: well-formed Unicode. node-postgres encodes a parameter as
+ * UTF-8, which replaces a lone surrogate with U+FFFD, so the database would compare a different
+ * string from the one authorize compares with ===. (A paired surrogate is one code point under the
+ * u flag and does not match.)
+ */
+const roundTrips = (s: string): boolean => !/\p{Cs}/u.test(s);
+
+/** A plan value as the parameter compared with the stored value, or undefined if the types differ or it would not reach the database unchanged. */
 function bind(v: unknown, type: AttributeType): Scalar | undefined {
-  if (type === 'string') return typeof v === 'string' ? v : undefined;
+  if (type === 'string') return typeof v === 'string' && roundTrips(v) ? v : undefined;
   if (type === 'boolean') return typeof v === 'boolean' ? v : undefined;
   if (type === 'integer') return Number.isSafeInteger(v) ? (v as number) : undefined;
   return undefined;
@@ -131,6 +142,12 @@ export function whereOf(plan: QueryPlan, mapping: PlanMapping): { readonly statu
   if (plan?.status !== 'ok') return unsupported('plan_not_ok');
   const problem = mappingProblem(mapping);
   if (problem !== undefined) return unsupported(problem);
+  if (typeof plan.tenantId !== 'string' || !roundTrips(plan.tenantId)) return unsupported('tenant');
+  // plan.attributes is the type's whole catalog. A mapped attribute outside it would still be copied
+  // into the snapshot by attributesOf, and authorize answers INVALID_INPUT for an unregistered
+  // attribute (rank 3), so such a mapping cannot express the set: it is drift, not a list permit.
+  const catalog = new Set(plan.attributes.map((a) => a.name));
+  if (!Object.keys(mapping.attributes).every((name) => catalog.has(name))) return unsupported('attribute_not_in_catalog');
 
   const parts: RawBuilder<SqlBool>[] = [];
   parts.push(sql<SqlBool>`${ref(mapping.tenantColumn)} collate "C" = ${param(plan.tenantId, 'string')}`);
@@ -222,7 +239,7 @@ export function pageOf<DB, TB extends keyof DB, O>(
   }
   const id = sql`${ref(mapping.idColumn)} collate "C"`;
   if (after !== undefined) {
-    if (typeof after !== 'string') return unsupported('position');
+    if (typeof after !== 'string' || !roundTrips(after)) return unsupported('position');
     parts.push(sql<SqlBool>`${id} > ${param(after, 'string')}`);
   }
   const clause = sql<SqlBool>`(${sql.join(parts, sql` and `)})`;

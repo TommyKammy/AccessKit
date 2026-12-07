@@ -230,6 +230,26 @@ test('plan values that look like SQL stay parameters; the host condition is ANDe
   assert.equal((await db.selectFrom('tickets').select(sql`count(*)::int`.as('n')).executeTakeFirst()).n, 3);
 });
 
+test('a lone surrogate would reach PostgreSQL as U+FFFD, so the plan is unsupported; a mapped attribute outside the catalog too', async () => {
+  await fill('tickets', [{ tenant_id: 'org-a', id: 't-1', owner_id: 'user-a', restricted: false, status: '�', priority: '1' }]);
+  const plan = { ...PLAN, anyGrant: [[{ field: 'status', op: 'eq', value: '\ud800' }]] };
+  // The defect the check prevents: the driver's UTF-8 encoding turns the parameter into U+FFFD, so the
+  // database compares equal, while authorize compares '\ud800' === '�' (false).
+  assert.deepEqual(await run('tickets', sql`status collate "C" = cast(${'\ud800'} as text)`), ['t-1']);
+  assert.notEqual('\ud800', (await db.selectFrom('tickets').select('status').executeTakeFirst()).status);
+  assert.deepEqual(whereOf(plan, MAPPING), { status: 'unsupported', reason: 'grant_condition' });
+  assert.deepEqual(whereOf({ ...PLAN, noDeny: [[{ field: 'status', op: 'in', values: ['ok', '\udc00'] }]] }, MAPPING), { status: 'unsupported', reason: 'deny_condition' });
+  assert.deepEqual(whereOf({ ...PLAN, tenantId: 'org-\ud800' }, MAPPING), { status: 'unsupported', reason: 'tenant' });
+  assert.deepEqual(pageOf(db.selectFrom('tickets').select('id'), PLAN, MAPPING, { limit: 10, after: 't-\ud800' }), { status: 'unsupported', reason: 'position' });
+  assert.deepEqual(pageOf(db.selectFrom('tickets').select('id'), PLAN, MAPPING, { limit: 10, filters: [{ field: 'status', attribute: 'status', value: '\ud800' }] }), { status: 'unsupported', reason: 'filter_value' });
+  // A well-formed string outside the BMP (a surrogate pair) round-trips and stays supported.
+  await fill('tickets', [{ tenant_id: 'org-a', id: 't-1', owner_id: 'user-a', restricted: false, status: '\u{1F600}', priority: '1' }]);
+  assert.deepEqual(await run('tickets', whereOf({ ...PLAN, anyGrant: [[{ field: 'status', op: 'eq', value: '\u{1F600}' }]] }, MAPPING).where), ['t-1']);
+  // An attribute the mapping has but the catalog does not: authorize answers INVALID_INPUT for the row.
+  const drift = { ...MAPPING, attributes: { ...MAPPING.attributes, team: { column: 'team', type: 'string', columnType: 'text' } } };
+  assert.deepEqual(whereOf(PLAN, drift), { status: 'unsupported', reason: 'attribute_not_in_catalog' });
+});
+
 test('checkMapping: the server encoding and each mapped column type are checked against the live database', async () => {
   assert.deepEqual(await checkMapping(db, 'tickets', MAPPING), { status: 'ok' });
   assert.deepEqual(await checkMapping(db, 'tickets_ci', MAPPING_CI), { status: 'ok' });

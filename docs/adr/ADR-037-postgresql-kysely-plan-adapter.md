@@ -26,6 +26,8 @@
 - **条件の形（SQLiteのadapterとの違い）:** PostgreSQLは列の型を持つので、行ごとの`typeof`は要らない。妥当性は、`bigint`の列が安全な整数の範囲にあること、文字列の列が2,048 UTF-8 bytes以下であることだけになる（textはNULを持てない。integer・smallint・booleanはどの値も妥当）。
 - **比較と並び:** 文字列は`COLLATE "C"`で比べ、並べる（UTF-8のbyte順、byteの一致）。列が非決定的なcollation（ICUの大文字小文字を区別しない物など）を持っても、`=`がbyteの一致になる。値は型を明示したparameter（`cast($n as text|bigint|boolean)`）。整数は常に`bigint`のparameterなので、`integer`の列でint4を超える値と比べても、queryは失敗せず「等しくない」になる。
 - **ホストの条件:** 括弧で包んでANDする（`a or b`が周りの条件に結び付かない）。
+- **そのまま届かない文字列:** planの値・tenant・filterの値・位置の文字列が孤立したsurrogateを含めば`unsupported`。driverはUTF-8で送るので、U+FFFDに置き換わり、DBとauthorizeで比べる文字列が違ってしまう（PR #37のレビュー）。
+- **mappingとcatalog:** mappingの属性はplanのcatalog（`plan.attributes`）の中に限る。catalogにない属性があれば`unsupported`。`attributesOf`はその属性をsnapshotに入れ、authorizeは登録されていない属性に`INVALID_INPUT`と答えるので、一覧の許可にしない（PR #37のレビュー）。
 - **`checkMapping`の前提:** サーバーのencodingがUTF8（driverが返す文字列が保存された文字列と同じ）、mappingの各列が宣言した型で存在する。違えば一覧のrouteを拒否する（ホストの責任）。
 - **cursor:** adapterはkeysetの位置（`after`）だけを扱う。opaque cursor（scope・epoch・期限: ADR-039）の符号化はホストの物のまま。
 
