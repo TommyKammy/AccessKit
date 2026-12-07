@@ -8,12 +8,15 @@
 //   - a lease keeps an event from every other claim until it runs out; then it is claimed again and
 //     the old claim can no longer retry, dead-letter or release it (`claim_lost`); a delivered or
 //     dead-lettered event is final;
-//   - before a send the stored event is validated against its row (else dead letter).
+//   - before a send the stored event is validated against its row (else dead letter);
+//   - the sink is called as the port says (deliver(event, { signal })), the real Retraced sink
+//     included; an answer outside the port's shapes is a retryable sink error, a cancel a release.
 // The delivery worker's role reads events and moves only their delivery state.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
 import { SCHEMA, auditEventOf, grantsTo, workerGrantsTo } from './pg-host.mjs';
+import { createRetracedSink } from '@accesskit/audit/retraced';
 import { claimNext, deliverOnce, markDead, markDelivered, markRetry, release } from './pg-outbox.mjs';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
 
@@ -134,7 +137,7 @@ test('deliverOnce: the validated event to the sink; a retry waits for its time; 
   const sent = [];
   const sink = (answer) => ({ deliver: (event) => { sent.push(event.eventId); return answer; } });
   await insert(['deliver-1']);
-  assert.deepEqual(await deliverOnce(w, { sink: sink({ status: 'delivered', ref: 'r-1' }), leaseMs: 60000, maxAttempts: 2 }), { eventId: 'deliver-1', attempt: 1, result: 'delivered' });
+  assert.deepEqual(await deliverOnce(w, { sink: sink({ status: 'delivered', receipt: { id: 'r-1', hash: 'h-1' } }), leaseMs: 60000, maxAttempts: 2 }), { eventId: 'deliver-1', attempt: 1, result: 'delivered' });
   assert.equal((await state('deliver-1')).delivered_ref, 'r-1');
 
   await insert(['retry-1']);
@@ -143,7 +146,7 @@ test('deliverOnce: the validated event to the sink; a retry waits for its time; 
   assert.equal((await state('retry-1')).waiting, true);
   assert.equal(await deliverOnce(w, { sink: retry, leaseMs: 60000, maxAttempts: 2 }), undefined, 'not due before its next attempt');
   await sleep(600);
-  assert.deepEqual(await deliverOnce(w, { sink: retry, leaseMs: 60000, maxAttempts: 2 }), { eventId: 'retry-1', attempt: 2, result: 'dead_letter' });
+  assert.deepEqual(await deliverOnce(w, { sink: retry, leaseMs: 60000, maxAttempts: 2 }), { eventId: 'retry-1', attempt: 2, result: 'dead_letter', reason: 'unavailable' });
   assert.equal((await state('retry-1')).last_error, 'unavailable');
 
   await insert(['thrown-1']);
@@ -152,9 +155,61 @@ test('deliverOnce: the validated event to the sink; a retry waits for its time; 
 
   // The row is org-a's, the stored event names org-b: dead letter, not sent.
   await insert(['scope-1'], { tenantId: 'org-a', scope: 'org-b' });
-  assert.deepEqual(await deliverOnce(w, { sink: sink({ status: 'delivered' }), leaseMs: 60000, maxAttempts: 2 }), { eventId: 'scope-1', attempt: 1, result: 'dead_letter' });
+  assert.deepEqual(await deliverOnce(w, { sink: sink({ status: 'delivered' }), leaseMs: 60000, maxAttempts: 2 }), { eventId: 'scope-1', attempt: 1, result: 'dead_letter', reason: 'stored_invalid' });
   assert.equal((await state('scope-1')).last_error, 'stored_invalid');
   assert.deepEqual(sent, ['deliver-1', 'retry-1', 'retry-1']);
+});
+
+test('deliverOnce through the real Retraced sink: deliver(event, { signal }), the receipt recorded; a 413 dead-letters; a 503 with Retry-After waits at least that long', T, async () => {
+  await reset();
+  const w = worker();
+  const calls = [];
+  const answers = [];
+  const sink = createRetracedSink({
+    baseUrl: 'https://audit.example.test', projectId: 'project-1', token: 'synthetic-token',
+    fetch: async (url, init) => { calls.push({ url, signal: init.signal instanceof AbortSignal, eventId: JSON.parse(init.body).fields.eventId }); return answers.shift(); },
+  });
+  await insert(['retraced-1']);
+  answers.push(new Response(JSON.stringify({ id: 'rcpt-1', hash: 'hash-1' }), { status: 201 }));
+  assert.deepEqual(await deliverOnce(w, { sink, leaseMs: 60000, maxAttempts: 3 }), { eventId: 'retraced-1', attempt: 1, result: 'delivered' });
+  assert.equal((await state('retraced-1')).delivered_ref, 'rcpt-1');
+  assert.deepEqual(calls[0], { url: 'https://audit.example.test/publisher/v1/project/project-1/event', signal: true, eventId: 'retraced-1' });
+
+  await insert(['retraced-2']);
+  answers.push(new Response(null, { status: 413 }));
+  assert.deepEqual(await deliverOnce(w, { sink, leaseMs: 60000, maxAttempts: 3 }), { eventId: 'retraced-2', attempt: 1, result: 'dead_letter', reason: 'too_large' });
+
+  await insert(['retraced-3']);
+  answers.push(new Response(null, { status: 503, headers: { 'retry-after': '120' } }));
+  assert.deepEqual(await deliverOnce(w, { sink, leaseMs: 60000, maxAttempts: 3, delayMs: 100 }), { eventId: 'retraced-3', attempt: 1, result: 'retry', reason: 'unavailable' });
+  const waits = (await sql`select next_attempt_at - clock_timestamp() > interval '100 seconds' as long from audit_outbox where event_id = 'retraced-3'`.execute(owner)).rows[0];
+  assert.equal(waits.long, true, 'the Retry-After, not the shorter delay');
+  assert.equal(calls.length, 3);
+});
+
+test('deliverOnce: an answer outside the port\'s shapes is a retryable sink error, not a dead letter; a sink that ignores the signal times out; a cancel releases the claim', T, async () => {
+  await reset();
+  const w = worker();
+  for (const [i, answer] of [undefined, null, {}, { status: 'delivered!' }, { status: 'retry', reason: 'made_up' }, { status: 'rejected', reason: 'made_up' }].entries()) {
+    const id = `odd-${i}`;
+    await insert([id]);
+    assert.deepEqual(await deliverOnce(w, { sink: { deliver: () => answer }, leaseMs: 60000, maxAttempts: 2, delayMs: 60000 }), { eventId: id, attempt: 1, result: 'retry', reason: 'sink_error' }, String(i));
+    assert.equal((await state(id)).dead, false);
+  }
+  await reset();
+
+  await insert(['hang-1']);
+  const hang = { deliver: () => new Promise(() => {}) };
+  assert.deepEqual(await deliverOnce(w, { sink: hang, leaseMs: 60000, maxAttempts: 2, deliveryTimeoutMs: 200 }), { eventId: 'hang-1', attempt: 1, result: 'retry', reason: 'timeout' });
+  await reset();
+
+  await insert(['cancel-1']);
+  const stop = new AbortController();
+  const cancelled = deliverOnce(w, { sink: { deliver: (_e, { signal }) => new Promise((res) => signal.addEventListener('abort', () => res({ status: 'retry', reason: 'aborted' }))) }, leaseMs: 60000, maxAttempts: 2, signal: stop.signal });
+  await sleep(100);
+  stop.abort();
+  assert.deepEqual(await cancelled, { eventId: 'cancel-1', attempt: 1, result: 'released', reason: 'aborted' });
+  assert.deepEqual(await state('cancel-1'), { attempts: 1, delivered: false, dead: false, last_error: null, delivered_ref: null, leased: null, waiting: null });
 });
 
 test('the outbox rules: the worker moves only the delivery state; an event never changes; a final event stays final; attempts only grow; nothing is deleted', T, async () => {

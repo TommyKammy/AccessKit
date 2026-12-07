@@ -16,7 +16,7 @@
 | `packages/plan-kysely/test/pg-outbox.mjs`（新規） | outboxの取得・記録・1件の配送（§3） |
 | `packages/plan-kysely/test/pg-pap.mjs`（新規） | 公開と有効化（§4） |
 | `packages/plan-kysely/test/receipts.pg.mjs`（新規、7件） | §5.1 |
-| `packages/plan-kysely/test/outbox.pg.mjs`（新規、6件） | §5.2 |
+| `packages/plan-kysely/test/outbox.pg.mjs`（新規、8件） | §5.2 |
 | `packages/plan-kysely/test/pap.pg.mjs`（新規、6件） | §5.3 |
 | `packages/plan-kysely/test/toctou.pg.mjs` | `updateTicket`の新しい引数（operation・record、認可の結果は`{ allow, evidence }`）に合わせた。試験の内容は同じ |
 | ADR | ADR-037（I3-01cの部分）、ADR-041・ADR-042・ADR-043（PostgreSQL版の読替え）、README |
@@ -78,7 +78,7 @@ SQLiteの参照ホストは、`BEGIN IMMEDIATE`でDB全体の書込みを直列�
   - FOR SHAREに要るUPDATE権限は、権限の行の列に与える。triggerはその行のUPDATEをすべて拒否する。
 - **receipt:** 更新と同じく、ロックの後に確認し、主キーを最終の裁定にする。eventとreceiptは変更と同じtransactionで書く。eventには文書を含めない。
 
-## 5. 試験（`pnpm run test:postgres`、40件中40件pass。うちI3-01cの新規19件）
+## 5. 試験（`pnpm run test:postgres`、42件中42件pass。うちI3-01cの新規21件）
 
 ### 5.1 receiptとevent（`receipts.pg.mjs`、7件）
 
@@ -92,7 +92,7 @@ SQLiteの参照ホストは、`BEGIN IMMEDIATE`でDB全体の書込みを直列�
 | I06 未commitの鍵 | 別のtransactionが同じ鍵のreceiptを未commitで持つ間、実行は主キーで待つ。そのtransactionがcommitすれば`operation_conflict`、rollbackすれば実行が確定する |
 | DBの規則 | アプリのロールはreceiptとeventを変更・削除できない（権限エラー）。所有者でも、receiptの変更・削除はtriggerが拒否する |
 
-### 5.2 outbox（`outbox.pg.mjs`、6件）
+### 5.2 outbox（`outbox.pg.mjs`、8件）
 
 | 試験 | 確かめたこと |
 |---|---|
@@ -101,6 +101,8 @@ SQLiteの参照ホストは、`BEGIN IMMEDIATE`でDB全体の書込みを直列�
 | lease | lease（500 ms）の間は他のworkerが取得できない。leaseはDBの時計で未来にある。切れた後は取り直され、attemptsは2。古い取得のretry・dead letter・解放は何も変えない（`false`）。配送済みはどの取得からでも記録され、以後は最終（後の記録はどれも`false`） |
 | 解放 | 取消しで解放したeventは、すぐに取得でき、attemptsは2 |
 | `deliverOnce` | 検査済みのeventがsinkに渡り、配送済みと参照が記録される。retryは次の試行の時刻まで取得されず、最後の試行でdead letter（最後のエラーは理由）。sinkの例外は`sink_error`。行のtenantとeventのscopeが違うeventは送らず、dead letter（`stored_invalid`） |
+| 実際のRetraced sink（PR #41レビュー） | `createRetracedSink`（fetchは注入した合成の応答）をportの呼び方`deliver(event, { signal })`で呼ぶ。fetchにAbortSignalが渡る。201のreceiptのidが`delivered_ref`に入る。413は1回目でdead letter（`too_large`）。503とRetry-After 120秒は、指定の遅延（100 ms）より長く待つ |
+| portの形でない応答・期限・取消し（PR #41レビュー） | `undefined`・`null`・`{}`・未知のstatus・未知の理由は、最大試行の前ならretry（`sink_error`）で、dead letterにならない。signalを無視するsinkは期限（200 ms）で`timeout`のretry。取消しは取得を解放し（`released`）、eventはすぐ取得できる |
 | DBの規則 | workerのロールは、eventのINSERT・変更・tenantの変更・削除ができない（権限エラー）。attemptsは増やせるが、減らすとtriggerが拒否する。所有者でも、eventの変更・削除、配送済みのeventの変更はtriggerが拒否する |
 
 ### 5.3 PAP（`pap.pg.mjs`、6件）
@@ -118,7 +120,7 @@ SQLiteの参照ホストは、`BEGIN IMMEDIATE`でDB全体の書込みを直列�
 
 ## 6. 欠陥注入
 
-1つずつ注入し、実PostgreSQLの試験（40件）を走らせた。15件すべてを検出した。1回の実行は300秒で打ち切り、打ち切った場合はコンテナを消した。
+1つずつ注入し、実PostgreSQLの試験（その時点の40件。PR #41レビューで足した2件の前）を走らせた。15件すべてを検出した。1回の実行は300秒で打ち切り、打ち切った場合はコンテナを消した。
 
 | 注入 | 失敗した試験 |
 |---|---|
@@ -144,7 +146,7 @@ SQLiteの参照ホストは、`BEGIN IMMEDIATE`でDB全体の書込みを直列�
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm run test:postgres` | 40件中40件pass（I3-01aの8件、I3-01bの13件、I3-01cの19件）。所要は約11秒（コンテナの起動を除く） |
+| `pnpm run test:postgres` | 42件中42件pass（I3-01aの8件、I3-01bの13件、I3-01cの21件）。所要は約11秒（コンテナの起動を除く） |
 | `pnpm test` | 500件中500件pass（`check:boundaries`を含む） |
 | `pnpm run package:check` | ok。plan-kyselyのtarballは4ファイル・7,573 bytes（変わらず）。consumerの型の検査ok |
 | `pnpm audit` | 既知の脆弱性0件 |

@@ -21,8 +21,12 @@
 // - Before each send the stored event is validated again and must carry the row's own event ID and
 //   tenant (else dead letter, `stored_invalid`). At least once with a fixed event ID: a lost result
 //   is a resend after the lease, which the receiver deduplicates.
+// - The sink is called as the port says (AuditSink.deliver(event, { signal })), with a deadline; the
+//   send is raced against it, so a sink that ignores the signal holds no claim (PR #41 review). Its
+//   answer is read as the SQLite host reads it (resultOf there): anything outside the port's shapes
+//   is a retryable `sink_error`, never a dead letter at once (ADR-043 §4); `rejected` dead-letters.
 // The backoff, its jitter and the loop are the SQLite host's (unchanged by the store); this
-// reference takes the retry delay from the caller.
+// reference takes the retry delay from the caller (and keeps a longer Retry-After).
 import { sql } from 'kysely';
 import { validateAuditEvent } from '@accesskit/audit';
 
@@ -78,31 +82,71 @@ export function storedEvent(row) {
   return undefined;
 }
 
+const RETRY_REASONS = new Set(['network', 'timeout', 'aborted', 'unavailable', 'rate_limited', 'unauthorized', 'not_found', 'unknown_response', 'sink_error']);
+const REJECT_REASONS = new Set(['invalid_event', 'too_large', 'client_error']);
+const SINK_ERROR = Object.freeze({ status: 'retry', reason: 'sink_error', retryAfterMs: 0 });
+const STOPPED = Symbol('stopped');
+
+/** The sink's answer in the port's shapes (as resultOf in the SQLite host); anything else a sink error. */
+export function resultOf(r) {
+  if (typeof r !== 'object' || r === null) return SINK_ERROR;
+  if (r.status === 'delivered') {
+    const ref = typeof r.receipt?.id === 'string' && /^[\x21-\x7e]{1,256}$/.test(r.receipt.id) ? r.receipt.id : null;
+    return { status: 'delivered', ref };
+  }
+  if (r.status === 'retry' && RETRY_REASONS.has(r.reason)) {
+    const after = Number.isSafeInteger(r.retryAfterMs) && r.retryAfterMs >= 0 ? r.retryAfterMs : 0;
+    return { status: 'retry', reason: r.reason, retryAfterMs: after };
+  }
+  if (r.status === 'rejected' && REJECT_REASONS.has(r.reason)) return { status: 'rejected', reason: r.reason };
+  return SINK_ERROR;
+}
+
+/** Calls `sink.deliver(event, { signal })` under `signal` and a deadline; the raw answer, or a retry if stopped or thrown. */
+async function send(sink, event, signal, deliveryTimeoutMs) {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(deliveryTimeoutMs)]);
+  const sent = Promise.resolve().then(() => sink.deliver(event, { signal: deadline }));
+  sent.catch(() => {}); // a late rejection is dropped
+  let onAbort;
+  const stopped = new Promise((resolve) => {
+    onAbort = () => resolve(STOPPED);
+    if (deadline.aborted) onAbort();
+    else deadline.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    const raw = await Promise.race([sent, stopped]);
+    return raw === STOPPED ? { status: 'retry', reason: signal.aborted ? 'aborted' : 'timeout' } : raw;
+  } catch {
+    return { status: 'retry', reason: 'sink_error' };
+  } finally {
+    deadline.removeEventListener('abort', onAbort);
+  }
+}
+
 /**
- * Claims and delivers one due event through `sink.deliver(event)`, then marks the claim. Returns
- * undefined if none was due, else { eventId, attempt, result } with result one of delivered,
- * delivered_already_final, retry, dead_letter, claim_lost.
+ * Claims and delivers one due event through `sink.deliver(event, { signal })` (the AuditSink port),
+ * then marks the claim. Returns undefined if none was due, else { eventId, attempt, result, reason? }
+ * with result one of delivered, delivered_already_final, retry, released (cancelled by `signal`),
+ * dead_letter, claim_lost.
  *
  * @param {import('kysely').Kysely<any>} db the worker's connection
- * @param {{ sink: { deliver(event: object): Promise<object> | object }, leaseMs: number, maxAttempts: number, delayMs?: number }} o
+ * @param {{ sink: import('@accesskit/audit').AuditSink, leaseMs: number, maxAttempts: number, delayMs?: number, deliveryTimeoutMs?: number, signal?: AbortSignal }} o
  */
-export async function deliverOnce(db, { sink, leaseMs, maxAttempts, delayMs = 1000 }) {
+export async function deliverOnce(db, { sink, leaseMs, maxAttempts, delayMs = 1000, deliveryTimeoutMs = 10_000, signal = new AbortController().signal }) {
+  positive(deliveryTimeoutMs, 'deliveryTimeoutMs');
   const row = await claimNext(db, { leaseMs });
   if (row === undefined) return undefined;
   const eventId = row.event_id;
   const attempts = Number(row.attempts);
-  const out = (result) => ({ eventId, attempt: attempts, result });
+  const out = (result, reason) => ({ eventId, attempt: attempts, result, ...(reason === undefined ? {} : { reason }) });
   const event = storedEvent(row);
-  if (event === undefined) return out(await markDead(db, { eventId, attempts, error: 'stored_invalid' }) ? 'dead_letter' : 'claim_lost');
-  let r;
-  try {
-    r = await sink.deliver(event);
-  } catch {
-    r = { status: 'retry', reason: 'sink_error' };
+  if (event === undefined) return out(await markDead(db, { eventId, attempts, error: 'stored_invalid' }) ? 'dead_letter' : 'claim_lost', 'stored_invalid');
+  const r = resultOf(await send(sink, event, signal, deliveryTimeoutMs));
+  if (r.status === 'delivered') return out(await markDelivered(db, { eventId, ref: r.ref }) ? 'delivered' : 'delivered_already_final');
+  if (r.status === 'retry' && signal.aborted) return out(await release(db, { eventId, attempts }) ? 'released' : 'claim_lost', r.reason);
+  if (r.status === 'retry' && attempts < maxAttempts) {
+    const wait = Math.min(Math.max(delayMs, r.retryAfterMs), 2 ** 31 - 1);
+    return out(await markRetry(db, { eventId, attempts, delayMs: wait, error: r.reason }) ? 'retry' : 'claim_lost', r.reason);
   }
-  if (r?.status === 'delivered') return out(await markDelivered(db, { eventId, ref: r.ref ?? null }) ? 'delivered' : 'delivered_already_final');
-  if (r?.status === 'retry' && attempts < maxAttempts) {
-    return out(await markRetry(db, { eventId, attempts, delayMs, error: r.reason ?? 'sink_error' }) ? 'retry' : 'claim_lost');
-  }
-  return out(await markDead(db, { eventId, attempts, error: r?.reason ?? 'sink_error' }) ? 'dead_letter' : 'claim_lost');
+  return out(await markDead(db, { eventId, attempts, error: r.reason }) ? 'dead_letter' : 'claim_lost', r.reason);
 }
