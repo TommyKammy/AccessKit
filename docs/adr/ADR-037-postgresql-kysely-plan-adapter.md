@@ -1,6 +1,6 @@
 # ADR-037 | 一覧planのPostgreSQL・Kysely adapterとRLS併用の規則
 
-- Status: proposed（一覧の部分: I3-01a、更新のTOCTOU・RLSの部分: I3-01b、いずれも2026-12-07。運用の事項はI3-01cで検証する。採否はPO）。起案はDOC-01（2026-12-05、draft）
+- Status: proposed（一覧の部分: I3-01a、更新のTOCTOU・RLSの部分: I3-01b、receipt・outbox・PAPの部分: I3-01c、いずれも2026-12-07。cursorの共有store・N+1・indexと10万行の計測はI3-01dで検証する。採否はPO）。起案はDOC-01（2026-12-05、draft）
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-007（限定query plan）、ADR-016（二層のepoch）、ADR-002（pure core）、03 §5、ADR-033
@@ -38,6 +38,27 @@
 - **アプリのロール:** NOSUPERUSER・NOBYPASSRLSで、表を所有しない。業務の表の書込みは、一般の更新の列だけに列単位で許す。FOR SHAREに要るUPDATE権限は、epochの列だけに許す（triggerが増やす方向にしか変えさせない）。
 - **RLS:** policyはtenantの列をcontextの設定（例: `current_setting('accesskit.tenant_id', true)`）と比べ、USINGとWITH CHECKを持つ。contextは`set_config(…, true)`でtransactionの中だけに置く（接続の再利用で漏れない）。`checkRls`は、superuser、BYPASSRLS、所有者の権限（継承を含む）でFORCEのない表、RLSのない表、policyのない表を報告し、ホストはどれかがあればrouteを拒否する。
 - **RLSとアプリ側の認可:** AND。RLSだけでは`authorize`が拒否する行も見えるので、planと`authorize`を省略しない。
+
+### I3-01cで決めた形（提案）
+
+- **置き場所（PO決定、2026-12-07）:** 製品APIは増やさない。receipt・outbox・PAPはどれもホストの表に依存するので、I3-01bと同じく試験側の参照実装（`pg-host.mjs`の更新transaction、`pg-outbox.mjs`、`pg-pap.mjs`）にする。I3-02はその形に従う。
+- **receipt（ADR-041のPostgreSQL版）:** SQLiteの`BEGIN IMMEDIATE`のような、DB全体の書込みの直列化はない。
+  - 同じoperationの2つの実行が同じticketに来たら、ticketの`FOR UPDATE`で順序が付く。receiptの確認はそのロックの後に行う（別の文なので、先の実行のreceiptが見える）。後の実行はreceiptから答える。
+  - 同じoperation IDが別のticketに来た場合（内容が違う）は、確認どうしに順序がない。receiptの主キー(tenant, 主体, operationId)が最終の裁定になる。後のINSERTは先のtransactionを待ち、そのcommitで`unique_violation`になる。transactionは全体がrollbackし（業務の変更とeventも）、commit済みのreceiptから答える（同じ内容は`duplicate`、違えば`operation_conflict`）。
+  - eventとreceiptは、業務の変更と同じtransactionで書く（INV-15）。どちらかが書けなければ全体がrollbackする。
+- **outboxの取得（ADR-043のPostgreSQL版）:** 1つのUPDATEで取得する。WHEREは`event_id = (select … where <期限が来た> order by created_at, event_id limit 1 for update skip locked)`。attemptsを1つ増やし、leaseを付ける。
+  - 複数のworkerが同時に取得しても、各eventは1回だけ取得される。別のworkerが取得中のeventは待たずに飛ばす。
+  - 時刻はDBの時計（`clock_timestamp()`）を使う。workerの時計がずれても、leaseを奪うことも、持ち続けることもできない。
+  - 記録の条件はSQLiteのホストと同じ。配送済みは、eventが未完了であることだけを条件にする（送ったので）。retry・dead letter・解放は、さらに取得時のattemptsも条件にする（leaseが切れて取り直されたら`claim_lost`）。
+  - workerのロールは、eventを読み、配送の状態の列だけを変える。
+- **PAP（ADR-042のPostgreSQL版）:**
+  - **有効化:** tenantの行を`FOR NO KEY UPDATE`でロックしてから、期待するrevisionと比べる（CAS）。UPDATEも同じ条件で守り、同じ文でtenant policy epochを進める（triggerが強制）。
+    - 同じrevisionを期待する有効化のうち、確定するのは1つで、他は`conflict`。
+    - 更新は同じ行を`FOR SHARE`で持つので、有効化は途中の更新を待つ。その後の更新は新しいepochを読み、`stale`。
+    - `FOR NO KEY UPDATE`は外部キーの`FOR KEY SHARE`と衝突しない。tenantを参照するINSERT（receipt、event）は、有効化を待たない。
+  - **公開:** 同じpolicyの公開者を、transactionの間だけのadvisory lock（tenantとpolicy IDのhash）で直列化する。READ COMMITTEDの「max(revision)を読んでINSERT」だけでは、未commitの行が互いに見えない。その結果、revision 3の後にrevision 2がcommitされうる。advisory lockはtenantの行に触れないので、公開は更新を待たず、更新も公開を待たない（公開は判定を変えない）。revisionが既存のどれよりも大きいことは、triggerでも確かめる。
+  - **権限:** 主体の行とPAPの権限の行を`FOR SHARE`でロックしてから読む。失効（権限の行の削除、主体のepochの前進）が途中なら、操作はそのCOMMITを待ち、`denied`になる。
+- **ロックの順序:** どのtransactionも、主体（と権限）の行、tenantの行（または公開のadvisory lock）、業務の行の順にロックを取る。
 
 ### I3-01の受入条件
 

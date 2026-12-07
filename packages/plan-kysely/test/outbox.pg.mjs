@@ -1,0 +1,177 @@
+// I3-01c: the outbox delivery across workers on a real PostgreSQL (05 §3; ADR-041, ADR-043; INV-15).
+// Not part of `pnpm test`: run with `pnpm run test:postgres`.
+//
+// The reference (pg-outbox.mjs) claims with one UPDATE over a FOR UPDATE SKIP LOCKED subquery and a
+// lease on the database clock:
+//   - workers claiming at once claim each due event once;
+//   - an event another worker is claiming is skipped, not waited for;
+//   - a lease keeps an event from every other claim until it runs out; then it is claimed again and
+//     the old claim can no longer retry, dead-letter or release it (`claim_lost`); a delivered or
+//     dead-lettered event is final;
+//   - before a send the stored event is validated against its row (else dead letter).
+// The delivery worker's role reads events and moves only their delivery state.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { sql } from 'kysely';
+import { SCHEMA, auditEventOf, grantsTo, workerGrantsTo } from './pg-host.mjs';
+import { claimNext, deliverOnce, markDead, markDelivered, markRetry, release } from './pg-outbox.mjs';
+import { connect, createDatabase, createRole } from './pg-support.mjs';
+
+const DATABASE = 'i301c_outbox';
+const APP = 'ak_outbox_app';
+const WORKER = 'ak_outbox_worker';
+const T = { timeout: 30000 };
+
+let owner;
+let workerPassword;
+const opened = [];
+const worker = (max = 1) => {
+  const db = connect({ database: DATABASE, user: WORKER, password: workerPassword, max });
+  opened.push(db);
+  return db;
+};
+
+before(async () => {
+  owner = await createDatabase(DATABASE);
+  await createRole(owner, APP, 'nosuperuser nobypassrls');
+  workerPassword = await createRole(owner, WORKER, 'nosuperuser nobypassrls');
+  for (const s of [...SCHEMA, ...grantsTo(APP), ...workerGrantsTo(WORKER)]) await sql.raw(s).execute(owner);
+  await sql`insert into tenants (tenant_id) values ('org-a'), ('org-b')`.execute(owner);
+});
+after(async () => {
+  for (const db of opened) await db.destroy();
+  await owner?.destroy();
+});
+
+const DIGEST = `sha256:${'0'.repeat(64)}`;
+/** A valid audit event (synthetic) of `tenantId`. */
+const eventOf = (eventId, tenantId = 'org-a') => auditEventOf({
+  eventId, occurredAt: new Date().toISOString(), decisionId: `decision-${eventId}`,
+  evidence: { tenantId, resourceType: 'Ticket', resourceId: 't-1', principalId: 'agent-1', principalKind: 'human', action: 'update', policyRef: { id: 'policy-a', revision: 1, digest: DIGEST }, outcome: 'allow' },
+  operationId: `op-${eventId}`, purpose: 'ticket.update', resourceVersion: '2', changedFields: ['status'],
+});
+/** Inserts events in order (each created after the previous one); `scope` overrides the event's own tenant. */
+async function insert(ids, { tenantId = 'org-a', scope = tenantId } = {}) {
+  for (const id of ids) await sql`insert into audit_outbox (event_id, tenant_id, event) values (${id}, ${tenantId}, ${JSON.stringify(eventOf(id, scope))})`.execute(owner);
+}
+/** Ends every open event of earlier tests (dead letter, as the owner), so each test sees only its own. */
+const reset = () => sql`update audit_outbox set dead_at = clock_timestamp(), lease_until = null where delivered_at is null and dead_at is null`.execute(owner);
+const state = async (id) => (await sql`select attempts, delivered_at is not null as delivered, dead_at is not null as dead, last_error, delivered_ref,
+  lease_until > clock_timestamp() as leased, next_attempt_at > clock_timestamp() as waiting from audit_outbox where event_id = ${id}`.execute(owner)).rows[0];
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+test('workers claiming at once claim every due event exactly once', T, async () => {
+  await reset();
+  const ids = Array.from({ length: 40 }, (_, i) => `many-${String(i).padStart(2, '0')}`);
+  await insert(ids);
+  const workers = Array.from({ length: 8 }, () => worker());
+  const claimed = await Promise.all(workers.map(async (w) => {
+    const mine = [];
+    for (let row = await claimNext(w, { leaseMs: 60000 }); row !== undefined; row = await claimNext(w, { leaseMs: 60000 })) mine.push(row);
+    return mine;
+  }));
+  const all = claimed.flat();
+  assert.deepEqual(all.map((r) => r.event_id).sort(), ids);
+  assert.ok(all.every((r) => r.attempts === 1));
+  assert.ok(claimed.filter((m) => m.length > 0).length > 1, 'more than one worker claimed');
+  const rows = (await sql`select attempts from audit_outbox where event_id like 'many-%'`.execute(owner)).rows;
+  assert.ok(rows.every((r) => r.attempts === 1));
+});
+
+test('an event another transaction holds is skipped, not waited for; the claim takes the next one', T, async () => {
+  await reset();
+  await insert(['skip-1', 'skip-2']);
+  const w = worker();
+  const holder = await owner.startTransaction().execute();
+  try {
+    await sql`select 1 from audit_outbox where event_id = 'skip-1' for update`.execute(holder);
+    const r = await Promise.race([claimNext(w, { leaseMs: 60000 }), sleep(5000).then(() => 'waited')]);
+    assert.equal(r?.event_id, 'skip-2');
+  } finally {
+    await holder.rollback().execute();
+  }
+  assert.equal((await claimNext(w, { leaseMs: 60000 }))?.event_id, 'skip-1');
+});
+
+test('a lease keeps the event from other claims until it runs out; then the old claim is lost and only a delivery is recorded', T, async () => {
+  await reset();
+  await insert(['lease-1']);
+  const a = worker();
+  const b = worker();
+  const first = await claimNext(a, { leaseMs: 500 });
+  assert.equal(first.event_id, 'lease-1');
+  assert.equal((await state('lease-1')).leased, true, 'the lease is on the database clock, in the future');
+  assert.equal(await claimNext(b, { leaseMs: 500 }), undefined, 'leased: not due');
+  await sleep(700);
+  const second = await claimNext(b, { leaseMs: 60000 });
+  assert.equal(second.event_id, 'lease-1');
+  assert.equal(second.attempts, 2);
+  // The first worker's claim is lost: it cannot schedule, dead-letter or give back the event.
+  assert.equal(await markRetry(a, { eventId: 'lease-1', attempts: 1, delayMs: 1000, error: 'timeout' }), false);
+  assert.equal(await markDead(a, { eventId: 'lease-1', attempts: 1, error: 'client_error' }), false);
+  assert.equal(await release(a, { eventId: 'lease-1', attempts: 1 }), false);
+  assert.equal((await state('lease-1')).leased, true, 'still the second claim\'s lease');
+  // A delivery is recorded by any claim (the event was sent); the event is then final.
+  assert.equal(await markDelivered(a, { eventId: 'lease-1', ref: 'receipt-1' }), true);
+  assert.equal(await markDelivered(b, { eventId: 'lease-1', ref: 'receipt-2' }), false);
+  assert.equal(await markRetry(b, { eventId: 'lease-1', attempts: 2, delayMs: 1000, error: 'timeout' }), false);
+  assert.deepEqual(await state('lease-1'), { attempts: 2, delivered: true, dead: false, last_error: null, delivered_ref: 'receipt-1', leased: null, waiting: null });
+  assert.equal(await claimNext(b, { leaseMs: 500 }), undefined);
+});
+
+test('the release of a cancelled claim makes the event due again at once', T, async () => {
+  await reset();
+  await insert(['release-1']);
+  const w = worker();
+  const c = await claimNext(w, { leaseMs: 60000 });
+  assert.equal(await release(w, { eventId: 'release-1', attempts: c.attempts }), true);
+  assert.equal((await claimNext(w, { leaseMs: 60000 }))?.attempts, 2);
+});
+
+test('deliverOnce: the validated event to the sink; a retry waits for its time; the last attempt dead-letters; a stored event that is not its row\'s is never sent', T, async () => {
+  await reset();
+  const w = worker();
+  const sent = [];
+  const sink = (answer) => ({ deliver: (event) => { sent.push(event.eventId); return answer; } });
+  await insert(['deliver-1']);
+  assert.deepEqual(await deliverOnce(w, { sink: sink({ status: 'delivered', ref: 'r-1' }), leaseMs: 60000, maxAttempts: 2 }), { eventId: 'deliver-1', attempt: 1, result: 'delivered' });
+  assert.equal((await state('deliver-1')).delivered_ref, 'r-1');
+
+  await insert(['retry-1']);
+  const retry = sink({ status: 'retry', reason: 'unavailable' });
+  assert.equal((await deliverOnce(w, { sink: retry, leaseMs: 60000, maxAttempts: 2, delayMs: 400 })).result, 'retry');
+  assert.equal((await state('retry-1')).waiting, true);
+  assert.equal(await deliverOnce(w, { sink: retry, leaseMs: 60000, maxAttempts: 2 }), undefined, 'not due before its next attempt');
+  await sleep(600);
+  assert.deepEqual(await deliverOnce(w, { sink: retry, leaseMs: 60000, maxAttempts: 2 }), { eventId: 'retry-1', attempt: 2, result: 'dead_letter' });
+  assert.equal((await state('retry-1')).last_error, 'unavailable');
+
+  await insert(['thrown-1']);
+  assert.equal((await deliverOnce(w, { sink: { deliver: () => { throw new Error('down'); } }, leaseMs: 60000, maxAttempts: 1 })).result, 'dead_letter');
+  assert.equal((await state('thrown-1')).last_error, 'sink_error');
+
+  // The row is org-a's, the stored event names org-b: dead letter, not sent.
+  await insert(['scope-1'], { tenantId: 'org-a', scope: 'org-b' });
+  assert.deepEqual(await deliverOnce(w, { sink: sink({ status: 'delivered' }), leaseMs: 60000, maxAttempts: 2 }), { eventId: 'scope-1', attempt: 1, result: 'dead_letter' });
+  assert.equal((await state('scope-1')).last_error, 'stored_invalid');
+  assert.deepEqual(sent, ['deliver-1', 'retry-1', 'retry-1']);
+});
+
+test('the outbox rules: the worker moves only the delivery state; an event never changes; a final event stays final; attempts only grow; nothing is deleted', T, async () => {
+  await reset();
+  await insert(['rules-1']);
+  const w = worker();
+  const code = async (q) => { try { await q; return 'ok'; } catch (e) { return e.code ?? e.message; } };
+  assert.equal(await code(sql`insert into audit_outbox (event_id, tenant_id, event) values ('w-1', 'org-a', '{}')`.execute(w)), '42501');
+  assert.equal(await code(sql`update audit_outbox set event = '{}' where event_id = 'rules-1'`.execute(w)), '42501');
+  assert.equal(await code(sql`update audit_outbox set tenant_id = 'org-b' where event_id = 'rules-1'`.execute(w)), '42501');
+  assert.equal(await code(sql`delete from audit_outbox where event_id = 'rules-1'`.execute(w)), '42501');
+  assert.equal(await code(sql`update audit_outbox set attempts = 5 where event_id = 'rules-1'`.execute(w)), 'ok');
+  assert.equal(await code(sql`update audit_outbox set attempts = 4 where event_id = 'rules-1'`.execute(w)), 'P0001');
+  // Even the owner.
+  assert.equal(await code(sql`update audit_outbox set event = '{}' where event_id = 'rules-1'`.execute(owner)), 'P0001');
+  assert.equal(await code(sql`delete from audit_outbox where event_id = 'rules-1'`.execute(owner)), 'P0001');
+  assert.equal(await markDelivered(w, { eventId: 'rules-1' }), true);
+  assert.equal(await code(sql`update audit_outbox set delivered_at = null where event_id = 'rules-1'`.execute(owner)), 'P0001');
+  assert.equal(await code(sql`update audit_outbox set dead_at = clock_timestamp() where event_id = 'rules-1'`.execute(owner)), 'P0001');
+});

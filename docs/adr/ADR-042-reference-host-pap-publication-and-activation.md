@@ -145,10 +145,11 @@ INV-18（不変revision、権限のある公開、CAS有効化）、INV-05（com
 - `createHost`に`pap`（sourceとadmin）を加える。渡さなければ、PAPの経路は404。`policies`・`protections`の形（`get`）は変えない。
 - `policy.mjs`の`documentOf`（bytesの検査）と`sha256`をexportした。`readDocument`の挙動は変えていない。
 - coreとenforcementの変更はない。contracts/11 §4の表にPAPの行はない。参照ホストの例として、この記録とADRに置く。
+- I3-01c（ADR-037）: PostgreSQLでは、有効化はtenantの行を`FOR NO KEY UPDATE`でロックしてからCASする（更新の`FOR SHARE`と衝突するので、途中の更新を待つ）。公開は同じpolicyの公開者をadvisory lockで直列化する（tenantの行に触れず、更新と互いに待たない）。権限は主体と権限の行を`FOR SHARE`でロックしてから読む。意味（CAS、epochの前進、revisionは増えるだけ、権限はホストの表）は変わらない。
 
 ## Verification evidence
 
-I1-06（[記録](../measurements/I1-06-pap-publication.md)）。
+I1-06（[記録](../measurements/I1-06-pap-publication.md)）。PostgreSQLでの同じ規則はI3-01c（[記録](../measurements/I3-01c-receipts-outbox-pap.md)）。
 
 ## Rollback
 
