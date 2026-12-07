@@ -11,7 +11,9 @@
 //   - dual: allowed exactly when both allow, with AccessKit's fields; the list is the intersection,
 //     composed in SQL before LIMIT; AccessKit failing refuses;
 //   - the host's own data (an assignment) moves the principal's epoch: a dual cursor is refused after it;
-//   - dual read: a revocation committed between the decision and the confirmation is decided again.
+//   - dual read: a revocation or a ticket change committed between the decision and the confirmation
+//     is decided again; the shadow list compares the plan only with rows at the version decided;
+//   - update: AccessKit's allow covers the change only with every changed field.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
@@ -391,4 +393,86 @@ test('dual read: a revocation committed after the decision and before the confir
   } finally {
     await sql`update memberships set active = true where principal_id = 'emp-4' and tenant_id = 'org-a'`.execute(owner);
   }
+});
+
+test('dual read: a ticket change committed after the decision and before the confirmation is not answered on the old row (PR #43 review)', T, async () => {
+  const db = app();
+  const policyEpoch = await policyEpochOf('org-a');
+  // svc-l1 reads open tickets on both sides; t-003 is open and not restricted.
+  assert.equal((await readTicket(db, { mode: 'dual', compiled, policyEpoch, tenantId: 'org-a', principalId: 'svc-l1', id: 't-003', recordDifference: () => {} })).status, 'ok');
+  let calls = 0;
+  const accesskit = async (_t, principal, row) => {
+    calls++;
+    // The ticket is closed and committed between the decision and the confirmation: no epoch moves.
+    if (calls === 1) await sql`update tickets set status = 'closed', version = version + 1 where tenant_id = 'org-a' and id = 't-003'`.execute(owner);
+    const d = accessKitOf(principal, row, 'read');
+    return { outcome: d.allow ? 'allow' : 'deny', fields: d.fields };
+  };
+  try {
+    const r = await readTicket(db, { mode: 'dual', compiled, policyEpoch, tenantId: 'org-a', principalId: 'svc-l1', id: 't-003', recordDifference: () => {}, accesskit });
+    assert.deepEqual(r, { status: 'not_found' });
+    assert.equal(calls, 2, 'decided again on the closed ticket');
+  } finally {
+    await sql`update tickets set status = 'open', version = version + 1 where tenant_id = 'org-a' and id = 't-003'`.execute(owner);
+  }
+});
+
+test('shadow list: a page row changed after the host read it is not compared with the plan on another state (no false plan_mismatch; PR #43 review)', T, async () => {
+  const policyEpoch = await policyEpochOf('org-a');
+  let changedId;
+  const db = app().withPlugin({
+    transformQuery: (a) => a.node,
+    transformResult: async ({ result }) => {
+      // After the host's page (rows with their titles), one open ticket on it is closed and committed.
+      if (changedId === undefined && result.rows.length > 1 && result.rows.every((r) => 'title' in r)) {
+        changedId = result.rows.find((r) => r.restricted !== true).id;
+        await sql`update tickets set status = 'closed', version = version + 1 where tenant_id = 'org-a' and id = ${changedId}`.execute(owner);
+      }
+      return result;
+    },
+  });
+  const r = recorder();
+  try {
+    const page = await listTickets(db, { mode: 'shadow', compiled, policyEpoch, tenantId: 'org-a', principalId: 'svc-l1', limit: 10, recordDifference: r.record });
+    assert.ok(changedId !== undefined);
+    // The host's page is its own read (the ticket as it was); AccessKit decided the same row.
+    assert.equal(page.items.find((i) => i.id === changedId)?.status, 'open');
+    assert.deepEqual(r.entries.filter((e) => e.plan_mismatch), []);
+    assert.deepEqual(r.entries.filter((e) => e.resourceId === changedId).map(shapeOf), [{ resourceId: changedId, accesskitAllows: true, host: 'allow', fields: { accesskitOnly: [], hostOnly: ['status'] } }]);
+  } finally {
+    if (changedId !== undefined) await sql`update tickets set status = 'open', version = version + 1 where tenant_id = 'org-a' and id = ${changedId}`.execute(owner);
+  }
+});
+
+test('update: AccessKit\'s allow covers the change only with every changed field (a policy narrowed to title; PR #43 review)', T, async () => {
+  const db = app();
+  const policyEpoch = await policyEpochOf('org-a');
+  const narrowed = structuredClone(policy);
+  narrowed.grants.find((g) => g.id === 'agent-update').fields = ['title'];
+  const c = compilePolicy(narrowed, { id: narrowed.id, revision: narrowed.revision, digest: 'sha256:test-narrowed', semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
+  assert.equal(c.status, 'ok');
+  const ticket = async (id) => (await sql`select version, status, title from tickets where tenant_id = 'org-a' and id = ${id}`.execute(owner)).rows[0];
+  const dual = recorder();
+  let n = 0;
+  const run = async (id, changes) => {
+    const fresh = await snapshotOf(owner, 'agent-1', 'org-a');
+    n++;
+    return dualUpdate(db, {
+      compiled: c.compiled, policyEpoch, recordDifference: dual.record,
+      tenantId: 'org-a', id, principalId: 'agent-1', accessEpoch: fresh.accessEpoch, version: (await ticket(id)).version, changes,
+      operation: { operationId: `narrow-${n}`, purpose: 'ticket.update', fingerprint: `sha256:narrow-${n}` },
+      record: { decisionId: `narrow-decision-${n}`, eventId: `narrow-event-${n}`, at: new Date().toISOString() },
+    });
+  };
+  // t-007 is resolved and not restricted: the host allows the update.
+  const before = await ticket('t-007');
+  assert.equal((await run('t-007', { status: 'open' })).status, 'denied', 'status is not among AccessKit\'s fields');
+  assert.equal((await run('t-007', { title: 'renamed', status: 'open' })).status, 'denied', 'one field outside refuses the whole change');
+  assert.deepEqual(await ticket('t-007'), before);
+  assert.equal((await run('t-007', { title: 'renamed' })).status, 'committed');
+  assert.deepEqual(dual.entries.map((e) => [e.resourceId, e.accesskit, e.host]), [['t-007', 'fields', 'allow'], ['t-007', 'fields', 'allow']]);
+  // shadow: the host's write commits; the difference is recorded.
+  const shadow = recorder();
+  assert.equal((await shadowUpdate(db, { compiled: c.compiled, policyEpoch, tenantId: 'org-a', principalId: 'agent-1', id: 't-007', status: 'resolved', recordDifference: shadow.record })).status, 'committed');
+  assert.deepEqual(shadow.entries.map((e) => [e.resourceId, e.accesskit, e.host]), [['t-007', 'fields', 'allow']]);
 });

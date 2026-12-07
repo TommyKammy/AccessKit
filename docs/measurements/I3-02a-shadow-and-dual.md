@@ -15,7 +15,7 @@
 |---|---|
 | `docs/adr/ADR-054-shadow-evaluation-and-dual-enforcement.md`（新規） | 2段階の決定（提案） |
 | `packages/plan-kysely/test/pg-shadow.mjs`（新規） | 既存ホストの代役（§2）、2段階の読取り・一覧・更新（§3） |
-| `packages/plan-kysely/test/shadow.pg.mjs`（新規、8件） | §5 |
+| `packages/plan-kysely/test/shadow.pg.mjs`（新規、11件） | §5 |
 | `packages/plan-kysely/test/pg-list.mjs` | `listPage`に任意の`host`（既存ホストの条件。cursorはそれに束縛） |
 | ADR | ADR-045（ADR-054への追記）、README |
 
@@ -46,9 +46,9 @@ ticketの既存ホストの代役である。差異が出るように、ticket�
 
 | 経路 | shadow（既存ホストが決める、AccessKitは記録だけ） | dual（両方がallowのときだけ） |
 |---|---|---|
-| 単体の読取り（`readTicket`） | 既存ホストの判定とfield。AccessKitは同じtransactionの同じsnapshotと行で、savepointの下で評価 | 両方の判定。fieldはAccessKitのもの。判定の後にsnapshotを読み直し、epochが違えば1回だけ判定し直す |
-| 一覧（`listTickets`） | 既存ホストの条件とキーセット。AccessKitは各行の`authorize`と、planの句をページのIDに当てる1文（savepointの下） | `listPage`（I3-01dのbatched）に既存ホストの条件を渡し、planの句とANDで結んでLIMITの前に置く |
-| 更新 | `shadowUpdate`: 既存ホストのロック・判定・書込み。AccessKitはロックの後に評価し、receiptもeventも書かない | `dualUpdate`: `updateTicket`（I3-01b・c）の再確認で、両方の判定。evidence・receipt・eventはAccessKitのもの |
+| 単体の読取り（`readTicket`） | 既存ホストの判定とfield。AccessKitは同じtransactionの同じsnapshotと行で、savepointの下で評価 | 両方の判定。fieldはAccessKitのもの。判定の後に行のversionとsnapshotを読み直し、どちらかが違えば1回だけ判定し直す |
+| 一覧（`listTickets`） | 既存ホストの条件とキーセット。AccessKitは各行の`authorize`と、planの句をページのIDの今の行にversionと一緒に当てる1文（savepointの下）。versionが変わった行は、planとの比較から外す | `listPage`（I3-01dのbatched）に既存ホストの条件を渡し、planの句とANDで結んでLIMITの前に置く |
+| 更新 | `shadowUpdate`: 既存ホストのロック・判定・書込み。AccessKitはロックの後に評価し、receiptもeventも書かない | `dualUpdate`: `updateTicket`（I3-01b・c）の再確認で、両方の判定。AccessKitのallowは、変更するfieldがすべてその判定のfieldにあるときだけ。evidence・receipt・eventはAccessKitのもの |
 
 - **合成（`admits`）:** shadowは既存ホストの結果、dualは両方のAND。それ以外の段階は例外にする。
 - **AccessKitの結果の正規化:** 次は、どれも`error`として扱う。allowにはならない。
@@ -77,9 +77,9 @@ ADR-054 §4の形である。項目は次のとおり。
 | L1 | openのticket | allow（ID・題） | allow（ID・題・status） | field（`hostOnly: ['status']`） |
 | agent | restrictedでないticket | allow（`internalNote`も） | allow | field（`accesskitOnly: ['internalNote']`） |
 
-## 5. 試験（`pnpm run test:postgres`、59件中59件pass。うちI3-02aの新規8件）
+## 5. 試験（`pnpm run test:postgres`、62件中62件pass。うちI3-02aの新規11件）
 
-### `shadow.pg.mjs`（8件）
+### `shadow.pg.mjs`（11件）
 
 | 試験 | 確かめること |
 |---|---|
@@ -91,10 +91,13 @@ ADR-054 §4の形である。項目は次のとおり。
 | 既存ホストのデータとepoch | 割当ての追加・削除で、その主体のepochが進む。割当ての変更は拒否される。dualの一覧のcursorは、追加の後に`invalid_cursor`。既存ホストの条件のない一覧では、そのcursorを使えない。追加の後、shadowは割り当てたticketを既存ホストの判定で返し、差異を記録する。dualは拒否する。他のtenantの割当ては読めない |
 | 更新 | shadow: 既存ホストの判定のとおりに確定・拒否する。AccessKitのSQLが失敗しても確定する。receiptもeventも増えない。記録は2件（closed: AccessKitだけがallow。restricted: 既存ホストだけがallow）。dual: closed・restricted・両方の拒否・AccessKitの例外は、どれも拒否。両方がallowの1件だけが確定し、receiptとeventが1件ずつ増える |
 | dualの読取りの確認 | 判定の後、確認の前に、membershipの無効化をcommitする。古い判定では答えず、新しいsnapshotで判定し直して拒否する |
+| dualの読取りの確認（行、PR #43のレビュー） | 判定の後、確認の前に、L1が読むopenのticketを閉じてcommitする（versionが進み、epochは進まない）。古い行では答えず、閉じた行で判定し直して拒否する |
+| shadowの一覧と行の変更（PR #43のレビュー） | 既存ホストがページを読んだ直後に、ページのopenのticketを閉じてcommitする。ページは既存ホストが読んだままで、`plan_mismatch`は記録されない（変わった行はplanとの比較から外す）。その行の差異の記録は、読んだ行のとおり |
+| 更新のfield（PR #43のレビュー） | agentの更新のfieldを`title`だけにしたpolicy。dualでは、statusの変更、titleとstatusの変更は拒否され、ticketは変わらない。titleだけの変更は確定する。記録はAccessKitの`fields`と既存ホストのallow。shadowでは既存ホストの書込みが確定し、同じ差異を記録する |
 
 ## 6. 欠陥注入
 
-`pg-shadow.mjs`と`pg-list.mjs`に欠陥を1つずつ注入し、`shadow.pg.mjs`を走らせた（`node packages/plan-kysely/test/run-postgres.mjs --run packages/plan-kysely/test/shadow.pg.mjs`）。16件すべてを検出した。
+`pg-shadow.mjs`と`pg-list.mjs`に欠陥を1つずつ注入し、`shadow.pg.mjs`を走らせた（`node packages/plan-kysely/test/run-postgres.mjs --run packages/plan-kysely/test/shadow.pg.mjs`）。19件すべてを検出した。最初の16件はその時点の8件の試験に対して、PR #43のレビューで足した3件は11件の試験に対して注入した。
 
 | 欠陥 | 失敗した試験の数 |
 |---|---|
@@ -114,6 +117,9 @@ ADR-054 §4の形である。項目は次のとおり。
 | dualの更新をORにする | 1 |
 | 形の違うAccessKitの結果をallowにする | 2 |
 | shadowの更新でeventを書く | 1 |
+| dualの読取りの確認で行のversionを見ない（PR #43のレビュー） | 1 |
+| shadowの一覧で、変わった行もplanと比べる（同） | 1 |
+| 更新で、変更するfieldがAccessKitのfieldに含まれるかを見ない（同） | 1 |
 
 検出されなかった変形が1つある。dualの更新を「既存ホストの結果だけ」にしても、`updateTicket`がevidenceのない許可を拒否する。AccessKitが許さないとき、evidenceはないので、拒否になる。試験は全件passした（害のない変形）。「OR」の変形は、AccessKitが許してevidenceがある場合に確定するので、検出した。
 
@@ -123,7 +129,7 @@ ADR-054 §4の形である。項目は次のとおり。
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm run test:postgres` | 59件中59件pass（I3-01aの8件、I3-01bの13件、I3-01cの21件、I3-01dの9件、I3-02aの8件）。所要は約18秒（コンテナの起動を除く）。コンテナは残っていない |
+| `pnpm run test:postgres` | 62件中62件pass（I3-01aの8件、I3-01bの13件、I3-01cの21件、I3-01dの9件、I3-02aの11件）。コンテナは残っていない |
 
 ## 8. 引継ぎ（既存業務ホストへの適用、I3-02の次のdelta）
 

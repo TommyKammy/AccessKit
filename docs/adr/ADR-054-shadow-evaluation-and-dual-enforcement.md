@@ -45,16 +45,21 @@ ADR-045（I1-08c）は、2段目のAND合成と差異の記録を、参照ホス
 - **AccessKitは何も書かない:** receipt、outbox、cursorは、既存ホストの書込みではない。一覧の続きは、既存ホスト自身の位置（キーセット）で行う。
 - **同じ状態で比べる:** AccessKitの評価は、応答の後ではなく、要求の経路で、同じsnapshotと行に対して行う。後で別に評価すると、その間の変更が差異に見える。
 - **一覧で見えない差異:** 既存ホストが出さず、AccessKitだけが許す行は、ページに現れない。それは比較の報告（ADR-045 §4、`compareAccess`）で見る。
+- **一覧のplanの比較は同じ行の状態で:** planの句は、ページのIDの今の行に、versionと一緒に当てる。既存ホストがページを読んだ後に変わった行（versionが違う行）は、planと`authorize`の比較から外す。READ COMMITTEDでは、句が新しい行を、`authorize`が読んだ行を見るので、違いが`plan_mismatch`に見えるからである（PR #43のレビュー）。
 
 ### 3. Dual Enforcement
 
 ADR-045 §2のAND合成である。I3-02aでは、PostgreSQLでの形を次のように決める。
 
-- **単体の読取り:** 既存ホストとAccessKitの両方がallowのときだけ応答する。fieldはAccessKitのもの。判定の後にsnapshotを読み直し、epochが違えば1回だけ判定し直す。2回目も違えば拒否する。
+- **単体の読取り:** 既存ホストとAccessKitの両方がallowのときだけ応答する。fieldはAccessKitのもの。
+  - 判定の後に確認をする（03 §4）。行のversionとsnapshotを読み直し、どちらかが違えば1回だけ判定し直す。2回目も違えば拒否する。
+  - ticketの変更（例: 閉じる）は、versionを進めるが、どのepochも進めない。そのため、epochだけでなくversionも確かめる（PR #43のレビュー）。
 - **一覧:** 既存ホストの読取りの規則を、SQLの条件（`listClause`）として、planの句とANDで結ぶ。filter・ORDER BY・LIMITの前に置く（`pageOf`の`host`）。
   - ページの形は、I3-01dのbatched（行の後のページの確認、epochの確認、cursorの共有store）のままである。
   - cursorは、既存ホストの条件つきの一覧に束縛する。条件のない一覧のcursorとは取り替えられない。
 - **更新:** AccessKitの更新transaction（I3-01b・I3-01cの`updateTicket`: ロック、receipt、event）の再確認で、両方の判定を同じsnapshotと行に対して行う。evidenceはAccessKitのもの。
+  - AccessKitのallowは、変更するfieldがすべてその判定のfieldに含まれるときだけ、変更を覆う（参照ホストと同じ）。1つでも外れれば、変更の全体を拒否する。`updateTicket`が見るのは表の書込み可能な列だけで、policyのfieldは見ないからである（PR #43のレビュー）。
+  - shadowの更新でも、同じ規則でAccessKitの結果を決め、差異として記録する。
 
 ### 4. 差異の記録
 
