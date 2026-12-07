@@ -33,6 +33,7 @@ I1-01〜I1-08dの受入試験は、各受入を個別に確かめた。I10は、
 
 - **理由:** indexがないと、1人の疎な一覧や空の一覧は、ページごとにtenantの行をIDの順に走査する。
 - 他の属性（status・visibility等）の条件は、密な一覧になるので主キーの順で足りる。疎な条件の一覧が要る型は、その型のホストがindexを加える（08 §2「適切なindex」）。
+- **PostgreSQL（I3-01d、ADR-037）:** 句は文字列を`COLLATE "C"`で比べ、並べるので、indexも`COLLATE "C"`で宣言する（`(tenant_id collate "C", id collate "C")`と`(tenant_id collate "C", <列> collate "C", id collate "C")`）。データベースのcollationの主キーは、その順に使われない。さらに、句の長さの確認（`octet_length`）に式の統計を置く。統計がないとplannerは密な一覧を小さく見積もり、tenantの全行を読んで並べる。10万行の計測は`pnpm run bench:postgres`（同じ分布のticketsの5 scenario、独立3 run、1ページの文の数と、スキーマの3つの状態の最初のページの計画を記録）。PostgreSQLの1ページは、行をまとめて読み、その読取りから各行を判定する（I1-02 #4のN+1を、行ごとに読む形で測るとp95が予算を超えた）。
 
 ### 3. epoch粒度の率（`test/i1-gate.test.mjs`）
 
@@ -74,7 +75,7 @@ I1-01〜I1-08dの受入試験は、各受入を個別に確かめた。I10は、
 
 ## Verification evidence
 
-I1-08e（[Gateの報告](../measurements/I1-08e-i1-gate-report.md)）。
+I1-08e（[Gateの報告](../measurements/I1-08e-i1-gate-report.md)）。PostgreSQLの一覧はI3-01d（[記録](../measurements/I3-01d-list-cursor-index.md)）。
 
 ## Rollback
 
