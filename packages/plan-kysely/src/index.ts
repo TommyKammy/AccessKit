@@ -31,8 +31,10 @@
 // json). A required attribute the mapping does not have is missing from every snapshot, so no row is
 // in the set (the clause is false). The adapter itself refuses (`unsupported`) a mapped attribute
 // outside the plan's catalog (authorize would answer INVALID_INPUT for it, rank 3) and any string of
-// the plan, a filter or a position that is not well-formed Unicode (the driver's UTF-8 encoding would
-// replace a lone surrogate with U+FFFD, so the database would compare another string).
+// the plan, a filter or a position that PostgreSQL would not receive unchanged: one that is not
+// well-formed Unicode (the driver's UTF-8 encoding would replace a lone surrogate with U+FFFD, so the
+// database would compare another string) or that has a NUL character (a text parameter cannot hold
+// it, so the query would fail).
 import type { AttributeType, PlanCondition, QueryPlan, Scalar } from '@accesskit/core';
 import { sql } from 'kysely';
 import type { Expression, Kysely, RawBuilder, SelectQueryBuilder, SqlBool } from 'kysely';
@@ -114,12 +116,13 @@ function validity(m: MappedAttribute): RawBuilder<SqlBool> | undefined {
 }
 
 /**
- * A string the driver sends unchanged: well-formed Unicode. node-postgres encodes a parameter as
- * UTF-8, which replaces a lone surrogate with U+FFFD, so the database would compare a different
- * string from the one authorize compares with ===. (A paired surrogate is one code point under the
- * u flag and does not match.)
+ * A string PostgreSQL receives unchanged as a text parameter: well-formed Unicode without NUL.
+ * node-postgres encodes a parameter as UTF-8, which replaces a lone surrogate with U+FFFD, so the
+ * database would compare a different string from the one authorize compares with ===. (A paired
+ * surrogate is one code point under the u flag and does not match.) PostgreSQL rejects NUL in text,
+ * so the query would fail instead of answering.
  */
-const roundTrips = (s: string): boolean => !/\p{Cs}/u.test(s);
+const roundTrips = (s: string): boolean => !/[\p{Cs}\u0000]/u.test(s);
 
 /** A plan value as the parameter compared with the stored value, or undefined if the types differ or it would not reach the database unchanged. */
 function bind(v: unknown, type: AttributeType): Scalar | undefined {

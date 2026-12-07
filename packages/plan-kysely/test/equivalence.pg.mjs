@@ -230,7 +230,7 @@ test('plan values that look like SQL stay parameters; the host condition is ANDe
   assert.equal((await db.selectFrom('tickets').select(sql`count(*)::int`.as('n')).executeTakeFirst()).n, 3);
 });
 
-test('a lone surrogate would reach PostgreSQL as U+FFFD, so the plan is unsupported; a mapped attribute outside the catalog too', async () => {
+test('a lone surrogate would reach PostgreSQL as U+FFFD and a NUL fails the query, so the plan is unsupported; a mapped attribute outside the catalog too', async () => {
   await fill('tickets', [{ tenant_id: 'org-a', id: 't-1', owner_id: 'user-a', restricted: false, status: '�', priority: '1' }]);
   const plan = { ...PLAN, anyGrant: [[{ field: 'status', op: 'eq', value: '\ud800' }]] };
   // The defect the check prevents: the driver's UTF-8 encoding turns the parameter into U+FFFD, so the
@@ -242,6 +242,13 @@ test('a lone surrogate would reach PostgreSQL as U+FFFD, so the plan is unsuppor
   assert.deepEqual(whereOf({ ...PLAN, tenantId: 'org-\ud800' }, MAPPING), { status: 'unsupported', reason: 'tenant' });
   assert.deepEqual(pageOf(db.selectFrom('tickets').select('id'), PLAN, MAPPING, { limit: 10, after: 't-\ud800' }), { status: 'unsupported', reason: 'position' });
   assert.deepEqual(pageOf(db.selectFrom('tickets').select('id'), PLAN, MAPPING, { limit: 10, filters: [{ field: 'status', attribute: 'status', value: '\ud800' }] }), { status: 'unsupported', reason: 'filter_value' });
+  // NUL: PostgreSQL refuses it in a text parameter, so a clause with it could only fail; refused before.
+  await assert.rejects(run('tickets', sql`status collate "C" = cast(${'a\u0000b'} as text)`));
+  assert.deepEqual(whereOf({ ...PLAN, anyGrant: [[{ field: 'status', op: 'eq', value: 'a\u0000b' }]] }, MAPPING), { status: 'unsupported', reason: 'grant_condition' });
+  assert.deepEqual(whereOf({ ...PLAN, noDeny: [[{ field: 'status', op: 'eq', value: '\u0000' }]] }, MAPPING), { status: 'unsupported', reason: 'deny_condition' });
+  assert.deepEqual(whereOf({ ...PLAN, tenantId: 'org-a\u0000' }, MAPPING), { status: 'unsupported', reason: 'tenant' });
+  assert.deepEqual(pageOf(db.selectFrom('tickets').select('id'), PLAN, MAPPING, { limit: 10, after: 't-\u0000' }), { status: 'unsupported', reason: 'position' });
+  assert.deepEqual(pageOf(db.selectFrom('tickets').select('id'), PLAN, MAPPING, { limit: 10, filters: [{ field: 'status', attribute: 'status', value: '\u0000' }] }), { status: 'unsupported', reason: 'filter_value' });
   // A well-formed string outside the BMP (a surrogate pair) round-trips and stays supported.
   await fill('tickets', [{ tenant_id: 'org-a', id: 't-1', owner_id: 'user-a', restricted: false, status: '\u{1F600}', priority: '1' }]);
   assert.deepEqual(await run('tickets', whereOf({ ...PLAN, anyGrant: [[{ field: 'status', op: 'eq', value: '\u{1F600}' }]] }, MAPPING).where), ['t-1']);

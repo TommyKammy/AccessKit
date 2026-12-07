@@ -110,7 +110,7 @@ core・provider-casl・protector-json・enforcement・audit・dlp・参照ホス
   - Kyselyの型定義（`dist/util/abort.d.ts`、`dist/dialect/pglite/pglite-dialect-config.d.ts`）は、`AbortSignal`・`Blob`・`File`を名指しする。`lib: ["es2023"]`・`types: []`では型の検査が通らない（`skipLibCheck: false`）。
   - このパッケージだけ`lib`に`dom`を加え、`check-boundaries`の`allowedLibs`で許した。
   - ソースのimportの制限（`@accesskit/core`・`kysely`だけ）、ambientの禁止、時計・乱数の禁止は、他のpure packageと同じ。
-- **bundle（neutral）:** `@accesskit/plan-kysely`とKyselyの102個のmoduleで、45,770 bytes、gzip 11,596 bytes（budgetは置いていない）。Node組込みは要らない。
+- **bundle（neutral）:** `@accesskit/plan-kysely`とKyselyの102個のmoduleで、45,778 bytes、gzip 11,605 bytes（budgetは置いていない）。Node組込みは要らない。
 
 ## 4. 試験
 
@@ -133,7 +133,7 @@ core・provider-casl・protector-json・enforcement・audit・dlp・参照ホス
 | I04（`tickets_ci`） | 200回pass。ページ送り 65（複数ページ 29）、拒否 25、ページ 353 |
 | collation・int4 | 列のcollationでは`'user-a'`が3行に一致し、planの条件では1行。int4を超える値とは等しくない。filterもbyteで比べる |
 | parameter・ホストの条件 | SQLに見える値はparameterのまま。ホストの条件はLIMITの前にANDされ、`or true`を含んでもplanの集合を広げない |
-| 送れない文字列・catalogにない属性（PR #37のレビュー） | 孤立したsurrogate（`'\ud800'`）をparameterに送ると、node-postgresのUTF-8でU+FFFDになり、U+FFFDの行に一致する（authorizeの`===`では一致しない）。この欠陥を実DBで示したうえで、grant・deny・tenant・位置・filterの文字列の孤立surrogateは`unsupported`。surrogateの対（`'\u{1F600}'`）は通る。catalogにない属性を含むmappingも`unsupported` |
+| 送れない文字列・catalogにない属性（PR #37のレビュー） | 孤立したsurrogate（`'\ud800'`）をparameterに送ると、node-postgresのUTF-8でU+FFFDになり、U+FFFDの行に一致する（authorizeの`===`では一致しない）。この欠陥を実DBで示したうえで、grant・deny・tenant・位置・filterの文字列の孤立surrogateは`unsupported`。NULを含むparameterはPostgreSQLがqueryごと拒否することを示し、NULも同じく`unsupported`。surrogateの対（`'\u{1F600}'`）は通る。catalogにない属性を含むmappingも`unsupported` |
 | `checkMapping` | 正しいmappingはok。int4の列をbigintと宣言、`numeric`・`json`の列、存在しない表、表名の注入、SQL_ASCIIのDBを、それぞれ問題として報告 |
 
 所要は約3.6秒（コンテナの起動を除く）。
@@ -143,14 +143,14 @@ core・provider-casl・protector-json・enforcement・audit・dlp・参照ホス
 | 試験 | 内容 |
 |---|---|
 | parameterと識別子 | 値はすべて型つきのparameter。識別子はmappingから、引用符つき。空のgrantのgroupは`true`、mappingにない必須の属性は`false` |
-| 未対応 | okでないplan、列名、型の違い（catalog・列の型）、`numeric`・`json`、空のgrant、未知の属性・演算子、空の`in`、安全な範囲外の整数、型の違う値、孤立したsurrogateを含む文字列（grant・deny・tenant）、planのcatalogにないmappingの属性 → `unsupported`（広い条件にしない） |
-| `pageOf` | keyset、開示されたfieldだけのfilter、limitの範囲（1〜101）、位置の型、位置・filterの値の孤立surrogate、ホストの条件（`or`を含んでも括弧で包む） |
+| 未対応 | okでないplan、列名、型の違い（catalog・列の型）、`numeric`・`json`、空のgrant、未知の属性・演算子、空の`in`、安全な範囲外の整数、型の違う値、孤立したsurrogate・NULを含む文字列（grant・deny・tenant）、planのcatalogにないmappingの属性 → `unsupported`（広い条件にしない） |
+| `pageOf` | keyset、開示されたfieldだけのfilter、limitの範囲（1〜101）、位置の型、位置・filterの値の孤立surrogate・NUL、ホストの条件（`or`を含んでも括弧で包む） |
 | `attributesOf` | NULLは欠落、int8の文字列・BigIntは安全な範囲で数、範囲外はBigInt、整数でない文字列はそのまま |
 | `checkMapping` | 不正なmapping・表名・schema名は、queryせずに拒否 |
 
 ## 5. 欠陥注入
 
-`src/index.ts`に1つずつ注入し、DBなしの試験と実PostgreSQLの試験を走らせた。11件すべてを検出した（P10・P11はPR #37のレビューの指摘への対応で加えた）。
+`src/index.ts`に1つずつ注入し、DBなしの試験と実PostgreSQLの試験を走らせた。12件すべてを検出した（P10〜P12はPR #37のレビューの指摘への対応で加えた）。
 
 | 注入 | 検出した試験 |
 |---|---|
@@ -165,6 +165,7 @@ core・provider-casl・protector-json・enforcement・audit・dlp・参照ホス
 | P9 ORDER BY・keysetに`COLLATE "C"`を付けない | 実DB 1件（`tickets_ci`のI04）、DBなし 1件 |
 | P10 planの値の孤立surrogateを拒否しない | 実DB 1件、DBなし 2件 |
 | P11 catalogにないmappingの属性を拒否しない | 実DB 1件、DBなし 1件 |
+| P12 planの値のNULを拒否しない | 実DB 1件、DBなし 2件 |
 
 ## 6. 検証
 
@@ -173,7 +174,7 @@ core・provider-casl・protector-json・enforcement・audit・dlp・参照ホス
 | `pnpm run test:postgres` | 8件中8件pass（I02・I04の数は§4.1と同じ） |
 | `node --test packages/plan-kysely/test/plan-kysely.test.mjs` | 5件中5件pass |
 | `node scripts/check-boundaries.mjs` | ok（plan-kyselyを含む9パッケージ） |
-| `pnpm run package:check` | ok。plan-kyselyのtarballは4ファイル・6,000 bytes。consumerの型の検査（`app.ts`と`plan-kysely.ts`）ok |
+| `pnpm run package:check` | ok。plan-kyselyのtarballは4ファイル・6,048 bytes。consumerの型の検査（`app.ts`と`plan-kysely.ts`）ok |
 | `pnpm test` | 498件中498件pass、fail 0（既存の493件は変えずにpass） |
 | `pnpm audit` | 既知の脆弱性0件 |
 
@@ -186,7 +187,7 @@ core・provider-casl・protector-json・enforcement・audit・dlp・参照ホス
 | 3 | receiptの一意性、有効化のCAS、outboxの取得とlease、cursorの共有store、一覧のN+1（I1-08e §8 #3） | I3-01c |
 | 4 | `COLLATE "C"`の比較・並びに使えるindex（`(tenant_id collate "C", id collate "C")`など）と、10万行での一覧の計画・時間。列のcollationが違うと、既存のindexが使われない場合がある | I3-01c（N+1と一緒に） |
 | 5 | ADR-037の採否（一覧の部分） | PO |
-| 6 | reference hostのSQLiteのadapter（`examples/reference-host/src/plan-sql.mjs`）も、planの文字列の孤立surrogateを拒否していない。SQLiteのdriverもUTF-8で送るので、同じ食い違いがありうる（未確認）。I3-01aの範囲外 | 別Issue |
+| 6 | reference hostのSQLiteのadapter（`examples/reference-host/src/plan-sql.mjs`）も、planの文字列の孤立surrogateを拒否していない。SQLiteのdriverもUTF-8で送るので、同じ食い違いがありうる（未確認）。また、macOSのCIで1回、reference hostの413の試験（1 MiBを超えるbody）が`fetch failed`（EPIPE）で失敗した。ホストは413を答えてbodyの残りを読まずに接続を閉じる設計なので、clientが書き終える前に閉じられると、応答を読む前に書き込みが失敗しうる（試験側の競合。この変更の範囲外）。I3-01aの範囲外 | 別Issue |
 
 ## 8. 安全上の残余リスク
 
