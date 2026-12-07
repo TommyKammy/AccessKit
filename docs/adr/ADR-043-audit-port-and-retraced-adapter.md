@@ -120,10 +120,11 @@ Retracedの保守状況（G0-02の残課題）を、I1-07の着手時に確か�
 - 新しい製品パッケージ`@accesskit/audit`（private、依存なし）。core・provider-casl・protector-json・enforcementは変えない。
 - `audit_outbox`に列とtriggerを加える（ADR-041 §3の「配送の状態」）。既存の列と挿入は変わらない。
 - 参照ホストのHTTPの経路は変わらない。配送はホストのアプリが`runOnce`を呼ぶ（間隔はホストが決める）。
+- I3-01c（ADR-037）: PostgreSQLでは、取得を1つのUPDATE（`FOR UPDATE SKIP LOCKED`の副問合せ）にし、leaseはDBの時計で付ける。複数のworkerが同時に取得しても、各eventは1回だけ取得される。記録の条件（配送済みは未完了だけ、他は取得時のattemptsも）と、triggerによる不変性は同じ。
 
 ## Verification evidence
 
-I1-07（[記録](../measurements/I1-07-audit-port-retraced-mock.md)）。mockのRetracedに対する契約試験と、実SQLiteでの配送の試験。実Retracedとの結合はI1-09。
+I1-07（[記録](../measurements/I1-07-audit-port-retraced-mock.md)）。mockのRetracedに対する契約試験と、実SQLiteでの配送の試験。実Retracedとの結合はI1-09。PostgreSQLでの複数workerの取得とleaseはI3-01c（[記録](../measurements/I3-01c-receipts-outbox-pap.md)）。
 
 ## Rollback
 

@@ -114,10 +114,11 @@ INV-15（業務更新・receipt・outboxは同一transaction）、INV-14（ロ�
 - I1-06（ADR-042）: PAPの公開・有効化も、同じ表・同じ規則でreceiptとeventを書く（purposeは`policy.publish`・`policy.activate`）。
 - 表`audit_outbox`・`operation_receipts`とtriggerを加える。coreとenforcementの変更はない。
 - I1-07（ADR-043）: `audit_outbox`に配送の状態の列（`delivered_ref`・`next_attempt_at`・`lease_until`・`last_error`・`dead_at`）とtriggerを加え、配送する。eventの形と、eventの不変性は変わらない。
+- I3-01c（ADR-037）: PostgreSQLでは書込みがDB全体で直列化されないので、§2の2をこう読み替える。receiptの確認は業務の行の`FOR UPDATE`の後に行い、同じ行に来た同じoperationはそのロックで順序が付く。確認どうしに順序がない場合（同じoperation IDが別の行に来た場合）は、receiptの主キーが最終の裁定になる。後の実行は`unique_violation`で全体をrollbackし、commit済みのreceiptから答える。規則（1回だけ確定、同じ内容はreceiptから、違えば`operation_conflict`）は変わらない。
 
 ## Verification evidence
 
-I1-05（[記録](../measurements/I1-05-operation-receipt-outbox.md)）。
+I1-05（[記録](../measurements/I1-05-operation-receipt-outbox.md)）。PostgreSQLでの同じ規則はI3-01c（[記録](../measurements/I3-01c-receipts-outbox-pap.md)）。
 
 ## Rollback
 

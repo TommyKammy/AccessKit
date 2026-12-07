@@ -60,24 +60,36 @@ after(async () => {
   await owner?.destroy();
 });
 
-/** The host's authorization (core authorize, update) on a snapshot and a row. */
-const allows = (principal, row) => authorize(compiled, {
-  principal,
-  resource: { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), attributes: attributesOf(row, TICKET_MAPPING) },
-  action: 'update',
-  expectedAccessEpoch: principal.accessEpoch,
-}).outcome === 'allow';
+/** The host's authorization (core authorize, update) on a snapshot and a row: the outcome and its evidence. */
+const allows = (principal, row) => {
+  const d = authorize(compiled, {
+    principal,
+    resource: { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), attributes: attributesOf(row, TICKET_MAPPING) },
+    action: 'update',
+    expectedAccessEpoch: principal.accessEpoch,
+  });
+  return { allow: d.outcome === 'allow', evidence: d.evidence };
+};
 
 /** The write decision outside the transaction: the epoch and version it was made on. */
 async function decide(db, principalId, id, tenantId = 'org-a') {
   const principal = await snapshotOf(db, principalId, tenantId);
   const row = await withAuthzContext(db, { 'accesskit.tenant_id': tenantId }, async (t) => (await sql`select * from tickets where id = ${id}`.execute(t)).rows[0]);
-  assert.ok(principal !== undefined && row !== undefined && allows(principal, row), 'the decision allows');
+  assert.ok(principal !== undefined && row !== undefined && allows(principal, row).allow, 'the decision allows');
   return { principalId, tenantId, id, accessEpoch: principal.accessEpoch, version: row.version };
 }
 // A failed assertion must not leave a gate closed or a transaction open: the pool would never close.
 const settle = (p) => p?.then(() => {}, () => {});
-const update = (db, d, changes, authz = allows, extra = {}) => updateTicket(db, { ...d, changes, authorize: authz, ...extra });
+// I3-01c: each run is its own operation (receipts.pg.mjs covers repeats of one operation).
+let runs = 0;
+const operationOf = () => {
+  const n = ++runs;
+  return {
+    operation: { operationId: `op-${n}`, purpose: 'ticket.update', fingerprint: `sha256:run-${n}` },
+    record: { decisionId: `decision-${n}`, eventId: `event-${n}`, at: new Date().toISOString() },
+  };
+};
+const update = (db, d, changes, authz = allows, extra = {}) => updateTicket(db, { ...d, changes, authorize: authz, ...operationOf(), ...extra });
 const ticket = async (id, tenantId = 'org-a') => (await sql`select version, status, title from tickets where tenant_id = ${tenantId} and id = ${id}`.execute(owner)).rows[0];
 
 const REVOCATIONS = {
