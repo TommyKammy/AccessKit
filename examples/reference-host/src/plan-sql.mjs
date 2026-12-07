@@ -17,6 +17,9 @@
 //   denies      NOT ((group) OR ...)    after `required`, these columns are not NULL, so NOT never
 //               meets SQL's unknown (03 §5: no NOT over a NULL)
 // Strings compare with COLLATE BINARY (byte equality of UTF-8, the same as === on valid strings);
+// a plan string that is not well-formed Unicode (a lone surrogate) is unsupported, since node:sqlite
+// binds it as U+FFFD and the clause would compare a different string from the one authorize compares
+// (I3-01a §7 #6). A NUL is bound whole and needs no rule here (see wellFormed);
 // integers and booleans are bound as BigInt (booleans as 0/1, as stored).
 //
 // A required attribute the mapping does not have is missing from every snapshot, so no row is in the
@@ -37,6 +40,8 @@ export function whereOf(plan, mapping) {
   if (plan?.status !== 'ok') return unsupported('plan_not_ok');
   const { tenantColumn, idColumn, attributes } = mapping;
   if (![tenantColumn, idColumn, ...Object.values(attributes).map((a) => a.column)].every((c) => COLUMN.test(c))) return unsupported('column_name');
+
+  if (typeof plan.tenantId !== 'string' || !wellFormed(plan.tenantId)) return unsupported('tenant');
 
   const parts = [];
   const params = [];
@@ -137,16 +142,26 @@ export function pageQueryOf(plan, mapping, { filters = [], after, limit, host })
     params.push(bound);
   }
   if (after !== undefined) {
-    if (typeof after !== 'string') return unsupported('position');
+    if (typeof after !== 'string' || !wellFormed(after)) return unsupported('position');
     parts.push(`${mapping.idColumn} COLLATE BINARY > ?`);
     params.push(after);
   }
   return { status: 'ok', sql: `WHERE ${parts.join(' AND ')} ORDER BY ${mapping.idColumn} COLLATE BINARY LIMIT ?`, params: [...params, BigInt(limit)] };
 }
 
-/** A plan value as the parameter compared with the stored value, or undefined if the types differ. */
+/**
+ * A string SQLite receives unchanged as a TEXT parameter: well-formed Unicode. node:sqlite encodes a
+ * parameter as UTF-8, which replaces a lone surrogate with U+FFFD (EF BF BD), so `status = '\ud800'`
+ * would select a stored U+FFFD that authorize (===) refuses. A paired surrogate is one code point and
+ * is sent unchanged. Unlike PostgreSQL text, SQLite takes a NUL in a parameter whole and compares by
+ * length and bytes; a stored string with NUL is an error row on both paths (validity, snapshot.mjs),
+ * so a NUL in a plan string selects exactly what authorize allows and stays supported.
+ */
+const wellFormed = (s) => s.isWellFormed();
+
+/** A plan value as the parameter compared with the stored value, or undefined if the types differ or it would not reach SQLite unchanged. */
 function bind(v, type) {
-  if (type === 'string') return typeof v === 'string' ? v : undefined;
+  if (type === 'string') return typeof v === 'string' && wellFormed(v) ? v : undefined;
   if (type === 'boolean') return typeof v === 'boolean' ? (v ? 1n : 0n) : undefined;
   if (type === 'integer') return Number.isSafeInteger(v) ? BigInt(v) : undefined;
   return undefined;
