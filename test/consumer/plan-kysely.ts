@@ -3,7 +3,7 @@
 // declarations need lib "dom" (AbortSignal, Blob, File); app.ts keeps checking the other packages
 // without it. Not executed; `tsc --noEmit -p tsconfig.plan-kysely.json` must pass with zero errors.
 import type { QueryPlan } from '@accesskit/core';
-import { attributesOf, checkMapping, pageOf, whereOf, type PlanMapping } from '@accesskit/plan-kysely';
+import { attributesOf, checkMapping, checkRls, pageOf, whereOf, withAuthzContext, type PlanMapping } from '@accesskit/plan-kysely';
 import type { Kysely, SqlBool, RawBuilder } from 'kysely';
 
 interface Database {
@@ -41,3 +41,13 @@ const attributes: Record<string, unknown> = attributesOf({ owner_id: 'user-a', p
 void attributes;
 const checked: Promise<{ readonly status: 'ok' } | { readonly status: 'mismatch'; readonly problems: readonly string[] }> = checkMapping(db, 'tickets', mapping);
 void checked;
+// I3-01b: the RLS start-up check and the transaction-local authorization context.
+const rls: Promise<{ readonly status: 'ok' } | { readonly status: 'mismatch'; readonly problems: readonly string[] }> = checkRls(db, ['tickets']);
+void rls;
+const inTenant: Promise<number> = withAuthzContext(db, { 'accesskit.tenant_id': 'org-a' }, async (trx) => {
+  const rows: { id: string }[] = await trx.selectFrom('tickets').select('id').execute();
+  return rows.length;
+});
+void inTenant;
+// @ts-expect-error context values are strings
+void withAuthzContext(db, { 'accesskit.tenant_id': 1 }, async () => 0);

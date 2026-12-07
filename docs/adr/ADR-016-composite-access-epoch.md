@@ -38,6 +38,10 @@ I03（更新対失効の競合）、I04（cursor scope）、I10（無関係主�
   - I03: 失効を書込みロックの下で保持した別の接続（worker thread）の間に更新を送ると、更新はロックを待つ。失効のcommitの後に新しいepochを読み、確定しない。判定し直して404になり、行は変わらない。判定の後、transactionの前にcommitされた失効でも同じ。
   - I10: 無関係な主体のrole変更を、更新20回の判定とtransactionの間に毎回入れても、`stale`は0回。読取り20回の読込みと最終確認の間に入れても、再試行は0回。主体自身の変更とtenantのpolicy epochでは、判定し直す。
   - PostgreSQL（行ロックまたはCAS）はI3-01で記録する。
+- I3-01b（[記録](../measurements/I3-01b-toctou-rls.md)、ADR-037）: **PostgreSQLは行ロックを使う。** 更新transaction（READ COMMITTED）は、主体とtenantの行を`FOR SHARE`でロックしてから、別の文でsnapshotを読み、合成epochを比べる。失効は同じtransactionでその行を書くので、DBが順序を一意にする。
+  - I03: 判定の後にcommitされた失効（role、membership、主体、tenantのpolicy epoch）では`stale`。途中の失効では、更新はロックで待ち、そのCOMMITの後に`stale`。途中の更新では、失効が更新のCOMMITを待つ。
+  - I10: 更新を止めている間に、他の主体のrole変更と、同じtenantの他のticketの更新が完了し、止めた更新も`stale`にならない。
+  - versionのCASだけの方式は採らない（再確認とCOMMITの間にcommitされた失効を順序付けられない）。
 
 ## 追加の受入条件（DOC-01、2026-12-05 PO決定）
 

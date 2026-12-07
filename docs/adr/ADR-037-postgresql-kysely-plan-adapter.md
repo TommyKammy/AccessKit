@@ -1,6 +1,6 @@
 # ADR-037 | 一覧planのPostgreSQL・Kysely adapterとRLS併用の規則
 
-- Status: proposed（一覧の部分: I3-01a、2026-12-07。更新のTOCTOU・RLSはI3-01b、運用の事項はI3-01cで検証する。採否はPO）。起案はDOC-01（2026-12-05、draft）
+- Status: proposed（一覧の部分: I3-01a、更新のTOCTOU・RLSの部分: I3-01b、いずれも2026-12-07。運用の事項はI3-01cで検証する。採否はPO）。起案はDOC-01（2026-12-05、draft）
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-007（限定query plan）、ADR-016（二層のepoch）、ADR-002（pure core）、03 §5、ADR-033
@@ -31,6 +31,14 @@
 - **`checkMapping`の前提:** サーバーのencodingがUTF8（driverが返す文字列が保存された文字列と同じ）、mappingの各列が宣言した型で存在する。違えば一覧のrouteを拒否する（ホストの責任）。
 - **cursor:** adapterはkeysetの位置（`after`）だけを扱う。opaque cursor（scope・epoch・期限: ADR-039）の符号化はホストの物のまま。
 
+### I3-01bで決めた形（提案）
+
+- **置き場所（PO決定、2026-12-07）:** RLSの起動時の確認`checkRls`と、contextの設定`withAuthzContext`は`@accesskit/plan-kysely`の製品API。更新transactionはホストの表に依存するので、試験側の参照実装（`packages/plan-kysely/test/pg-host.mjs`）にする。I3-02はその形に従う。
+- **更新のTOCTOU: 行ロック。** 更新transaction（READ COMMITTED）は、何かを読む前に、合成epochを持つ主体とtenantの行を`FOR SHARE`でロックし、別の文でsnapshotを読んでepochを比べる。失効は、同じtransactionでその行を書く（triggerがepochを進める）ので、FOR SHAREと衝突し、DBが失効と更新の順序を一意にする。ticketは`FOR UPDATE`で読み、versionで守る。versionのCASだけでは、再確認とCOMMITの間の失効を順序付けられないので採らない。
+- **アプリのロール:** NOSUPERUSER・NOBYPASSRLSで、表を所有しない。業務の表の書込みは、一般の更新の列だけに列単位で許す。FOR SHAREに要るUPDATE権限は、epochの列だけに許す（triggerが増やす方向にしか変えさせない）。
+- **RLS:** policyはtenantの列をcontextの設定（例: `current_setting('accesskit.tenant_id', true)`）と比べ、USINGとWITH CHECKを持つ。contextは`set_config(…, true)`でtransactionの中だけに置く（接続の再利用で漏れない）。`checkRls`は、superuser、BYPASSRLS、所有者の権限（継承を含む）でFORCEのない表、RLSのない表、policyのない表を報告し、ホストはどれかがあればrouteを拒否する。
+- **RLSとアプリ側の認可:** AND。RLSだけでは`authorize`が拒否する行も見えるので、planと`authorize`を省略しない。
+
 ### I3-01の受入条件
 
 - 単体認可と一覧の意味論の一致を、実PostgreSQLの取得結果で確かめる（ADR-007の追加条件: NULL、属性欠落、mandatory deny、COUNT、ページング、cursor、未対応条件）。
@@ -55,7 +63,7 @@ coreの契約は変えない（planの型はADR-007・I1-02で定める）。
 ## Verification evidence
 
 - [I3-01aの記録](../measurements/I3-01a-plan-kysely.md): 実PostgreSQL 17.12で、単体認可と一覧の一致（NULL、属性の欠落、mandatory deny、COUNT、ページングの先頭、keysetのページとfilter、未対応の条件）を、型の違う2つの表で確かめた。欠陥注入9件はすべて検出。
-- 更新のTOCTOU・失効（ADR-016）とRLSの受入はI3-01b（未実施）。
+- [I3-01bの記録](../measurements/I3-01b-toctou-rls.md): 実PostgreSQL 17.12で、判定の後の失効（4種）・途中の失効・途中の更新・I10・同じticketの更新・lock_timeoutを、2つの接続で順序を作って確かめた。RLSの回避の経路を`checkRls`が報告し、その回避が実際に起きること、contextが接続の再利用で残らないこと、RLSとplanのANDを確かめた。欠陥注入10件はすべて検出。
 
 ## Rollback
 

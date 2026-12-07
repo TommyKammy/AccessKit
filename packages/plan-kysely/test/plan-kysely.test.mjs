@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, sql } from 'kysely';
-import { attributesOf, checkMapping, pageOf, whereOf } from '@accesskit/plan-kysely';
+import { attributesOf, checkMapping, checkRls, pageOf, whereOf, withAuthzContext } from '@accesskit/plan-kysely';
 
 const db = new Kysely({
   dialect: {
@@ -124,4 +124,11 @@ test('checkMapping refuses a malformed mapping or table name without querying', 
   assert.deepEqual(await checkMapping(none, 'tickets', { ...MAPPING, idColumn: 'id; --' }), { status: 'mismatch', problems: ['column_name'] });
   assert.deepEqual(await checkMapping(none, 'Tickets', MAPPING), { status: 'mismatch', problems: ['table_name'] });
   assert.deepEqual(await checkMapping(none, 'tickets', MAPPING, { schema: 'public; --' }), { status: 'mismatch', problems: ['table_name'] });
+  // I3-01b: checkRls and withAuthzContext refuse malformed input the same way.
+  for (const tables of [[], ['Tickets'], ['tickets; --'], 'tickets', [1]]) assert.deepEqual(await checkRls(none, tables), { status: 'mismatch', problems: ['table_name'] });
+  assert.deepEqual(await checkRls(none, ['tickets'], { schema: 'Public' }), { status: 'mismatch', problems: ['table_name'] });
+  for (const ctx of [{}, null, { tenant: 'org-a' }, { 'a.b; --': 'x' }, { 'a.b': '' }, { 'a.b': 'x\u0000' }, { 'a.b': '\udfff' }, { 'a.b': 7 }]) {
+    await assert.rejects(withAuthzContext(none, ctx, async () => 'never'), TypeError);
+  }
+  await assert.rejects(withAuthzContext(none, { 'a.b': 'x' }, 'not a function'), TypeError);
 });
