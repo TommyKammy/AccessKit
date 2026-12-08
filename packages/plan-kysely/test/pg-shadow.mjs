@@ -19,7 +19,7 @@
 //     host answers or commits: its errors are recorded as `error`. Its reads in the host's transaction
 //     run under a savepoint, so a failed AccessKit statement cannot abort the host's transaction.
 //   dual: AND (ADR-045): allowed only when both allow; a deny or an error of either refuses; never OR.
-//     The fields are AccessKit's. The list ANDs the host's clause with the plan before LIMIT (pageOf
+//     The fields are the intersection of both grants. The list ANDs the host's clause with the plan before LIMIT (pageOf
 //     host); the update re-checks both in the update transaction (pg-host.mjs updateTicket).
 // A difference is recorded without any value of a row or a request (INV-14): the path, the mode, the
 // resource type and ID, the principal ID, the action, each side's outcome (allow, AccessKit's reason
@@ -51,6 +51,7 @@ export const hostGrantsTo = (role) => [`grant select on ticket_assignees to ${ro
 
 export const MODES = Object.freeze(['shadow', 'dual']);
 const HOST_FIELDS = Object.freeze(['id', 'title', 'status']);
+const defaultHostFields = () => HOST_FIELDS;
 const FIELD_COLUMNS = Object.freeze({ id: 'id', title: 'title', status: 'status' });
 const COLUMNS = ['tenant_id', 'id', 'version', 'owner_id', 'restricted', 'status', 'title', 'priority'];
 const columns = sql.join(COLUMNS.map((c) => sql.ref(c)));
@@ -193,7 +194,7 @@ const hostOutcome = async (t, c) => {
 
 /**
  * One ticket. shadow: the host's answer (its fields), AccessKit evaluated beside it. dual: both must
- * allow (AccessKit's fields); a change of the ticket (its version) or of the principal or policy (the
+ * allow (their common fields); a change of the ticket (its version) or of the principal or policy (the
  * epoch) between the decision and the confirmation refuses (tried once more).
  *
  * @param {import('kysely').Kysely<any>} db the application role's connection
@@ -202,7 +203,7 @@ const hostOutcome = async (t, c) => {
  *   `accesskit` replaces AccessKit's evaluation (the tests' way to make it fail)
  * @returns {Promise<{ status: 'ok', item: object } | { status: 'not_found' }>}
  */
-export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, principalId, id, recordDifference, accesskit }) {
+export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, principalId, id, recordDifference, accesskit, hostReadFields = defaultHostFields }) {
   if (!MODES.includes(mode)) throw new TypeError('mode: shadow or dual');
   const evaluate = accesskit ?? (async (_t, principal, row) => decideAccessKit({ compiled, policyEpoch, principal, row, action: 'read' }));
   const obs = observation('read', mode, recordDifference);
@@ -225,10 +226,11 @@ export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, pr
           return { status: 'not_found' };
         }
       }
-      const diff = row === undefined ? undefined : differenceOf({ accesskit: ak.outcome, host, accesskitFields: ak.fields, hostFields: host === 'allow' ? HOST_FIELDS : [] });
+      const fields = host === 'allow' ? hostReadFields(principal, row) : [];
+      const diff = row === undefined ? undefined : differenceOf({ accesskit: ak.outcome, host, accesskitFields: ak.fields, hostFields: fields });
       if (diff !== undefined) obs.record({ path: 'read', mode, resourceType: 'Ticket', resourceId: id, principalId, action: 'read', ...diff });
       if (!admits(mode, { accesskit: ak.outcome, host })) return { status: 'not_found' };
-      return { status: 'ok', item: project(row, mode === 'shadow' ? HOST_FIELDS : ak.fields) };
+      return { status: 'ok', item: project(row, mode === 'shadow' ? fields : ak.fields.filter((f) => fields.includes(f))) };
     }
     return { status: 'not_found' };
   })).then(obs.finish);
@@ -243,14 +245,14 @@ export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, pr
  *     `plan_mismatch` (the adapter's list and its single decision would not agree). Rows AccessKit
  *     would allow that the host does not list are not on the page: the comparison report shows them.
  *   dual: pg-list.mjs listPage with the host's clause ANDed before LIMIT (cursor, confirmation and
- *     AccessKit's fields as there). Rows are composed in SQL, so no row difference arises.
+ *     the common fields). Rows are composed in SQL, so no row difference arises.
  *
  * @returns {Promise<{ status: 'ok', items: object[], next?: string } | object>} shadow's `next` is the
  *   host's own position; dual answers as listPage
  */
-export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, principalId, after, cursor, limit = 100, recordDifference, accesskit }) {
+export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, principalId, after, cursor, limit = 100, recordDifference, accesskit, hostReadFields = defaultHostFields }) {
   if (mode === 'dual') {
-    return listPage(db, { compiled, policyEpoch, tenantId, principalId, cursor, limit, host: (principal) => hostListClause({ principal, action: 'read' }) });
+    return listPage(db, { compiled, policyEpoch, tenantId, principalId, cursor, limit, hostReadFields, host: (principal) => hostListClause({ principal, action: 'read' }) });
   }
   if (mode !== 'shadow') throw new TypeError('mode: shadow or dual');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError('limit: 1-100');
@@ -289,13 +291,13 @@ export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, p
     for (const [i, row] of page.entries()) {
       const ak = decided[i];
       obs.evaluated(ak.outcome);
-      const diff = differenceOf({ accesskit: ak.outcome, host: 'allow', accesskitFields: ak.fields, hostFields: HOST_FIELDS });
+      const diff = differenceOf({ accesskit: ak.outcome, host: 'allow', accesskitFields: ak.fields, hostFields: hostReadFields(principal, row) });
       if (diff !== undefined) obs.record({ path: 'list', mode, resourceType: 'Ticket', resourceId: row.id, principalId, action: 'read', ...diff });
       if (ak.outcome !== 'error' && ak.planSelects !== undefined && ak.planSelects !== (ak.outcome === 'allow')) {
         obs.record({ path: 'list', mode, resourceType: 'Ticket', resourceId: row.id, principalId, action: 'read', plan_mismatch: true, accesskit: ak.outcome, planSelects: ak.planSelects });
       }
     }
-    return { status: 'ok', items: page.map((row) => project(row, HOST_FIELDS)), ...(rows.length > limit ? { next: page.at(-1).id } : {}) };
+    return { status: 'ok', items: page.map((row) => project(row, hostReadFields(principal, row))), ...(rows.length > limit ? { next: page.at(-1).id } : {}) };
   })).then(obs.finish);
 }
 

@@ -51,10 +51,11 @@ ADR-045（I1-08c）は、2段目のAND合成と差異の記録を、参照ホス
 
 ADR-045 §2のAND合成である。I3-02aでは、PostgreSQLでの形を次のように決める。
 
-- **単体の読取り:** 既存ホストとAccessKitの両方がallowのときだけ応答する。fieldはAccessKitのもの。
+- **単体の読取り:** 既存ホストとAccessKitの両方がallowのときだけ応答する。返却するfieldは、その主体・行に対して既存ホストとAccessKitが開示できるfieldの積集合とする（PO採用）。
   - 判定の後に確認をする（03 §4）。行のversionとsnapshotを読み直し、どちらかが違えば1回だけ判定し直す。2回目も違えば拒否する。
   - ticketの変更（例: 閉じる）は、versionを進めるが、どのepochも進めない。そのため、epochだけでなくversionも確かめる（PR #43のレビュー）。
 - **一覧:** 既存ホストの読取りの規則を、SQLの条件（`listClause`）として、planの句とANDで結ぶ。filter・ORDER BY・LIMITの前に置く（`pageOf`の`host`）。
+  - 各行の返却fieldにも単体読取りと同じ積集合を適用する。既存ホストの項目規則はホスト側の設定で渡す。
   - ページの形は、I3-01dのbatched（行の後のページの確認、epochの確認、cursorの共有store）のままである。
   - cursorは、既存ホストの条件つきの一覧に束縛する。条件のない一覧のcursorとは取り替えられない。
 - **更新:** AccessKitの更新transaction（I3-01b・I3-01cの`updateTicket`: ロック、receipt、event）の再確認で、両方の判定を同じsnapshotと行に対して行う。evidenceはAccessKitのもの。
@@ -74,12 +75,14 @@ ADR-045 §2のAND合成である。I3-02aでは、PostgreSQLでの形を次の�
 - **一覧（shadow）:** ページの各行の差異に加えて、planの句と`authorize`が違う行を`plan_mismatch`として記録する。dualでは行をSQLで合成するので、行ごとの差異は出ない（ADR-045 §3と同じ）。
 - 記録の送り先（ログ、指標）は、既存ホストが決める。件数は、差異の種類ごとの指標にする（ADR-046の`hostMetrics`の形）。
 
+shadowでは読取・一覧・更新の差異を業務transaction確定後に配送する。同期例外と非同期の配送失敗を計数し、業務の応答と更新は維持する。参照実装の `shadowCounts()` はプロセス単位の累積値で、一覧は評価した行単位で数える。実ホストでは全インスタンスの観察区間・再起動・収集欠損を追跡する。
+
 ### 5. shadowからdualへ進む条件
 
 POが判断する。判断の材料として、少なくとも次を揃える。
 
 1. 記録した差異を種類ごと（既存ホストだけがallow、AccessKitだけがallow、fieldの違い、`error`）に分け、どれも解消したか、説明できる。説明は、policyの意図した違いか、既存ホストの規則の不具合か、のどちらかである。
-2. 一定の期間（期間はPOが決める）、AccessKitの`error`が0件である。
+2. POが定めた観察期間について、対象経路別に評価件数と評価エラー数（既存ホストの拒否時も含む）を確認する。評価実績があり、エラーが0件で、差異記録の失敗・未完了・集計の欠損がないことを確かめる。
 3. 比較の報告で、全行について次を確かめた: `listConsistent`、既存ホストの`check`と`listClause`の一致、planの句と`authorize`の一致。
 4. 一覧の最初のページの計画を、既存ホストのDBで確かめた（I3-01d: `COLLATE "C"`のindexと、長さの条件の統計）。
 

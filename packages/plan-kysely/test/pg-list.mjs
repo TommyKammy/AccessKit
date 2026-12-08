@@ -91,6 +91,7 @@ const loadRow = async (t, tenantId, id) => (await sql`select ${sql.join(COLUMNS.
  * @param {string} [o.cursor] the handle of the previous page's cursor
  * @param {number} [o.limit] 1-100
  * @param {'batched' | 'per_row'} [o.mode]
+ * @param {(principal: object, row: object) => readonly string[]} [o.hostReadFields] host disclosure for this row
  * @param {object} [o.cursorOptions] issueCursor's options
  * @param {(principal: object) => import('kysely').Expression<import('kysely').SqlBool>} [o.host] the existing host's own
  *   read rule as a condition on tickets, from the snapshot's principal (I3-02 dual, ADR-045, ADR-054): ANDed with the
@@ -100,7 +101,7 @@ const loadRow = async (t, tenantId, id) => (await sql`select ${sql.join(COLUMNS.
  *   | { status: 'unsupported', reason: string } | { status: 'unavailable', reason: string }>}
  *   `unavailable` with `policy_changed`: the tenant's policy epoch is not `policyEpoch` (load the policy again)
  */
-export async function listPage(db, { compiled, policyEpoch, tenantId, principalId, filters = [], cursor, limit = MAX_LIMIT, mode = 'batched', cursorOptions, host }) {
+export async function listPage(db, { compiled, policyEpoch, tenantId, principalId, filters = [], cursor, limit = MAX_LIMIT, mode = 'batched', cursorOptions, host, hostReadFields }) {
   if (!Number.isSafeInteger(policyEpoch) || policyEpoch < 1) throw new TypeError('policyEpoch: the epoch the policy was loaded at');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new TypeError('limit: 1-100');
   if (mode !== 'batched' && mode !== 'per_row') throw new TypeError('mode');
@@ -139,6 +140,11 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
       const listed = (await t.executeQuery(page.query.compile())).rows;
       const pageRows = listed.slice(0, limit);
       const more = listed.length > limit;
+      const disclosedItem = (row, fields) => {
+        if (hostReadFields === undefined) return itemOf(row, fields);
+        const allowed = hostReadFields(principal, row);
+        return itemOf(row, fields.filter((f) => allowed.includes(f)));
+      };
       const items = [];
       let changed = false;
       if (mode === 'batched') {
@@ -147,7 +153,7 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
           // A row the clause selected that authorize does not allow: the plan and the per-row path
           // disagree; the page is refused, never filtered afterwards (INV-12).
           if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
-          items.push(itemOf(row, d.fields));
+          items.push(disclosedItem(row, d.fields));
         }
         // The page's confirmation in one statement: every row still at the version it was decided on
         // and still matching the filters.
@@ -171,7 +177,7 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
           // The single read's final check: the row is still at the version it was decided on.
           const again = await loadRow(t, tenantId, id);
           if (again?.version !== row.version) return { status: 'unavailable', reason: 'row_refused' };
-          items.push(itemOf(row, d.fields));
+          items.push(disclosedItem(row, d.fields));
           versions.push(row.version);
         }
         // The page's confirmation: every row still at its version and still matching the filters.

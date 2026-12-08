@@ -8,7 +8,7 @@
 //     is recorded exactly where the outcomes (or, both allowing, the field names) differ, without any
 //     value of a row; AccessKit failing (an exception, a failed SQL statement in the host's
 //     transaction) changes nothing but the record (`error`); the update writes no receipt or event;
-//   - dual: allowed exactly when both allow, with AccessKit's fields; the list is the intersection,
+//   - dual: allowed exactly when both allow, with their common fields; the list is the intersection,
 //     composed in SQL before LIMIT; AccessKit failing refuses;
 //   - the host's own data (an assignment) moves the principal's epoch: a dual cursor is refused after it;
 //   - dual read: a revocation or a ticket change committed between the decision and the confirmation
@@ -511,4 +511,23 @@ test('shadow metrics count evaluation errors on a host denial and failed async d
     assert.equal(after[path].recordFailures - before[path].recordFailures, failures);
     assert.equal(after[path].pendingRecords, 0);
   }
+});
+
+test('dual intersects both field grants on the same principal and row for a read and a page', async () => {
+  const db = app();
+  const id = 't-003';
+  const principalId = 'svc-l1';
+  // On this row L1 can see title only through AccessKit, and status only through the host.
+  const hostReadFields = (principal, row) => principal.id === principalId && row.id === id ? ['id', 'status'] : HOST_FIELDS;
+  const options = { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', principalId, hostReadFields, recordDifference() {} };
+  const row = (await rowsOf('org-a')).find((r) => r.id === id);
+  assert.equal(typeof row.title, 'string');
+  assert.equal(row.status, 'open');
+  assert.deepEqual((await readTicket(db, { ...options, mode: 'shadow', id })).item, { id, status: 'open' });
+  assert.deepEqual((await readTicket(db, { ...options, mode: 'dual', id })).item, { id });
+  const page = await listTickets(db, { ...options, mode: 'dual' });
+  assert.equal(page.status, 'ok');
+  assert.deepEqual(page.items.find((r) => r.id === id), { id });
+  const other = page.items.find((r) => r.id !== id);
+  assert.deepEqual(Object.keys(other).sort(), ['id', 'title']);
 });
