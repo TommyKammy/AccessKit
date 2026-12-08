@@ -2,7 +2,11 @@
 
 成熟したOSSを組み合わせ、企業向けアプリケーションに必要な認可・データ保護・セキュリティ制御を統一された契約で提供する、軽量な組み込み型セキュリティ基盤。
 
-> **Status: A1（pure coreの実装中）**。公開パッケージ、安定したAPIはまだありません。
+> **開発状況**　参照ホストで認可・データ保護・監査配送を検証し、PostgreSQL 上で既存ホストと認可を併用する参照実装を開発しています。実ホストでの観察対象・期間と二重認可への切替は PO が判断します。公開パッケージと安定 API は準備中です。
+
+- [既存ホスト適用を優先した判断](docs/measurements/DOC-01-fit-gap-review.md)
+- [参照ホストの I1 受入記録](docs/measurements/I1-09-retraced-real.md)
+- [PostgreSQL の検証記録](docs/measurements/I3-02a-shadow-and-dual.md) と [移行条件・項目開示の契約](docs/adr/ADR-054-shadow-evaluation-and-dual-enforcement.md)
 
 - 設計（凍結）: [docs/plan/v0.1/](docs/plan/v0.1/README.md)
 - ADR: [docs/adr/](docs/adr/README.md)

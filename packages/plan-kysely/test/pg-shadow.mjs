@@ -19,7 +19,7 @@
 //     host answers or commits: its errors are recorded as `error`. Its reads in the host's transaction
 //     run under a savepoint, so a failed AccessKit statement cannot abort the host's transaction.
 //   dual: AND (ADR-045): allowed only when both allow; a deny or an error of either refuses; never OR.
-//     The fields are AccessKit's. The list ANDs the host's clause with the plan before LIMIT (pageOf
+//     The fields are the intersection of both grants. The list ANDs the host's clause with the plan before LIMIT (pageOf
 //     host); the update re-checks both in the update transaction (pg-host.mjs updateTicket).
 // A difference is recorded without any value of a row or a request (INV-14): the path, the mode, the
 // resource type and ID, the principal ID, the action, each side's outcome (allow, AccessKit's reason
@@ -51,6 +51,7 @@ export const hostGrantsTo = (role) => [`grant select on ticket_assignees to ${ro
 
 export const MODES = Object.freeze(['shadow', 'dual']);
 const HOST_FIELDS = Object.freeze(['id', 'title', 'status']);
+const defaultHostFields = () => HOST_FIELDS;
 const FIELD_COLUMNS = Object.freeze({ id: 'id', title: 'title', status: 'status' });
 const COLUMNS = ['tenant_id', 'id', 'version', 'owner_id', 'restricted', 'status', 'title', 'priority'];
 const columns = sql.join(COLUMNS.map((c) => sql.ref(c)));
@@ -96,6 +97,38 @@ export function admits(mode, { accesskit, host }) {
   throw new TypeError('mode: shadow or dual');
 }
 
+// One process-local observation window. A real host exports these bounded counters per instance.
+const counts = Object.fromEntries(['read', 'list', 'update'].map((path) => [path, {
+  evaluated: 0, evaluationErrors: 0, pendingRecords: 0, recordFailures: 0,
+}]));
+export const shadowCounts = () => structuredClone(counts);
+
+// Collect differences during the comparison. Invoke the sink only after the host transaction
+// commits. An asynchronous sink may finish later; its pending and failed deliveries are visible.
+function observation(path, mode, sink) {
+  const entries = [];
+  if (mode === 'dual') return { evaluated() {}, record: sink, finish: (result) => result };
+  const counters = counts[path];
+  return {
+    evaluated(outcome) {
+      counters.evaluated++;
+      if (outcome === 'error') counters.evaluationErrors++;
+    },
+    record(entry) { entries.push(entry); },
+    finish(result) {
+      for (const entry of entries) {
+        counters.pendingRecords++;
+        Promise.resolve().then(() => sink(entry)).catch(() => {
+          counters.recordFailures++;
+        }).finally(() => {
+          counters.pendingRecords--;
+        });
+      }
+      return result;
+    },
+  };
+}
+
 /** The difference of two outcomes (and, when both allow, of their field names), or undefined. */
 export function differenceOf({ accesskit, host, accesskitFields = [], hostFields = [] }) {
   if ((accesskit === 'allow') !== (host === 'allow')) return { accesskit, host };
@@ -110,14 +143,14 @@ export function differenceOf({ accesskit, host, accesskitFields = [], hostFields
 /** AccessKit's decision on a row: { outcome: 'allow' | reason code | 'error', fields }; never throws. */
 function decideAccessKit({ compiled, policyEpoch, principal, row, action }) {
   try {
-    if (!principal.accessEpoch.startsWith(`t${policyEpoch}.`)) return { outcome: 'POLICY_CHANGED', fields: [] };
+    if (!principal.accessEpoch.startsWith(`t${policyEpoch}.`)) return { outcome: 'error', fields: [] };
     const d = authorize(compiled, {
       principal,
       resource: { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), attributes: attributesOf(row, TICKET_MAPPING) },
       action,
       expectedAccessEpoch: principal.accessEpoch,
     });
-    return d.outcome === 'allow' ? { outcome: 'allow', fields: [...d.fields], evidence: d.evidence } : { outcome: d.reasonCode ?? d.outcome, fields: [] };
+    return d.outcome === 'allow' ? { outcome: 'allow', fields: [...d.fields], evidence: d.evidence } : { outcome: d.outcome === 'error' ? 'error' : d.reasonCode ?? d.outcome, fields: [] };
   } catch {
     return { outcome: 'error', fields: [] };
   }
@@ -161,7 +194,7 @@ const hostOutcome = async (t, c) => {
 
 /**
  * One ticket. shadow: the host's answer (its fields), AccessKit evaluated beside it. dual: both must
- * allow (AccessKit's fields); a change of the ticket (its version) or of the principal or policy (the
+ * allow (their common fields); a change of the ticket (its version) or of the principal or policy (the
  * epoch) between the decision and the confirmation refuses (tried once more).
  *
  * @param {import('kysely').Kysely<any>} db the application role's connection
@@ -170,9 +203,10 @@ const hostOutcome = async (t, c) => {
  *   `accesskit` replaces AccessKit's evaluation (the tests' way to make it fail)
  * @returns {Promise<{ status: 'ok', item: object } | { status: 'not_found' }>}
  */
-export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, principalId, id, recordDifference, accesskit }) {
+export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, principalId, id, recordDifference, accesskit, hostReadFields = defaultHostFields }) {
   if (!MODES.includes(mode)) throw new TypeError('mode: shadow or dual');
   const evaluate = accesskit ?? (async (_t, principal, row) => decideAccessKit({ compiled, policyEpoch, principal, row, action: 'read' }));
+  const obs = observation('read', mode, recordDifference);
   return db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
     for (let attempt = 0; attempt < 2; attempt++) {
       const principal = await snapshotOf(t, principalId, tenantId);
@@ -180,6 +214,7 @@ export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, pr
       const host = principal === undefined ? 'deny' : await hostOutcome(t, { principal, action: 'read', row });
       const ak = principal === undefined || row === undefined ? { outcome: 'NOT_FOUND', fields: [] }
         : normalized(await isolated(t, () => evaluate(t, principal, row), undefined));
+      if (principal !== undefined && row !== undefined) obs.evaluated(ak.outcome);
       if (mode === 'dual' && admits(mode, { accesskit: ak.outcome, host })) {
         // The confirmation (03 §4, INV-11): the row still at the version both decided on (a change of
         // the ticket moves no epoch; PR #43 review), then the principal (and the host's data, through
@@ -191,13 +226,14 @@ export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, pr
           return { status: 'not_found' };
         }
       }
-      const diff = row === undefined ? undefined : differenceOf({ accesskit: ak.outcome, host, accesskitFields: ak.fields, hostFields: host === 'allow' ? HOST_FIELDS : [] });
-      if (diff !== undefined) recordDifference({ path: 'read', mode, resourceType: 'Ticket', resourceId: id, principalId, action: 'read', ...diff });
+      const fields = host === 'allow' ? hostReadFields(principal, row) : [];
+      const diff = row === undefined ? undefined : differenceOf({ accesskit: ak.outcome, host, accesskitFields: ak.fields, hostFields: fields });
+      if (diff !== undefined) obs.record({ path: 'read', mode, resourceType: 'Ticket', resourceId: id, principalId, action: 'read', ...diff });
       if (!admits(mode, { accesskit: ak.outcome, host })) return { status: 'not_found' };
-      return { status: 'ok', item: project(row, mode === 'shadow' ? HOST_FIELDS : ak.fields) };
+      return { status: 'ok', item: project(row, mode === 'shadow' ? fields : ak.fields.filter((f) => fields.includes(f))) };
     }
     return { status: 'not_found' };
-  }));
+  })).then(obs.finish);
 }
 
 /**
@@ -209,14 +245,14 @@ export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, pr
  *     `plan_mismatch` (the adapter's list and its single decision would not agree). Rows AccessKit
  *     would allow that the host does not list are not on the page: the comparison report shows them.
  *   dual: pg-list.mjs listPage with the host's clause ANDed before LIMIT (cursor, confirmation and
- *     AccessKit's fields as there). Rows are composed in SQL, so no row difference arises.
+ *     the common fields). Rows are composed in SQL, so no row difference arises.
  *
  * @returns {Promise<{ status: 'ok', items: object[], next?: string } | object>} shadow's `next` is the
  *   host's own position; dual answers as listPage
  */
-export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, principalId, after, cursor, limit = 100, recordDifference, accesskit }) {
+export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, principalId, after, cursor, limit = 100, recordDifference, accesskit, hostReadFields = defaultHostFields }) {
   if (mode === 'dual') {
-    return listPage(db, { compiled, policyEpoch, tenantId, principalId, cursor, limit, host: (principal) => hostListClause({ principal, action: 'read' }) });
+    return listPage(db, { compiled, policyEpoch, tenantId, principalId, cursor, limit, hostReadFields, host: (principal) => hostListClause({ principal, action: 'read' }) });
   }
   if (mode !== 'shadow') throw new TypeError('mode: shadow or dual');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError('limit: 1-100');
@@ -242,6 +278,7 @@ export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, p
       return { ...decideAccessKit({ compiled, policyEpoch, principal, row, action: 'read' }), planSelects };
     });
   });
+  const obs = observation('list', mode, recordDifference);
   return db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
     const principal = await snapshotOf(t, principalId, tenantId);
     if (principal === undefined) return { status: 'ok', items: [] };
@@ -253,14 +290,15 @@ export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, p
     const decided = Array.isArray(evaluated) && evaluated.length === page.length ? evaluated.map(normalized) : page.map(() => normalized(undefined));
     for (const [i, row] of page.entries()) {
       const ak = decided[i];
-      const diff = differenceOf({ accesskit: ak.outcome, host: 'allow', accesskitFields: ak.fields, hostFields: HOST_FIELDS });
-      if (diff !== undefined) recordDifference({ path: 'list', mode, resourceType: 'Ticket', resourceId: row.id, principalId, action: 'read', ...diff });
+      obs.evaluated(ak.outcome);
+      const diff = differenceOf({ accesskit: ak.outcome, host: 'allow', accesskitFields: ak.fields, hostFields: hostReadFields(principal, row) });
+      if (diff !== undefined) obs.record({ path: 'list', mode, resourceType: 'Ticket', resourceId: row.id, principalId, action: 'read', ...diff });
       if (ak.outcome !== 'error' && ak.planSelects !== undefined && ak.planSelects !== (ak.outcome === 'allow')) {
-        recordDifference({ path: 'list', mode, resourceType: 'Ticket', resourceId: row.id, principalId, action: 'read', plan_mismatch: true, accesskit: ak.outcome, planSelects: ak.planSelects });
+        obs.record({ path: 'list', mode, resourceType: 'Ticket', resourceId: row.id, principalId, action: 'read', plan_mismatch: true, accesskit: ak.outcome, planSelects: ak.planSelects });
       }
     }
-    return { status: 'ok', items: page.map((row) => project(row, HOST_FIELDS)), ...(rows.length > limit ? { next: page.at(-1).id } : {}) };
-  }));
+    return { status: 'ok', items: page.map((row) => project(row, hostReadFields(principal, row))), ...(rows.length > limit ? { next: page.at(-1).id } : {}) };
+  })).then(obs.finish);
 }
 
 /**
@@ -271,18 +309,20 @@ export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, p
  */
 export async function shadowUpdate(db, { compiled, policyEpoch, tenantId, principalId, id, status, recordDifference, accesskit }) {
   const evaluate = accesskit ?? (async (_t, principal, row) => decideAccessKit({ compiled, policyEpoch, principal, row, action: 'update' }));
+  const obs = observation('update', 'shadow', recordDifference);
   return db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
     const row = (await sql`select ${columns} from tickets where tenant_id = ${tenantId} and id = ${id} for update`.execute(t)).rows[0];
     const principal = await snapshotOf(t, principalId, tenantId);
     if (row === undefined || principal === undefined) return { status: 'not_found' };
     const host = await hostOutcome(t, { principal, action: 'update', row });
     const ak = covering(normalized(await isolated(t, () => evaluate(t, principal, row), undefined)), ['status']);
+    obs.evaluated(ak.outcome);
     const diff = differenceOf({ accesskit: ak.outcome, host });
-    if (diff !== undefined) recordDifference({ path: 'update', mode: 'shadow', resourceType: 'Ticket', resourceId: id, principalId, action: 'update', ...diff });
+    if (diff !== undefined) obs.record({ path: 'update', mode: 'shadow', resourceType: 'Ticket', resourceId: id, principalId, action: 'update', ...diff });
     if (host !== 'allow') return { status: 'denied' };
     const r = await sql`update tickets set status = ${status}, version = version + 1 where tenant_id = ${tenantId} and id = ${id} returning version`.execute(t);
     return { status: 'committed', version: Number(r.rows[0].version) };
-  }));
+  })).then(obs.finish);
 }
 
 /**
