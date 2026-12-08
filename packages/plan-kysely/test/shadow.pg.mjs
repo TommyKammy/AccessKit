@@ -24,7 +24,7 @@ import { catalog, catalogRef, policy } from '../../../test/support/fixtures.mjs'
 import { SCHEMA, TICKET_MAPPING, grantsTo, snapshotOf } from './pg-host.mjs';
 import { CURSOR_SCHEMA, cursorGrantsTo } from './pg-cursor.mjs';
 import { LIST_SCHEMA, listPage } from './pg-list.mjs';
-import { HOST_SCHEMA, admits, differenceOf, dualUpdate, hostCheck, hostGrantsTo, hostListClause, listTickets, readTicket, shadowUpdate } from './pg-shadow.mjs';
+import { HOST_SCHEMA, admits, differenceOf, dualUpdate, hostCheck, hostGrantsTo, hostListClause, listTickets, readTicket, shadowCounts, shadowUpdate } from './pg-shadow.mjs';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
 
 const DATABASE = 'i302a_shadow';
@@ -475,4 +475,40 @@ test('update: AccessKit\'s allow covers the change only with every changed field
   const shadow = recorder();
   assert.equal((await shadowUpdate(db, { compiled: c.compiled, policyEpoch, tenantId: 'org-a', principalId: 'agent-1', id: 't-007', status: 'resolved', recordDifference: shadow.record })).status, 'committed');
   assert.deepEqual(shadow.entries.map((e) => [e.resourceId, e.accesskit, e.host]), [['t-007', 'fields', 'allow']]);
+});
+
+test('shadow preserves reads, pages and a single committed update when difference delivery fails', async () => {
+  const db = app();
+  const options = { mode: 'shadow', compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', principalId: 'agent-1',
+    accesskit: async () => { throw new Error('evaluation unavailable'); } };
+  const recordDifference = () => { throw new Error('recorder unavailable'); };
+  const baseline = { ...options, recordDifference: () => {} };
+  const id = 't-013';
+  assert.deepEqual(await readTicket(db, { ...options, id, recordDifference }), await readTicket(db, { ...baseline, id }));
+  assert.deepEqual(await listTickets(db, { ...options, limit: 2, recordDifference }), await listTickets(db, { ...baseline, limit: 2 }));
+  const ticket = async () => (await sql`select version::int, status from tickets where tenant_id = 'org-a' and id = ${id}`.execute(owner)).rows[0];
+  const before = await ticket();
+  assert.deepEqual(await shadowUpdate(db, { ...options, id, status: 'resolved', recordDifference }), { status: 'committed', version: before.version + 1 });
+  assert.deepEqual(await ticket(), { status: 'resolved', version: before.version + 1 });
+});
+
+
+test('shadow metrics count evaluation errors on a host denial and failed async deliveries per path', async () => {
+  const db = app();
+  const options = { mode: 'shadow', compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a',
+    accesskit: async () => { throw new Error('unavailable'); },
+    recordDifference: async () => { throw new Error('offline'); } };
+  await new Promise(setImmediate);
+  const before = shadowCounts();
+  await readTicket(db, { ...options, principalId: 'auditor-1', id: 't-003' });
+  await listTickets(db, { ...options, principalId: 'agent-1', limit: 2 });
+  await shadowUpdate(db, { ...options, principalId: 'agent-1', id: 't-013', status: 'resolved' });
+  await new Promise(setImmediate);
+  const after = shadowCounts();
+  for (const [path, evaluations, failures] of [['read', 1, 0], ['list', 2, 2], ['update', 1, 1]]) {
+    assert.equal(after[path].evaluated - before[path].evaluated, evaluations);
+    assert.equal(after[path].evaluationErrors - before[path].evaluationErrors, evaluations);
+    assert.equal(after[path].recordFailures - before[path].recordFailures, failures);
+    assert.equal(after[path].pendingRecords, 0);
+  }
 });
