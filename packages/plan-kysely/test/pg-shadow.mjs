@@ -14,6 +14,8 @@
 // AccessKit epoch checks also cover the host's data (ADR-045 §2).
 //
 // The stages (the mode is the host's configuration per resource type and action, never a request's):
+//   off: the host alone, before AccessKit is applied. AccessKit is not evaluated and nothing is
+//     recorded; the baseline the shadow latency is measured against (I3-02c, bench/shadow.mjs).
 //   shadow: the host's own decision and response, unchanged. AccessKit is evaluated beside it on the
 //     same snapshot and row, and only the differences are recorded. AccessKit never changes what the
 //     host answers or commits: its errors are recorded as `error`. Its reads in the host's transaction
@@ -49,7 +51,7 @@ export const HOST_SCHEMA = [
 ];
 export const hostGrantsTo = (role) => [`grant select on ticket_assignees to ${role}`];
 
-export const MODES = Object.freeze(['shadow', 'dual']);
+export const MODES = Object.freeze(['off', 'shadow', 'dual']);
 const HOST_FIELDS = Object.freeze(['id', 'title', 'status']);
 const defaultHostFields = () => HOST_FIELDS;
 const FIELD_COLUMNS = Object.freeze({ id: 'id', title: 'title', status: 'status' });
@@ -92,9 +94,9 @@ export function hostListClause({ principal, action }) {
 
 /** Whether `mode` lets the request through, from both outcomes. Never an OR. */
 export function admits(mode, { accesskit, host }) {
-  if (mode === 'shadow') return host === 'allow';
+  if (mode === 'off' || mode === 'shadow') return host === 'allow';
   if (mode === 'dual') return accesskit === 'allow' && host === 'allow';
-  throw new TypeError('mode: shadow or dual');
+  throw new TypeError('mode: off, shadow or dual');
 }
 
 // One process-local observation window. A real host exports these bounded counters per instance.
@@ -204,7 +206,7 @@ const hostOutcome = async (t, c) => {
  * @returns {Promise<{ status: 'ok', item: object } | { status: 'not_found' }>}
  */
 export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, principalId, id, recordDifference, accesskit, hostReadFields = defaultHostFields }) {
-  if (!MODES.includes(mode)) throw new TypeError('mode: shadow or dual');
+  if (!MODES.includes(mode)) throw new TypeError('mode: off, shadow or dual');
   const evaluate = accesskit ?? (async (_t, principal, row) => decideAccessKit({ compiled, policyEpoch, principal, row, action: 'read' }));
   const obs = observation('read', mode, recordDifference);
   return db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
@@ -212,6 +214,10 @@ export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, pr
       const principal = await snapshotOf(t, principalId, tenantId);
       const row = (await sql`select ${columns} from tickets where tenant_id = ${tenantId} and id = ${id}`.execute(t)).rows[0];
       const host = principal === undefined ? 'deny' : await hostOutcome(t, { principal, action: 'read', row });
+      if (mode === 'off') {
+        if (host !== 'allow') return { status: 'not_found' };
+        return { status: 'ok', item: project(row, hostReadFields(principal, row)) };
+      }
       const ak = principal === undefined || row === undefined ? { outcome: 'NOT_FOUND', fields: [] }
         : normalized(await isolated(t, () => evaluate(t, principal, row), undefined));
       if (principal !== undefined && row !== undefined) obs.evaluated(ak.outcome);
@@ -254,7 +260,7 @@ export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, p
   if (mode === 'dual') {
     return listPage(db, { compiled, policyEpoch, tenantId, principalId, cursor, limit, hostReadFields, host: (principal) => hostListClause({ principal, action: 'read' }) });
   }
-  if (mode !== 'shadow') throw new TypeError('mode: shadow or dual');
+  if (mode !== 'shadow' && mode !== 'off') throw new TypeError('mode: off, shadow or dual');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError('limit: 1-100');
   const evaluate = accesskit ?? (async (t, principal, rows) => {
     let plan;
@@ -283,9 +289,13 @@ export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, p
     const principal = await snapshotOf(t, principalId, tenantId);
     if (principal === undefined) return { status: 'ok', items: [] };
     const clause = hostListClause({ principal, action: 'read' });
-    const rows = (await sql`select ${columns} from tickets where tenant_id = ${tenantId} and ${clause}
+    // The tenant and the order under COLLATE "C", as the list index (pg-list.mjs LIST_INDEXES): under
+    // the database's collation the index does not serve the page and every page reads the tenant (I3-02c).
+    const rows = (await sql`select ${columns} from tickets where tenant_id collate "C" = ${tenantId} and ${clause}
       ${after === undefined ? sql`` : sql`and id collate "C" > ${after}`} order by id collate "C" limit ${limit + 1}`.execute(t)).rows;
     const page = rows.slice(0, limit);
+    const next = rows.length > limit ? { next: page.at(-1).id } : {};
+    if (mode === 'off') return { status: 'ok', items: page.map((row) => project(row, hostReadFields(principal, row))), ...next };
     const evaluated = await isolated(t, () => evaluate(t, principal, page), undefined);
     const decided = Array.isArray(evaluated) && evaluated.length === page.length ? evaluated.map(normalized) : page.map(() => normalized(undefined));
     for (const [i, row] of page.entries()) {
@@ -297,7 +307,7 @@ export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, p
         obs.record({ path: 'list', mode, resourceType: 'Ticket', resourceId: row.id, principalId, action: 'read', plan_mismatch: true, accesskit: ak.outcome, planSelects: ak.planSelects });
       }
     }
-    return { status: 'ok', items: page.map((row) => project(row, hostReadFields(principal, row))), ...(rows.length > limit ? { next: page.at(-1).id } : {}) };
+    return { status: 'ok', items: page.map((row) => project(row, hostReadFields(principal, row))), ...next };
   })).then(obs.finish);
 }
 
@@ -305,20 +315,23 @@ export async function listTickets(db, { mode, compiled, policyEpoch, tenantId, p
  * The host's own update path (a stand-in), in shadow: its lock, its decision, its write. AccessKit's
  * decision is evaluated in the same transaction after the host's lock, under a savepoint, and only
  * recorded; it never changes what commits, and it writes nothing (no receipt, no event: the host's
- * write is not AccessKit's).
+ * write is not AccessKit's). `mode: 'off'` is the same path without AccessKit (the baseline).
  */
-export async function shadowUpdate(db, { compiled, policyEpoch, tenantId, principalId, id, status, recordDifference, accesskit }) {
+export async function shadowUpdate(db, { mode = 'shadow', compiled, policyEpoch, tenantId, principalId, id, status, recordDifference, accesskit }) {
+  if (mode !== 'shadow' && mode !== 'off') throw new TypeError('mode: off or shadow');
   const evaluate = accesskit ?? (async (_t, principal, row) => decideAccessKit({ compiled, policyEpoch, principal, row, action: 'update' }));
-  const obs = observation('update', 'shadow', recordDifference);
+  const obs = observation('update', mode, recordDifference);
   return db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
     const row = (await sql`select ${columns} from tickets where tenant_id = ${tenantId} and id = ${id} for update`.execute(t)).rows[0];
     const principal = await snapshotOf(t, principalId, tenantId);
     if (row === undefined || principal === undefined) return { status: 'not_found' };
     const host = await hostOutcome(t, { principal, action: 'update', row });
-    const ak = covering(normalized(await isolated(t, () => evaluate(t, principal, row), undefined)), ['status']);
-    obs.evaluated(ak.outcome);
-    const diff = differenceOf({ accesskit: ak.outcome, host });
-    if (diff !== undefined) obs.record({ path: 'update', mode: 'shadow', resourceType: 'Ticket', resourceId: id, principalId, action: 'update', ...diff });
+    if (mode !== 'off') {
+      const ak = covering(normalized(await isolated(t, () => evaluate(t, principal, row), undefined)), ['status']);
+      obs.evaluated(ak.outcome);
+      const diff = differenceOf({ accesskit: ak.outcome, host });
+      if (diff !== undefined) obs.record({ path: 'update', mode: 'shadow', resourceType: 'Ticket', resourceId: id, principalId, action: 'update', ...diff });
+    }
     if (host !== 'allow') return { status: 'denied' };
     const r = await sql`update tickets set status = ${status}, version = version + 1 where tenant_id = ${tenantId} and id = ${id} returning version`.execute(t);
     return { status: 'committed', version: Number(r.rows[0].version) };
