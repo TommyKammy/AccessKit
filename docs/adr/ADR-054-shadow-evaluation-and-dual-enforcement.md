@@ -83,10 +83,29 @@ POが判断する。判断の材料として、少なくとも次を揃える。
 
 1. 記録した差異を種類ごと（既存ホストだけがallow、AccessKitだけがallow、fieldの違い、`error`）に分け、どれも解消したか、説明できる。説明は、policyの意図した違いか、既存ホストの規則の不具合か、のどちらかである。
 2. POが定めた観察期間について、対象経路別に評価件数と評価エラー数（既存ホストの拒否時も含む）を確認する。評価実績があり、エラーが0件で、差異記録の失敗・未完了・集計の欠損がないことを確かめる。
-3. 比較の報告で、全行について次を確かめた: `listConsistent`、既存ホストの`check`と`listClause`の一致、planの句と`authorize`の一致。
+3. 比較の報告で、全行について次を確かめた: `listConsistent`、既存ホストの`check`と`listClause`の一致、planの句と`authorize`の一致。報告の形は§6。
 4. 一覧の最初のページの計画を、既存ホストのDBで確かめた（I3-01d: `COLLATE "C"`のindexと、長さの条件の統計）。
 
 dualから移行（既存の認可を外す）へ進むかは、D17の3のとおりPOが判断する。この判断はこのADRの範囲外である。
+
+### 6. 比較の報告（PostgreSQL、I3-02b）
+
+ADR-045 §4の比較の報告を、PostgreSQLでは次の形にする（参照実装は`packages/plan-kysely/test/pg-compare.mjs`）。運用者の道具で、HTTPには出さない。
+
+- **1つの状態で比べる:** 報告のすべての文（tenantの行、planの句、既存ホストの条件、既存ホストの`check`が読むデータ）を、1つのREPEATABLE READ・READ ONLYのtransactionで行う。
+  - 報告の途中のcommitで、両側（または片側の2つの形）が違って見えることはない。
+  - 報告は何も書かない。`check`が書こうとすれば失敗し、`error`として数える。
+  - 既存ホストの`check`の文は、savepointの下で行う。失敗した文は`error`として数え、報告を続ける。
+- **何に対する報告かを示す:** 主体のsnapshotは同じtransactionで読む。報告には、policyのref（ID・revision・digest）、tenantのpolicy epoch、主体のaccess epochを含める。
+  - 渡したpolicyがその時点のtenantのpolicy epochのものでなければ、比べない（`policy_changed`）。
+- **tenantの行だけ:** tenantの条件を報告の文自体に持つ。RLSを迂回する接続（運用者の接続）でも、他のtenantの行を比べない。
+- **項目:**
+  - 両方が許す行、AccessKitだけ、既存ホストだけの件数と、片側だけのID。
+  - それぞれの結果ごとの件数（AccessKitは`allow`・理由コード・`error`、既存ホストは`allow`・`deny`・`error`）。
+  - 両方が許す行のfield集合の差（D17）: 片側だけのfieldの名前の組ごとに、行の数とID。
+  - 読取りでは、両側の一覧の形と行の形の一致（`listConsistent`）。
+- **IDの上限:** 件数は常に全件。IDの一覧は、それぞれ最大`maxIds`件（既定1000）で、超えたら`truncated`。
+- 値は含めない（INV-14）。IDは不透明IDである。
 
 ## Alternatives
 
@@ -112,6 +131,8 @@ dualから移行（既存の認可を外す）へ進むかは、D17の3のとお
 ## Verification evidence
 
 I3-02a（[記録](../measurements/I3-02a-shadow-and-dual.md)）。実PostgreSQLでの2段階の試験と欠陥注入。
+
+I3-02b（[記録](../measurements/I3-02b-compare-report.md)）。実PostgreSQLでの比較の報告の試験（独立の計算との一致、1つの状態、READ ONLY、上限）と欠陥注入。
 
 ## Rollback
 
