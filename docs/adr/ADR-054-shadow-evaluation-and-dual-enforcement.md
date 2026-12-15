@@ -28,6 +28,7 @@ ADR-045（I1-08c）は、2段目のAND合成と差異の記録を、参照ホス
 - 段階（`shadow`か`dual`）は、ホストが型とactionごとに設定する。要求の値（header、query、本文）からは決めない。要求の側が段階を選べると、`shadow`を選んでAccessKitの拒否を外せるからである。
 - 既存の認可（`hostAuthorization`、ADR-045 §1）のない型は、今までどおりAccessKitだけで決める。
 - 段階を進める順は、shadow → dual → 移行（POの判断）。戻すときは逆の順。dualからshadowへ戻すと、AccessKitの拒否が効かなくなるので、戻した記録を残す（§5）。
+- 参照実装の`off`は、AccessKitを適用する前の既存ホストだけの経路である（I3-02c）。段階ではなく、shadowの遅れを測る基準にする。AccessKitを評価せず、何も記録しない。
 
 ### 2. Shadow Evaluation
 
@@ -133,6 +134,8 @@ ADR-045 §4の比較の報告を、PostgreSQLでは次の形にする（参照�
 I3-02a（[記録](../measurements/I3-02a-shadow-and-dual.md)）。実PostgreSQLでの2段階の試験と欠陥注入。
 
 I3-02b（[記録](../measurements/I3-02b-compare-report.md)）。実PostgreSQLでの比較の報告の試験（独立の計算との一致、1つの状態、READ ONLY、上限）と欠陥注入。
+
+I3-02c（[記録](../measurements/I3-02c-shadow-latency.md)）。実PostgreSQLでのshadowの遅れの計測（10万行、3回）。shadow − offのp50は、1行の読取り・更新で約0.6〜0.7 ms（`savepoint`と`release`の2往復）、一覧の100行のページで約3.4〜4.1 ms（3文とページの評価）。評価の時間の上限は、既存業務ホストで同じ計測をして決める。
 
 ## Rollback
 

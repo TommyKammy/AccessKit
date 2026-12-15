@@ -124,6 +124,7 @@ test('composition: shadow answers with the host\'s outcome, dual with the AND; n
   for (const accesskit of outcomes) {
     for (const host of ['allow', 'deny', 'error']) {
       assert.equal(admits('shadow', { accesskit, host }), host === 'allow');
+      assert.equal(admits('off', { accesskit, host }), host === 'allow');
       assert.equal(admits('dual', { accesskit, host }), accesskit === 'allow' && host === 'allow');
     }
   }
@@ -530,4 +531,47 @@ test('dual intersects both field grants on the same principal and row for a read
   assert.deepEqual(page.items.find((r) => r.id === id), { id });
   const other = page.items.find((r) => r.id !== id);
   assert.deepEqual(Object.keys(other).sort(), ['id', 'title']);
+});
+
+test('off (the baseline before AccessKit, I3-02c): answers and commits exactly as shadow, never evaluates AccessKit, records and counts nothing', T, async () => {
+  const db = app();
+  const policyEpoch = await policyEpochOf('org-a');
+  let called = 0;
+  const accesskit = async () => { called++; throw new Error('not evaluated in off'); };
+  const before = shadowCounts();
+  const r = recorder();
+  for (const principalId of READERS) {
+    for (const row of (await rowsOf('org-a')).slice(0, 15)) {
+      const off = await readTicket(db, { mode: 'off', compiled, policyEpoch, tenantId: 'org-a', principalId, id: row.id, recordDifference: r.record, accesskit });
+      const shadow = await readTicket(db, { mode: 'shadow', compiled, policyEpoch, tenantId: 'org-a', principalId, id: row.id, recordDifference: () => {} });
+      assert.deepEqual(off, shadow, `${principalId} ${row.id}`);
+    }
+    let after;
+    let shadowAfter;
+    for (let i = 0; i < 4; i++) {
+      const off = await listTickets(db, { mode: 'off', compiled, policyEpoch, tenantId: 'org-a', principalId, after, limit: 7, recordDifference: r.record, accesskit });
+      const shadow = await listTickets(db, { mode: 'shadow', compiled, policyEpoch, tenantId: 'org-a', principalId, after: shadowAfter, limit: 7, recordDifference: () => {} });
+      assert.deepEqual(off, shadow, `${principalId} page ${i}`);
+      after = off.next;
+      shadowAfter = shadow.next;
+    }
+  }
+  assert.equal(called, 0, 'AccessKit is not evaluated');
+  // The shadow calls above counted their own evaluations (their deliveries may still be pending: only
+  // the evaluation counters are compared); the off calls add nothing.
+  const evaluations = () => Object.fromEntries(Object.entries(shadowCounts()).map(([path, c]) => [path, [c.evaluated, c.evaluationErrors]]));
+  const shadowOnly = evaluations();
+  for (const path of ['read', 'list']) assert.ok(shadowOnly[path][0] > before[path].evaluated);
+  // An update in off commits as the host decides, with no evaluation and no record.
+  for (const [id, expected] of [['t-004', 'committed'], ['t-005', 'denied']]) {
+    const v = (await rowsOf('org-a')).find((x) => x.id === id).version;
+    const u = await shadowUpdate(db, { mode: 'off', compiled, policyEpoch, tenantId: 'org-a', principalId: 'agent-1', id, status: 'resolved', recordDifference: r.record, accesskit });
+    assert.equal(u.status, expected, id);
+    if (expected === 'committed') assert.equal(u.version, Number(v) + 1);
+  }
+  assert.equal(called, 0);
+  assert.deepEqual(evaluations(), shadowOnly, 'off counts nothing');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(r.entries, [], 'off records nothing');
+  await assert.rejects(() => shadowUpdate(db, { mode: 'dual', compiled, policyEpoch, tenantId: 'org-a', principalId: 'agent-1', id: 't-002', status: 'open', recordDifference: () => {} }), TypeError);
 });
