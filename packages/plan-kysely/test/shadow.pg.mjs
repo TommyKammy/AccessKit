@@ -26,6 +26,7 @@ import { CURSOR_SCHEMA, cursorGrantsTo } from './pg-cursor.mjs';
 import { LIST_SCHEMA, listPage } from './pg-list.mjs';
 import { HOST_SCHEMA, admits, differenceOf, dualUpdate, hostCheck, hostGrantsTo, hostListClause, listTickets, readTicket, shadowCounts, shadowUpdate } from './pg-shadow.mjs';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
+import { createObserver, kindOf, summarize } from './observation.mjs';
 
 const DATABASE = 'i302a_shadow';
 const APP = 'ak_shadow_app';
@@ -574,4 +575,83 @@ test('off (the baseline before AccessKit, I3-02c): answers and commits exactly a
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(r.entries, [], 'off records nothing');
   await assert.rejects(() => shadowUpdate(db, { mode: 'dual', compiled, policyEpoch, tenantId: 'org-a', principalId: 'agent-1', id: 't-002', status: 'open', recordDifference: () => {} }), TypeError);
+});
+
+test('observation (I3-02d): the aggregate of a window equals an independent count of the shadow paths\' records and evaluations', T, async () => {
+  const db = app();
+  const policyEpoch = await policyEpochOf('org-a');
+  let minute = 0;
+  const at = () => new Date(Date.UTC(2026, 11, 1, 0, minute)).toISOString();
+  const observer = createObserver({ counts: shadowCounts, instance: 'host-1', now: at, sampleLimit: 1000 });
+  const snapshots = [];
+  // Earlier tests ran in this process: the observer's first export is not its start, so the window
+  // begins after an export (its counts before are the base).
+  snapshots.push({ ...observer.snapshot(), seq: 0 });
+  minute = 1;
+  snapshots.push(observer.snapshot());
+  const tee = [];
+  const sink = (e) => { tee.push(structuredClone(e)); observer.record(e); };
+  minute = 2;
+  const expected = { read: 0, list: 0, update: 0 };
+  for (const principalId of READERS) {
+    const principal = await snapshotOf(owner, principalId, 'org-a');
+    for (const row of (await rowsOf('org-a')).slice(20, 35)) {
+      await readTicket(db, { mode: 'shadow', compiled, policyEpoch, tenantId: 'org-a', principalId, id: row.id, recordDifference: sink });
+      if (principal !== undefined) expected.read++;
+    }
+    let after;
+    for (let i = 0; i < 3; i++) {
+      const page = await listTickets(db, { mode: 'shadow', compiled, policyEpoch, tenantId: 'org-a', principalId, after, limit: 9, recordDifference: sink });
+      expected.list += page.items.length;
+      after = page.next;
+      if (after === undefined) break;
+    }
+  }
+  for (const id of ['t-004', 't-005', 't-030']) {
+    await shadowUpdate(db, { compiled, policyEpoch, tenantId: 'org-a', principalId: 'agent-1', id, status: 'open', recordDifference: sink });
+    expected.update++;
+  }
+  // A dual read records into the same sink (mode dual): kept apart by mode. The auditor on a ticket
+  // AccessKit allows it (the host allows it nothing).
+  const auditor = await snapshotOf(owner, 'auditor-1', 'org-a');
+  const audited = (await rowsOf('org-a')).find((row) => accessKitOf(auditor, row, 'read').allow);
+  assert.ok(audited !== undefined);
+  await readTicket(db, { mode: 'dual', compiled, policyEpoch, tenantId: 'org-a', principalId: 'auditor-1', id: audited.id, recordDifference: sink });
+  // The deliveries run after each commit: let them finish before the export.
+  await new Promise((resolve) => setImmediate(resolve));
+  minute = 3;
+  snapshots.push(observer.snapshot());
+  minute = 4;
+  snapshots.push(observer.snapshot({ final: true }));
+
+  const r = summarize(snapshots, { from: new Date(Date.UTC(2026, 11, 1, 0, 1)).toISOString(), to: new Date(Date.UTC(2026, 11, 1, 0, 3)).toISOString(), sampleLimit: 1000 });
+  assert.deepEqual(r.problems, []);
+  for (const path of ['read', 'list', 'update']) assert.equal(r.counts[path].evaluated, expected[path], path);
+  assert.ok(expected.read > 0 && expected.list > 0);
+  // Independently: the tee'd records grouped by the same names.
+  const independent = new Map();
+  for (const e of tee) {
+    const k = JSON.stringify([e.mode, e.path, kindOf(e), e.resourceType, e.action]);
+    const v = independent.get(k) ?? { count: 0, ids: new Set() };
+    v.count++;
+    v.ids.add(e.resourceId);
+    independent.set(k, v);
+  }
+  assert.deepEqual(
+    r.differences.map((d) => [JSON.stringify([d.mode, d.path, d.kind, d.resourceType, d.action]), d.count, d.sampleIds]),
+    [...independent].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, v.count, [...v.ids].sort()]),
+  );
+  assert.ok(['host_only', 'accesskit_only', 'fields'].every((k) => r.totals[k] > 0), JSON.stringify(r.totals));
+  assert.ok(r.differences.some((d) => d.mode === 'dual'));
+  // No value of a row in the aggregate or the snapshots (titles, statuses): only names, counts and IDs.
+  const values = new Set((await rowsOf('org-a')).flatMap((row) => [row.title, row.status]));
+  const strings = [];
+  const walk = (v) => (typeof v === 'string' ? strings.push(v) : v !== null && typeof v === 'object' ? Object.values(v).forEach(walk) : undefined);
+  walk([r, snapshots]);
+  assert.deepEqual(strings.filter((x) => values.has(x)), []);
+  // Not ready until each difference is explained; ready when all are (no error in this window).
+  assert.equal(r.gate.explained, false);
+  const explanations = r.differences.map((d) => ({ mode: d.mode, path: d.path, kind: d.kind, resourceType: d.resourceType, action: d.action, reason: 'policy_intent' }));
+  const ready = summarize(snapshots, { from: r.window.from, to: r.window.to, explanations });
+  assert.deepEqual(ready.gate, { evaluated: true, noEvaluationErrors: true, noRecordProblems: true, complete: true, explained: true, ready: true });
 });
