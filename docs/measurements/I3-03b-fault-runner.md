@@ -101,6 +101,8 @@ pnpm run faults -- --all --json out.json
 
 最後の2件は、段階のprocessだけにsignalを送る形に戻すと、どちらも止まらなくなる（試験の時間切れで失敗する）ことを確かめた。
 
+「processがもういない」は、zombie（状態Z）も止まったものとみなし、signalが届くまで最大2.5秒待つ（PR #50のレビュー）。孤児を回収しないPID 1のLinuxコンテナ（CIのubuntuにも当たる）では、止めたprocessがzombieとして残り、`process.kill(pid, 0)`が成功し続けるためである。状態は、Linuxでは`/proc/<pid>/stat`から、それ以外では`ps`から読み、読めなければ動いているとみなす。PID 1がnodeのLinuxコンテナ（node:24-alpine）で、前の形の2件が失敗し、今の形でpassすることを確かめた。
+
 1つ目の試験は`pnpm test`に入っている。試験の対象のコードを変えて一覧が当たらなくなれば、その変更のPRで分かる。
 
 ### 検証

@@ -3,13 +3,38 @@
 // throwaway directory: verdicts by stage, equivalent faults, the baseline, and the files restored.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { ROOT, applyFault, filesOf, listIds, loadList, runList, summary, validateList } from '../../scripts/fault-injection.mjs';
+
+// Whether `pid` still runs. A process that was killed but whose parent died first may stay a zombie (state
+// Z) until something reaps it: in a container whose PID 1 does not reap, for ever. It runs nothing.
+const running = (pid) => {
+  try {
+    process.kill(pid, 0);
+  } catch (e) {
+    if (e.code === 'ESRCH') return false;
+    throw e;
+  }
+  // The state: from /proc on Linux (the field after the command name), else from ps. Unknown is running.
+  let state;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    state = stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3);
+  } catch {
+    state = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout?.trim() ?? '';
+  }
+  return !state.startsWith('Z');
+};
+// Waits up to 2.5 s for `pid` to stop running (a signal to a process group is delivered asynchronously).
+const stopped = async (pid) => {
+  for (let i = 0; i < 50 && running(pid); i++) await sleep(50);
+  return !running(pid);
+};
 
 // A stage file that checks one thing with node:test (so a failure prints `ℹ fail 1`).
 const check = (expr, imports) => `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { ${imports} } from './code.mjs';\ntest('check', () => assert.ok(${expr}));\n`;
@@ -123,7 +148,7 @@ test('runList: a stage that could not run its tests stops the run; it is not a d
     assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
     await assert.rejects(runList(one('hangs', 'slow = false', 'slow = true'), { root: dir, allowDirty: true, timeoutMs: 1500 }), /could not run its tests with hangs \(no result in 1500 ms\)/);
     assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
-    assert.throws(() => process.kill(Number(readFileSync(join(dir, 'work.pid'), 'utf8')), 0), { code: 'ESRCH' }, 'the process the stage started was stopped too');
+    assert.ok(await stopped(Number(readFileSync(join(dir, 'work.pid'), 'utf8'))), 'the process the stage started was stopped too');
     const missing = validateList({ id: 'T-02', record: 'docs/measurements/t.md', stages: [{ name: 'gone', argv: ['ak-no-such-command'] }], faults: [{ name: 'f', edits: [{ file: 'code.mjs', find: 'slow', replace: 'fast' }] }] }, 'T-02');
     await assert.rejects(runList(missing, { root: dir, allowDirty: true }), /baseline could not run at gone \(spawn ak-no-such-command ENOENT\)/);
   } finally {
@@ -151,7 +176,7 @@ test('runList: an interrupt during a stage stops it, restores the files and exit
     driver.kill('SIGTERM');
     assert.deepEqual(await exited, { status: 143, signal: null });
     assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
-    assert.throws(() => process.kill(stagePid, 0), { code: 'ESRCH' }, 'the process the stage started was stopped');
+    assert.ok(await stopped(stagePid), 'the process the stage started was stopped');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
