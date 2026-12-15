@@ -169,6 +169,15 @@ test('instances and restarts: totals add up across instances; a restart is a new
   assert.deepEqual(rs.problems, [{ kind: 'silent', instance: 'i-a' }]);
   // An instance that stopped cleanly before the window is not a problem.
   assert.deepEqual(summarize(snaps.filter((s) => s.instance === 'i-b'), { from: minute(6), to: minute(20) }).problems, []);
+  // An instance whose every collected export is after the window: its start (sequence 0) shows it started
+  // after the window; without it, it may have run in the window with its exports lost.
+  const late = createObserver({ counts: counters().counts, instance: 'i-late', now: k.now });
+  k.set(20);
+  const lateSnaps = [late.snapshot(), late.snapshot(), late.snapshot()];
+  assert.deepEqual(summarize([...snaps, ...lateSnaps], { from: minute(1), to: minute(10) }).problems, []);
+  const lateLost = summarize([...snaps, lateSnaps[2]], { from: minute(1), to: minute(10) });
+  assert.deepEqual(lateLost.problems, [{ kind: 'missing_start', instance: 'i-late' }]);
+  assert.equal(lateLost.gate.ready, false);
 });
 
 test('lost and wrong exports: a gap, a missing start, a conflicting duplicate, a clock going back, a counter going down, an invalid snapshot', () => {
@@ -243,7 +252,22 @@ test('the observer as a sink never throws and keeps nothing but names and IDs', 
   o.record({ ...HOST_ONLY, mode: 'a\nb' });
   const s = o.snapshot();
   assert.ok(!JSON.stringify(s).includes('secret'));
-  assert.deepEqual(s.differences.map((d) => [d.kind, d.recentIds]), [['fields', []], ['invalid', ['t-001']]]);
+  // The record that cannot be read is not lost: it is counted as `invalid`, with no name and no ID.
+  assert.deepEqual(s.differences.map((d) => [d.mode, d.path, d.kind, d.count, d.recentIds]),
+    [['invalid', 'invalid', 'invalid', 1, []], ['shadow', 'read', 'fields', 1, []], ['invalid', 'read', 'invalid', 1, ['t-001']]]);
+  // In a window, that record keeps the window from being ready, whatever is explained.
+  const k = clock();
+  const x = counters();
+  const o2 = createObserver({ counts: x.counts, instance: 'i-2', now: k.now });
+  const start = o2.snapshot();
+  k.set(1);
+  x.c.read.evaluated = 2;
+  o2.record(hostile);
+  o2.record(HOST_ONLY);
+  const w = summarize([start, o2.snapshot({ final: true })], { from: minute(0), to: minute(2), paths: ['read'],
+    explanations: [{ path: 'read', kind: 'host_only', resourceType: 'Ticket', action: 'read', reason: 'policy_intent' }] });
+  assert.deepEqual([w.totals.invalid, w.totals.host_only, w.problems.length], [1, 1, 0]);
+  assert.deepEqual([w.gate.explained, w.gate.ready], [false, false]);
   assert.throws(() => createObserver({ counts: undefined }), TypeError);
   assert.throws(() => createObserver({ counts, instance: '' }), TypeError);
 });

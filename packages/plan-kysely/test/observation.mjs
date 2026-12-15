@@ -23,8 +23,9 @@
 //   - invalid_snapshot: a snapshot not of this shape (not counted);
 //   - conflicting_snapshot: two different snapshots with the same instance and sequence;
 //   - clock_order: an instance's clock goes back between sequences;
-//   - missing_start: an instance's first snapshot in the window is not its start (sequence 0) and none
-//     is at or before `from`: its counts before that snapshot are unknown;
+//   - missing_start: an instance's first collected snapshot is not its start (sequence 0) and none is at
+//     or before `from`: its counts before that snapshot are unknown (also when every collected snapshot
+//     is after `to`: only sequence 0 shows that it started after the window);
 //   - missing_exports: a gap in the sequence within the window (the counts are still exact; the samples
 //     of the gap are lost);
 //   - not_closed: no snapshot after `to` and the last one is not final: the instance may have stopped
@@ -83,23 +84,28 @@ export function createObserver({ counts, instance = randomUUID(), now = () => ne
   return {
     instance,
     record(entry) {
+      let d;
+      let id;
       try {
-        const d = {
+        d = {
           mode: name(entry?.mode) ?? 'invalid', path: PATHS.includes(entry?.path) ? entry.path : 'invalid', kind: kindOf(entry),
           resourceType: name(entry?.resourceType) ?? 'invalid', action: name(entry?.action) ?? 'invalid',
         };
         // A record without its names is counted, as `invalid`, under the names it has.
         if (Object.values(d).includes('invalid')) d.kind = 'invalid';
-        const k = keyOf(d);
-        totals.set(k, (totals.get(k) ?? 0) + 1);
-        const id = name(entry?.resourceId);
-        if (id !== undefined) {
-          const s = samples.get(k) ?? new Set();
-          if (s.size < sampleLimit) s.add(id);
-          samples.set(k, s);
-        }
+        id = name(entry?.resourceId);
       } catch {
-        // The sink never throws: a record it cannot read is lost here, as a failed delivery would be.
+        // The sink never throws, and loses no record: one it cannot read (reading it throws) is counted
+        // as `invalid` with no name and no ID, so the window cannot be ready while it is unexplained.
+        d = { mode: 'invalid', path: 'invalid', kind: 'invalid', resourceType: 'invalid', action: 'invalid' };
+        id = undefined;
+      }
+      const k = keyOf(d);
+      totals.set(k, (totals.get(k) ?? 0) + 1);
+      if (id !== undefined) {
+        const s = samples.get(k) ?? new Set();
+        if (s.size < sampleLimit) s.add(id);
+        samples.set(k, s);
       }
     },
     snapshot({ final = false } = {}) {
@@ -171,7 +177,12 @@ export function summarize(snapshots, { from, to, paths = PATHS, explanations = [
     const before = list.filter((s) => at(s) <= f);
     const until = list.filter((s) => at(s) <= t);
     const last = list.at(-1);
-    if (until.length === 0) continue; // started after the window
+    if (until.length === 0) {
+      // Every collected export is after the window. Only its start (sequence 0) shows that the instance
+      // started after the window; otherwise it may have run in the window, with its exports there lost.
+      if (list[0].seq !== 0) problem('missing_start', instance);
+      continue;
+    }
     if (until.length === before.length) {
       // Nothing exported within the window.
       if (at(last) <= f) {
