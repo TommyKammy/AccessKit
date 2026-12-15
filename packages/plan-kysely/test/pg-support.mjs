@@ -15,9 +15,10 @@ export function env() {
  * A Kysely over a pool of `max` connections to `database` as `user` (the container's owner by
  * default). With `count` (an object with a number `n`), every statement sent to the server (BEGIN and
  * COMMIT included) adds one to `count.n`: the round trips (I3-01d). With `trace` (an async function of
- * the statement's text and parameter values), every statement, once the server has answered (or failed)
- * it, awaits `trace(text, values)` before its result reaches the caller: the interleaving harness's
- * pause between two statements (I3-03a, pg-interleave.mjs).
+ * the statement's text, its parameter values and what it returned: `{ command, fields }`, the
+ * statement's command tag and column names, or undefined when it failed), every statement, once the
+ * server has answered (or failed) it, awaits `trace(text, values, shape)` before its result reaches the
+ * caller: the interleaving harness's pause between two statements (I3-03a, pg-interleave.mjs).
  */
 export function connect({ database, user, password, max = 1, count, trace } = {}) {
   const e = env();
@@ -31,7 +32,10 @@ export function connect({ database, user, password, max = 1, count, trace } = {}
         if (trace === undefined || typeof p?.then !== 'function') return p;
         const text = typeof args[0] === 'string' ? args[0] : String(args[0]?.text ?? '');
         const values = Array.isArray(args[1]) ? args[1] : Array.isArray(args[0]?.values) ? args[0].values : [];
-        return p.then(async (r) => { await trace(text, values); return r; }, async (err) => { await trace(text, values); throw err; });
+        return p.then(async (r) => {
+          await trace(text, values, { command: r?.command, fields: (r?.fields ?? []).map((f) => f.name) });
+          return r;
+        }, async (err) => { await trace(text, values, undefined); throw err; });
       };
     });
   }

@@ -25,14 +25,17 @@
 //          path's COMMIT (a write never commits on a decision a committed change made old: INV-11);
 //          blocked (the change waited for the path's locks): the old answer or a refusal.
 //   read   the change committed and a later statement of the path read the changed data (the change's
-//          `reads`: its table, and for a row the statements that can see that row): a refusal or the new answer (a path never answers older than
+//          `reads`: its table, and for a row the statements that can see that row and return more than
+//          its ID): a refusal or the new answer (a path never answers older than
 //          what it read); otherwise any of the three (the change came after the path's last read of
 //          that data: the answer holds at that read).
 //
 // The read rule alone would pass a path that never reads the data again after its decision (no
 // confirmation at all). So for every read path and change, at least one case must have committed the
 // change after the path's first read of that data and still be answered by a refusal or the new
-// answer: the confirmation caught it (`confirms: false` for a path that has none by design, such as
+// answer: the confirmation caught it. A statement that selects only IDs (the per-row list's candidate
+// page) is not a read of the row's data: the row is decided on the statement that loads it, and the
+// change must be caught after that one (PR #49 review) (`confirms: false` for a path that has none by design, such as
 // the host's own path in shadow). A write must have at least one `blocked` case: its locks order it.
 //
 // `check(c)` adds a path's own invariant on every case (for shadow: no plan mismatch is recorded).
@@ -45,14 +48,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const head = (s) => s.replace(/\s+/g, ' ').trim().slice(0, 90);
 
 /**
- * A change's `reads` for one row of `table`: a statement that names the table and can see the row. A
- * statement that looks rows up by their ID (`id = $n`, `id = any(... $n ...)`) sees only those IDs
- * (the per-row list reads each row in its own statement); any other (a page, a range) may see it.
+ * A change's `reads` for one row of `table`: a statement that names the table, can see the row, and
+ * reads more of it than its ID. A statement that looks rows up by their ID (`id = $n`,
+ * `id = any(... $n ...)`) sees only those IDs (the per-row list reads each row in its own statement);
+ * any other (a page, a range) may see it. A SELECT whose only column is `id` (`shape.fields`) reads no
+ * data a decision is made on (a candidate page); a write, or a statement that failed (no shape), counts.
  */
 export function readsRow(table, id) {
   const named = new RegExp(`\\b${table}\\b`);
-  return (text, values = []) => {
+  return (text, values = [], shape = undefined) => {
     if (!named.test(text)) return false;
+    if (shape?.command === 'SELECT' && !shape.fields.some((f) => f !== 'id')) return false;
     const lookups = [...text.matchAll(/(?<![\w.])"?id"?\s*=\s*(?:any\s*\(\s*(?:cast\s*\(\s*)?)?\$(\d+)/gi)];
     if (lookups.length === 0) return true;
     return lookups.some((m) => {
@@ -79,7 +85,7 @@ const NAME = /^[a-z_][a-z0-9_]{0,40}$/;
  *   confirms?: boolean, answers?: boolean, check?: (c: object) => void }} o.path
  *   `answer` the result without what differs between equal answers (a cursor handle, a timestamp);
  *   `answers: false` checks only `check` (a path whose answer is not AccessKit's, such as shadow)
- * @param {{ name: string, reads: (text: string, values: unknown[]) => boolean, apply: (owner: object) => Promise<void> }} o.change
+ * @param {{ name: string, reads: (text: string, values: unknown[], shape?: { command: string, fields: string[] }) => boolean, apply: (owner: object) => Promise<void> }} o.change
  *   `reads` whether a statement reads (or locks, or writes) the data the change writes (readsRow, readsTable)
  */
 export async function explore({ template, app, path, change }) {
@@ -112,9 +118,9 @@ export async function explore({ template, app, path, change }) {
     };
     const db = connect({
       database: name, user: app.user, password: app.password,
-      trace: async (text, values) => {
+      trace: async (text, values, shape) => {
         if (!tracing) return;
-        statements.push({ text, values });
+        statements.push({ text, values, shape });
         if (at === statements.length - 1) event = await pause(at);
       },
     });
@@ -170,9 +176,9 @@ export async function explore({ template, app, path, change }) {
     const c = await runCase(i);
     assert.ok(c.event !== undefined, `${label}: paused after statement ${i}`);
     c.verdict = verdictOf(c.result);
-    const first = c.statements.findIndex((s) => change.reads(s.text, s.values));
+    const first = c.statements.findIndex((s) => change.reads(s.text, s.values, s.shape));
     c.afterFirstRead = first !== -1 && i >= first;
-    c.seen = c.event.state === 'committed' && c.statements.slice(i + 1).some((s) => change.reads(s.text, s.values));
+    c.seen = c.event.state === 'committed' && c.statements.slice(i + 1).some((s) => change.reads(s.text, s.values, s.shape));
     const where = `${label}: after statement ${i} (${head(c.statements[i].text)}), the change ${c.event.state}${c.event.after ? ` then ${c.event.after}` : ''}`;
     assert.notEqual(c.verdict, 'other', `${where}: an answer neither old nor new: ${JSON.stringify(c.result)}`);
     if (c.event.state === 'failed') assert.ok(['refusal', 'old', 'answer'].includes(c.verdict), `${where}: the change failed (${c.event.code}), yet ${c.verdict}`);

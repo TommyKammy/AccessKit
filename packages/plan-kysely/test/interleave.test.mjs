@@ -18,6 +18,14 @@ test('readsRow: a statement sees a row unless it looks up other IDs', () => {
   assert.equal(t001('select 1 from ticket_assignees where tenant_id = $1 and ticket_id = $2', ['org-a', 't-002']), false);
   assert.equal(t001('select * from tickets where owner_id = $1', ['t-002']), true);
   assert.equal(t001('select * from tickets where exists (select 1 from a where a.ticket_id = tickets.id)', []), true);
+  // What a statement returned: a candidate page of IDs only reads no row's data; a version, a row or a
+  // write does; a statement that failed (no shape) counts.
+  const page = 'select "id" from "tickets" where "tenant_id" = $1 order by "id" limit $2';
+  assert.equal(t001(page, ['org-a', 3], { command: 'SELECT', fields: ['id'] }), false);
+  assert.equal(t001(page, ['org-a', 3], { command: 'SELECT', fields: ['id', 'version'] }), true);
+  assert.equal(t001('select version from tickets where tenant_id = $1 and id = $2', ['org-a', 't-001'], { command: 'SELECT', fields: ['version'] }), true);
+  assert.equal(t001('update tickets set title = $1 where tenant_id = $2 and id = $3', ['x', 'org-a', 't-001'], { command: 'UPDATE', fields: [] }), true);
+  assert.equal(t001(page, ['org-a', 3], undefined), true);
 });
 
 test('readsTable: any statement that names the table', () => {
