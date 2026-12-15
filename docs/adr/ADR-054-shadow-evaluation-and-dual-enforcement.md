@@ -173,6 +173,8 @@ I3-02c（[記録](../measurements/I3-02c-shadow-latency.md)）。実PostgreSQL�
 
 I3-02d（[記録](../measurements/I3-02d-observation-summary.md)）。観測の集計の試験（インスタンス・再起動・出力の欠け・判断の材料）と、実PostgreSQLのshadowの経路での独立の計算との一致、欠陥注入16件。
 
+I3-03a（[記録](../measurements/I3-03a-interleaving.md)）。文の区切りごとの割込み。dualの読取りと一覧は、変更されたデータを読んだ後に古い判定で答えない。shadowの一覧は、どの文の後に行が変わっても`plan_mismatch`を記録しない（versionの違う行を比べない欠陥を検出）。
+
 ## Rollback
 
 段階の設定をshadowに戻す（§1）。既存ホストの認可だけで答える状態に戻る。
