@@ -10,7 +10,12 @@
 //      fault would look detected).
 //   3. Each fault: its replacements are applied (each `find` must occur exactly once in its file), the
 //      stages run in order until one fails (that stage detected it), and the files are restored and
-//      compared with the originals, whatever happened (an interrupt restores them too).
+//      compared with the originals, whatever happened.
+// A stage detects a fault only when its tests ran and some failed: it exits non-zero and node:test
+// reports `ℹ fail N` with N > 0. A stage that could not run its tests (Docker not starting, a command
+// not found, a signal, the time limit) stops the whole run (exit 2) instead of counting as detected.
+// The stages run as child processes without blocking, so an interrupt (SIGINT, SIGTERM) stops the
+// running stage, waits for it to exit, restores the files, and exits 130 or 143.
 // A fault may be marked `equivalent` with the reason no answer changes; a missed equivalent fault is
 // not a failure. The exit code is 0 only if the baseline passed, every other fault was detected, and
 // every file is as it was.
@@ -18,7 +23,7 @@
 // Usage: node scripts/fault-injection.mjs <list id>... [--only <text in a fault's name>] [--allow-dirty] [--json <file>]
 //        pnpm run faults -- I3-03a
 // The PostgreSQL stages need Docker (run-postgres.mjs) and the build (pnpm exec tsc -b; `pnpm run faults` builds first).
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -87,29 +92,60 @@ export function applyFault(sources, fault) {
 /** The files a list touches. */
 export const filesOf = (list) => [...new Set(list.faults.flatMap((f) => f.edits.map((e) => e.file)))].sort();
 
-function runStage(stage, root) {
+/** The child process of the stage that is running, if any (an interrupt stops it). */
+let active;
+
+/**
+ * Runs one stage. `outcome` is pass (exit 0), fail (its tests ran and some failed), or broken (it
+ * could not run its tests: not started, a signal, the time limit, or a non-zero exit with no failed test).
+ */
+function runStage(stage, root, timeoutMs) {
   const argv = stage.argv.map((a, i) => (i === 0 && a === 'node' ? process.execPath : a));
-  const r = spawnSync(argv[0], argv.slice(1), { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
-  const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-  const fail = out.match(/^ℹ fail (\d+)$/m);
-  return { ok: r.status === 0, status: r.status, signal: r.signal, failed: fail === null ? undefined : Number(fail[1]), tail: out.trim().split('\n').slice(-12).join('\n') };
+  return new Promise((done) => {
+    let out = '';
+    let settled = false;
+    let timedOut = false;
+    // A stage run from inside node:test (this script's own test) must not report to that test runner.
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const child = spawn(argv[0], argv.slice(1), { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    active = child;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    const finish = (status, signal, error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (active === child) active = undefined;
+      const fail = out.match(/^ℹ fail (\d+)$/m);
+      const failed = fail === null ? undefined : Number(fail[1]);
+      const outcome = error === undefined && !timedOut && signal === null && status === 0 ? 'pass'
+        : error === undefined && !timedOut && signal === null && failed !== undefined && failed > 0 ? 'fail' : 'broken';
+      const why = error !== undefined ? error.message : timedOut ? `no result in ${timeoutMs} ms` : signal !== null ? `ended by ${signal}` : `exit ${status}`;
+      done({ outcome, status, signal, failed, why, tail: out.trim().split('\n').slice(-12).join('\n') });
+    };
+    child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
+    child.stderr.setEncoding('utf8').on('data', (d) => { out += d; });
+    child.on('error', (e) => finish(null, null, e));
+    child.on('close', (status, signal) => finish(status, signal, undefined));
+  });
 }
 
-/** Runs the stages in order until one fails: the first failing stage, or undefined when all pass. */
-function runStages(list, root) {
+/** Runs the stages in order until one does not pass: that stage's result, or undefined when all pass. */
+async function runStages(list, root, timeoutMs) {
   for (const stage of list.stages) {
-    const r = runStage(stage, root);
-    if (!r.ok) return { stage: stage.name, ...r };
+    const r = await runStage(stage, root, timeoutMs);
+    if (r.outcome !== 'pass') return { stage: stage.name, ...r };
   }
   return undefined;
 }
 
 /**
- * Runs one list (`root`: the directory its files and stages are relative to; the repository by default).
- * Returns { id, baseline, results: [{ name, verdict, stage?, failed? }] }, verdict one of
+ * Runs one list (`root`: the directory its files and stages are relative to, the repository by default;
+ * `timeoutMs`: the limit for one stage). Throws when the baseline does not pass or a stage could not run
+ * its tests. Returns { id, baseline, results: [{ name, verdict, stage?, failed? }] }, verdict one of
  * detected, missed, equivalent (missed, as expected), equivalent_detected.
  */
-export async function runList(list, { only, allowDirty = false, log = () => {}, root = ROOT } = {}) {
+export async function runList(list, { only, allowDirty = false, log = () => {}, root = ROOT, timeoutMs = 15 * 60 * 1000 } = {}) {
   const files = filesOf(list);
   if (!allowDirty) {
     const dirty = spawnSync('git', ['status', '--porcelain', '--', ...files], { cwd: root, encoding: 'utf8' }).stdout.trim();
@@ -120,22 +156,33 @@ export async function runList(list, { only, allowDirty = false, log = () => {}, 
   // Every fault applies to the unchanged files before any test runs (a list out of step with the code fails here).
   for (const f of faults) applyFault(originals, f);
   const restore = () => { for (const [f, text] of originals) writeFileSync(join(root, f), text); };
-  const onSignal = (s) => { restore(); process.exit(s === 'SIGINT' ? 130 : 143); };
-  process.once('SIGINT', onSignal);
-  process.once('SIGTERM', onSignal);
+  // An interrupt stops the running stage and waits for it to exit (so nothing still runs the faulty code),
+  // then restores the files. A second signal while it waits is ignored.
+  let interrupted = false;
+  const onSignal = (s) => {
+    if (interrupted) return;
+    interrupted = true;
+    const leave = () => { restore(); process.exit(s === 'SIGINT' ? 130 : 143); };
+    const child = active;
+    if (child === undefined) leave();
+    else { child.once('close', leave); child.once('error', leave); child.kill(s); }
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
   try {
-    const base = runStages(list, root);
-    if (base !== undefined) throw new Error(`${list.id}: the baseline fails at ${base.stage} (exit ${base.status}):\n${base.tail}`);
+    const base = await runStages(list, root, timeoutMs);
+    if (base !== undefined) throw new Error(`${list.id}: the baseline ${base.outcome === 'fail' ? 'fails' : 'could not run'} at ${base.stage} (${base.why}):\n${base.tail}`);
     log(`${list.id}: baseline passes (${list.stages.map((s) => s.name).join(', ')})`);
     const results = [];
     for (const f of faults) {
       let caught;
       try {
         for (const [file, text] of applyFault(originals, f)) if (text !== originals.get(file)) writeFileSync(join(root, file), text);
-        caught = runStages(list, root);
+        caught = await runStages(list, root, timeoutMs);
       } finally {
         restore();
       }
+      if (caught?.outcome === 'broken') throw new Error(`${list.id}: ${caught.stage} could not run its tests with ${f.name} (${caught.why}); the run stops here:\n${caught.tail}`);
       for (const [file, text] of originals) {
         if (readFileSync(join(root, file), 'utf8') !== text) throw new Error(`${list.id}: ${file} was not restored after ${f.name}`);
       }

@@ -3,10 +3,16 @@
 // throwaway directory: verdicts by stage, equivalent faults, the baseline, and the files restored.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { ROOT, applyFault, filesOf, listIds, loadList, runList, summary, validateList } from '../../scripts/fault-injection.mjs';
+
+// A stage file that checks one thing with node:test (so a failure prints `ℹ fail 1`).
+const check = (expr, imports) => `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { ${imports} } from './code.mjs';\ntest('check', () => assert.ok(${expr}));\n`;
 
 test('every committed fault list applies to the code as it is', async () => {
   const ids = listIds();
@@ -59,12 +65,12 @@ test('runList: verdicts by stage, an equivalent fault, the baseline, and the fil
     const code = 'export const add = (a, b) => a + b;\nexport const sign = (n) => (n < 0 ? -1 : 1);\n';
     writeFileSync(join(dir, 'code.mjs'), code);
     // Stage one checks add; stage two checks sign; neither looks at what sign(0) is.
-    writeFileSync(join(dir, 'one.mjs'), "import { add } from './code.mjs';\nprocess.exit(add(2, 3) === 5 ? 0 : 1);\n");
-    writeFileSync(join(dir, 'two.mjs'), "import { sign } from './code.mjs';\nprocess.exit(sign(-4) === -1 && sign(4) === 1 ? 0 : 1);\n");
+    writeFileSync(join(dir, 'one.mjs'), check('add(2, 3) === 5', 'add'));
+    writeFileSync(join(dir, 'two.mjs'), check('sign(-4) === -1 && sign(4) === 1', 'sign'));
     const list = validateList({
       id: 'T-01',
       record: 'docs/measurements/t.md',
-      stages: [{ name: 'one', argv: ['node', 'one.mjs'] }, { name: 'two', argv: ['node', 'two.mjs'] }],
+      stages: [{ name: 'one', argv: ['node', '--test', 'one.mjs'] }, { name: 'two', argv: ['node', '--test', 'two.mjs'] }],
       faults: [
         { name: 'add subtracts', edits: [{ file: 'code.mjs', find: 'a + b', replace: 'a - b' }] },
         { name: 'sign of a negative', edits: [{ file: 'code.mjs', find: 'n < 0 ? -1 : 1', replace: 'n < 0 ? 1 : 1' }] },
@@ -73,20 +79,64 @@ test('runList: verdicts by stage, an equivalent fault, the baseline, and the fil
       ],
     }, 'T-01');
     const r = await runList(list, { root: dir, allowDirty: true });
-    assert.deepEqual(r.results.map((x) => [x.name, x.verdict, x.stage]), [
-      ['add subtracts', 'detected', 'one'],
-      ['sign of a negative', 'detected', 'two'],
-      ['sign of zero', 'equivalent', undefined],
-      ['sign never checked', 'missed', undefined],
+    assert.deepEqual(r.results.map((x) => [x.name, x.verdict, x.stage, x.failed]), [
+      ['add subtracts', 'detected', 'one', 1],
+      ['sign of a negative', 'detected', 'two', 1],
+      ['sign of zero', 'equivalent', undefined, undefined],
+      ['sign never checked', 'missed', undefined, undefined],
     ]);
     assert.deepEqual(summary(r), { total: 4, detected: 2, missed: 1, equivalent: 1, equivalentDetected: 0 });
     assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
     assert.deepEqual((await runList(list, { root: dir, allowDirty: true, only: 'zero' })).results.map((x) => x.name), ['sign of zero']);
     // A baseline that fails is refused before any fault runs; a list out of step with the code too.
-    writeFileSync(join(dir, 'two.mjs'), 'process.exit(1);\n');
+    writeFileSync(join(dir, 'two.mjs'), check('false', 'sign'));
     await assert.rejects(runList(list, { root: dir, allowDirty: true }), /baseline fails at two/);
     writeFileSync(join(dir, 'code.mjs'), 'export const add = (a, b) => b + a;\n');
     await assert.rejects(runList(list, { root: dir, allowDirty: true }), /occurs 0 times/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('runList: a stage that could not run its tests stops the run; it is not a detection', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ak-faults-'));
+  try {
+    const code = 'export const broken = false;\nexport const slow = false;\n';
+    writeFileSync(join(dir, 'code.mjs'), code);
+    // Like run-postgres.mjs when Docker does not start: a non-zero exit before any test runs.
+    writeFileSync(join(dir, 'stage.mjs'), "import { broken, slow } from './code.mjs';\nif (broken) { console.error('docker run failed'); process.exit(1); }\nif (slow) await new Promise((r) => setTimeout(r, 60000));\n");
+    const stages = [{ name: 'pg', argv: ['node', 'stage.mjs'] }];
+    const one = (name, find, replace) => validateList({ id: 'T-02', record: 'docs/measurements/t.md', stages, faults: [{ name, edits: [{ file: 'code.mjs', find, replace }] }] }, 'T-02');
+    await assert.rejects(runList(one('docker', 'broken = false', 'broken = true'), { root: dir, allowDirty: true }), /pg could not run its tests with docker \(exit 1\); the run stops here:\ndocker run failed/);
+    assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
+    await assert.rejects(runList(one('hangs', 'slow = false', 'slow = true'), { root: dir, allowDirty: true, timeoutMs: 1500 }), /could not run its tests with hangs \(no result in 1500 ms\)/);
+    assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
+    const missing = validateList({ id: 'T-02', record: 'docs/measurements/t.md', stages: [{ name: 'gone', argv: ['ak-no-such-command'] }], faults: [{ name: 'f', edits: [{ file: 'code.mjs', find: 'slow', replace: 'fast' }] }] }, 'T-02');
+    await assert.rejects(runList(missing, { root: dir, allowDirty: true }), /baseline could not run at gone \(spawn ak-no-such-command ENOENT\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('runList: an interrupt during a stage stops it, restores the files and exits 143', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ak-faults-'));
+  try {
+    const code = 'export const faulty = false;\n';
+    writeFileSync(join(dir, 'code.mjs'), code);
+    // The stage passes at once on the unchanged code; with the fault it says so (with its pid) and waits.
+    writeFileSync(join(dir, 'stage.mjs'), "import { writeFileSync } from 'node:fs';\nimport { faulty } from './code.mjs';\nif (faulty) { writeFileSync('started', String(process.pid)); await new Promise((r) => setTimeout(r, 60000)); }\n");
+    const list = { id: 'T-03', record: 'docs/measurements/t.md', stages: [{ name: 's', argv: ['node', 'stage.mjs'] }], faults: [{ name: 'f', edits: [{ file: 'code.mjs', find: 'faulty = false', replace: 'faulty = true' }] }] };
+    writeFileSync(join(dir, 'driver.mjs'), `import { runList, validateList } from ${JSON.stringify(pathToFileURL(join(ROOT, 'scripts/fault-injection.mjs')).href)};\nawait runList(validateList(${JSON.stringify(list)}, 'T-03'), { root: ${JSON.stringify(dir)}, allowDirty: true });\nprocess.exit(0);\n`);
+    const driver = spawn(process.execPath, ['driver.mjs'], { cwd: dir, stdio: 'ignore' });
+    const exited = new Promise((r) => driver.on('close', (status, signal) => r({ status, signal })));
+    for (let i = 0; i < 200 && !existsSync(join(dir, 'started')); i++) await sleep(50);
+    assert.ok(existsSync(join(dir, 'started')), 'the faulty stage started');
+    assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code.replace('false', 'true'), 'the fault is in place while the stage runs');
+    const stagePid = Number(readFileSync(join(dir, 'started'), 'utf8'));
+    driver.kill('SIGTERM');
+    assert.deepEqual(await exited, { status: 143, signal: null });
+    assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
+    assert.throws(() => process.kill(stagePid, 0), { code: 'ESRCH' }, 'the stage was stopped');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
