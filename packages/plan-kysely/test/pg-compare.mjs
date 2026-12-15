@@ -71,16 +71,18 @@ export async function compareAccess(db, { compiled, policyEpoch, tenantId, princ
       count(counts.accesskit, ak);
       if (ak === 'allow') akAllow.add(row.id);
       // The host's check reads in the same transaction; a failed statement of it would abort the
-      // transaction, so it runs under a savepoint and counts as `error`.
+      // transaction, so it runs under a savepoint and counts as `error`. `rollback to savepoint`
+      // keeps the savepoint, so it is released on both paths; otherwise each failed check would
+      // leave one more open subtransaction until the report ends.
       let h;
       await sql`savepoint host_check`.execute(t);
       try {
         h = await host.check(t, { principal, action, row });
-        await sql`release savepoint host_check`.execute(t);
       } catch {
         await sql`rollback to savepoint host_check`.execute(t);
         h = 'error';
       }
+      await sql`release savepoint host_check`.execute(t);
       if (h !== 'allow' && h !== 'deny') h = 'error';
       count(counts.host, h);
       if (h === 'allow') hostAllow.add(row.id);

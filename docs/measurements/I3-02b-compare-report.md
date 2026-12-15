@@ -29,7 +29,7 @@ SQLiteの報告との違い:
 | 状態 | 読取り専用で開いたDBで、文ごと | 1つのREPEATABLE READ・READ ONLYのtransaction。すべての文が同じsnapshotを見る |
 | tenant | tenantの条件 | tenantの条件と、tenantのsession（RLS）の両方 |
 | 何に対する報告か | なし | policyのref（ID・revision・digest）、tenantのpolicy epoch、主体のaccess epoch。epochが違えば`policy_changed` |
-| 既存ホストの`check`の失敗 | 例外は`error` | 例外も、失敗した文も`error`。文はsavepointの下で行い、報告を続ける |
+| 既存ホストの`check`の失敗 | 例外は`error` | 例外も、失敗した文も`error`。文はsavepointの下で行い、報告を続ける。savepointは成功・失敗のどちらでも解放し、入れ子を残さない |
 | field集合（D17） | なし | 両方が許す行について、片側だけのfieldの名前の組ごとに行の数とID |
 | IDの一覧 | 全件 | 件数は全件、IDはそれぞれ最大`maxIds`件（既定1000）と`truncated` |
 
