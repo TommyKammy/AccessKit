@@ -104,13 +104,17 @@ test('runList: a stage that could not run its tests stops the run; it is not a d
     const code = 'export const broken = false;\nexport const slow = false;\n';
     writeFileSync(join(dir, 'code.mjs'), code);
     // Like run-postgres.mjs when Docker does not start: a non-zero exit before any test runs.
-    writeFileSync(join(dir, 'stage.mjs'), "import { broken, slow } from './code.mjs';\nif (broken) { console.error('docker run failed'); process.exit(1); }\nif (slow) await new Promise((r) => setTimeout(r, 60000));\n");
+    // A hanging stage is a wrapper like run-postgres.mjs: the work runs in a process of its own
+    // (spawnSync, inherited output), which records its pid.
+    writeFileSync(join(dir, 'stage.mjs'), "import { spawnSync } from 'node:child_process';\nimport { broken, slow } from './code.mjs';\nif (broken) { console.error('docker run failed'); process.exit(1); }\nif (slow) spawnSync(process.execPath, ['work.mjs'], { stdio: 'inherit' });\n");
+    writeFileSync(join(dir, 'work.mjs'), "import { writeFileSync } from 'node:fs';\nwriteFileSync('work.pid', String(process.pid));\nawait new Promise((r) => setTimeout(r, 60000));\n");
     const stages = [{ name: 'pg', argv: ['node', 'stage.mjs'] }];
     const one = (name, find, replace) => validateList({ id: 'T-02', record: 'docs/measurements/t.md', stages, faults: [{ name, edits: [{ file: 'code.mjs', find, replace }] }] }, 'T-02');
     await assert.rejects(runList(one('docker', 'broken = false', 'broken = true'), { root: dir, allowDirty: true }), /pg could not run its tests with docker \(exit 1\); the run stops here:\ndocker run failed/);
     assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
     await assert.rejects(runList(one('hangs', 'slow = false', 'slow = true'), { root: dir, allowDirty: true, timeoutMs: 1500 }), /could not run its tests with hangs \(no result in 1500 ms\)/);
     assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
+    assert.throws(() => process.kill(Number(readFileSync(join(dir, 'work.pid'), 'utf8')), 0), { code: 'ESRCH' }, 'the process the stage started was stopped too');
     const missing = validateList({ id: 'T-02', record: 'docs/measurements/t.md', stages: [{ name: 'gone', argv: ['ak-no-such-command'] }], faults: [{ name: 'f', edits: [{ file: 'code.mjs', find: 'slow', replace: 'fast' }] }] }, 'T-02');
     await assert.rejects(runList(missing, { root: dir, allowDirty: true }), /baseline could not run at gone \(spawn ak-no-such-command ENOENT\)/);
   } finally {
@@ -123,8 +127,10 @@ test('runList: an interrupt during a stage stops it, restores the files and exit
   try {
     const code = 'export const faulty = false;\n';
     writeFileSync(join(dir, 'code.mjs'), code);
-    // The stage passes at once on the unchanged code; with the fault it says so (with its pid) and waits.
-    writeFileSync(join(dir, 'stage.mjs'), "import { writeFileSync } from 'node:fs';\nimport { faulty } from './code.mjs';\nif (faulty) { writeFileSync('started', String(process.pid)); await new Promise((r) => setTimeout(r, 60000)); }\n");
+    // The stage passes at once on the unchanged code; with the fault it starts a process of its own (like
+    // run-postgres.mjs), which says so with its pid and waits.
+    writeFileSync(join(dir, 'stage.mjs'), "import { spawnSync } from 'node:child_process';\nimport { faulty } from './code.mjs';\nif (faulty) spawnSync(process.execPath, ['work.mjs'], { stdio: 'inherit' });\n");
+    writeFileSync(join(dir, 'work.mjs'), "import { writeFileSync } from 'node:fs';\nwriteFileSync('started', String(process.pid));\nawait new Promise((r) => setTimeout(r, 60000));\n");
     const list = { id: 'T-03', record: 'docs/measurements/t.md', stages: [{ name: 's', argv: ['node', 'stage.mjs'] }], faults: [{ name: 'f', edits: [{ file: 'code.mjs', find: 'faulty = false', replace: 'faulty = true' }] }] };
     writeFileSync(join(dir, 'driver.mjs'), `import { runList, validateList } from ${JSON.stringify(pathToFileURL(join(ROOT, 'scripts/fault-injection.mjs')).href)};\nawait runList(validateList(${JSON.stringify(list)}, 'T-03'), { root: ${JSON.stringify(dir)}, allowDirty: true });\nprocess.exit(0);\n`);
     const driver = spawn(process.execPath, ['driver.mjs'], { cwd: dir, stdio: 'ignore' });
@@ -136,7 +142,7 @@ test('runList: an interrupt during a stage stops it, restores the files and exit
     driver.kill('SIGTERM');
     assert.deepEqual(await exited, { status: 143, signal: null });
     assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
-    assert.throws(() => process.kill(stagePid, 0), { code: 'ESRCH' }, 'the stage was stopped');
+    assert.throws(() => process.kill(stagePid, 0), { code: 'ESRCH' }, 'the process the stage started was stopped');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

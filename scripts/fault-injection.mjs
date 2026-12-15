@@ -14,8 +14,9 @@
 // A stage detects a fault only when its tests ran and some failed: it exits non-zero and node:test
 // reports `ℹ fail N` with N > 0. A stage that could not run its tests (Docker not starting, a command
 // not found, a signal, the time limit) stops the whole run (exit 2) instead of counting as detected.
-// The stages run as child processes without blocking, so an interrupt (SIGINT, SIGTERM) stops the
-// running stage, waits for it to exit, restores the files, and exits 130 or 143.
+// The stages run as child processes without blocking, each in a process group of its own, so an
+// interrupt (SIGINT, SIGTERM) stops the running stage and everything it started, waits for it to exit,
+// restores the files, and exits 130 or 143; the time limit stops the whole group too.
 // A fault may be marked `equivalent` with the reason no answer changes; a missed equivalent fault is
 // not a failure. The exit code is 0 only if the baseline passed, every other fault was detected, and
 // every file is as it was.
@@ -96,6 +97,19 @@ export const filesOf = (list) => [...new Set(list.faults.flatMap((f) => f.edits.
 let active;
 
 /**
+ * Signals a stage's whole process group. A stage may be a wrapper that runs the tests in a process of
+ * its own (run-postgres.mjs does, with spawnSync and inherited output); signalling the wrapper alone
+ * would leave the tests running the faulty code, holding the output open.
+ */
+function signalStage(child, signal) {
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    try { child.kill(signal); } catch { /* already gone */ }
+  }
+}
+
+/**
  * Runs one stage. `outcome` is pass (exit 0), fail (its tests ran and some failed), or broken (it
  * could not run its tests: not started, a signal, the time limit, or a non-zero exit with no failed test).
  */
@@ -108,9 +122,10 @@ function runStage(stage, root, timeoutMs) {
     // A stage run from inside node:test (this script's own test) must not report to that test runner.
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
-    const child = spawn(argv[0], argv.slice(1), { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // detached: the stage leads a process group of its own, so the group can be signalled as one.
+    const child = spawn(argv[0], argv.slice(1), { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     active = child;
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    const timer = setTimeout(() => { timedOut = true; signalStage(child, 'SIGKILL'); }, timeoutMs);
     const finish = (status, signal, error) => {
       if (settled) return;
       settled = true;
@@ -126,6 +141,9 @@ function runStage(stage, root, timeoutMs) {
     child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
     child.stderr.setEncoding('utf8').on('data', (d) => { out += d; });
     child.on('error', (e) => finish(null, null, e));
+    // When the stage's own process has exited, whatever it left behind in its group is stopped too (else
+    // the output stays open and 'close' never comes).
+    child.on('exit', () => signalStage(child, 'SIGKILL'));
     child.on('close', (status, signal) => finish(status, signal, undefined));
   });
 }
@@ -165,7 +183,7 @@ export async function runList(list, { only, allowDirty = false, log = () => {}, 
     const leave = () => { restore(); process.exit(s === 'SIGINT' ? 130 : 143); };
     const child = active;
     if (child === undefined) leave();
-    else { child.once('close', leave); child.once('error', leave); child.kill(s); }
+    else { child.once('close', leave); child.once('error', leave); signalStage(child, s); }
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
