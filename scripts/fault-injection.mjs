@@ -119,9 +119,11 @@ function runStage(stage, root, timeoutMs) {
     let out = '';
     let settled = false;
     let timedOut = false;
-    // A stage run from inside node:test (this script's own test) must not report to that test runner.
-    const env = { ...process.env };
+    // A stage run from inside node:test (this script's own test) must not report to that test runner;
+    // and its output is read for `ℹ fail N`, so no colours (FORCE_COLOR would wrap the line in escapes).
+    const env = { ...process.env, NO_COLOR: '1' };
     delete env.NODE_TEST_CONTEXT;
+    delete env.FORCE_COLOR;
     // detached: the stage leads a process group of its own, so the group can be signalled as one.
     const child = spawn(argv[0], argv.slice(1), { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     active = child;
@@ -131,7 +133,8 @@ function runStage(stage, root, timeoutMs) {
       settled = true;
       clearTimeout(timer);
       if (active === child) active = undefined;
-      const fail = out.match(/^ℹ fail (\d+)$/m);
+      // Escapes are removed as well, in case a stage colours its output anyway.
+      const fail = out.replace(/\x1b\[[0-9;]*m/g, '').match(/^ℹ fail (\d+)$/m);
       const failed = fail === null ? undefined : Number(fail[1]);
       const outcome = error === undefined && !timedOut && signal === null && status === 0 ? 'pass'
         : error === undefined && !timedOut && signal === null && failed !== undefined && failed > 0 ? 'fail' : 'broken';

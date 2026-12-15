@@ -88,6 +88,15 @@ test('runList: verdicts by stage, an equivalent fault, the baseline, and the fil
     assert.deepEqual(summary(r), { total: 4, detected: 2, missed: 1, equivalent: 1, equivalentDetected: 0 });
     assert.equal(readFileSync(join(dir, 'code.mjs'), 'utf8'), code, 'restored');
     assert.deepEqual((await runList(list, { root: dir, allowDirty: true, only: 'zero' })).results.map((x) => x.name), ['sign of zero']);
+    // FORCE_COLOR in the environment (as in some CI) does not hide the count of failed tests.
+    const color = process.env.FORCE_COLOR;
+    process.env.FORCE_COLOR = '1';
+    try {
+      assert.deepEqual((await runList(list, { root: dir, allowDirty: true, only: 'subtracts' })).results.map((x) => [x.verdict, x.failed]), [['detected', 1]]);
+    } finally {
+      if (color === undefined) delete process.env.FORCE_COLOR;
+      else process.env.FORCE_COLOR = color;
+    }
     // A baseline that fails is refused before any fault runs; a list out of step with the code too.
     writeFileSync(join(dir, 'two.mjs'), check('false', 'sign'));
     await assert.rejects(runList(list, { root: dir, allowDirty: true }), /baseline fails at two/);
