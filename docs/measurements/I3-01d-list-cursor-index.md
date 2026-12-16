@@ -6,6 +6,7 @@
 - 受入: ADR-039のcursorの規則が、複数のprocessで共有するstoreでも成り立つこと。一覧の1ページの形を、実PostgreSQLの10万行で計測して決めること（I1-08e §3.4）。08 §2のDB一覧（10万行、100件のページ、同一tenantのfilter、適切なindex、単体一致確認込みでp95 100 ms以下）を、PostgreSQLのadapterで確かめること
 - 置き場所（I3-01cのPO決定と同じ）: 製品APIは増やさない。どれもホストの表に依存するので、試験側の参照実装にする（`pg-cursor.mjs`、`pg-list.mjs`）。I3-02はその形に従う
 - 関係: ADR-037、ADR-039、ADR-047、ADR-007、ADR-038、INV-11、INV-12、INV-14
+- 追記（I3-04a、2026-12-16）: `pg-cursor.mjs`は、製品の`@accesskit/plan-kysely/cursor`に移した（ADR-055 P1、[I3-04aの記録](I3-04a-cursor-store.md)）。以下は2026-12-07の時点の記録である
 - 環境: Node v26.13.0 / darwin-arm64、pnpm 12.23.0、TypeScript 6.0.3、Kysely 0.29.9、pg 8.23.1（試験だけ）、PostgreSQL 17.12（公式イメージ、I3-01aと同じdigest）
 
 ## 1. 変更範囲

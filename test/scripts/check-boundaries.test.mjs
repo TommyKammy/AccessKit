@@ -61,6 +61,14 @@ test('ambient escapes, clock and randomness are rejected in a pure package', () 
   ]) assert.match(violations({ src: { 'a.ts': code } }).join('\n'), what, code);
 });
 
+test('secureRandomIn: the named source may use crypto.getRandomValues only; other files and other randomness stay refused (I3-04a)', () => {
+  const check = (src) => { const dir = fakePackage({ src }); try { return checkPackage(dir, { pure: true, allowedDependencies: [], secureRandomIn: ['a.ts'] }); } finally { rmSync(dir, { recursive: true }); } };
+  assert.deepEqual(check({ 'a.ts': 'crypto.getRandomValues(new Uint8Array(32));' }), []);
+  assert.match(check({ 'b.ts': 'crypto.getRandomValues(new Uint8Array(32));' }).join('\n'), /b\.ts: randomness is not allowed/);
+  for (const code of ['Math.random();', 'crypto.randomUUID();']) assert.match(check({ 'a.ts': code }).join('\n'), /randomness other than crypto\.getRandomValues/, code);
+  assert.match(check({ 'a.ts': 'Date.now();' }).join('\n'), /clock/);
+});
+
 test('emitted declarations must not reference external types', () => {
   assert.match(violations({ dist: { 'index.d.ts': '/// <reference types="node" />\nexport {};' } })[0], /emitted declaration/);
 });

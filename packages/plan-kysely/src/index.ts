@@ -39,9 +39,12 @@
 // I3-01b adds the RLS side (ADR-037): checkRls (start-up: the serving connection cannot skip the
 // policies) and withAuthzContext (the policies' context, transaction-local). The update transaction
 // against revocation depends on the host's schema; its reference is test/pg-host.mjs (row locks).
+//
+// I3-04a adds the subpath ./cursor (ADR-055 P1): the list cursors' shared store (src/cursor.ts).
 import type { AttributeType, PlanCondition, QueryPlan, Scalar } from '@accesskit/core';
 import { sql } from 'kysely';
 import type { Expression, Kysely, RawBuilder, SelectQueryBuilder, SqlBool } from 'kysely';
+import { COLUMN, SETTING, roundTrips } from './names.js';
 
 /** PostgreSQL column types the adapter supports, per catalog type. */
 export type ColumnType = 'text' | 'varchar' | 'bigint' | 'integer' | 'smallint' | 'boolean';
@@ -79,7 +82,6 @@ export interface PageSpec {
   readonly host?: Expression<SqlBool>;
 }
 
-const COLUMN = /^[a-z_][a-z0-9_]{0,62}$/;
 const MAX_PAGE_ROWS = 101;
 /** contracts/11 §1, 04 §5 (MAX_SCALAR_BYTES in @accesskit/core). */
 const MAX_SCALAR_BYTES = 2048;
@@ -119,14 +121,6 @@ function validity(m: MappedAttribute): RawBuilder<SqlBool> | undefined {
   return undefined; // integer, smallint, boolean: every stored value is valid
 }
 
-/**
- * A string PostgreSQL receives unchanged as a text parameter: well-formed Unicode without NUL.
- * node-postgres encodes a parameter as UTF-8, which replaces a lone surrogate with U+FFFD, so the
- * database would compare a different string from the one authorize compares with ===. (A paired
- * surrogate is one code point under the u flag and does not match.) PostgreSQL rejects NUL in text,
- * so the query would fail instead of answering.
- */
-const roundTrips = (s: string): boolean => !/[\p{Cs}\u0000]/u.test(s);
 
 /** A plan value as the parameter compared with the stored value, or undefined if the types differ or it would not reach the database unchanged. */
 function bind(v: unknown, type: AttributeType): Scalar | undefined {
@@ -318,8 +312,6 @@ export async function checkMapping(
 // setting of the authorization context (for example `current_setting('accesskit.tenant_id', true)`),
 // which withAuthzContext sets for one transaction only.
 
-/** A custom setting name: `<prefix>.<name>`, plain lower-case parts (PostgreSQL custom options have a dot). */
-const SETTING = /^[a-z_][a-z0-9_]{0,62}\.[a-z_][a-z0-9_]{0,62}$/;
 
 /**
  * Runs `fn` in a transaction whose authorization context is `context` (setting name -> value), set

@@ -11,7 +11,9 @@
 // - sources import relative modules inside the package, or the allow-listed packages only
 //   (no other bare, node: or URL specifiers);
 // - no ambient escapes (/// <reference>, declare global/module) and no clock or randomness
-//   (the pure core never generates time or random values: contracts/11 §1);
+//   (the pure core never generates time or random values: contracts/11 §1). A rule may name source
+//   files (`secureRandomIn`, relative to src/) that may draw random bytes from Web Crypto's
+//   crypto.getRandomValues only: never Math.random, randomUUID or the clock;
 // - emitted .d.ts files reference no external type packages.
 // Usage: node scripts/check-boundaries.mjs   (exit 1 and one line per violation on failure)
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
@@ -38,12 +40,16 @@ export const BOUNDARIES = Object.freeze({
   // I3-01a: the Kysely plan adapter (ADR-037). Kysely is the host's instance (a peer); the core for
   // its types. Kysely's own declarations name AbortSignal, Blob and File, so the package compiles
   // with lib "dom" for those names only: its sources still import nothing outside the allow-list.
-  'plan-kysely': { pure: true, allowedDependencies: ['@accesskit/core', 'kysely'], allowedLibs: ['dom'] },
+  // I3-04a: the shared cursor store (src/cursor.ts, ADR-055 P1) draws its handles' 32 random bytes from
+  // Web Crypto, as ADR-055 decided (a secure source the host cannot weaken; neutral platform). Only
+  // that file, and only crypto.getRandomValues.
+  'plan-kysely': { pure: true, allowedDependencies: ['@accesskit/core', 'kysely'], allowedLibs: ['dom'], secureRandomIn: ['cursor.ts'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
 const DOM_LIBS = /^(dom|dom\..*|webworker.*|scripthost)$/i;
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*|\bexport\s*\*\s*from\s*)(['"`])([^'"`]+)\1/g;
+const WEAK_RANDOM = [/\bMath\s*\.\s*random\b|\bcrypto\s*\.\s*randomUUID\b/, 'randomness other than crypto.getRandomValues'];
 const FORBIDDEN_SOURCE = [
   [/\/\/\/\s*<reference\b/, 'triple-slash reference'],
   [/\bdeclare\s+global\b/, 'declare global'],
@@ -65,7 +71,7 @@ export function effectiveCompilerOptions(tsconfigPath) {
 }
 
 /** Returns violation strings for one package directory. */
-export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [] } = {}) {
+export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [] } = {}) {
   const v = [];
   const rel = (p) => relative(root, p).split(sep).join('/');
   const pkg = readJson(join(pkgDir, 'package.json'));
@@ -94,7 +100,9 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
         v.push(`${rel(file)}: import "${spec}" leaves src/`);
       }
     }
-    if (pure) for (const [re, what] of FORBIDDEN_SOURCE) if (re.test(text)) v.push(`${rel(file)}: ${what} is not allowed in a pure package`);
+    const secureRandom = secureRandomIn.includes(relative(src, file).split(sep).join('/'));
+    const rules = secureRandom ? [...FORBIDDEN_SOURCE.filter(([, what]) => what !== 'randomness'), WEAK_RANDOM] : FORBIDDEN_SOURCE;
+    if (pure) for (const [re, what] of rules) if (re.test(text)) v.push(`${rel(file)}: ${what} is not allowed in a pure package`);
   }
   for (const file of walk(join(pkgDir, 'dist'), '.d.ts')) {
     if (/\/\/\/\s*<reference\s+(types|lib)=/.test(readFileSync(file, 'utf8'))) v.push(`${rel(file)}: emitted declaration references external types`);
