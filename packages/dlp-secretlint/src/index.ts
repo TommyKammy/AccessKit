@@ -5,7 +5,10 @@
 // its built-in rules: the recommended rules without `filter-comments`. That rule drops findings that
 // the text itself marks with `secretlint-disable` comments, so text under scan could switch its own
 // check off; no other rule reads such directives. No file, CLI, config file or rule package is
-// loaded.
+// loaded. What is linted is a copy of the text in which every letter that is not an ASCII letter is
+// a space (port.ts `lintCopyOf`, D2-02d): the rules' guard against a token glued to a word would
+// otherwise miss every token written directly after a Japanese letter. The copy has the same length,
+// so its ranges are the text's.
 //
 // Only each message's rule ID and range leave the adapter. Messages and their data (the secret, a
 // translated description) are never read past the rule ID, and `maskSecrets` keeps them masked
@@ -23,8 +26,11 @@ import { getBuiltinRule } from '@secretlint/core/builtin';
 import { SECRETLINT_DETECTOR_ID, portOf } from './port.js';
 
 export { SECRETLINT_CLASSIFICATION, SECRETLINT_DETECTOR_ID } from './port.js';
-/** The adapter's own revision and the library's version: findings carry it, profiles pin it. */
-export const SECRETLINT_DETECTOR_VERSION = '1+secretlint.14.1.0';
+/**
+ * The adapter's own revision and the library's version: findings carry it, profiles pin it.
+ * Revision 2 (D2-02d): the lint copy (non-ASCII letters as spaces).
+ */
+export const SECRETLINT_DETECTOR_VERSION = '2+secretlint.14.1.0';
 
 /**
  * The rules the adapter runs, as Secretlint's rule IDs: the recommended rules of @secretlint/core

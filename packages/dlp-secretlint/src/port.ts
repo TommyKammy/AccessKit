@@ -10,6 +10,21 @@ export const SECRETLINT_CLASSIFICATION = 'secret.credential';
 
 const aborted = (signal: AbortSignalLike | undefined): boolean => signal !== undefined && signal.aborted === true;
 
+/** Every letter that is not an ASCII letter (kana, kanji, hangul, full-width and accented letters, …). */
+const NON_ASCII_LETTER = /(?![A-Za-z])\p{L}/gu;
+
+/**
+ * The copy of the text that Secretlint lints (D2-02d, ADR-052): every letter that is not an ASCII
+ * letter replaced by spaces, one per UTF-16 code unit, so that the copy has the same length and every
+ * range in it is the same range of the text. Most rules start with `(?<!\p{L})` (a token glued to
+ * a word is not one), and in Japanese a word is not separated by spaces: without the copy, a token
+ * directly after a kana or kanji is never reported (D2-03a §4). Replacing a letter by a space only
+ * removes that guard before a token; nothing else of the text changes.
+ */
+export function lintCopyOf(text: string): string {
+  return text.replace(NON_ASCII_LETTER, (m) => ' '.repeat(m.length));
+}
+
 /** The [start, end) UTF-16 ranges of a lint result's messages, or the code of the error the result is. */
 function rangesOf(text: string, result: unknown, rules: ReadonlySet<string>): [number, number][] | string {
   const messages = (result as { messages?: unknown } | null)?.messages;
@@ -26,9 +41,10 @@ function rangesOf(text: string, result: unknown, rules: ReadonlySet<string>): [n
 }
 
 /**
- * The detector port over `lint`. Only each message's rule ID and range are read; a rule outside
- * `ruleIds`, a range that is not one of the text, a result without messages or a throw is an error
- * (04 §3). The signal is checked before and after the lint.
+ * The detector port over `lint`. `lint` gets the copy of the text (`lintCopyOf`), never the text;
+ * the ranges it reports are checked against the text. Only each message's rule ID and range are
+ * read; a rule outside `ruleIds`, a range that is not one of the text, a result without messages or
+ * a throw is an error (04 §3). The signal is checked before and after the lint.
  */
 export function portOf(lint: (text: string) => Promise<unknown>, ruleIds: readonly string[], version: string): DetectorPort {
   const rules: ReadonlySet<string> = new Set(ruleIds);
@@ -38,7 +54,7 @@ export function portOf(lint: (text: string) => Promise<unknown>, ruleIds: readon
       if (aborted(signal)) return { status: 'timeout', code: 'ABORTED' };
       let result: unknown;
       try {
-        result = await lint(text);
+        result = await lint(lintCopyOf(text));
       } catch {
         return { status: 'error', code: 'LIBRARY_ERROR' };
       }
