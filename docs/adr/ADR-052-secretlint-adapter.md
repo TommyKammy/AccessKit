@@ -1,6 +1,6 @@
 # ADR-052 | Secretlintのadapter（選択rules、文中の無効化の排除、Node専用の別パッケージ）
 
-- Status: proposed（D2-02b、2026-12-06。採否はPO）
+- Status: proposed（D2-02b、2026-12-06。採否はPO）。DOC-06（2026-12-17）のPO決定: 日本語の文字のすぐ後のtokenの見落とし（D2-03a §4）をadapterで直してから採る
 - Date: 2026-12-06
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 02（秘密情報: Secretlint、coreと選択rulesだけ。CLI/ファイル走査依存、出力漏えい、time budget、Node境界を調査）、04 §3（Secretlintの選択rules、offsetの厳密変換）、04 §5、ADR-008（外部adapterは別entry・別パッケージ）、ADR-019、ADR-049、ADR-051（`./offsets`）、INV-16、S11、S16、受入L03

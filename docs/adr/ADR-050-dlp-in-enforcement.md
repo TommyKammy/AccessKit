@@ -1,6 +1,6 @@
 # ADR-050 | EnforcementへのDLPの組込み（入力DLP・出力DLP、draftとseal、書込み可能fieldのredact）
 
-- Status: proposed（D2-01b、2026-12-06。採否はPO）
+- Status: accepted（DOC-06、2026-12-17 PO決定。提案どおり。一覧のページ全体でDLPの予算を共有するかは決めていない（D2-03b §8））。起案: D2-01b、2026-12-06
 - Date: 2026-12-06
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 04 §4（処理順序のDとG、ライフサイクル、運用指標）、ADR-008（必須・任意・不要の3経路、格下げなし）、ADR-018、ADR-026（固定mask、sealed response、`mask_writable`）、ADR-028（`decideAndSeal`の前後にDLP）、ADR-029（`guard`の位置）、ADR-030、ADR-049（scanner）、INV-09、INV-10、INV-16、S11、S16、受入L01・L02
