@@ -17,6 +17,12 @@
 //   request deadline. typical: 128 B per field; max: fields of about 2.5 KiB, a page of about
 //   1 MiB (the page body limit, 04 §5). After the page, the request signal has no abort listener
 //   left (L04);
+// - list.page.redacted: the most text one page can make the host scan. The page body limit bounds
+//   the response, not the scanned text: a row's text is redacted before the page counts its bytes,
+//   and each row has its own DLP budget (04 §5: 64 KiB, 512 findings per run). So a page of 100
+//   rows, each with 64 KiB of string fields holding exactly 512 long email addresses, is scanned
+//   in full (6.25 MiB) while its redacted fields stay well under 1 MiB. The child checks both: every
+//   row within the run's budget, and the page's redacted fields under the page body limit;
 // - adversarial.<detector>: the slowest of 13 pathological 64 KiB texts (runs of `@`, digits,
 //   dashes, key prefixes, PEM headers, URLs with credentials, …) for each detector, 20 runs each.
 //   The maximum is checked against the per-detector deadline (04 §5: 2 s) with a margin;
@@ -55,6 +61,8 @@ const BUDGETS = Object.freeze({
   scan64: 50,
   /** p99 of a list page of about 1 MiB of string fields (400 scans). */
   listMax: 500,
+  /** p99 of the page that scans the most: 100 rows × 64 KiB, 512 findings each (400 scans). */
+  listRedacted: 1500,
   /** The slowest pathological 64 KiB text of one detector: a tenth of its 2 s deadline (04 §5). */
   adversarial: 200,
 });
@@ -93,7 +101,7 @@ function parent() {
       if (!(m.secondRunsHeapGrowth < MEMORY_GROWTH_LIMIT)) failures.push(`run ${n}: memory ${name}: heap grew ${m.secondRunsHeapGrowth} B over the second ${MEMORY_RUNS} scans`);
     }
   }
-  const expected = ['detect.email.ja.64KiB', 'scan.en.64KiB', 'list.page.max', 'adversarial.secretlint'];
+  const expected = ['detect.email.ja.64KiB', 'scan.en.64KiB', 'list.page.max', 'list.page.redacted', 'adversarial.secretlint'];
   for (const name of expected) if (runs.length > 0 && summary.scenarios[name] === undefined) failures.push(`${name} was not measured`);
   summary.failures = failures;
   console.log(JSON.stringify(summary, null, 2));
@@ -116,6 +124,7 @@ function budgetOf(name) {
   if (/^detect\.[a-z]+\.(ja|en)\.64KiB$/.test(name)) return BUDGETS.detect64;
   if (/^scan\.(ja|en)\.64KiB$/.test(name)) return BUDGETS.scan64;
   if (name === 'list.page.max') return BUDGETS.listMax;
+  if (name === 'list.page.redacted') return BUDGETS.listRedacted;
   if (name.startsWith('adversarial.')) return BUDGETS.adversarial;
   return undefined;
 }
@@ -147,7 +156,7 @@ async function child() {
   // a scan waiting on a detector that never answers would end the process before its deadline.
   const keepAlive = setInterval(() => {}, 1000);
 
-  const { compileDlpProfile, createScanner } = await import('@accesskit/dlp');
+  const { compileDlpProfile, createScanner, DLP_LIMITS } = await import('@accesskit/dlp');
   const { emailDetector } = await import('@accesskit/dlp-detectors/email');
   const { phoneDetector } = await import('@accesskit/dlp-detectors/phone');
   const { secretlintDetector } = await import('@accesskit/dlp-secretlint');
@@ -229,6 +238,55 @@ async function child() {
       listeners.push(getEventListeners(signal, 'abort').length);
     }, samples, Math.min(WARMUP, samples));
     if (bad > 0) failures.push(`${name}: ${bad} scans neither allow nor redact`);
+  }
+  // The page that scans the most (see the header): 100 rows × 4 fields of 16 KiB, each field 128
+  // lines of 128 B with one long email address (a redact; 512 findings per row, the run's limit).
+  // DLP_LIMITS equals the enforcement's per-run DLP_REQUEST_LIMITS (a test keeps them equal).
+  {
+    const email = `${'r'.repeat(48)}.${'s'.repeat(14)}@${'m'.repeat(44)}.example`;
+    const line = { ja: `宛先 ${email}.jp`, en: `to ${email}.com` };
+    const UNIT_BYTES = 128;
+    const unitOf = (lang) => {
+      const u = `${line[lang]}${' '.repeat(UNIT_BYTES - 1 - Buffer.byteLength(line[lang]))}\n`;
+      if (Buffer.byteLength(u) !== UNIT_BYTES) throw new Error(`list.page.redacted: a ${lang} line of ${Buffer.byteLength(u)} B`);
+      return u;
+    };
+    const fieldBytes = DLP_LIMITS.textBytes / 4;
+    const fields = { ja: unitOf('ja').repeat(fieldBytes / UNIT_BYTES), en: unitOf('en').repeat(fieldBytes / UNIT_BYTES) };
+    const rows = Array.from({ length: 100 }, (_, row) => Array.from({ length: 4 }, (_, f) => fields[(row + f) % 2 === 0 ? 'ja' : 'en']));
+    // The page as the host would build it: per row, the run's budget; per page, the redacted fields.
+    let scanned = 0;
+    let redacted = 0;
+    for (const [i, row] of rows.entries()) {
+      let bytes = 0;
+      let found = 0;
+      for (const field of row) {
+        const r = await scanner.scan(field, { signal: new AbortController().signal });
+        if (r.status !== 'redact') throw new Error(`list.page.redacted: row ${i}: ${r.status}`);
+        bytes += Buffer.byteLength(field);
+        found += r.evidence.findingCount;
+        let out = 0;
+        let at = 0;
+        for (const [a, b] of r.ranges) { out += Buffer.byteLength(field.slice(at, a)) + Buffer.byteLength(profile.mask); at = b; }
+        redacted += out + Buffer.byteLength(field.slice(at));
+      }
+      if (bytes > DLP_LIMITS.textBytes || found > DLP_LIMITS.findings) failures.push(`list.page.redacted: row ${i} is over the run's DLP budget (${bytes} B, ${found} findings)`);
+      if (i === 0 && found !== DLP_LIMITS.findings) failures.push(`list.page.redacted: a row has ${found} findings, not ${DLP_LIMITS.findings}`);
+      scanned += bytes;
+    }
+    if (!(redacted < 1024 * 1024)) failures.push(`list.page.redacted: the redacted fields are ${redacted} B, over the page body limit`);
+    let bad = 0;
+    await measure('list.page.redacted', `100 rows × 4 fields, ${scanned} B scanned (${DLP_LIMITS.findings} findings per row), ${redacted} B of redacted fields, 400 scans under one ${DEADLINE_MS} ms deadline`, async () => {
+      const signal = AbortSignal.timeout(DEADLINE_MS);
+      for (const row of rows) {
+        for (const field of row) {
+          const r = await scanner.scan(field, { signal });
+          if (r.status !== 'redact') bad++;
+        }
+      }
+      listeners.push(getEventListeners(signal, 'abort').length);
+    }, LIST_MAX_SAMPLES, Math.min(WARMUP, LIST_MAX_SAMPLES));
+    if (bad > 0) failures.push(`list.page.redacted: ${bad} scans not redact`);
   }
   const leftListeners = listeners.reduce((n, x) => n + x, 0);
   if (leftListeners !== 0) failures.push(`list pages left ${leftListeners} abort listeners on their request signals`);

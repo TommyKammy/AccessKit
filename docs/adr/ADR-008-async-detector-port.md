@@ -50,7 +50,7 @@ D2で検証。
 
 - D2-01（[記録](../measurements/D2-01-detector-port.md)、ADR-049）: Detectorは非同期のport。締切と取消しはホストのsignalが持ち（パッケージはtimerを持たない）、締切は`timeout`、取消しは`aborted`。中断の後に届いた結果は捨てる。重いNLPは必須依存にしていない（Secretlintは別パッケージ、ADR-052）。
 - D2-03b（[記録](../measurements/D2-03b-dlp-budget.md)）: 「明示budget」の計測（L04）。
-  - 1/16/64 KiBの日本語・英語で、Detectorごとの64 KiBのp99は0.8 ms以下、scanner（3つの必須Detector）は1.3 ms以下だった。一覧の最大のページ（約1 MiB、400回のscan）は約15 ms、病的な64 KiBの最大は約20 msだった。
+  - 1/16/64 KiBの日本語・英語で、Detectorごとの64 KiBのp99は0.8 ms以下、scanner（3つの必須Detector）は1.3 ms以下だった。一覧の最大のページ（約1 MiB、400回のscan）は約15 ms、走査の最も多いページ（100行 × 64 KiB = 6.25 MiB、伏せ字の後は1 MiB未満）は約0.12秒、病的な64 KiBの最大は約20 msだった。
   - 締切に当たったDetectorは0だった。答えないDetectorは締切でblock（必須）またはskip（任意）になり、abortのlistenerは残らなかった。
   - 予算を`pnpm run bench:dlp`に固定し、CIで回す。
   - 全体5秒はホストの要求のsignalが持つ。Detectorごと2秒は、I/Oを待つ外部Detectorのadapterが持つ（D3）。定型Detectorには置かない（同じthreadの計算はtimerで止められず、最悪の値は締切の1%前後）。
