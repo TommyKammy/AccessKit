@@ -94,6 +94,8 @@ ADR-050の規則により、書込み可能なfieldにredactが出ると、読�
 
 D2-02c（[記録](../measurements/D2-02c-reference-host-dlp.md)）。
 
+D2-03c（[記録](../measurements/D2-03c-dlp-stop-gate.md)）: Detectorの停止は503（`unavailable`）で答え、DLPのない型（Project）のrouteとDLPの前に終わる要求は、停止の影響を受けないことを確かめた（型ごとのDLPを取り違える欠陥を検出）。
+
 ## Rollback
 
 `createHost`に`dlp`を渡さない（記述子から`dlp`を除く）。

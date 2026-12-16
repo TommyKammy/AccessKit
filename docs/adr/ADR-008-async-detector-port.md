@@ -54,7 +54,11 @@ D2で検証。
   - 締切に当たったDetectorは0だった。答えないDetectorは締切でblock（必須）またはskip（任意）になり、abortのlistenerは残らなかった。
   - 予算を`pnpm run bench:dlp`に固定し、CIで回す。
   - 全体5秒はホストの要求のsignalが持つ。Detectorごと2秒は、I/Oを待つ外部Detectorのadapterが持つ（D3）。定型Detectorには置かない（同じthreadの計算はtimerで止められず、最悪の値は締切の1%前後）。
-- **未実施（D2-03c）:** 任意・必須・不要の3経路への停止の注入（上の「Detectorを必要としない操作」）。
+- D2-03c（[記録](../measurements/D2-03c-dlp-stop-gate.md)）: 3経路への停止の注入。参照ホストのrouteで、Detectorの7通りの停止（error、timeout、unsupported、同期の例外、reject、形の違う答え、答えない）を注入した。
+  - 必須: どのDetectorのどの停止でも、読取り・一覧・更新は503で、何も配送・commitしない。
+  - 任意（`phone`を任意にした明示のprofile）: 答える停止では配送が続き、skipが証跡（`skipped`）と指標に残る。同じ停止で、`phone`を必須とする入力profileの更新は503。答えない任意Detectorは、要求の締切まで待って503になる（Detectorごとの締切はD3のadapterが持つ）。
+  - 不要: DLPのない型（Project）のrouteと、DLPの前に終わるTicketの要求は、すべてのDetectorを止めても健全なホストと同じ答えで、Detectorを呼ばない。答えないDetectorを待つ要求があっても止まらない。
+  - 欠陥注入8件をすべて検出。D2のGate（L01〜L05の経路ごとのまとめ）と採否の材料は記録の§4・§5。
 - DOC-02（[記録](../measurements/DOC-02-adr-review.md)）で、上の状態をここにまとめた。
 
 ## Rollback
