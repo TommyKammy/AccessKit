@@ -7,6 +7,9 @@
 # and memory gate (E1-04, 08 §2: three runs; shared runners are slower and noisier than a quiet
 # machine, so only the budgets are checked here, not the recorded values) and pnpm audit.
 # Nightly: the same with 20,000 runs (ADR-017, G0-05 §5).
+# CI-01 (2026-12-16, PO decision): Linux only. AccessKit runs on Linux-based hosts, and macOS runners
+# cost far more once the repository is private. macOS is covered by the local runs on the development
+# machine (darwin-arm64), not by CI. The matrix keeps the job's name (verify (ubuntu-24.04)).
 name: CI
 
 on:
@@ -30,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -55,7 +58,6 @@ jobs:
       - name: Test
         run: pnpm test
       - name: PostgreSQL integration tests
-        if: runner.os == 'Linux'
         run: |
           docker pull postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
           pnpm run test:postgres
