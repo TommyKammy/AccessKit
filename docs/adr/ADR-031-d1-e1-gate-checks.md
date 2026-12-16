@@ -83,7 +83,7 @@
 - 子processの例外。
 - 10分のtimeout。
 
-CI（ubuntu-24.04・macos-15）は、PRごとに`pnpm run bench`を実行する（約40秒）。CIの共有runnerは遅く、ばらつくため、記録する値は開発機で測ったものとし、CIでは予算だけを判定する。
+CI（ubuntu-24.04。CI-01（2026-12-16）までは macos-15 でも）は、PRごとに`pnpm run bench`を実行する（約40秒）。CIの共有runnerは遅く、ばらつくため、記録する値は開発機で測ったものとし、CIでは予算だけを判定する。
 
 ## Alternatives
 
