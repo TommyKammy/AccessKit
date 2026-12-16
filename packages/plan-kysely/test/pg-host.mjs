@@ -213,6 +213,19 @@ const SNAPSHOT = (principalId, tenantId) => sql`
   from principals p join memberships m on m.principal_id = p.id join tenants t on t.tenant_id = m.tenant_id
   where p.id = ${principalId} and m.tenant_id = ${tenantId}`;
 
+/**
+ * I3-04b: the tickets as a list reads them (@accesskit/plan-kysely/list ListResource): the mapping, the
+ * version, the fields an item may show, and the allow-listed filters (query name -> field, attribute).
+ */
+export const TICKET_RESOURCE = Object.freeze({
+  table: 'tickets',
+  subjectType: 'Ticket',
+  mapping: TICKET_MAPPING,
+  versionColumn: 'version',
+  fieldColumns: Object.freeze({ id: 'id', title: 'title', status: 'status' }),
+  filters: Object.freeze({ status: Object.freeze({ field: 'status', attribute: 'status' }) }),
+});
+
 /** The principal's snapshot in the tenant (one statement), or undefined. */
 export async function snapshotOf(db, principalId, tenantId) {
   const row = (await SNAPSHOT(principalId, tenantId).execute(db)).rows[0];
@@ -332,3 +345,10 @@ export async function updateTicket(db, { tenantId, id, principalId, accessEpoch,
     throw e;
   }
 }
+
+/**
+ * I3-04b: the principals as the list and the confirmation read them (@accesskit/plan-kysely/list
+ * PrincipalSource): snapshotOf above (one statement on the given transaction) and the default
+ * policyHolds (the access epoch t<tenant policy epoch>.p<principal epoch>, ADR-016).
+ */
+export const TICKET_PRINCIPALS = Object.freeze({ snapshotOf });

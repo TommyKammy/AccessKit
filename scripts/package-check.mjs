@@ -58,9 +58,10 @@ export const PACKAGES = Object.freeze({
   },
   // I3-01a: the Kysely plan adapter; Kysely is the host's instance (a runtime peer), the core is for types (ADR-037).
   'plan-kysely': {
-    name: '@accesskit/plan-kysely', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0', kysely: '0.29.9' }, runtimePeers: ['kysely'],
-    // I3-04a: the shared cursor store (subpath ./cursor, ADR-055 P1).
-    entries: ['index', 'cursor'],
+    // I3-04b: ./list calls authorize and planAccess, so the core is a runtime peer (one instance, the host's).
+    name: '@accesskit/plan-kysely', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0', kysely: '0.29.9' }, runtimePeers: ['kysely', '@accesskit/core'],
+    // I3-04a: the shared cursor store (subpath ./cursor, ADR-055 P1). I3-04b: the list page (./list, P2).
+    entries: ['index', 'cursor', 'list'],
   },
 });
 
@@ -144,6 +145,11 @@ export const BUNDLES = Object.freeze({
   'plan-kysely-cursor': {
     source: "export { cursorTableStatements, checkCursorTable, issueCursor, findCursor, forgetCursor, sweepExpired, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';",
     modules: (p) => /^@accesskit\/plan-kysely\/dist\/(cursor|index|names)\.js$/.test(p) || p.startsWith('kysely/'),
+  },
+  // I3-04b: the list page, its confirmation and the cursor store; authorize and planAccess from the core.
+  'plan-kysely-list': {
+    source: "export { listPage, rowsChanged, epochConfirmed, policyHolds, checkListResource } from '@accesskit/plan-kysely/list';",
+    modules: (p) => /^@accesskit\/plan-kysely\/dist\/(list|cursor|index|names)\.js$/.test(p) || p.startsWith('@accesskit/core/') || p.startsWith('kysely/'),
   },
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",

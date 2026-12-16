@@ -15,7 +15,9 @@
 //     decision (both modes); a policy activated then, or before the page with the old policy passed:
 //     the page is refused (policy_changed), never decided again with the old policy;
 //   - the page's query uses the COLLATE "C" indexes (no sort) once the clause's length guards have
-//     statistics; the primary key under the database collation, or the indexes alone, do not.
+//     statistics; the primary key under the database collation, or the indexes alone, do not;
+//   - I3-04b: checkListResource on the live database; the product's listPage on a table the host named
+//     with its own column names gives the same pages as on the tickets.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -24,7 +26,8 @@ import { authorize, compilePolicy, planAccess } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { catalog, catalogRef, policy } from '../../../test/support/fixtures.mjs';
-import { CURSOR_SCHEMA, SCHEMA, TICKET_MAPPING, cursorGrantsTo, grantsTo, snapshotOf } from './pg-host.mjs';
+import { CURSOR_SCHEMA, SCHEMA, TICKET_MAPPING, TICKET_PRINCIPALS, TICKET_RESOURCE, cursorGrantsTo, grantsTo, snapshotOf } from './pg-host.mjs';
+import { checkListResource, listPage as productListPage } from '@accesskit/plan-kysely/list';
 import { checkCursorTable, cursorTableStatements, findCursor, forgetCursor, issueCursor, sweepExpired } from '@accesskit/plan-kysely/cursor';
 import { LIST_INDEXES, LIST_SCHEMA, LIST_STATISTICS, listPage } from './pg-list.mjs';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
@@ -412,4 +415,70 @@ test('the page\'s query uses the COLLATE "C" indexes, without a sort, once the l
   } finally {
     await o.destroy();
   }
+});
+
+// I3-04b: a host's own table, named and with column names of its own, read as the same subject type.
+const CASES = Object.freeze({
+  table: 'support_cases',
+  subjectType: 'Ticket',
+  mapping: Object.freeze({
+    tenantColumn: 'org_id', idColumn: 'case_id',
+    attributes: Object.freeze({
+      ownerId: { column: 'assignee', type: 'string', columnType: 'text' },
+      restricted: { column: 'confidential', type: 'boolean', columnType: 'boolean' },
+      status: { column: 'state', type: 'string', columnType: 'text' },
+      priority: { column: 'prio', type: 'integer', columnType: 'bigint' },
+    }),
+  }),
+  versionColumn: 'rev',
+  fieldColumns: Object.freeze({ id: 'case_id', title: 'subject', status: 'state' }),
+  filters: Object.freeze({ status: Object.freeze({ field: 'status', attribute: 'status' }) }),
+});
+
+test('I3-04b checkListResource: ok on the application role; the owner, a missing column, a missing table and a malformed descriptor are listed', T, async () => {
+  assert.deepEqual(await checkListResource(app(), TICKET_RESOURCE), { status: 'ok' });
+  const asOwner = await checkListResource(owner, TICKET_RESOURCE);
+  assert.equal(asOwner.status, 'mismatch');
+  assert.ok(asOwner.problems.includes('role_superuser'), JSON.stringify(asOwner));
+  assert.deepEqual(await checkListResource(app(), { ...TICKET_RESOURCE, versionColumn: 'revision', fieldColumns: { ...TICKET_RESOURCE.fieldColumns, body: 'body' } }),
+    { status: 'mismatch', problems: ['column_missing:revision', 'column_missing:body'] });
+  const missing = await checkListResource(app(), { ...TICKET_RESOURCE, table: 'no_such_table' });
+  assert.equal(missing.status, 'mismatch');
+  assert.ok(missing.problems.includes('column_missing:tenant_id') && missing.problems.includes('table_missing:no_such_table'), JSON.stringify(missing));
+  assert.deepEqual(await checkListResource(app(), { ...TICKET_RESOURCE, table: 'Tickets' }), { status: 'mismatch', problems: ['table_name'] });
+  assert.deepEqual(await checkListResource(app(), { ...TICKET_RESOURCE, filters: { status: { field: 'status', attribute: 'nope' } } }), { status: 'mismatch', problems: ['filter'] });
+});
+
+test('I3-04b listPage on a table the host named: the same pages as on the tickets (items, order, cursors), and its own RLS', T, async () => {
+  for (const s of [
+    `create table support_cases (org_id text not null, case_id text not null, rev bigint not null, assignee text, confidential boolean,
+      state text, subject text, prio bigint, primary key (org_id, case_id))`,
+    `alter table support_cases enable row level security`,
+    `create policy support_cases_tenant on support_cases using (org_id = current_setting('accesskit.tenant_id', true))`,
+    `grant select on support_cases to ${APP}`,
+    `insert into support_cases select tenant_id, id, version, owner_id, restricted, status, title, priority from tickets`,
+  ]) await sql.raw(s).execute(owner);
+  const db = app();
+  assert.deepEqual(await checkListResource(db, CASES), { status: 'ok' });
+  for (const o of [{ principalId: 'agent-1' }, { principalId: 'agent-1', filters: [{ name: 'status', value: 'open' }] }, { principalId: 'emp-3' }]) {
+    const walkOf = async (resource) => {
+      const pages = [];
+      let cursor;
+      for (let n = 0; n < 100; n++) {
+        const page = await productListPage(db, resource, TICKET_PRINCIPALS, { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', limit: 37, ...o, ...(cursor === undefined ? {} : { cursor }) });
+        assert.equal(page.status, 'ok', JSON.stringify(page));
+        pages.push(page.items);
+        if (page.nextCursor === undefined) return pages;
+        cursor = page.nextCursor;
+      }
+      throw new Error('no end');
+    };
+    const cases = await walkOf(CASES);
+    assert.deepEqual(cases, await walkOf(TICKET_RESOURCE), JSON.stringify(o));
+    assert.deepEqual(cases.flat().map((i) => i.id), await expected(o.principalId, 'org-a', o.filters?.[0].value), JSON.stringify(o));
+  }
+  // The table's own policy: a session in org-b reads only org-b's cases.
+  const seen = await db.transaction().execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': 'org-b' },
+    async (t) => (await sql`select org_id, count(*)::int as n from support_cases group by org_id`.execute(t)).rows));
+  assert.deepEqual(seen, [{ org_id: 'org-b', n: 50 }]);
 });

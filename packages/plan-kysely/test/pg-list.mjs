@@ -1,33 +1,18 @@
-// I3-01d: a reference of one list page on PostgreSQL (test side, not product code; 03 §4-§5, ADR-007,
-// ADR-037, ADR-038, ADR-039; INV-11, INV-12; I1-08e §3.4). The plan's clause (pageOf) selects the
-// rows; every row on the page is decided by authorize on its own snapshot, as a single read is; the
-// page is then confirmed against the epoch it was planned on; the next page's cursor goes to the
-// shared store (@accesskit/plan-kysely/cursor, I3-04a). Two ways to read the page's rows:
+// I3-01d: a reference of one list page on PostgreSQL (test side; 03 §4-§5, ADR-007, ADR-037,
+// ADR-038, ADR-039; INV-11, INV-12; I1-08e §3.4). Two ways to read the page's rows:
 //
-//   per_row (the SQLite host's way, I1-02): the clause selects IDs; each row is loaded on its own and
-//     read again for the single read's final check, and the page reads every row once more to confirm
-//     it (1 + 3 x rows statements: the N+1 of I1-02 #4);
-//   batched: the clause selects the rows themselves, each is decided from that one read; then one
-//     statement reads the page's rows again (each still at the version it was decided on and still
-//     matching the filters) and one reads the principal's epoch again.
+//   batched: the product's listPage (@accesskit/plan-kysely/list, I3-04b, ADR-055 P2): the clause
+//     selects the rows themselves, each is decided from that one read; then one statement reads the
+//     page's rows again and one reads the principal's epoch again;
+//   per_row (the SQLite host's way, I1-02; stays here as I3-01d's point of comparison, ADR-055 §3):
+//     the clause selects IDs; each row is loaded on its own and read again for the single read's
+//     final check, and the page reads every row once more to confirm it (1 + 3 x rows statements: the
+//     N+1 of I1-02 #4).
 //
-// Both decide each row with the same authorize on the same snapshot and the same columns, and both
-// confirm the page after its rows (03 §4, INV-11): under READ COMMITTED another transaction can
-// commit a change of a page row after the rows were read (a ticket closed: the version moves, no
-// epoch does; PR #42 review), and the principal or the policy can change. A row no longer at its
-// version, or a revocation committed after the snapshot, refuses the page: tried once more (the
-// second try reads the rows and the snapshot again), then `unavailable`.
-//
-// The policy (PR #42 review): the caller passes the compiled policy with the tenant policy epoch it
-// was loaded at. The page is decided only while the tenants row has that epoch: a different epoch
-// when the snapshot is read, or at the confirmation after the rows (an activation committed during
-// the page), refuses the page (`unavailable`, `policy_changed`) and is never tried again with the
-// same compiled policy, which would decide the rows with the old policy under the new epoch. The
-// host loads the active policy again and asks for the page again (the SQLite host reloads the policy
-// on each attempt and confirms the page against it, samePolicy).
-//
-// The whole page runs in one READ COMMITTED transaction in the session's tenant (withAuthzContext:
-// the tickets' RLS policy ANDs with the plan).
+// Both decide each row with the same authorize on the same snapshot and the same columns, confirm
+// the page after its rows (03 §4, INV-11: the rows, then the epoch, with the product's rowsChanged and
+// epochConfirmed), try once more on a change, and refuse a policy that is no longer the tenant's
+// (`policy_changed`, PR #42 review). The cursor goes to the shared store (@accesskit/plan-kysely/cursor).
 //
 // Indexes and statistics (LIST_SCHEMA):
 // - The clause compares and orders strings under COLLATE "C" (ADR-037). An index serves that only if
@@ -43,12 +28,13 @@
 //   rather than walk the index. Statistics on each guarded expression (CREATE STATISTICS on
 //   octet_length of the ID and of every mapped string column; PostgreSQL 14 and later) give the real
 //   estimate, and the index is used.
+
 import { sql } from 'kysely';
 import { authorize, planAccess } from '@accesskit/core';
 import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
-import { TICKET_MAPPING, snapshotOf } from './pg-host.mjs';
 import { findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan } from '@accesskit/plan-kysely/cursor';
-import { epochConfirmed, policyHolds, rowsChanged } from './pg-recheck.mjs';
+import { epochConfirmed, listPage as productListPage, policyHolds, rowsChanged } from '@accesskit/plan-kysely/list';
+import { TICKET_MAPPING, TICKET_PRINCIPALS, TICKET_RESOURCE, snapshotOf } from './pg-host.mjs';
 
 export const LIST_INDEXES = [
   `create index tickets_list on tickets (tenant_id collate "C", id collate "C")`,
@@ -64,9 +50,8 @@ export const LIST_STATISTICS = [
 export const LIST_SCHEMA = [...LIST_INDEXES, ...LIST_STATISTICS];
 
 /** The allow-listed filters: query name -> catalog field (disclosedFields) and attribute (SQL). */
-export const TICKET_FILTERS = Object.freeze({ status: Object.freeze({ field: 'status', attribute: 'status' }) });
-/** Catalog field -> column, for the items (the fields this table has). */
-const FIELD_COLUMNS = Object.freeze({ id: 'id', title: 'title', status: 'status' });
+export const TICKET_FILTERS = TICKET_RESOURCE.filters;
+const FIELD_COLUMNS = TICKET_RESOURCE.fieldColumns;
 const COLUMNS = ['tenant_id', 'id', 'version', 'owner_id', 'restricted', 'status', 'title', 'priority'];
 export const MAX_LIMIT = 100;
 
@@ -81,31 +66,23 @@ const loadRow = async (t, tenantId, id) => (await sql`select ${sql.join(COLUMNS.
   where tenant_id = ${tenantId} and id = ${id}`.execute(t)).rows[0];
 
 /**
- * One page of the principal's tickets.
+ * One page of the principal's tickets: `batched` (default) is the product's listPage on the tickets;
+ * `per_row` the reference below. Options as the product's ListRequest, plus `mode`.
  *
  * @param {import('kysely').Kysely<any>} db the application role's connection
  * @param {object} o
- * @param {object} o.compiled the tenant's active policy (compiled)
- * @param {number} o.policyEpoch the tenant policy epoch `compiled` was loaded at (tenants.policy_epoch)
- * @param {string} o.tenantId @param {string} o.principalId
- * @param {readonly { name: string, value: string }[]} [o.filters] allow-listed filters (TICKET_FILTERS)
- * @param {string} [o.cursor] the handle of the previous page's cursor
- * @param {number} [o.limit] 1-100
  * @param {'batched' | 'per_row'} [o.mode]
- * @param {(principal: object, row: object) => readonly string[]} [o.hostReadFields] host disclosure for this row
- * @param {object} [o.cursorOptions] issueCursor's options
- * @param {(principal: object) => import('kysely').Expression<import('kysely').SqlBool>} [o.host] the existing host's own
- *   read rule as a condition on tickets, from the snapshot's principal (I3-02 dual, ADR-045, ADR-054): ANDed with the
- *   plan's clause before LIMIT (pageOf host). A cursor of such a list is bound to it (`filterKey`).
- * @returns {Promise<{ status: 'ok', items: object[], nextCursor?: string, retried: boolean }
- *   | { status: 'invalid_cursor', reason: string } | { status: 'empty', reasonCode: string }
- *   | { status: 'unsupported', reason: string } | { status: 'unavailable', reason: string }>}
- *   `unavailable` with `policy_changed`: the tenant's policy epoch is not `policyEpoch` (load the policy again)
  */
-export async function listPage(db, { compiled, policyEpoch, tenantId, principalId, filters = [], cursor, limit = MAX_LIMIT, mode = 'batched', cursorOptions, host, hostReadFields }) {
+export async function listPage(db, { mode = 'batched', ...o }) {
+  if (mode === 'batched') return productListPage(db, TICKET_RESOURCE, TICKET_PRINCIPALS, o);
+  if (mode !== 'per_row') throw new TypeError('mode');
+  return perRowPage(db, o);
+}
+
+/** The per_row page (the SQLite host's way): as the product's listPage, with each row loaded and confirmed on its own. */
+async function perRowPage(db, { compiled, policyEpoch, tenantId, principalId, filters = [], cursor, limit = MAX_LIMIT, cursorOptions, host, hostReadFields }) {
   if (!Number.isSafeInteger(policyEpoch) || policyEpoch < 1) throw new TypeError('policyEpoch: the epoch the policy was loaded at');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new TypeError('limit: 1-100');
-  if (mode !== 'batched' && mode !== 'per_row') throw new TypeError('mode');
   if (filters.some((f) => !Object.hasOwn(TICKET_FILTERS, f.name) || typeof f.value !== 'string')) return { status: 'unsupported', reason: 'filter' };
   if (host !== undefined && typeof host !== 'function') throw new TypeError('host: a function of the principal');
   const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value])) + (host === undefined ? '' : '+host');
@@ -133,7 +110,7 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
       }
       if (plan.status !== 'ok') return { status: 'empty', reasonCode: plan.reasonCode };
       const pageFilters = filters.map((f) => ({ ...TICKET_FILTERS[f.name], value: f.value }));
-      const select = db.selectFrom('tickets').select(mode === 'batched' ? COLUMNS : ['id']);
+      const select = db.selectFrom('tickets').select(['id']);
       const page = pageOf(select, plan, TICKET_MAPPING, { filters: pageFilters, after: bound?.position, limit: limit + 1, ...(host === undefined ? {} : { host: host(principal) }) });
       if (page.status !== 'ok') return { status: 'unsupported', reason: page.reason };
       const listed = (await t.executeQuery(page.query.compile())).rows;
@@ -146,39 +123,24 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
       };
       const items = [];
       let changed = false;
-      if (mode === 'batched') {
-        for (const row of pageRows) {
-          const d = decide(compiled, principal, row);
-          // A row the clause selected that authorize does not allow: the plan and the per-row path
-          // disagree; the page is refused, never filtered afterwards (INV-12).
-          if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
-          items.push(disclosedItem(row, d.fields));
-        }
-        // The page's confirmation in one statement: every row still at the version it was decided on
-        // and still matching the filters (pg-recheck.mjs).
-        changed = await rowsChanged(t, { tenantId, rows: pageRows, filters: pageFilters });
-      } else {
-        const versions = [];
-        for (const { id } of pageRows) {
-          const row = await loadRow(t, tenantId, id);
-          if (row === undefined) return { status: 'unavailable', reason: 'row_refused' };
-          const d = decide(compiled, principal, row);
-          if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
-          // The single read's final check: the row is still at the version it was decided on.
-          if (await rowsChanged(t, { tenantId, rows: [row] })) return { status: 'unavailable', reason: 'row_refused' };
-          items.push(disclosedItem(row, d.fields));
-          versions.push(row.version);
-        }
-        // The page's confirmation: every row still at its version and still matching the filters (a
-        // statement per row, as N single reads would).
-        for (const [i, { id }] of pageRows.entries()) {
-          if (await rowsChanged(t, { tenantId, rows: [{ id, version: versions[i] }], filters: pageFilters })) changed = true;
-        }
+      const versions = [];
+      for (const { id } of pageRows) {
+        const row = await loadRow(t, tenantId, id);
+        if (row === undefined) return { status: 'unavailable', reason: 'row_refused' };
+        const d = decide(compiled, principal, row);
+        if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
+        // The single read's final check: the row is still at the version it was decided on.
+        if (await rowsChanged(t, TICKET_RESOURCE, { tenantId, rows: [row] })) return { status: 'unavailable', reason: 'row_refused' };
+        items.push(disclosedItem(row, d.fields));
+        versions.push(row.version);
       }
-      // The confirmation of the epoch (a statement after the rows): a revocation committed since the
-      // snapshot refuses this page.
-      const epoch = await epochConfirmed(t, { tenantId, principalId, accessEpoch: plan.accessEpoch, policyEpoch });
-      // A policy activated during the page: refused, not tried again with this policy.
+      // The page's confirmation: every row still at its version and still matching the filters (a
+      // statement per row, as N single reads would).
+      for (const [i, { id }] of pageRows.entries()) {
+        if (await rowsChanged(t, TICKET_RESOURCE, { tenantId, rows: [{ id, version: versions[i] }], filters: pageFilters })) changed = true;
+      }
+      // The confirmation of the epoch (a statement after the rows).
+      const epoch = await epochConfirmed(t, TICKET_PRINCIPALS, { tenantId, principalId, accessEpoch: plan.accessEpoch, policyEpoch });
       if (epoch === 'policy_changed') return { status: 'unavailable', reason: 'policy_changed' };
       if (changed || epoch !== 'held') {
         if (attempt === 0) continue;
