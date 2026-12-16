@@ -22,6 +22,7 @@
     "test:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs",
     "bench:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run packages/plan-kysely/bench/list.mjs",
     "bench:shadow": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run packages/plan-kysely/bench/shadow.mjs",
+    "eval:dlp": "tsc -b && node scripts/dlp-eval.mjs",
     "faults": "tsc -b && node scripts/fault-injection.mjs",
     "clean": "node scripts/clean.mjs"
   },

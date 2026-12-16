@@ -96,6 +96,8 @@ D2-02bで、`@secretlint/core` 14.1.0を調べた（記録§2）。
 
 D2-02b（[記録](../measurements/D2-02b-secretlint-adapter.md)）。
 
+D2-03a（[記録](../measurements/D2-03a-dlp-eval.md)）: 合成コーパスでの再現率と誤検出。記録が扱うと書いた形（`fixed`群）はrecall 1で、誤検出は0。日本語の文字のすぐ後のtoken（GitHub・npm・Stripe・GitLab・Hugging Face）を見つけないことが新しく分かった（記録の§7 #3）。
+
 ## Rollback
 
 `@accesskit/dlp-secretlint`を使わない（scannerにDetectorを登録しない）。他のパッケージは、このパッケージに依存しない。
