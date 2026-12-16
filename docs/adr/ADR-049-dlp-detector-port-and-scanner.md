@@ -117,6 +117,8 @@ D2-01（[記録](../measurements/D2-01-detector-port.md)）。
 
 D2-03b（[記録](../measurements/D2-03b-dlp-budget.md)）: 実際の`AbortSignal`での締切（必須はblock、任意はskip、listenerの解放）と、1/16/64 KiB・一覧のページ・病的な本文での計測。Detectorごとの締切（2秒）は、パッケージでなくI/Oを待つadapterが持つ（記録の§4。上の代替案「パッケージ内にDetectorごとのtimerを持つ」と同じ向き）。
 
+D2-03c（[記録](../measurements/D2-03c-dlp-stop-gate.md)）: 参照ホストのrouteへの7通りの停止の注入で、必須はblock、任意はskipと記録、答えないDetectorは締切で返ることを確かめた。scannerの統合と答えの検査への欠陥7件を、routeの試験で検出した。
+
 ## Rollback
 
 パッケージを除く。他のパッケージは参照していない。

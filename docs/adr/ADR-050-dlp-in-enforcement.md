@@ -117,6 +117,8 @@ draftはsealの時点で、判定と同じ行の写しだけを持つ。走査�
 
 D2-01b（[記録](../measurements/D2-01b-enforcement-dlp.md)）。
 
+D2-03c（[記録](../measurements/D2-03c-dlp-stop-gate.md)）: 停止したDetectorで、入力DLP（必須）は更新を503にしてcommitせず、出力DLPは任意のprofileでだけ配送を続けることを、参照ホストのrouteで確かめた。
+
 ## Rollback
 
 planの`dlp`・`inputDlp`・`respond.dlp`を除く。protector-jsonの`protectRead`は、draftとsealの合成のまま残せる。
