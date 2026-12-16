@@ -1,6 +1,6 @@
 # ADR-046 | 参照ホストの運用指標、outbox配送のloop、dead letterとdeny・readの監査の扱い
 
-- Status: proposed（I1-08d、2026-12-06。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-08d、2026-12-06
 - Date: 2026-12-06
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 04 §4（運用指標）、05 §3（read/denyの記録要件はホストのpolicy、dead letter + 運用通知）、ADR-018（運用指標port）、ADR-030（runの指標）、ADR-041（receiptとoutbox）、ADR-043（配送）、ADR-045（`shadow_diff`）、12 INV-14

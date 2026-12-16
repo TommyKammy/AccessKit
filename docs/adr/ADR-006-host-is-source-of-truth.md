@@ -1,6 +1,6 @@
 # ADR-006 | ホストの権限版と業務DBを正本にする
 
-- Status: proposed
+- Status: accepted（DOC-02、2026-12-16 PO決定。根拠は下のVerification evidence）
 - Date: 2026-12-03
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 出典: docs/plan/v0.1/docs/02_OSS_Selection_and_ADR.md §3

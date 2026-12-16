@@ -1,6 +1,6 @@
 # ADR-044 | 第二fixture（Workspace/Project）のstrict/1での表現と、membershipの剥奪のホストコマンド
 
-- Status: proposed（I1-08b、2026-12-05。project roleの表現はPO決定、その他の採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-08b、2026-12-05。project roleの表現は2026-12-05 PO決定
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 05 §2（既存業務ホスト/参照ホスト）、ADR-033（範囲と非目標、AND合成）、ADR-016（epoch）、ADR-041（receiptとoutbox）、ADR-042（PAP）、ADR-043（監査event）、12 INV-11・INV-13・INV-15、受入I01〜I08・I10

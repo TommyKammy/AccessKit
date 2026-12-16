@@ -1,6 +1,6 @@
 # ADR-038 | 一覧のQueryPlanの契約（contracts/11 §2の差分）と、planの集合を単体認可と一致させる規則
 
-- Status: proposed（I1-02、2026-12-05。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-02、2026-12-05
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-007（限定query plan）、ADR-002（pure core）、ADR-023（allow以外は同じ404）、ADR-032（保存値からsnapshotへの変換）、ADR-037（PostgreSQL・Kysely adapter）、03 §5、contracts/11 §1.2・§2、12 INV-05・INV-12

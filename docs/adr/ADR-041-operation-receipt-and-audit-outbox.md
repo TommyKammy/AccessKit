@@ -1,6 +1,6 @@
 # ADR-041 | operation receipt と監査outbox（業務更新と同じtransactionで確定し、同じoperationの再送には確定結果を返す）
 
-- Status: proposed（I1-05、2026-12-05。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-05、2026-12-05
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-010（ホストoutboxからRetracedへ）、ADR-040（参照ホストの更新transaction）、ADR-023（allow以外は同じ404）、03 §4、04（「保存済みoperation resultで照会可能にし、結果本文は再認可する」）、05 §3、06 S17、contracts/11 §4（`PATCH /v1/tickets/:id`、`GET /v1/operations/:id`）、12 INV-14・INV-15

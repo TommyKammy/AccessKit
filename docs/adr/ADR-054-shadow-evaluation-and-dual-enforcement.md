@@ -1,6 +1,6 @@
 # ADR-054 | 既存業務ホストへの適用の2段階（Shadow Evaluation → Dual Enforcement）
 
-- Status: proposed（I3-02a、2026-12-08。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定。ホストごとに段階（shadow → dual → 移行）を進める判断は、これとは別にPOが行う）。起案: I3-02a、2026-12-08
 - Date: 2026-12-08
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: DOC-01 §5（D17、I3-02）、05 §2（AND合成、ORしない、差異はレビュー）、ADR-045（AND合成、差異の記録、比較の報告）、ADR-037（PostgreSQL・Kysely adapter）、ADR-039（cursor）、ADR-016（epoch）、12 INV-01・INV-11・INV-12・INV-14

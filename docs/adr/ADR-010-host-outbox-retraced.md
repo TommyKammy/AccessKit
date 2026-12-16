@@ -1,6 +1,6 @@
 # ADR-010 | ホストoutboxからRetracedへ配送する
 
-- Status: proposed
+- Status: accepted（DOC-02、2026-12-16 PO決定。根拠は下のVerification evidence。細部はADR-041・043・046・048）
 - Date: 2026-12-03
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 出典: docs/plan/v0.1/docs/02_OSS_Selection_and_ADR.md §3

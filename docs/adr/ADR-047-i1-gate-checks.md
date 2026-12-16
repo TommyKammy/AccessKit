@@ -1,6 +1,6 @@
 # ADR-047 | I1のGateの確かめ方（10万行の一覧、epoch粒度の率、比較の報告、所有の属性のindex）
 
-- Status: proposed（I1-08e、2026-12-06。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定。同時に、I1のGateをGoと確定した）。起案: I1-08e、2026-12-06
 - Date: 2026-12-06
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 08 §2（DB一覧、epoch粒度）、08 §4 I1、09_Workplan I1、ADR-016（epoch）、ADR-031（D1/E1 Gate）、ADR-038・ADR-039（一覧planとcursor）、ADR-045（AND合成と比較の報告）

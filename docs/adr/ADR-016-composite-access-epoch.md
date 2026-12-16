@@ -1,6 +1,6 @@
 # ADR-016 | access epochをtenant policy epochとprincipal epochの二層にする
 
-- Status: accepted（G0-05 D2、2026-12-03 PO決定。I1-04の実測で最終確定し、結果によって改訂する）
+- Status: accepted（G0-05 D2、2026-12-03 PO決定。I1-04の実測で確定し、決定の改訂はなかった（DOC-02、2026-12-16 PO決定））
 - Date: 2026-12-03
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 

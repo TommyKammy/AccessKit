@@ -1,6 +1,6 @@
 # ADR-043 | 監査portとRetraced adapter、ホストのoutbox配送（at-least-once、eventIdは不変、mock契約）
 
-- Status: proposed（I1-07、2026-12-05。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-07、2026-12-05
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-010（ホストoutboxからRetracedへ）、ADR-041（監査outbox。eventの形）、ADR-042（PAPのevent）、05 §3、12 INV-14・INV-15、受入I06、I1-09（実結合）
