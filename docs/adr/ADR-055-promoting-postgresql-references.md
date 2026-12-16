@@ -1,6 +1,6 @@
 # ADR-055 | PostgreSQLの参照実装を製品APIに上げる範囲と順（段階3）
 
-- Status: proposed（DOC-03、2026-12-16。採否はPO）
+- Status: accepted（DOC-03、2026-12-16 PO決定。提案どおり: 置き場所は`@accesskit/plan-kysely`のsubpath、`per_row`は試験側に残す、P3の候補はP1・P2の後に決める）。起案: DOC-03、2026-12-16
 - Date: 2026-12-16
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-037（PostgreSQL・Kysely adapter。I3-01c・I3-01dの置き場所）、ADR-039（cursor）、ADR-054（Shadow Evaluation・Dual Enforcement。置き場所）、ADR-016（epoch）、ADR-041（receipt・outbox）、DOC-02（段階3の前の棚卸し）、12 INV-11・INV-12・INV-14
@@ -144,6 +144,9 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
 - P1・P2の後なら、subpathを外し、試験側の参照実装に戻す（0.0.0でprivate、外部の利用者なし）。
 
 ## POに決めてほしいこと
+
+2026-12-16のPO決定: 次の4つとも、提案どおりにした（acceptedにした）。
+
 
 1. このADRの採否（上げる条件、P1・P2、上げないもの）
 2. 置き場所: `@accesskit/plan-kysely`のsubpathにするか、新しいパッケージにするか
