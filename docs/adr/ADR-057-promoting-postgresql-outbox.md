@@ -1,6 +1,6 @@
 # ADR-057 | 監査outboxの配送を製品APIに上げる（ADR-055のP3）
 
-- Status: proposed（DOC-05、2026-12-16。採否はPO）
+- Status: accepted（DOC-05、2026-12-16 PO決定。提案どおり: P3はoutboxの配送だけ、置き場所は新しいパッケージ`@accesskit/audit-kysely`、送信の期限は案A（パッケージが作る）。sinkの答えの正規化は後で決める）。起案: DOC-05、2026-12-16
 - Date: 2026-12-16
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-055（PostgreSQLの参照実装を製品APIに上げる範囲と順。P3）、ADR-041（operation receiptと監査outbox）、ADR-043（監査portとRetraced adapter、ホストのoutbox配送）、ADR-010（ホストoutboxからRetracedへ）、ADR-048（Retracedとの実結合。proposed）、ADR-002（純粋coreとadapter）、12 INV-14・INV-15
@@ -76,7 +76,7 @@ ADR-055 §2で、outboxを上げるときに改めて決めるとしていた。
   - sinkの選択（`@accesskit/audit/retraced`など）。
 - **RLS:** 表にtenant policyは付けない。配送のroleは全tenantのeventを読む保守のroleで、書く側のroleにはSELECTを与えない（§3の権限）。tenantの分離は、eventの`scope`と行のtenantの照合（送る前の検査）で保つ。
 
-### 4. 送信の期限（POに選んでほしい）
+### 4. 送信の期限（PO決定: 案A）
 
 送信の期限は、今は配送の関数が`AbortSignal.timeout(deliveryTimeoutMs)`で作っている。製品のpure packageの規則（ADR-002、`check:boundaries`）は、時計と乱数を禁じている。`AbortSignal.timeout`は時計を読まないが、timerである。
 
@@ -139,6 +139,8 @@ ADR-055 §5と同じにする。
 - I3-04cの後なら、パッケージを外し、試験側の参照実装に戻す（0.0.0でprivate、外部の利用者なし）。
 
 ## POに決めてほしいこと
+
+2026-12-16のPO決定: 提案どおりacceptedにした。1〜3は提案どおり（案A）。4は、今は決めずに後で決める。
 
 1. このADRの採否（P3をoutboxの配送だけにすること。receiptと観測の集計の見直しの時）
 2. 置き場所: 新しいパッケージ`@accesskit/audit-kysely`にするか（名前を含む）
