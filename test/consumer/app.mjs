@@ -19,6 +19,7 @@ import * as dlpSecretlint from '@accesskit/dlp-secretlint';
 import * as planKysely from '@accesskit/plan-kysely';
 import * as planKyselyCursor from '@accesskit/plan-kysely/cursor';
 import * as planKyselyList from '@accesskit/plan-kysely/list';
+import * as auditKysely from '@accesskit/audit-kysely';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
@@ -33,7 +34,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', 'kysely']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -54,7 +55,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -270,6 +271,19 @@ assert.equal(listPage.status, 'ok');
 const listSql = listPage.query.compile();
 assert.match(listSql.sql, /^select "id" from "tickets" where \(.*\) order by "id" collate "C" limit \$[0-9]+$/);
 assert.ok(listSql.parameters.includes('org-a') && listSql.parameters.includes('user-a') && !listSql.sql.includes('user-a'));
+// I3-04c: the audit outbox, its peers the consumer's own Kysely and audit package; an invalid event
+// is refused before any query (the dummy driver never answers one).
+assert.deepEqual(Object.keys(auditKysely).sort(), [
+  'checkOutboxTable', 'claimNext', 'deliverOnce', 'enqueueAuditEvent', 'markDead', 'markDelivered', 'markRetry', 'outboxGrantStatements', 'outboxTableStatements', 'release',
+]);
+assert.equal(auditKysely.outboxTableStatements({ tenantsTable: 'tenants' }).length, 5);
+assert.equal(realpathSync(createRequire(resolveHere('@accesskit/audit-kysely')).resolve('kysely')), kyselyHere);
+assert.equal(realpathSync(createRequire(resolveHere('@accesskit/audit-kysely')).resolve('@accesskit/audit')), realpathSync(resolveHere('@accesskit/audit')));
+let enqueued;
+await pgDb.transaction().execute(async (t) => {
+  enqueued = await auditKysely.enqueueAuditEvent(t, { eventId: 'e-1' }).then(() => 'written', (e) => (e instanceof TypeError ? 'refused' : String(e)));
+});
+assert.equal(enqueued, 'refused');
 await pgDb.destroy();
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));

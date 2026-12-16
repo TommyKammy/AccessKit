@@ -1,7 +1,8 @@
 // I3-01b, I3-01c: a reference of the host's update transaction on PostgreSQL (test side, not product
 // code; ADR-016 and its DOC-01 conditions, ADR-037, ADR-040, ADR-041; INV-11, INV-13, INV-15;
 // acceptance I03, I06, I07, I10). The schema and the row type are this test's; a host follows the
-// pattern with its own tables (I3-02). The outbox delivery is pg-outbox.mjs, the PAP pg-pap.mjs.
+// pattern with its own tables (I3-02). The PAP is pg-pap.mjs. I3-04c (ADR-057): the outbox table, its
+// rules and privileges, the write of the event and the delivery are @accesskit/audit-kysely's.
 //
 // Method: row locks. PostgreSQL at READ COMMITTED does not serialize writers the way SQLite's
 // BEGIN IMMEDIATE does, and a version CAS alone does not order a revocation: a revocation could
@@ -47,7 +48,7 @@
 //   5. the ticket rules on the state after the change (else `invalid`);
 //   6. one UPDATE of only the writable columns and the version, guarded by the version; the row as
 //      returned: only the changed columns differ and the version moved by one;
-//   7. the audit event into the outbox and the receipt; then COMMIT.
+//   7. the audit event into the outbox (enqueueAuditEvent: validated first) and the receipt; then COMMIT.
 // A lock not granted within lock_timeout, or a deadlock PostgreSQL broke, is `busy` (rolled back:
 // nothing changed).
 //
@@ -56,6 +57,7 @@
 // rules). FOR SHARE needs UPDATE privilege on a column of each locked table: the role gets UPDATE of
 // the epoch columns only, which the triggers let only grow (a bump can only revoke).
 import { sql } from 'kysely';
+import { enqueueAuditEvent, outboxGrantStatements, outboxTableStatements } from '@accesskit/audit-kysely';
 import { withAuthzContext } from '@accesskit/plan-kysely';
 import { cursorTableStatements } from '@accesskit/plan-kysely/cursor';
 
@@ -71,12 +73,10 @@ export const SCHEMA = [
   `create table tickets (tenant_id text not null references tenants, id text not null, version bigint not null default 1,
      owner_id text, restricted boolean, status text not null, title text not null, priority bigint, primary key (tenant_id, id))`,
   // I3-01c: the outbox, the receipts, the PAP's revisions and permissions (as db.mjs of the SQLite host).
-  `create table audit_outbox (event_id text primary key, tenant_id text not null references tenants,
-     created_at timestamptz not null default clock_timestamp(), event jsonb not null,
-     attempts integer not null default 0 check (attempts >= 0), delivered_at timestamptz, delivered_ref text,
-     next_attempt_at timestamptz, lease_until timestamptz, last_error text, dead_at timestamptz,
-     check (delivered_at is null or dead_at is null), check (delivered_ref is null or delivered_at is not null))`,
-  `create index audit_outbox_pending on audit_outbox (created_at, event_id) where delivered_at is null and dead_at is null`,
+  // I3-04c: the outbox's table, index and rules (an event and its scope never change; a delivered or
+  // dead-lettered event is final; attempts only grow; nothing is deleted or truncated) are
+  // @accesskit/audit-kysely's.
+  ...outboxTableStatements({ tenantsTable: 'tenants' }),
   `create table operation_receipts (tenant_id text not null references tenants, principal_id text not null references principals,
      operation_id text not null, purpose text not null, fingerprint text not null, status text not null check (status = 'committed'),
      resource_type text not null, resource_id text not null, resource_version bigint not null check (resource_version >= 1),
@@ -129,19 +129,6 @@ export const SCHEMA = [
      return new;
    end $$`,
   `create trigger tickets_guard before update or delete on tickets for each row execute function tickets_guard()`,
-  // I3-01c: an audit event and its scope never change; a delivered or dead-lettered event is final;
-  // attempts only grow; nothing is deleted (as db.mjs).
-  `create function audit_outbox_guard() returns trigger language plpgsql as $$
-   begin
-     if tg_op = 'DELETE' then raise exception 'audit events are never deleted here'; end if;
-     if (new.event_id, new.tenant_id, new.created_at, new.event) is distinct from (old.event_id, old.tenant_id, old.created_at, old.event) then
-       raise exception 'an audit event and its scope never change';
-     end if;
-     if old.delivered_at is not null or old.dead_at is not null then raise exception 'a delivered or dead-lettered audit event is final'; end if;
-     if new.attempts < old.attempts then raise exception 'delivery attempts never go down'; end if;
-     return new;
-   end $$`,
-  `create trigger audit_outbox_guard before update or delete on audit_outbox for each row execute function audit_outbox_guard()`,
   `create function fixed_row() returns trigger language plpgsql as $$
    begin raise exception '% rows are inserted once and never changed or deleted', tg_table_name; end $$`,
   `create trigger operation_receipts_fixed before update or delete on operation_receipts for each row execute function fixed_row()`,
@@ -178,17 +165,17 @@ export const grantsTo = (role) => [
   // Activation sets the active revision and moves the epoch (the trigger refuses one without the other).
   `grant update (policy_epoch, active_policy_id, active_revision) on tenants to ${role}`,
   `grant select, update (title, status, version) on tickets to ${role}`,
-  `grant select, insert on audit_outbox, operation_receipts to ${role}`,
+  // I3-04c: the outbox INSERT only (ADR-057 §3): the serving role never reads events. The receipts'
+  // and revisions' foreign keys to it are checked with the owner's privileges.
+  ...outboxGrantStatements({ writer: role }),
+  `grant select, insert on operation_receipts to ${role}`,
   `grant insert on policy_revisions to ${role}`,
   // FOR SHARE of a permission row needs UPDATE on a column; the trigger refuses every UPDATE.
   `grant update (permission) on pap_permissions to ${role}`,
 ];
 
 /** The delivery worker's privileges: read events, move their delivery state (never the event). */
-export const workerGrantsTo = (role) => [
-  `grant usage on schema public to ${role}`,
-  `grant select, update (attempts, lease_until, delivered_at, delivered_ref, next_attempt_at, last_error, dead_at) on audit_outbox to ${role}`,
-];
+export const workerGrantsTo = (role) => [`grant usage on schema public to ${role}`, ...outboxGrantStatements({ worker: role })];
 
 export const TICKET_MAPPING = Object.freeze({
   tenantColumn: 'tenant_id',
@@ -328,7 +315,8 @@ export async function updateTicket(db, { tenantId, id, principalId, accessEpoch,
         eventId: record.eventId, occurredAt: record.at, decisionId: record.decisionId, evidence: decision.evidence,
         operationId: operation.operationId, purpose: operation.purpose, resourceVersion: after.version, changedFields: fields,
       });
-      await sql`insert into audit_outbox (event_id, tenant_id, event) values (${record.eventId}, ${tenantId}, ${JSON.stringify(event)})`.execute(t);
+      if (event.eventId !== record.eventId || event.scope.tenantId !== tenantId) throw new Error('the audit event is not this operation\'s');
+      await enqueueAuditEvent(t, event);
       const receipt = (await sql`insert into operation_receipts
         (tenant_id, principal_id, operation_id, purpose, fingerprint, status, resource_type, resource_id, resource_version, committed_at, event_id)
         values (${tenantId}, ${principalId}, ${operation.operationId}, ${operation.purpose}, ${operation.fingerprint}, 'committed', 'Ticket', ${id},

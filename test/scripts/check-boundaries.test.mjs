@@ -69,6 +69,19 @@ test('secureRandomIn: the named source may use crypto.getRandomValues only; othe
   assert.match(check({ 'a.ts': 'Date.now();' }).join('\n'), /clock/);
 });
 
+test('timers are rejected in a pure package; deadlineIn allows AbortSignal.timeout only, in the named source only (I3-04c)', () => {
+  for (const code of ['setTimeout(f, 1);', 'setInterval(f, 1);', 'setImmediate(f);', 'AbortSignal.timeout(1000);', 'globalThis.setTimeout (f, 1);']) {
+    assert.match(violations({ src: { 'a.ts': code } }).join('\n'), /timer is not allowed/, code);
+  }
+  // A mention in a comment is not a call.
+  assert.deepEqual(violations({ src: { 'a.ts': '// the host passes its deadline (AbortSignal.timeout), or both' } }), []);
+  const check = (src) => { const dir = fakePackage({ src }); try { return checkPackage(dir, { pure: true, allowedDependencies: [], deadlineIn: ['a.ts'] }); } finally { rmSync(dir, { recursive: true }); } };
+  assert.deepEqual(check({ 'a.ts': 'AbortSignal.any([s, AbortSignal.timeout(1000)]);' }), []);
+  assert.match(check({ 'b.ts': 'AbortSignal.timeout(1000);' }).join('\n'), /b\.ts: timer is not allowed/);
+  for (const code of ['setTimeout(f, 1);', 'setInterval(f, 1);']) assert.match(check({ 'a.ts': code }).join('\n'), /timer other than AbortSignal\.timeout/, code);
+  assert.match(check({ 'a.ts': 'Date.now();' }).join('\n'), /clock/);
+});
+
 test('emitted declarations must not reference external types', () => {
   assert.match(violations({ dist: { 'index.d.ts': '/// <reference types="node" />\nexport {};' } })[0], /emitted declaration/);
 });

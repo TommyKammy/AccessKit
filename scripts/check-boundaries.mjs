@@ -14,6 +14,8 @@
 //   (the pure core never generates time or random values: contracts/11 §1). A rule may name source
 //   files (`secureRandomIn`, relative to src/) that may draw random bytes from Web Crypto's
 //   crypto.getRandomValues only: never Math.random, randomUUID or the clock;
+// - no timers (I3-04c): setTimeout, setInterval, setImmediate, AbortSignal.timeout. A rule may name
+//   source files (`deadlineIn`) that may make a deadline with AbortSignal.timeout only (ADR-057 §4).
 // - emitted .d.ts files reference no external type packages.
 // Usage: node scripts/check-boundaries.mjs   (exit 1 and one line per violation on failure)
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
@@ -44,6 +46,11 @@ export const BOUNDARIES = Object.freeze({
   // Web Crypto, as ADR-055 decided (a secure source the host cannot weaken; neutral platform). Only
   // that file, and only crypto.getRandomValues.
   'plan-kysely': { pure: true, allowedDependencies: ['@accesskit/core', 'kysely'], allowedLibs: ['dom'], secureRandomIn: ['cursor.ts'] },
+  // I3-04c: the audit outbox on PostgreSQL (ADR-057, ADR-055 P3). Kysely is the host's instance;
+  // @accesskit/audit for the event's validation and the sink port; lib "dom" for Kysely's declarations
+  // and AbortSignal. The send's deadline is the package's own (ADR-057 §4 option A): only src/index.ts,
+  // and only AbortSignal.timeout.
+  'audit-kysely': { pure: true, allowedDependencies: ['@accesskit/audit', 'kysely'], allowedLibs: ['dom'], deadlineIn: ['index.ts'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
@@ -57,7 +64,9 @@ const FORBIDDEN_SOURCE = [
   [/\bDate\s*\.\s*now\b|\bnew\s+Date\s*\(/, 'clock access (Date)'],
   [/\bperformance\s*\.\s*now\b/, 'clock access (performance.now)'],
   [/\bMath\s*\.\s*random\b|\bcrypto\s*\.\s*(getRandomValues|randomUUID)\b/, 'randomness'],
+  [/\bset(?:Timeout|Interval|Immediate)\s*\(|\bAbortSignal\s*\.\s*timeout\s*\(/, 'timer'],
 ];
+const OTHER_TIMER = [/\bset(?:Timeout|Interval|Immediate)\s*\(/, 'timer other than AbortSignal.timeout'];
 
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const walk = (dir, ext) => (existsSync(dir) ? readdirSync(dir, { recursive: true }) : [])
@@ -71,7 +80,7 @@ export function effectiveCompilerOptions(tsconfigPath) {
 }
 
 /** Returns violation strings for one package directory. */
-export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [] } = {}) {
+export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [] } = {}) {
   const v = [];
   const rel = (p) => relative(root, p).split(sep).join('/');
   const pkg = readJson(join(pkgDir, 'package.json'));
@@ -100,8 +109,9 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
         v.push(`${rel(file)}: import "${spec}" leaves src/`);
       }
     }
-    const secureRandom = secureRandomIn.includes(relative(src, file).split(sep).join('/'));
-    const rules = secureRandom ? [...FORBIDDEN_SOURCE.filter(([, what]) => what !== 'randomness'), WEAK_RANDOM] : FORBIDDEN_SOURCE;
+    const name = relative(src, file).split(sep).join('/');
+    let rules = secureRandomIn.includes(name) ? [...FORBIDDEN_SOURCE.filter(([, what]) => what !== 'randomness'), WEAK_RANDOM] : FORBIDDEN_SOURCE;
+    if (deadlineIn.includes(name)) rules = [...rules.filter(([, what]) => what !== 'timer'), OTHER_TIMER];
     if (pure) for (const [re, what] of rules) if (re.test(text)) v.push(`${rel(file)}: ${what} is not allowed in a pure package`);
   }
   for (const file of walk(join(pkgDir, 'dist'), '.d.ts')) {

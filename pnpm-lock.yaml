@@ -188,6 +188,9 @@ importers:
       '@accesskit/audit':
         specifier: workspace:*
         version: link:packages/audit
+      '@accesskit/audit-kysely':
+        specifier: workspace:*
+        version: link:packages/audit-kysely
       '@accesskit/core':
         specifier: workspace:*
         version: link:packages/core
@@ -253,6 +256,15 @@ importers:
         version: link:../../packages/provider-casl
 
   packages/audit: {}
+
+  packages/audit-kysely:
+    devDependencies:
+      '@accesskit/audit':
+        specifier: workspace:*
+        version: link:../audit
+      kysely:
+        specifier: 0.29.9
+        version: 0.29.9
 
   packages/core: {}
 
