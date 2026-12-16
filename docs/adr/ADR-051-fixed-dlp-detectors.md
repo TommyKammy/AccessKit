@@ -97,6 +97,8 @@ D2-02では、libphonenumber-jsの本文検索（`findPhoneNumbersInText`）を�
 
 D2-02a（[記録](../measurements/D2-02a-fixed-detectors.md)）。
 
+D2-03a（[記録](../measurements/D2-03a-dlp-eval.md)）: 合成コーパスでの再現率と誤検出。記録が扱うと書いた表記（`fixed`群）は、メール・電話ともrecall 1で、漏れは0。扱わない表記の見落とし（メール7件、電話6件）と、誤検出（先頭が0の業務番号、16進の中の数字、`@2x`のファイル名、URLの認証情報）を列挙した。
+
 ## Rollback
 
 `@accesskit/dlp-detectors`を使わない（scannerにDetectorを登録しない）。他のパッケージは、このパッケージに依存しない。
