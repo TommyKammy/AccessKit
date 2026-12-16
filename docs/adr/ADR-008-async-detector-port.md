@@ -48,6 +48,10 @@ INV-16
 
 D2で検証。
 
+- D2-01（[記録](../measurements/D2-01-detector-port.md)、ADR-049）: Detectorは非同期のport。締切と取消しはホストのsignalが持ち（パッケージはtimerを持たない）、締切は`timeout`、取消しは`aborted`。中断の後に届いた結果は捨てる。重いNLPは必須依存にしていない（Secretlintは別パッケージ、ADR-052）。
+- **未実施（D2-03）:** 「明示budget」のうち、Detectorごとの既定の締切（2秒、全体5秒）、1/16/64 KiBでのp50/p95/p99、listenerの解放（L04）。D2-01・D2-02b・D2-02cの記録の引継ぎで、D2-03に回した。
+- DOC-02（[記録](../measurements/DOC-02-adr-review.md)）で、上の状態をここにまとめた。
+
 ## Rollback
 
 —
