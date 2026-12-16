@@ -1,6 +1,6 @@
 # ADR-039 | 一覧のcursor（server-side handle、キーセット）と、開示fieldに限るfilter（`QueryPlan.disclosedFields`）
 
-- Status: proposed（I1-03、2026-12-05。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-03、2026-12-05
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-007（限定query plan）、ADR-038（QueryPlanの契約）、ADR-016（二層のepoch）、ADR-023（allow以外は同じ404）、03 §5、04 §5（cursor 5分）、contracts/11 §4（`GET /v1/tickets?cursor=...`）、12 INV-11・INV-12・INV-14

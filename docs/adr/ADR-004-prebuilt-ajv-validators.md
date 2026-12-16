@@ -1,6 +1,6 @@
 # ADR-004 | 固定Schemaをbuild時にAjvで事前生成する
 
-- Status: proposed（G0-04で条件付き裏付け）
+- Status: accepted（DOC-02、2026-12-16 PO決定。G0-04の条件付きの裏付けの条件（生成物の置き場所と`require()`の扱い）は、ADR-021で解消した）
 - Date: 2026-12-03
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 出典: docs/plan/v0.1/docs/02_OSS_Selection_and_ADR.md §3

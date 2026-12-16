@@ -1,6 +1,6 @@
 # ADR-037 | 一覧planのPostgreSQL・Kysely adapterとRLS併用の規則
 
-- Status: proposed（一覧の部分: I3-01a、更新のTOCTOU・RLSの部分: I3-01b、receipt・outbox・PAPの部分: I3-01c、cursorの共有store・N+1・indexと統計・10万行の計測: I3-01d、いずれも2026-12-07。採否はPO）。起案はDOC-01（2026-12-05、draft）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。一覧の部分: I3-01a、更新のTOCTOU・RLSの部分: I3-01b、receipt・outbox・PAPの部分: I3-01c、cursorの共有store・N+1・indexと統計・10万行の計測: I3-01d、いずれも2026-12-07。起案はDOC-01（2026-12-05、draft）
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-007（限定query plan）、ADR-016（二層のepoch）、ADR-002（pure core）、03 §5、ADR-033

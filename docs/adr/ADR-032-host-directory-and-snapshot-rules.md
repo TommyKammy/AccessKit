@@ -1,6 +1,6 @@
 # ADR-032 | 参照ホストの主体snapshotは、ホストのDBからtenantごとに1文で作り、epochはDBが進める。保存値からsnapshotへの変換規則
 
-- Status: proposed（I1-01、2026-12-05。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-01、2026-12-05
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-006（ホストが事実の源）、ADR-013（未知入力）、ADR-014（principal IDの名前空間）、ADR-016（epochの二層化）、ADR-023（allow以外は同じ404）、contracts/11 §1（`PrincipalSnapshot`・`ResourceSnapshot`）、I0-01の引継ぎ #3・#7、12 INV-02・05・06・07・11

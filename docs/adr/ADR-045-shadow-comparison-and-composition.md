@@ -1,6 +1,6 @@
 # ADR-045 | 既存ホストの認可とのAND合成、差異の記録、比較の報告（shadow比較）
 
-- Status: proposed（I1-08c、2026-12-05。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-08c、2026-12-05
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 05 §2（AND合成、ORしない、差異はレビュー）、ADR-033 §2（外部PDPはAND合成）、ADR-044（projectごとのmember一覧はpolicyに入れない）、ADR-016（epoch）、ADR-038・ADR-039（一覧planとcursor）、12 INV-01・INV-11・INV-12・INV-14、受入I02

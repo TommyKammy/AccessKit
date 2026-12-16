@@ -1,6 +1,6 @@
 # ADR-042 | 参照ホストのPAP（policyを不変revisionとして公開し、CASで有効化する。有効化はtenant policy epochを同じ文で進める。権限はホストが持つ）
 
-- Status: proposed（I1-06、2026-12-05。採否はPO）
+- Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-06、2026-12-05
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 03 §4（公開と失効）、ADR-016（二層のepoch）、ADR-024（digestは保存bytes）、ADR-041（receiptと監査outbox）、ADR-023（allow以外は同じ404）、ADR-012（ホストのcatalog）、06 S18、12 INV-18・INV-05・INV-11・INV-15
