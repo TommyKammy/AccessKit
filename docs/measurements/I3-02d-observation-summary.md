@@ -130,6 +130,8 @@
 
 注入はscratchpadのscriptで行い、各回の後に元のファイルに戻した。最後の`git status`で、注入の残りがないことを確かめた。
 
+**再現（I3-03b）:** `pnpm run faults -- I3-02d`（`scripts/faults/I3-02d.mjs`）。上の16件と、PR #48のレビューで足した2件。I3-03bの時点で、18件すべてを`observation.test.mjs`で検出した。
+
 ### 検証
 
 | コマンド | 結果 |

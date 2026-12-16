@@ -100,6 +100,8 @@ process内のAccessKitの評価（DBなし、一覧の1ページ100行）:
 
 注入はscratchpadのscriptで行い、各回の後に元のファイルに戻した。最後の`git status`で、注入の残りがないことを確かめた。
 
+**再現（I3-03b）:** `pnpm run faults -- I3-02c`（`scripts/faults/I3-02c.mjs`）。消した死んだコードへの6件目を除く5件。I3-03bの時点で、5件すべてを検出した。
+
 一覧の文のtenantの`COLLATE "C"`は、応答を変えないので試験では検出できない。計測（§3）とEXPLAINで確かめた。
 
 ### 検証
