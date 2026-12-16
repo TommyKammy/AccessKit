@@ -9,9 +9,9 @@
 | [003](ADR-003-mandatory-deny-separate.md) | mandatory deny独立、通常はallow-only | accepted（DOC-01、2026-12-05。根拠は各ADR） | G0-03 |
 | [004](ADR-004-prebuilt-ajv-validators.md) | 固定Schema＋事前生成Ajv | proposed（`require()`書換え条件付き。配置はADR-021） | G0-04, A1-02 |
 | [005](ADR-005-allow-list-projection-first.md) | 許可リスト投影→任意マスク→封印（redactは延期推奨） | accepted（DOC-01、2026-12-05。根拠は各ADR） | G0-04 |
-| [006](ADR-006-host-is-source-of-truth.md) | Hostの権限版・業務DBを正本 | proposed | I1で検証 |
+| [006](ADR-006-host-is-source-of-truth.md) | Hostの権限版・業務DBを正本 | proposed | I1-04（I03）、I1-03・I1-04・I1-08b・I1-08c（I10）、I3-01b・I3-03a・I3-03c（PostgreSQL）。DOC-02で証拠をまとめた |
 | [007](ADR-007-restricted-query-plan.md) | I1の一覧は限定query plan | proposed。DOC-01で受入条件を追記 | I1-02（planとauthorizeの一致、実SQLiteの取得結果、一覧の経路。契約はADR-038）、I1-03（cursorとfilter。ADR-039） |
-| [008](ADR-008-async-detector-port.md) | 外部Detectorは非同期port・明示budget | proposed。DOC-01で受入条件を追記 | D2で検証 |
+| [008](ADR-008-async-detector-port.md) | 外部Detectorは非同期port・明示budget | proposed。DOC-01で受入条件を追記 | D2-01（非同期port、締切はホストのsignal）。既定の締切とbudgetの計測はD2-03（未実施）。DOC-02 |
 | [009](ADR-009-headless-facade-onyx.md) | Headless Facade、Onyx公開コーパス隔離 | proposed | I2で検証 |
 | [010](ADR-010-host-outbox-retraced.md) | Host outbox→Retraced | proposed | I1-05（outboxへの原子的な書込み、ADR-041）。I1-07（配送、監査port、Retraced adapterのmock契約、保守状況の確認。ADR-043）。実結合はI1-09 |
 | [011](ADR-011-pinned-versions-tarball-consumer.md) | バージョン固定・実tarball consumer | accepted（DOC-01、2026-12-05。根拠は各ADR） | A1-06（実tarball consumer、`package:check`） |
