@@ -54,7 +54,7 @@ export default {
     {
       name: "dualの読取りの確認（epoch）を外す",
       edits: [
-        { file: "packages/plan-kysely/test/pg-shadow.mjs", find: "if (again?.version !== row.version || latest?.accessEpoch !== principal.accessEpoch) {", replace: "if (again?.version !== row.version) {" },
+        { file: "packages/plan-kysely/test/pg-shadow.mjs", find: "if (changed || epoch !== 'held') {", replace: "if (changed) {" },
       ],
     },
     {
@@ -108,7 +108,7 @@ export default {
     {
       name: "dualの読取りの確認で行のversionを見ない（PR #43のレビュー）",
       edits: [
-        { file: "packages/plan-kysely/test/pg-shadow.mjs", find: "if (again?.version !== row.version || latest?.accessEpoch !== principal.accessEpoch) {", replace: "if (latest?.accessEpoch !== principal.accessEpoch) {" },
+        { file: "packages/plan-kysely/test/pg-shadow.mjs", find: "if (changed || epoch !== 'held') {", replace: "if (epoch !== 'held') {" },
       ],
     },
     {

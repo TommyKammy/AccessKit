@@ -69,7 +69,7 @@ SQLiteの報告との違い:
 
 注入はscratchpadのscriptで行い、各回の後に元のファイルに戻した。最後の`git status`で、注入の残りがないことを確かめた。
 
-**再現（I3-03b）:** `pnpm run faults -- I3-02b`（`scripts/faults/I3-02b.mjs`）。I3-03bの時点で、11件すべてを検出した。
+**再現（I3-03b）:** `pnpm run faults -- I3-02b`（`scripts/faults/I3-02b.mjs`）。I3-03bの時点で、11件すべてを検出した。I3-03cで、policy epochの判定を`policyHolds`に書き直したので、それに当たる1件の置き換えを合わせた（検出の数は同じ）。
 
 ## 5. 検証
 

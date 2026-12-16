@@ -11,25 +11,25 @@ export default {
     {
       name: "一覧（batched）の行の確認を外す",
       edits: [
-        { file: "packages/plan-kysely/test/pg-list.mjs", find: "        if (pageRows.length > 0) {\n          const ids", replace: "        if (false) {\n          const ids" },
+        { file: "packages/plan-kysely/test/pg-list.mjs", find: "changed = await rowsChanged(t, { tenantId, rows: pageRows, filters: pageFilters });", replace: "changed = false;" },
       ],
     },
     {
       name: "一覧のepochの確認を外す",
       edits: [
-        { file: "packages/plan-kysely/test/pg-list.mjs", find: "if (changed || latest?.accessEpoch !== plan.accessEpoch) {", replace: "if (changed) {" },
+        { file: "packages/plan-kysely/test/pg-list.mjs", find: "if (changed || epoch !== 'held') {", replace: "if (changed) {" },
       ],
     },
     {
       name: "一覧（per_row）のページの確認で変化を見ない",
       edits: [
-        { file: "packages/plan-kysely/test/pg-list.mjs", find: "if (row?.version !== versions[i] || !pageFilters.every((f) => attrs[f.attribute] === f.value)) changed = true;", replace: "void row; void attrs;" },
+        { file: "packages/plan-kysely/test/pg-list.mjs", find: "if (await rowsChanged(t, { tenantId, rows: [{ id, version: versions[i] }], filters: pageFilters })) changed = true;", replace: "await rowsChanged(t, { tenantId, rows: [{ id, version: versions[i] }], filters: pageFilters });" },
       ],
     },
     {
       name: "一覧（per_row）の確認を2つとも外す（行の読み直しの文ごと）",
       edits: [
-        { file: "packages/plan-kysely/test/pg-list.mjs", find: "          const again = await loadRow(t, tenantId, id);\n          if (again?.version !== row.version) return { status: 'unavailable', reason: 'row_refused' };\n", replace: "" },
+        { file: "packages/plan-kysely/test/pg-list.mjs", find: "          if (await rowsChanged(t, { tenantId, rows: [row] })) return { status: 'unavailable', reason: 'row_refused' };\n", replace: "" },
         { file: "packages/plan-kysely/test/pg-list.mjs", find: "for (const [i, { id }] of pageRows.entries()) {", replace: "for (const [i, { id }] of [].entries()) {" },
       ],
     },
@@ -37,14 +37,14 @@ export default {
       name: "一覧の始めのpolicyの確認を外す",
       equivalent: "ページの後の確認も同じpolicyのepochを見て拒否するので、1つの変更の下では答えが変わらない",
       edits: [
-        { file: "packages/plan-kysely/test/pg-list.mjs", find: "      if (!policyHolds(principal)) return { status: 'unavailable', reason: 'policy_changed' };\n", replace: "" },
+        { file: "packages/plan-kysely/test/pg-list.mjs", find: "      if (!policyHolds(principal, policyEpoch)) return { status: 'unavailable', reason: 'policy_changed' };\n", replace: "" },
       ],
     },
     {
       name: "一覧のpolicyの確認を2つとも外す",
       edits: [
-        { file: "packages/plan-kysely/test/pg-list.mjs", find: "if (!policyHolds(principal)) return { status: 'unavailable', reason: 'policy_changed' };", replace: "void 0;" },
-        { file: "packages/plan-kysely/test/pg-list.mjs", find: "if (latest !== undefined && !policyHolds(latest)) return { status: 'unavailable', reason: 'policy_changed' };", replace: "void latest;" },
+        { file: "packages/plan-kysely/test/pg-list.mjs", find: "if (!policyHolds(principal, policyEpoch)) return { status: 'unavailable', reason: 'policy_changed' };", replace: "void 0;" },
+        { file: "packages/plan-kysely/test/pg-list.mjs", find: "const epoch = await epochConfirmed(t, { tenantId, principalId, accessEpoch: plan.accessEpoch, policyEpoch });", replace: "const epoch = await epochConfirmed(t, { tenantId, principalId, accessEpoch: plan.accessEpoch });" },
       ],
     },
     {
@@ -74,13 +74,13 @@ export default {
     {
       name: "dualの読取りの確認を外す",
       edits: [
-        { file: "packages/plan-kysely/test/pg-shadow.mjs", find: "if (again?.version !== row.version || latest?.accessEpoch !== principal.accessEpoch) {", replace: "if (false) {" },
+        { file: "packages/plan-kysely/test/pg-shadow.mjs", find: "if (changed || epoch !== 'held') {", replace: "if (false) {" },
       ],
     },
     {
       name: "dualの読取りの確認からversionを外す",
       edits: [
-        { file: "packages/plan-kysely/test/pg-shadow.mjs", find: "if (again?.version !== row.version || latest?.accessEpoch !== principal.accessEpoch) {", replace: "if (latest?.accessEpoch !== principal.accessEpoch) {" },
+        { file: "packages/plan-kysely/test/pg-shadow.mjs", find: "if (changed || epoch !== 'held') {", replace: "if (epoch !== 'held') {" },
       ],
     },
     {

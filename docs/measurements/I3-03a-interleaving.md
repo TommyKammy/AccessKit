@@ -84,7 +84,7 @@
 
 ### 欠陥注入
 
-対象の経路に欠陥を1つずつ注入し、`interleave.pg.mjs`を走らせた。注入はscratchpadのscriptで行い、各回の後に元のファイルに戻した。最後の`git status`で残りがないことを確かめた。再現は`pnpm run faults -- I3-03a`（`scripts/faults/I3-03a.mjs`、I3-03b）。
+対象の経路に欠陥を1つずつ注入し、`interleave.pg.mjs`を走らせた。注入はscratchpadのscriptで行い、各回の後に元のファイルに戻した。最後の`git status`で残りがないことを確かめた。再現は`pnpm run faults -- I3-03a`（`scripts/faults/I3-03a.mjs`、I3-03b）。I3-03cで、一覧とdualの読取りの確認を`pg-recheck.mjs`の呼出しに書き直したので、それに当たる9件の置き換えを合わせた。「一覧のpolicyの確認を2つとも外す」は、`epochConfirmed`に`policyEpoch`を渡さない形にした（I3-03cの記録§4）。検出の数は同じ。
 
 | 欠陥 | 結果 | 失敗した試験 | 検出した規則 |
 |---|---|---|---|

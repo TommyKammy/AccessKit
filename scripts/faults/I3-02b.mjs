@@ -53,7 +53,7 @@ export default {
     {
       name: "policyのepochを確かめない",
       edits: [
-        { file: "packages/plan-kysely/test/pg-compare.mjs", find: "if (!principal.accessEpoch.startsWith(`t${policyEpoch}.`)) return { status: 'policy_changed' };", replace: "" },
+        { file: "packages/plan-kysely/test/pg-compare.mjs", find: "if (!policyHolds(principal, policyEpoch)) return { status: 'policy_changed' };", replace: "" },
       ],
     },
     {

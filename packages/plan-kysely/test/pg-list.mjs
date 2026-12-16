@@ -48,6 +48,7 @@ import { authorize, planAccess } from '@accesskit/core';
 import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { TICKET_MAPPING, snapshotOf } from './pg-host.mjs';
 import { findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan } from './pg-cursor.mjs';
+import { epochConfirmed, policyHolds, rowsChanged } from './pg-recheck.mjs';
 
 export const LIST_INDEXES = [
   `create index tickets_list on tickets (tenant_id collate "C", id collate "C")`,
@@ -108,8 +109,6 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
   if (filters.some((f) => !Object.hasOwn(TICKET_FILTERS, f.name) || typeof f.value !== 'string')) return { status: 'unsupported', reason: 'filter' };
   if (host !== undefined && typeof host !== 'function') throw new TypeError('host: a function of the principal');
   const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value])) + (host === undefined ? '' : '+host');
-  // The snapshot's access epoch is t<tenant policy epoch>.p<principal epoch> (pg-host.mjs).
-  const policyHolds = (snapshot) => snapshot.accessEpoch.startsWith(`t${policyEpoch}.`);
   return db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
     let bound;
     if (cursor !== undefined) {
@@ -123,7 +122,7 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
     for (let attempt = 0; attempt < 2; attempt++) {
       const principal = await snapshotOf(t, principalId, tenantId);
       if (principal === undefined) return { status: 'empty', reasonCode: 'NO_PRINCIPAL' };
-      if (!policyHolds(principal)) return { status: 'unavailable', reason: 'policy_changed' };
+      if (!policyHolds(principal, policyEpoch)) return { status: 'unavailable', reason: 'policy_changed' };
       const plan = planAccess(compiled, principal, 'Ticket', 'read', principal.accessEpoch);
       if (bound !== undefined) {
         const refused = refusalAfterPlan(bound, plan);
@@ -156,17 +155,8 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
           items.push(disclosedItem(row, d.fields));
         }
         // The page's confirmation in one statement: every row still at the version it was decided on
-        // and still matching the filters.
-        if (pageRows.length > 0) {
-          const ids = pageRows.map((r) => r.id);
-          const now = new Map((await sql`select ${sql.join(COLUMNS.map((c) => sql.ref(c)))} from tickets
-            where tenant_id = ${tenantId} and id = any(cast(${ids} as text[]))`.execute(t)).rows.map((r) => [r.id, r]));
-          changed = pageRows.some((row) => {
-            const again = now.get(row.id);
-            const attrs = again === undefined ? {} : attributesOf(again, TICKET_MAPPING);
-            return again?.version !== row.version || !pageFilters.every((f) => attrs[f.attribute] === f.value);
-          });
-        }
+        // and still matching the filters (pg-recheck.mjs).
+        changed = await rowsChanged(t, { tenantId, rows: pageRows, filters: pageFilters });
       } else {
         const versions = [];
         for (const { id } of pageRows) {
@@ -175,24 +165,22 @@ export async function listPage(db, { compiled, policyEpoch, tenantId, principalI
           const d = decide(compiled, principal, row);
           if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
           // The single read's final check: the row is still at the version it was decided on.
-          const again = await loadRow(t, tenantId, id);
-          if (again?.version !== row.version) return { status: 'unavailable', reason: 'row_refused' };
+          if (await rowsChanged(t, { tenantId, rows: [row] })) return { status: 'unavailable', reason: 'row_refused' };
           items.push(disclosedItem(row, d.fields));
           versions.push(row.version);
         }
-        // The page's confirmation: every row still at its version and still matching the filters.
+        // The page's confirmation: every row still at its version and still matching the filters (a
+        // statement per row, as N single reads would).
         for (const [i, { id }] of pageRows.entries()) {
-          const row = await loadRow(t, tenantId, id);
-          const attrs = row === undefined ? {} : attributesOf(row, TICKET_MAPPING);
-          if (row?.version !== versions[i] || !pageFilters.every((f) => attrs[f.attribute] === f.value)) changed = true;
+          if (await rowsChanged(t, { tenantId, rows: [{ id, version: versions[i] }], filters: pageFilters })) changed = true;
         }
       }
       // The confirmation of the epoch (a statement after the rows): a revocation committed since the
       // snapshot refuses this page.
-      const latest = await snapshotOf(t, principalId, tenantId);
+      const epoch = await epochConfirmed(t, { tenantId, principalId, accessEpoch: plan.accessEpoch, policyEpoch });
       // A policy activated during the page: refused, not tried again with this policy.
-      if (latest !== undefined && !policyHolds(latest)) return { status: 'unavailable', reason: 'policy_changed' };
-      if (changed || latest?.accessEpoch !== plan.accessEpoch) {
+      if (epoch === 'policy_changed') return { status: 'unavailable', reason: 'policy_changed' };
+      if (changed || epoch !== 'held') {
         if (attempt === 0) continue;
         return { status: 'unavailable', reason: 'stale' };
       }

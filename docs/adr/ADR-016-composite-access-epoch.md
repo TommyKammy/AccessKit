@@ -43,6 +43,7 @@ I03（更新対失効の競合）、I04（cursor scope）、I10（無関係主�
   - I10: 更新を止めている間に、他の主体のrole変更と、同じtenantの他のticketの更新が完了し、止めた更新も`stale`にならない。
   - versionのCASだけの方式は採らない（再確認とCOMMITの間にcommitされた失効を順序付けられない）。
 - I3-03a（[記録](../measurements/I3-03a-interleaving.md)）: **文の区切りごとの割込み。** 更新・一覧（batched、per_row、cursorの後）の各文の後に、行の変更・roleの削除・tenantのpolicy epochを1つずつcommitした（268件）。
+- I3-03c（[記録](../measurements/I3-03c-recheck.md)）: **判定の後の確認を1か所に。** 一覧とdualの読取りは、行のversion（とfilter）と主体のepochを`pg-recheck.mjs`で確かめる。policy epochの判定も同じ関数を使う。既存の欠陥の一覧はまとめた後も同じ数を検出し、まとめた処理への欠陥8件も検出した。
   - 更新: commitされた変更はすべて拒否（`stale`・`conflict`）。ロックの後の変更はすべて更新のCOMMITを待った。
   - 一覧: 変更されたデータを経路が読んだ後は、新しい状態の答えか拒否。確認が変更を捉える場合が、経路と変更の組ごとにある。
   - 確認・ロックを外す欠陥注入13件のうち12件を検出（1件は答えの変わらない等価のもの）。
