@@ -32,6 +32,7 @@ import { authorize, planAccess } from '@accesskit/core';
 import { attributesOf, whereOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { TICKET_MAPPING, snapshotOf, updateTicket } from './pg-host.mjs';
 import { listPage } from './pg-list.mjs';
+import { epochConfirmed, policyHolds, rowsChanged } from './pg-recheck.mjs';
 
 /** The host's own data, as the owner (needs pg-host's schema and its bump_principal trigger function). */
 export const HOST_SCHEMA = [
@@ -145,7 +146,7 @@ export function differenceOf({ accesskit, host, accesskitFields = [], hostFields
 /** AccessKit's decision on a row: { outcome: 'allow' | reason code | 'error', fields }; never throws. */
 function decideAccessKit({ compiled, policyEpoch, principal, row, action }) {
   try {
-    if (!principal.accessEpoch.startsWith(`t${policyEpoch}.`)) return { outcome: 'error', fields: [] };
+    if (!policyHolds(principal, policyEpoch)) return { outcome: 'error', fields: [] };
     const d = authorize(compiled, {
       principal,
       resource: { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), attributes: attributesOf(row, TICKET_MAPPING) },
@@ -224,10 +225,10 @@ export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, pr
       if (mode === 'dual' && admits(mode, { accesskit: ak.outcome, host })) {
         // The confirmation (03 §4, INV-11): the row still at the version both decided on (a change of
         // the ticket moves no epoch; PR #43 review), then the principal (and the host's data, through
-        // its epoch) as decided.
-        const again = (await sql`select version from tickets where tenant_id = ${tenantId} and id = ${id}`.execute(t)).rows[0];
-        const latest = await snapshotOf(t, principalId, tenantId);
-        if (again?.version !== row.version || latest?.accessEpoch !== principal.accessEpoch) {
+        // its epoch) as decided (pg-recheck.mjs).
+        const changed = await rowsChanged(t, { tenantId, rows: [row] });
+        const epoch = await epochConfirmed(t, { tenantId, principalId, accessEpoch: principal.accessEpoch });
+        if (changed || epoch !== 'held') {
           if (attempt === 0) continue;
           return { status: 'not_found' };
         }

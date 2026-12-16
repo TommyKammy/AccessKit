@@ -19,7 +19,7 @@
 | [013](ADR-013-evaluation-precedence-and-unknown-inputs.md) | 判定優先順位と未登録入力の扱い | accepted（D2） | G0-03（F25〜F32）、A1-03（全組合せ試験） |
 | [014](ADR-014-principal-kinds-and-id-namespace.md) | `principalKinds`とID名前空間 | accepted（D2） | G0-03（F15/F19/F20、性質試験） |
 | [015](ADR-015-compile-evaluate-split.md) | compilePolicyとauthorizeの分離 | accepted（D2） | G0-03, G0-04（compile 256 rules 約1.5ms） |
-| [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定）。DOC-01で受入条件を追記 | I1-04（SQLiteは書込みtransactionの直列化。I03・I10の実測、ADR-040）。I1-06（有効化でtenant policy epochを進める、ADR-042）。I3-01b（PostgreSQLは行ロック: 主体とtenantの行を`FOR SHARE`、ADR-037）。I3-01c（PostgreSQLの有効化はtenantの行を`FOR NO KEY UPDATE`で取り、途中の更新を待つ）。I3-03a（更新・一覧の各文の後に変更を割り込ませ、古い判定で答え・commitしない。欠陥注入13件中12件、1件は等価） |
+| [016](ADR-016-composite-access-epoch.md) | epochの二層化 | accepted（D2。I1-04で最終確定）。DOC-01で受入条件を追記 | I1-04（SQLiteは書込みtransactionの直列化。I03・I10の実測、ADR-040）。I1-06（有効化でtenant policy epochを進める、ADR-042）。I3-01b（PostgreSQLは行ロック: 主体とtenantの行を`FOR SHARE`、ADR-037）。I3-01c（PostgreSQLの有効化はtenantの行を`FOR NO KEY UPDATE`で取り、途中の更新を待つ）。I3-03a（更新・一覧の各文の後に変更を割り込ませ、古い判定で答え・commitしない。欠陥注入13件中12件、1件は等価）。I3-03c（判定の後の確認を`pg-recheck.mjs`の1か所に。欠陥注入8件中8件） |
 | [017](ADR-017-casl-responsibility-and-reference-oracle.md) | CASL責務評価と参照matcher | accepted（D1） | G0-03 §4、A1-04（差分試験）、A1-06（property差分、CI） |
 | [018](ADR-018-operational-metrics.md) | 運用指標port | accepted（D3） | E1-03（ADR-030で実装。単体・性質試験、参照ホスト） |
 | [019](ADR-019-supply-chain-install-policy.md) | 依存導入の供給網ポリシー（14日待機、scriptなし） | accepted（D4） | G0-02 |

@@ -19,6 +19,7 @@ import { sql } from 'kysely';
 import { authorize, planAccess } from '@accesskit/core';
 import { attributesOf, whereOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { TICKET_MAPPING, snapshotOf } from './pg-host.mjs';
+import { policyHolds } from './pg-recheck.mjs';
 
 const COLUMNS = ['tenant_id', 'id', 'version', 'owner_id', 'restricted', 'status', 'title', 'priority'];
 const columns = sql.join(COLUMNS.map((c) => sql.ref(c)));
@@ -47,7 +48,7 @@ export async function compareAccess(db, { compiled, policyEpoch, tenantId, princ
   return db.transaction().setIsolationLevel('repeatable read').setAccessMode('read only').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': tenantId }, async (t) => {
     const principal = await snapshotOf(t, principalId, tenantId);
     if (principal === undefined) return { status: 'no_principal' };
-    if (!principal.accessEpoch.startsWith(`t${policyEpoch}.`)) return { status: 'policy_changed' };
+    if (!policyHolds(principal, policyEpoch)) return { status: 'policy_changed' };
     const rows = (await sql`select ${columns} from tickets where tenant_id = ${tenantId} order by id collate "C"`.execute(t)).rows;
 
     const akAllow = new Set();
