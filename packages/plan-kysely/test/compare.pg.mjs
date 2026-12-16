@@ -28,7 +28,7 @@ const DATABASE = 'i302b_compare';
 const APP = 'ak_compare_app';
 const T = { timeout: 60000 };
 const compiled = (() => {
-  const r = compilePolicy(policy, { id: policy.id, revision: policy.revision, digest: 'sha256:test-policy', semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
+  const r = compilePolicy(policy, { id: policy.id, revision: policy.revision, digest: `sha256:${'a'.repeat(64)}`, semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
   assert.equal(r.status, 'ok');
   return r.compiled;
 })();
@@ -132,7 +132,7 @@ test('the report is exactly the row-by-row comparison, for each principal and ac
       const want = await expected(principalId, 'org-a', action);
       const r = await report(db, { principalId, action });
       assert.equal(r.status, 'ok');
-      assert.deepEqual(r.asOf, { policyId: policy.id, policyRevision: policy.revision, policyDigest: 'sha256:test-policy', policyEpoch, accessEpoch: want.principal.accessEpoch });
+      assert.deepEqual(r.asOf, { policyId: policy.id, policyRevision: policy.revision, policyDigest: `sha256:${'a'.repeat(64)}`, policyEpoch, accessEpoch: want.principal.accessEpoch });
       assert.equal(r.rows, want.rows);
       assert.deepEqual(r.counts, { both: want.both.length, accesskitOnly: want.accesskitOnly.length, hostOnly: want.hostOnly.length }, `${principalId} ${action}`);
       assert.deepEqual(r.accesskit, want.accesskit);

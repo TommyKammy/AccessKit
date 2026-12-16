@@ -11,5 +11,5 @@
     "skipLibCheck": false,
     "noEmit": true
   },
-  "files": ["plan-kysely.ts"]
+  "files": ["plan-kysely.ts", "audit-kysely.ts"]
 }

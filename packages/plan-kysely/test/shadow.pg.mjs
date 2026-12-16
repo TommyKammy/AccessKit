@@ -31,7 +31,7 @@ const DATABASE = 'i302a_shadow';
 const APP = 'ak_shadow_app';
 const T = { timeout: 60000 };
 const compiled = (() => {
-  const r = compilePolicy(policy, { id: policy.id, revision: policy.revision, digest: 'sha256:test-policy', semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
+  const r = compilePolicy(policy, { id: policy.id, revision: policy.revision, digest: `sha256:${'a'.repeat(64)}`, semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
   assert.equal(r.status, 'ok');
   return r.compiled;
 })();
@@ -450,7 +450,7 @@ test('update: AccessKit\'s allow covers the change only with every changed field
   const policyEpoch = await policyEpochOf('org-a');
   const narrowed = structuredClone(policy);
   narrowed.grants.find((g) => g.id === 'agent-update').fields = ['title'];
-  const c = compilePolicy(narrowed, { id: narrowed.id, revision: narrowed.revision, digest: 'sha256:test-narrowed', semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
+  const c = compilePolicy(narrowed, { id: narrowed.id, revision: narrowed.revision, digest: `sha256:${'b'.repeat(64)}`, semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
   assert.equal(c.status, 'ok');
   const ticket = async (id) => (await sql`select version, status, title from tickets where tenant_id = 'org-a' and id = ${id}`.execute(owner)).rows[0];
   const dual = recorder();

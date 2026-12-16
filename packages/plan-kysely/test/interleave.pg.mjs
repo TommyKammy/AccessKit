@@ -26,7 +26,7 @@ const TEMPLATE = 'i303a_interleave';
 const APP = 'ak_interleave_app';
 const T = { timeout: 300000 };
 const compiled = (() => {
-  const r = compilePolicy(policy, { id: policy.id, revision: policy.revision, digest: 'sha256:test-policy', semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
+  const r = compilePolicy(policy, { id: policy.id, revision: policy.revision, digest: `sha256:${'a'.repeat(64)}`, semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
   assert.equal(r.status, 'ok');
   return r.compiled;
 })();

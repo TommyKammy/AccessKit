@@ -63,6 +63,11 @@ export const PACKAGES = Object.freeze({
     // I3-04a: the shared cursor store (subpath ./cursor, ADR-055 P1). I3-04b: the list page (./list, P2).
     entries: ['index', 'cursor', 'list'],
   },
+  // I3-04c: the audit outbox on PostgreSQL (ADR-057, ADR-055 P3). Kysely is the host's instance; the
+  // audit package validates the events and names the sink port (one instance, the host's).
+  'audit-kysely': {
+    name: '@accesskit/audit-kysely', dependencies: {}, peerDependencies: { '@accesskit/audit': '0.0.0', kysely: '0.29.9' }, runtimePeers: ['kysely', '@accesskit/audit'],
+  },
 });
 
 /** Third-party peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
@@ -151,6 +156,12 @@ export const BUNDLES = Object.freeze({
     source: "export { listPage, rowsChanged, epochConfirmed, policyHolds, checkListResource } from '@accesskit/plan-kysely/list';",
     modules: (p) => /^@accesskit\/plan-kysely\/dist\/(list|cursor|index|names)\.js$/.test(p) || p.startsWith('@accesskit/core/') || p.startsWith('kysely/'),
   },
+  // I3-04c: the outbox pulls in only itself, the audit port (never the Retraced adapter) and Kysely
+  // (neutral platform: no Node built-ins).
+  'audit-kysely': {
+    source: "export { outboxTableStatements, outboxGrantStatements, checkOutboxTable, enqueueAuditEvent, claimNext, markDelivered, markRetry, markDead, release, deliverOnce } from '@accesskit/audit-kysely';",
+    modules: (p) => p === '@accesskit/audit-kysely/dist/index.js' || p === '@accesskit/audit/dist/index.js' || p === '@accesskit/audit/dist/event.js' || p.startsWith('kysely/'),
+  },
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",
     platform: 'node',
@@ -222,7 +233,7 @@ try {
   // tarball too, never to a registry.
   const overrides = Object.values(PACKAGES).map(({ name }) => `  '${name}': ${tarballOf(name)}\n`).join('');
   writeFileSync(join(consumer, 'pnpm-workspace.yaml'), `minimumReleaseAge: 20160\nonlyBuiltDependencies: []\noverrides:\n${overrides}`);
-  for (const f of ['app.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
+  for (const f of ['app.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   run('pnpm', ['install', '--ignore-scripts', '--prefer-offline', '--config.confirmModulesPurge=false'], consumer);
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
 

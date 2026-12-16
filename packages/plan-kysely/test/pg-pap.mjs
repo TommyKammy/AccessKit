@@ -23,6 +23,7 @@
 //   the committed receipt), as in pg-host.mjs.
 import { sql } from 'kysely';
 import { withAuthzContext } from '@accesskit/plan-kysely';
+import { enqueueAuditEvent } from '@accesskit/audit-kysely';
 import { BUSY, answerOf, receiptOf, snapshotOf } from './pg-host.mjs';
 
 export const PAP_PUBLISH = 'policy.publish';
@@ -86,7 +87,8 @@ async function run(db, { tenantId, principalId, permission, operation, lockTimeo
 
 /** The event and the receipt of a committed operation, in its transaction. */
 async function writeRecord(t, { tenantId, principalId, operation, record, event, resourceType, ref }) {
-  await sql`insert into audit_outbox (event_id, tenant_id, event) values (${record.eventId}, ${tenantId}, ${JSON.stringify(event)})`.execute(t);
+  if (event.eventId !== record.eventId || event.scope.tenantId !== tenantId) throw new Error('the audit event is not this operation\'s');
+  await enqueueAuditEvent(t, event);
   await sql`insert into operation_receipts
     (tenant_id, principal_id, operation_id, purpose, fingerprint, status, resource_type, resource_id, resource_version, committed_at, event_id)
     values (${tenantId}, ${principalId}, ${operation.operationId}, ${operation.purpose}, ${operation.fingerprint}, 'committed', ${resourceType},

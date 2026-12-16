@@ -22,7 +22,7 @@ import { backendPid, connect, createDatabase, createRole, gate, waitsOnLock } fr
 const DATABASE = 'i301b_toctou';
 const APP = 'ak_toctou_app';
 const compiled = (() => {
-  const r = compilePolicy(policy, { id: policy.id, revision: policy.revision, digest: 'sha256:test-policy', semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
+  const r = compilePolicy(policy, { id: policy.id, revision: policy.revision, digest: `sha256:${'a'.repeat(64)}`, semanticsVersion: 'strict/1' }, catalog, catalogRef, createCaslProvider());
   assert.equal(r.status, 'ok');
   return r.compiled;
 })();

@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@accesskit/audit": "workspace:*",
+    "@accesskit/audit-kysely": "workspace:*",
     "@accesskit/core": "workspace:*",
     "@accesskit/dlp": "workspace:*",
     "@accesskit/dlp-detectors": "workspace:*",

@@ -131,7 +131,7 @@ ADR-055 §5と同じにする。
 
 ## Verification evidence
 
-未実施（I3-04c）。移す元の性質の証拠は、[I3-01c](../measurements/I3-01c-receipts-outbox-pap.md)（§3 取得、§5 試験、§6 欠陥注入15件）と[I1-07](../measurements/I1-07-audit-port-retraced-mock.md)（監査portとSQLiteのホストの配送）の記録にある。
+[I3-04cの記録](../measurements/I3-04c-outbox.md): `@accesskit/audit-kysely`に上げた。`outbox.pg.mjs`の8件が製品APIの上で同じに通り、I3-04cの3件（起動時の検査、書込み、表の規則）を足した。DBなしの試験13件。欠陥注入27件中27件を検出（I3-01c §6のO1〜O5を含む）。§6の外部キーの確認は、書く側のroleがINSERTだけでも通った。書込みの前の検査で、参照の更新の試験が配送で必ずdead letterになるeventを書いていたことが分かり、試験を直した。移す元の性質の証拠は、[I3-01c](../measurements/I3-01c-receipts-outbox-pap.md)（§3 取得、§5 試験、§6 欠陥注入15件）と[I1-07](../measurements/I1-07-audit-port-retraced-mock.md)（監査portとSQLiteのホストの配送）の記録にある。
 
 ## Rollback
 
