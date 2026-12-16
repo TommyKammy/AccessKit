@@ -19,7 +19,7 @@ import { sql } from 'kysely';
 import { authorize, planAccess } from '@accesskit/core';
 import { attributesOf, whereOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { TICKET_MAPPING, snapshotOf } from './pg-host.mjs';
-import { policyHolds } from './pg-recheck.mjs';
+import { policyHolds } from '@accesskit/plan-kysely/list';
 
 const COLUMNS = ['tenant_id', 'id', 'version', 'owner_id', 'restricted', 'status', 'title', 'priority'];
 const columns = sql.join(COLUMNS.map((c) => sql.ref(c)));

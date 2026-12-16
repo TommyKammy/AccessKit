@@ -6,6 +6,7 @@
 - 受入: 経路の各文の後に変更を1つずつcommitし、INV-11（epoch・versionの変更の後に古い判定で返却・commitしない）を網羅的に確かめること。確認やロックを外す欠陥を検出すること
 - 置き場所: 試験側（`packages/plan-kysely/test/`）。製品パッケージ、契約、fixtureは変えない
 - 関係: INV-11、03 §4、ADR-016、ADR-054
+- 追記（I3-04b、2026-12-16）: 一覧のbatchedと、per_rowと共通だった確認（epoch、policy）は、製品の`@accesskit/plan-kysely/list`（`src/list.ts`）に移した（ADR-055 P2、[I3-04bの記録](I3-04b-list.md)）。§3の欠陥のうち一覧の4件（書換え5か所）は、`src/list.ts`を対象に書き直し、最初に束ね直す（`scripts/faults/I3-03a.mjs`）。per_rowの2件は試験側の`pg-list.mjs`のままである。以下は2026-12-15の時点の記録である
 - 環境: Node v26.13.0 / darwin-arm64、pnpm 12.23.0、TypeScript 6.0.3、Kysely 0.29.9、pg 8.23.1（試験だけ）、PostgreSQL 17.12（公式イメージ、I3-01aと同じdigest）
 
 ## 1. 変更範囲

@@ -14,6 +14,7 @@
   - まとめた処理そのものへの欠陥も検出できる。
   - 依存を増やさない。
 - 環境: Node v26.13.0 / darwin-arm64、pnpm 12.23.0、TypeScript 6.0.3、Kysely 0.29.9、pg 8.23.1（試験だけ）、PostgreSQL 17.12（公式イメージ、I3-01aと同じdigest）
+- 追記（I3-04b、2026-12-16）: `pg-recheck.mjs`は、製品の`@accesskit/plan-kysely/list`（`src/list.ts`）に移した（ADR-055 P2、[I3-04bの記録](I3-04b-list.md)）。§4の8件の欠陥は、`src/list.ts`を対象に書き直し、最初に束ね直す（`scripts/faults/I3-03c.mjs`）。以下は2026-12-16の時点（I3-03c）の記録である
 
 ## 1. 変更範囲
 

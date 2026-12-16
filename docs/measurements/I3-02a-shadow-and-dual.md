@@ -7,6 +7,7 @@
   - Shadow Evaluationでは、既存ホストの応答と書込みが、既存ホストだけの場合と同じ。AccessKitが失敗しても変わらない。差異だけを、値を含めずに記録する
   - Dual Enforcementでは、両者がallowのときだけ許す（ORしない）
 - 関係: ADR-054（新規）、ADR-045、ADR-037、ADR-039、INV-01、INV-11、INV-12、INV-14
+- 追記（I3-04b、2026-12-16）: dualの一覧のcursorを既存ホストの条件に束縛する処理は、製品の`@accesskit/plan-kysely/list`（`src/list.ts`）に移した（ADR-055 P2、[I3-04bの記録](I3-04b-list.md)）。その欠陥1件は、`src/list.ts`を対象に書き直した（`scripts/faults/I3-02a.mjs`）
 - 環境: Node v26.13.0 / darwin-arm64、pnpm 12.23.0、TypeScript 6.0.3、Kysely 0.29.9、pg 8.23.1（試験だけ）、PostgreSQL 17.12（公式イメージ、I3-01aと同じdigest）
 
 ## 1. 変更範囲

@@ -2,12 +2,16 @@
 // Enforcement. Each must fail shadow.pg.mjs. The original script was lost with its scratch directory;
 // these are written again from the record's table against the code as it is now (I3-03b).
 
+const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/plan-kysely"] };
+
 export default {
   id: "I3-02a",
   record: "docs/measurements/I3-02a-shadow-and-dual.md",
   stages: [
+    build,
     { name: "shadow.pg", argv: ["node", "packages/plan-kysely/test/run-postgres.mjs", "--run", "packages/plan-kysely/test/shadow.pg.mjs"] },
   ],
+  after: [build],
   faults: [
     {
       name: "shadowをORにする",
@@ -66,7 +70,7 @@ export default {
     {
       name: "dualの一覧のcursorを既存ホストの条件に束縛しない",
       edits: [
-        { file: "packages/plan-kysely/test/pg-list.mjs", find: "const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value])) + (host === undefined ? '' : '+host');", replace: "const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value]));" },
+        { file: "packages/plan-kysely/src/list.ts", find: "const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value])) + (host === undefined ? '' : '+host');", replace: "const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value]));" },
       ],
     },
     {

@@ -8,6 +8,10 @@ import {
   checkCursorTable, cursorTableStatements, findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan, sweepExpired,
   type CursorRecord, type CursorRefusal, type FoundCursor,
 } from '@accesskit/plan-kysely/cursor';
+import {
+  MAX_LIST_LIMIT, checkListResource, epochConfirmed, listPage, policyHolds, rowsChanged,
+  type ListPage, type ListResource, type PrincipalSource,
+} from '@accesskit/plan-kysely/list';
 import type { Kysely, SqlBool, RawBuilder } from 'kysely';
 
 interface Database {
@@ -82,3 +86,26 @@ if (before !== undefined && before.forget) {
   void reason;
 }
 void afterPlan;
+// I3-04b: the list page (./list).
+const resource: ListResource = {
+  table: 'tickets', subjectType: 'Ticket', mapping, versionColumn: 'version',
+  fieldColumns: { id: 'id', title: 'title' }, filters: { status: { field: 'status', attribute: 'status' } },
+};
+declare const principals: PrincipalSource;
+declare const compiledPolicy: Parameters<typeof listPage>[3]['compiled'];
+const listed: Promise<ListPage> = listPage(db, resource, principals, {
+  compiled: compiledPolicy, policyEpoch: 1, tenantId: 'org-a', principalId: 'u-1', filters: [{ name: 'status', value: 'open' }], limit: MAX_LIST_LIMIT,
+});
+void listed.then((p) => {
+  if (p.status === 'ok') { const n: number = p.items.length; void n; }
+  else if (p.status === 'unavailable') { const r: 'policy_changed' | 'row_refused' | 'stale' = p.reason; void r; }
+});
+// @ts-expect-error the policy epoch is a number
+void listPage(db, resource, principals, { compiled: compiledPolicy, policyEpoch: '1', tenantId: 'org-a', principalId: 'u-1' });
+const changedRows: Promise<boolean> = rowsChanged(db, resource, { tenantId: 'org-a', rows: [{ id: 't-1', version: '1' }] });
+void changedRows;
+const confirmed: Promise<'held' | 'policy_changed' | 'changed'> = epochConfirmed(db, principals, { tenantId: 'org-a', principalId: 'u-1', accessEpoch: 't1.p1', policyEpoch: 1 });
+void confirmed;
+const holds: boolean = policyHolds({ accessEpoch: 't1.p1' }, 1);
+void holds;
+void checkListResource(db, resource, { schema: 'public' });

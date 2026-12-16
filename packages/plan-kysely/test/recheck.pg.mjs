@@ -1,4 +1,5 @@
-// I3-03c: the shared confirmation (pg-recheck.mjs) on a real PostgreSQL (03 §4, INV-11). Not part of
+// I3-03c: the shared confirmation (since I3-04b the product's @accesskit/plan-kysely/list, on this
+// host's tickets and principals) on a real PostgreSQL (03 §4, INV-11). Not part of
 // `pnpm test`: run with `pnpm run test:postgres`.
 //
 // The paths' own tests (list, shadow, interleave) reach it through the states this host can be in. In
@@ -15,8 +16,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
 import { withAuthzContext } from '@accesskit/plan-kysely';
-import { SCHEMA, grantsTo, snapshotOf } from './pg-host.mjs';
-import { epochConfirmed, policyHolds, rowsChanged } from './pg-recheck.mjs';
+import { epochConfirmed as confirmEpoch, policyHolds, rowsChanged as changedRows } from '@accesskit/plan-kysely/list';
+import { SCHEMA, TICKET_PRINCIPALS, TICKET_RESOURCE, grantsTo, snapshotOf } from './pg-host.mjs';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
 
 const DATABASE = 'i303c_recheck';
@@ -51,6 +52,9 @@ after(async () => {
 
 /** Runs `fn` in a transaction of the application role in the tenant (RLS on). */
 const inTenant = (fn) => db.transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': TENANT }, fn));
+/** The product's confirmation on this host's tickets and principals. */
+const rowsChanged = (t, o) => changedRows(t, TICKET_RESOURCE, o);
+const epochConfirmed = (t, o) => confirmEpoch(t, TICKET_PRINCIPALS, o);
 const rowOf = async (id) => (await sql`select id, version, status from tickets where tenant_id = ${TENANT} and id = ${id}`.execute(owner)).rows[0];
 
 test('rowsChanged: unchanged rows; another version; no longer matching a filter; gone or in another tenant', T, async () => {

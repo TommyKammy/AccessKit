@@ -41,6 +41,7 @@
 // against revocation depends on the host's schema; its reference is test/pg-host.mjs (row locks).
 //
 // I3-04a adds the subpath ./cursor (ADR-055 P1): the list cursors' shared store (src/cursor.ts).
+// I3-04b adds the subpath ./list (ADR-055 P2): one list page and the confirmation after a decision (src/list.ts).
 import type { AttributeType, PlanCondition, QueryPlan, Scalar } from '@accesskit/core';
 import { sql } from 'kysely';
 import type { Expression, Kysely, RawBuilder, SelectQueryBuilder, SqlBool } from 'kysely';
