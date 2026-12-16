@@ -1,6 +1,6 @@
 # ADR-053 | 参照ホストへのDLPの組込み（Ticketのprofile、応答の対応、指標portの共有）
 
-- Status: proposed（D2-02c、2026-12-06。採否はPO）
+- Status: accepted（DOC-06、2026-12-17 PO決定。提案どおり）。起案: D2-02c、2026-12-06
 - Date: 2026-12-06
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 04 §4（DとG、運用指標）、04 §6（締切）、ADR-008（必須・任意・不要の3経路）、ADR-018、ADR-045、ADR-046、ADR-049、ADR-050（draftとseal、`REDACT_WRITABLE`、`REDACT_IN_INPUT`）、ADR-051、ADR-052、INV-16、受入L01・L02・L03

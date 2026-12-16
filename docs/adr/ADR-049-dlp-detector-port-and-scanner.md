@@ -1,6 +1,6 @@
 # ADR-049 | DLPのDetector portと結果の統合（`@accesskit/dlp`、必須検査の状態、effectの優先順位）
 
-- Status: proposed（D2-01、2026-12-06。採否はPO）
+- Status: accepted（DOC-06、2026-12-17 PO決定。提案どおり）。起案: D2-01、2026-12-06
 - Date: 2026-12-06
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 04 §3（Detectorの最小契約）・§4（ライフサイクル、運用指標）・§5（上限）、contracts/11 §3、ADR-008（外部Detectorは非同期port、処理特性による分類、dlpの単独利用）、ADR-018（運用指標）、ADR-029（取消しと世代）、ADR-035、INV-16、S09、S11、受入L01・L02

@@ -1,6 +1,6 @@
 # ADR-008 | 外部Detectorは非同期portと明示budgetで扱う
 
-- Status: proposed
+- Status: accepted（DOC-06、2026-12-17 PO決定。条件付き: Detectorごとの締切は、D3で外部Detectorのadapterの契約にする。下の「任意検査と必須検査」）
 - Date: 2026-12-03
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 出典: docs/plan/v0.1/docs/02_OSS_Selection_and_ADR.md §3
@@ -35,6 +35,7 @@ DetectorPortはasync、deadline・件数・bytes上限付き。error/timeout/uns
 - 任意Detectorの失敗時に未検査のまま処理を続けてよいのは、その検査を省いても配送が許可される経路（明示したprofile）だけとし、そのことを証跡と指標に残す。
 - 必須検査の失敗（error・timeout・unsupported）を任意検査へ格下げしない。格下げする設定・実行時の分岐を持たない。
 - Detectorを必要としない操作は、Detectorの停止の影響を受けない。D2-03で、任意・必須・不要の3経路それぞれについて停止を注入して確かめる。
+- （2026-12-17 PO決定の条件）任意Detectorの失敗時に処理を続けられるのは、そのDetectorが答える場合だけである（D2-03c §3）。答えない任意Detectorは、要求の締切（全体5秒）まで要求を止め、その後は何も配送しない。答えない場合も任意経路を続けるため、I/Oを待つ外部Detectorのadapterは、要求の締切より短い自分の締切（既定2秒）を持ち、超えたら`timeout`を返す。これをD3でadapterの契約にし、答えないadapterで任意経路が続くことを試験で確かめる。
 
 ## Alternatives
 

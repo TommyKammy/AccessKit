@@ -1,6 +1,6 @@
 # ADR-051 | 定型Detector（メール・国内電話）と、正規化・offsetの規則
 
-- Status: proposed（D2-02a、2026-12-06。採否はPO）
+- Status: accepted（DOC-06、2026-12-17 PO決定。提案どおり。variantの見落としと電話の誤検出は残余として受け入れる（D2-03a、08 §3））。起案: D2-02a、2026-12-06
 - Date: 2026-12-06
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 04 §3（定型Detector、自作は固定・短い・計算量を制限できる演算だけ、正規化は検査方式ごと、offsetの厳密変換）、04 §5（64 KiB、findings 512、Detectorごとの締切2秒）、ADR-008（外部adapterは別entry・別パッケージ）、ADR-019（依存の採用）、ADR-049（Detector port、版の照合）、ADR-050、INV-16、S11、受入L03
