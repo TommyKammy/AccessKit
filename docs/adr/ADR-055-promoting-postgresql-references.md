@@ -136,7 +136,10 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
 
 ## Verification evidence
 
-未実施（P1: I3-04a、P2: I3-04b）。移す元の性質の証拠は、[I3-01d](../measurements/I3-01d-list-cursor-index.md)、[I3-03a](../measurements/I3-03a-interleaving.md)、[I3-03b](../measurements/I3-03b-fault-runner.md)、[I3-03c](../measurements/I3-03c-recheck.md)の記録にある。
+- P1: [I3-04aの記録](../measurements/I3-04a-cursor-store.md)。cursorの共有storeを`@accesskit/plan-kysely/cursor`に上げた。既存の実PostgreSQLの試験は製品APIの上で同じに通り、試験を足した（DBなし6件、実PostgreSQL 2件）。欠陥注入は18件中18件を検出した。neutral platformで束ねられる（`package:check`）。乱数は`src/cursor.ts`の`crypto.getRandomValues`だけを、pure packageの規則の例外にした（`check:boundaries`の`secureRandomIn`）。
+- P2: 未実施（I3-04b）。
+
+移す元の性質の証拠は、[I3-01d](../measurements/I3-01d-list-cursor-index.md)、[I3-03a](../measurements/I3-03a-interleaving.md)、[I3-03b](../measurements/I3-03b-fault-runner.md)、[I3-03c](../measurements/I3-03c-recheck.md)の記録にある。
 
 ## Rollback
 

@@ -5,7 +5,7 @@
 // The parent:
 //   - builds one database with synthetic rows from a fixed seed (as I1-08e §3.1): 100,000 tickets in
 //     org-a, 10,000 in org-b; owners from 100 employees, restricted 5%, status open/resolved/closed,
-//     priority 1-4; the schema of pg-host.mjs with the shared cursor store (pg-cursor.mjs);
+//     priority 1-4; the schema of pg-host.mjs with the shared cursor store (@accesskit/plan-kysely/cursor);
 //   - for each scenario's first page, the query plan and its execution time (EXPLAIN ANALYZE) in
 //     three states: the primary key only, the COLLATE "C" indexes without the guards' statistics, and
 //     the full list schema (pg-list.mjs LIST_SCHEMA); and a short timing of pages in each state;
@@ -34,8 +34,7 @@ import { compilePolicy, planAccess } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { catalog, catalogRef, policy } from '../../../test/support/fixtures.mjs';
-import { SCHEMA, TICKET_MAPPING, grantsTo, snapshotOf } from '../test/pg-host.mjs';
-import { CURSOR_SCHEMA, cursorGrantsTo } from '../test/pg-cursor.mjs';
+import { SCHEMA, TICKET_MAPPING, grantsTo, snapshotOf, CURSOR_SCHEMA, cursorGrantsTo } from '../test/pg-host.mjs';
 import { LIST_INDEXES, LIST_STATISTICS, TICKET_FILTERS, listPage } from '../test/pg-list.mjs';
 import { connect, createDatabase, createRole } from '../test/pg-support.mjs';
 

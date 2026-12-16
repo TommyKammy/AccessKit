@@ -24,8 +24,8 @@ import { authorize, compilePolicy, planAccess } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { catalog, catalogRef, policy } from '../../../test/support/fixtures.mjs';
-import { SCHEMA, TICKET_MAPPING, grantsTo, snapshotOf } from './pg-host.mjs';
-import { CURSOR_SCHEMA, cursorGrantsTo, findCursor, issueCursor, sweepExpired } from './pg-cursor.mjs';
+import { CURSOR_SCHEMA, SCHEMA, TICKET_MAPPING, cursorGrantsTo, grantsTo, snapshotOf } from './pg-host.mjs';
+import { checkCursorTable, cursorTableStatements, findCursor, forgetCursor, issueCursor, sweepExpired } from '@accesskit/plan-kysely/cursor';
 import { LIST_INDEXES, LIST_SCHEMA, LIST_STATISTICS, listPage } from './pg-list.mjs';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
 
@@ -253,6 +253,43 @@ test('the store\'s size: each issue trims the principal\'s oldest records beyond
   assert.equal(await n('exp-b'), 1);
   assert.equal(await sweepExpired(owner), 1);
   assert.equal(await n('exp-b'), 0);
+});
+
+test('checkCursorTable (I3-04a): the serving role on the generated table passes; a role that skips RLS, a table without it or with another column type, and a missing table do not', T, async () => {
+  const db = app();
+  assert.deepEqual(await checkCursorTable(db), { status: 'ok' });
+  const asOwner = await checkCursorTable(owner);
+  assert.equal(asOwner.status, 'mismatch');
+  assert.ok(asOwner.problems.includes('role_superuser') || asOwner.problems.includes('owner_bypasses:list_cursors'), JSON.stringify(asOwner));
+  await sql.raw(`create table bad_cursors (handle_digest bytea primary key, tenant_id text not null, principal_id text not null, subject_type text not null,
+    action text not null, policy_digest text not null, policy_revision integer not null, access_epoch text not null, filter_key text not null,
+    sort text not null, issued_at timestamptz not null, expires_at timestamp not null)`).execute(owner);
+  await sql.raw(`grant select on bad_cursors to ${APP}`).execute(owner);
+  const bad = await checkCursorTable(db, { table: 'bad_cursors' });
+  assert.deepEqual(bad, { status: 'mismatch', problems: ['column_type:policy_revision', 'column_missing:position', 'column_type:expires_at', 'rls_disabled:bad_cursors', 'no_policy:bad_cursors'] });
+  const missing = await checkCursorTable(db, { table: 'no_such_cursors' });
+  assert.equal(missing.problems.filter((x) => x.startsWith('column_missing:')).length, 13);
+  assert.ok(missing.problems.includes('table_missing:no_such_cursors'));
+});
+
+test('a table of the host\'s own name and setting (I3-04a): the same store, under its own tenant policy', T, async () => {
+  for (const s of cursorTableStatements({ table: 'page_cursors', tenantsTable: 'tenants' })) await sql.raw(s).execute(owner);
+  await sql.raw(`grant select, insert, delete on page_cursors to ${APP}`).execute(owner);
+  const db = app();
+  assert.deepEqual(await checkCursorTable(db, { table: 'page_cursors' }), { status: 'ok' });
+  const o = { table: 'page_cursors' };
+  const record = { tenantId: 'org-a', principalId: 'agent-1', subjectType: 'Ticket', action: 'read', policyDigest: 'sha256:test-policy', policyRevision: 1,
+    accessEpoch: 't1.p1', filterKey: '[]', sort: 'id', position: 't-010' };
+  const inTenant = (tenantId, fn) => withAuthzContext(db, { 'accesskit.tenant_id': tenantId }, fn);
+  const h = await inTenant('org-a', (t) => issueCursor(t, record, o));
+  assert.equal((await sql`select count(*)::int as n from page_cursors where handle_digest = ${digest(h)}`.execute(owner)).rows[0].n, 1);
+  assert.equal((await sql`select count(*)::int as n from list_cursors where handle_digest = ${digest(h)}`.execute(owner)).rows[0].n, 0, 'not in the default table');
+  assert.deepEqual(await inTenant('org-a', (t) => findCursor(t, h, o)), { ...record, expired: false });
+  assert.equal(await inTenant('org-b', (t) => findCursor(t, h, o)), undefined, 'another tenant does not see it');
+  assert.equal(await inTenant('org-b', (t) => forgetCursor(t, h, o)), false, 'nor delete it');
+  assert.equal(await inTenant('org-a', (t) => forgetCursor(t, h, o)), true);
+  // The tenant policy refuses a record of another tenant than the session's.
+  await assert.rejects(inTenant('org-b', (t) => issueCursor(t, record, o)), /row-level security/);
 });
 
 test('a revocation committed after the page\'s rows were read: the page is not delivered on the old decision (both modes)', T, async () => {

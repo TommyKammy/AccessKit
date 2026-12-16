@@ -41,7 +41,7 @@ const check = (expr, imports) => `import { test } from 'node:test';\nimport asse
 
 test('every committed fault list applies to the code as it is', async () => {
   const ids = listIds();
-  assert.deepEqual(ids, ['I3-02a', 'I3-02b', 'I3-02c', 'I3-02d', 'I3-03a', 'I3-03c']);
+  assert.deepEqual(ids, ['I3-02a', 'I3-02b', 'I3-02c', 'I3-02d', 'I3-03a', 'I3-03c', 'I3-04a']);
   for (const id of ids) {
     const list = await loadList(id);
     const sources = new Map(filesOf(list).map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
@@ -80,7 +80,11 @@ test('validateList: the shape of a list', () => {
     { ...ok, faults: [{ name: 'f', edits: [{ file: '../a.mjs', find: 'a', replace: 'b' }] }] },
     { ...ok, faults: [{ name: 'f', edits: [{ file: 'docs/x.md', find: 'a', replace: 'b' }] }] },
     { ...ok, faults: [{ name: 'f', equivalent: true, edits: ok.faults[0].edits }] },
+    { ...ok, after: [] },
+    { ...ok, after: [{ name: 'a', argv: [] }] },
+    { ...ok, after: { name: 'a', argv: ['x'] } },
   ];
+  assert.equal(validateList({ ...ok, after: [{ name: 'a', argv: ['x'] }] }, 'X-01').after.length, 1);
   for (const b of bad) assert.throws(() => validateList(b, 'X-01'), TypeError, JSON.stringify(b).slice(0, 80));
 });
 
@@ -122,6 +126,11 @@ test('runList: verdicts by stage, an equivalent fault, the baseline, and the fil
       if (color === undefined) delete process.env.FORCE_COLOR;
       else process.env.FORCE_COLOR = color;
     }
+    // `after` runs once, on the restored files; its failure is reported.
+    const copy = (to) => ['node', '-e', `require('node:fs').copyFileSync('code.mjs', ${JSON.stringify(to)})`];
+    await runList({ ...list, after: [{ name: 'build', argv: copy('built.mjs') }] }, { root: dir, allowDirty: true, only: 'subtracts' });
+    assert.equal(readFileSync(join(dir, 'built.mjs'), 'utf8'), code, 'after saw the restored files');
+    await assert.rejects(runList({ ...list, after: [{ name: 'build', argv: ['node', '-e', 'process.exit(3)'] }] }, { root: dir, allowDirty: true, only: 'subtracts' }), /build after the run did not pass \(exit 3\)/);
     // A baseline that fails is refused before any fault runs; a list out of step with the code too.
     writeFileSync(join(dir, 'two.mjs'), check('false', 'sign'));
     await assert.rejects(runList(list, { root: dir, allowDirty: true }), /baseline fails at two/);

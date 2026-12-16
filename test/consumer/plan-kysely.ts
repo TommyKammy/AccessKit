@@ -4,6 +4,10 @@
 // without it. Not executed; `tsc --noEmit -p tsconfig.plan-kysely.json` must pass with zero errors.
 import type { QueryPlan } from '@accesskit/core';
 import { attributesOf, checkMapping, checkRls, pageOf, whereOf, withAuthzContext, type PlanMapping } from '@accesskit/plan-kysely';
+import {
+  checkCursorTable, cursorTableStatements, findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan, sweepExpired,
+  type CursorRecord, type CursorRefusal, type FoundCursor,
+} from '@accesskit/plan-kysely/cursor';
 import type { Kysely, SqlBool, RawBuilder } from 'kysely';
 
 interface Database {
@@ -51,3 +55,30 @@ const inTenant: Promise<number> = withAuthzContext(db, { 'accesskit.tenant_id': 
 void inTenant;
 // @ts-expect-error context values are strings
 void withAuthzContext(db, { 'accesskit.tenant_id': 1 }, async () => 0);
+// I3-04a: the shared cursor store (./cursor).
+const statements: readonly string[] = cursorTableStatements({ table: 'list_cursors', tenantSetting: 'accesskit.tenant_id', tenantsTable: 'tenants' });
+void statements;
+const record: CursorRecord = {
+  tenantId: 'org-a', principalId: 'u-1', subjectType: 'Ticket', action: 'read', policyDigest: 'sha256:x', policyRevision: 1,
+  accessEpoch: 't1.p1', filterKey: '[]', sort: 'id', position: 't-1',
+};
+const issued: Promise<string> = issueCursor(db, record, { ttlMs: 60_000, maxPerPrincipal: 10 });
+void issued;
+// @ts-expect-error policyRevision is a number
+void issueCursor(db, { ...record, policyRevision: '1' });
+const found: Promise<FoundCursor | undefined> = findCursor(db, 'handle', { table: 'list_cursors' });
+void found;
+const forgotten: Promise<boolean> = forgetCursor(db, 'handle');
+void forgotten;
+const swept: Promise<number> = sweepExpired(db, { limit: 100 });
+void swept;
+const table: Promise<{ readonly status: 'ok' } | { readonly status: 'mismatch'; readonly problems: readonly string[] }> = checkCursorTable(db);
+void table;
+declare const stored: FoundCursor;
+const before: CursorRefusal | undefined = refusalBeforePlan(stored, { tenantId: 'org-a', principalId: 'u-1', filterKey: '[]' });
+const afterPlan: CursorRefusal | undefined = refusalAfterPlan(stored, plan);
+if (before !== undefined && before.forget) {
+  const reason: 'expired' | 'plan' | 'stale' = before.reason;
+  void reason;
+}
+void afterPlan;

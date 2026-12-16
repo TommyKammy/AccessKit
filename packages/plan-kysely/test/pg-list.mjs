@@ -2,7 +2,7 @@
 // ADR-037, ADR-038, ADR-039; INV-11, INV-12; I1-08e §3.4). The plan's clause (pageOf) selects the
 // rows; every row on the page is decided by authorize on its own snapshot, as a single read is; the
 // page is then confirmed against the epoch it was planned on; the next page's cursor goes to the
-// shared store (pg-cursor.mjs). Two ways to read the page's rows:
+// shared store (@accesskit/plan-kysely/cursor, I3-04a). Two ways to read the page's rows:
 //
 //   per_row (the SQLite host's way, I1-02): the clause selects IDs; each row is loaded on its own and
 //     read again for the single read's final check, and the page reads every row once more to confirm
@@ -47,7 +47,7 @@ import { sql } from 'kysely';
 import { authorize, planAccess } from '@accesskit/core';
 import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { TICKET_MAPPING, snapshotOf } from './pg-host.mjs';
-import { findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan } from './pg-cursor.mjs';
+import { findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan } from '@accesskit/plan-kysely/cursor';
 import { epochConfirmed, policyHolds, rowsChanged } from './pg-recheck.mjs';
 
 export const LIST_INDEXES = [

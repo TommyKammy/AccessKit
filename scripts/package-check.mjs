@@ -59,6 +59,8 @@ export const PACKAGES = Object.freeze({
   // I3-01a: the Kysely plan adapter; Kysely is the host's instance (a runtime peer), the core is for types (ADR-037).
   'plan-kysely': {
     name: '@accesskit/plan-kysely', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0', kysely: '0.29.9' }, runtimePeers: ['kysely'],
+    // I3-04a: the shared cursor store (subpath ./cursor, ADR-055 P1).
+    entries: ['index', 'cursor'],
   },
 });
 
@@ -133,9 +135,15 @@ export const BUNDLES = Object.freeze({
   // D2-02b: for Node (@secretlint/core imports node:perf_hooks, and debug imports tty and util). The
   // adapter pulls in only fold.js of dlp-detectors, never the phone library.
   // I3-01a: the plan adapter pulls in only itself and Kysely (neutral platform: no Node built-ins).
+  // I3-04a: the root entry never pulls in the cursor store.
   'plan-kysely': {
     source: "export { whereOf, pageOf, attributesOf, checkMapping } from '@accesskit/plan-kysely';",
-    modules: (p) => p.startsWith('@accesskit/plan-kysely/') || p.startsWith('kysely/'),
+    modules: (p) => p === '@accesskit/plan-kysely/dist/index.js' || p === '@accesskit/plan-kysely/dist/names.js' || p.startsWith('kysely/'),
+  },
+  // I3-04a: the cursor store with Web Crypto (neutral platform: no Node built-ins); checkRls from the root entry.
+  'plan-kysely-cursor': {
+    source: "export { cursorTableStatements, checkCursorTable, issueCursor, findCursor, forgetCursor, sweepExpired, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';",
+    modules: (p) => /^@accesskit\/plan-kysely\/dist\/(cursor|index|names)\.js$/.test(p) || p.startsWith('kysely/'),
   },
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",

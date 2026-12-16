@@ -17,6 +17,9 @@
 // The stages run as child processes without blocking, each in a process group of its own, so an
 // interrupt (SIGINT, SIGTERM) stops the running stage and everything it started, waits for it to exit,
 // restores the files, and exits 130 or 143; the time limit stops the whole group too.
+// A list may name `after` stages (same shape): they run once the files are restored at the end of the
+// run, for example to rebuild what the stages built from the faulty sources (a list over TypeScript
+// sources builds in its first stage). An interrupt skips them: run the build (pnpm exec tsc -b) again.
 // A fault may be marked `equivalent` with the reason no answer changes; a missed equivalent fault is
 // not a failure. The exit code is 0 only if the baseline passed, every other fault was detected, and
 // every file is as it was.
@@ -41,9 +44,9 @@ export function validateList(list, id) {
   if (list.id !== id) fail(`id is ${JSON.stringify(list.id)}`);
   if (typeof list.record !== 'string' || !list.record.startsWith('docs/measurements/')) fail('record: the measurement record it reproduces');
   if (!Array.isArray(list.stages) || list.stages.length === 0) fail('stages');
-  for (const s of list.stages) {
-    if (typeof s?.name !== 'string' || !Array.isArray(s.argv) || s.argv.length === 0 || !s.argv.every((a) => typeof a === 'string')) fail('a stage: { name, argv }');
-  }
+  const stageShape = (s) => typeof s?.name === 'string' && Array.isArray(s.argv) && s.argv.length > 0 && s.argv.every((a) => typeof a === 'string');
+  if (!list.stages.every(stageShape)) fail('a stage: { name, argv }');
+  if (list.after !== undefined && (!Array.isArray(list.after) || list.after.length === 0 || !list.after.every(stageShape))) fail('after: [{ name, argv }]');
   if (!Array.isArray(list.faults) || list.faults.length === 0) fail('faults');
   const names = new Set();
   for (const f of list.faults) {
@@ -190,6 +193,7 @@ export async function runList(list, { only, allowDirty = false, log = () => {}, 
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
+  let completed = false;
   try {
     const base = await runStages(list, root, timeoutMs);
     if (base !== undefined) throw new Error(`${list.id}: the baseline ${base.outcome === 'fail' ? 'fails' : 'could not run'} at ${base.stage} (${base.why}):\n${base.tail}`);
@@ -212,11 +216,17 @@ export async function runList(list, { only, allowDirty = false, log = () => {}, 
       results.push(r);
       log(`${list.id}\t${verdict}\t${caught ? `${caught.stage}: ${caught.failed ?? '?'} failed` : '-'}\t${f.name}`);
     }
+    completed = true;
     return { id: list.id, record: list.record, baseline: 'pass', results };
   } finally {
     restore();
     process.removeListener('SIGINT', onSignal);
     process.removeListener('SIGTERM', onSignal);
+    // On the restored files (whether or not the run completed); a failure is reported only when nothing else was.
+    for (const stage of list.after ?? []) {
+      const r = await runStage(stage, root, timeoutMs);
+      if (r.outcome !== 'pass' && completed) throw new Error(`${list.id}: ${stage.name} after the run did not pass (${r.why}):\n${r.tail}`);
+    }
   }
 }
 
