@@ -51,7 +51,11 @@ export interface ListResource {
   readonly table: string;
   readonly subjectType: string;
   readonly mapping: PlanMapping;
-  /** The row's version (a change of the row moves it). */
+  /**
+   * The row's version (a change of the row moves it): an integer or text column, so two reads of the
+   * same version compare equal as read (checkListResource refuses other types: a timestamp, for
+   * example, is read as a new Date object each time and would never compare equal).
+   */
   readonly versionColumn: string;
   /** Catalog field -> column, for the items (the fields this table has). */
   readonly fieldColumns: Readonly<Record<string, string>>;
@@ -291,10 +295,13 @@ export async function listPage<DB>(db: Kysely<DB>, resource: ListResource, princ
   }));
 }
 
+/** information_schema's data_type of the version columns compared as read: integers (a number, or a string for bigint) and text. */
+const VERSION_TYPES: readonly string[] = Object.freeze(['bigint', 'integer', 'smallint', 'text', 'character varying']);
+
 /**
  * Checks a descriptor against the live database, once at start-up and on the connection the host
  * serves the list with: the mapping (checkMapping: encoding, columns and types), the version and
- * field columns exist, and the table's RLS cannot be bypassed by that connection (checkRls).
+ * field columns exist (the version an integer or text column), and the table's RLS cannot be bypassed by that connection (checkRls).
  * Problems are listed; the host refuses the list route on any.
  */
 export async function checkListResource(
@@ -307,11 +314,14 @@ export async function checkListResource(
   const { table, mapping, versionColumn, fieldColumns } = resource;
   const mapped = await checkMapping(db, table, mapping, { schema });
   const problems: string[] = mapped.status === 'ok' ? [] : [...mapped.problems];
-  const result = await sql<{ column_name: string }>`select column_name from information_schema.columns where table_schema = ${schema} and table_name = ${table}`.execute(db);
-  const present = new Set(result.rows.map((r) => r.column_name));
+  const result = await sql<{ column_name: string; data_type: string }>`select column_name, data_type from information_schema.columns where table_schema = ${schema} and table_name = ${table}`.execute(db);
+  const present = new Map(result.rows.map((r) => [r.column_name, r.data_type]));
   for (const c of new Set([versionColumn, ...Object.values(fieldColumns)])) {
     if (!present.has(c) && !problems.includes(`column_missing:${c}`)) problems.push(`column_missing:${c}`);
   }
+  // The version is compared as read (rowsChanged): only types read as a string or a number.
+  const versionType = present.get(versionColumn);
+  if (versionType !== undefined && !VERSION_TYPES.includes(versionType) && !problems.includes(`column_type:${versionColumn}`)) problems.push(`column_type:${versionColumn}`);
   const rls = await checkRls(db, [table], { schema });
   if (rls.status !== 'ok') problems.push(...rls.problems);
   return problems.length === 0 ? Object.freeze({ status: 'ok' }) : Object.freeze({ status: 'mismatch', problems: Object.freeze(problems) });

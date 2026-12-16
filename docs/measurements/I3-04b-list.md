@@ -51,7 +51,7 @@
 | `rowsChanged(t, resource, { tenantId, rows, filters })` | 判定した行を1文で読み直す。消えた・versionが違う・filterに合わない行があれば`true`。行がなければ文を出さない |
 | `epochConfirmed(t, principals, { tenantId, principalId, accessEpoch, policyEpoch })` | snapshotを読み直す。`held`・`policy_changed`・`changed` |
 | `policyHolds(snapshot, policyEpoch)` | 既定の判定。参照ホストの合成epoch `t<policy epoch>.p<principal epoch>`（ADR-016） |
-| `checkListResource(db, resource, { schema })` | 起動時の検査。`checkMapping`（encoding、列と型）、versionとfieldの列、`checkRls` |
+| `checkListResource(db, resource, { schema })` | 起動時の検査。`checkMapping`（encoding、列と型）、versionとfieldの列（versionは整数か文字列の型）、`checkRls` |
 
 `pg-recheck.mjs`・`pg-list.mjs`（batched）と同じにした点:
 - **確認の順（INV-11）:** 行のversionとfilter、その後にepoch。
@@ -108,6 +108,7 @@
   - 返答に使うroleで、参照ホストの`tickets`が`ok`になる。
   - 所有者（superuser）で`role_superuser`が出る。
   - ないversion列・field列、ない表、不正な名前・filterが、問題として列挙される。
+  - version列がtimestampの表で`column_type`が出る（PR #58のレビュー）。node-postgresはtimestampを読むたびに新しい`Date`にするので、読んだ値のままの比較が一致せず、どのページも`stale`になる。
 - **ホストが名付けた表（`support_cases`）:**
   - 列の名前もホストのもの（`org_id`、`case_id`、`rev`、`assignee`、`state`、`subject`など）で、`tickets`と同じ行を入れた。
   - 製品の`listPage`で、3つの場合（agent、filterつきのagent、employee）を最後のページまでたどった。
@@ -153,9 +154,10 @@
 | 行の確認で表のtenantを条件にしない | list.test |
 | epochの確認でホストのpolicyHoldsを使わない | list.test |
 | 起動時の検査でversionとfieldの列を確かめない | list.pg |
+| 起動時の検査でversion列の型を確かめない（PR #58のレビューの後に追加） | list.pg |
 | 起動時の検査でRLSを確かめない | list.pg |
 
-**15件中15件を検出した**（同値0件）。
+**16件中16件を検出した**（同値0件。PR #58のレビューの後に1件を足し、一覧を走らせ直した）。
 - 最初の実行では、「2回より多くやり直す」を見逃した。この欠陥はループの上限だけを3にしていた。やり直すかどうかは`attempt === 0`が決めるので、上限だけでは答えが変わらない（同値）。
 - そこで、上限とやり直しの条件の両方を変える欠陥に書き直した。書き直した一覧を走らせ直し、15件すべてを検出した。
 - 表は、最初に検出したstageを示す（runnerは最初に失敗したstageで止まる）。
@@ -166,7 +168,7 @@
 |---|---|
 | `pnpm test`（typecheck、`check:generated`、`check:boundaries`、DBなしの全試験） | 530件中530件pass（522件に、`list.test.mjs`の8件を足した） |
 | `pnpm run test:postgres`（実PostgreSQL 17.12） | 84件中84件pass（82件に、`list.pg.mjs`の2件を足した） |
-| 欠陥注入（`--allow-dirty`、commit前の作業ツリーで実行） | I3-04b 15/15、I3-03c 8/8、I3-03a 12/12（同値1）、I3-02a 19/19（同値1）。どれもbaselineがpassし、終了後に`after`で束ね直した |
+| 欠陥注入（`--allow-dirty`、commit前の作業ツリーで実行） | I3-04b 16/16、I3-03c 8/8、I3-03a 12/12（同値1）、I3-02a 19/19（同値1）。どれもbaselineがpassし、終了後に`after`で束ね直した |
 | `pnpm run package:check` | exit 0。tarballのentryは`index`・`cursor`・`list`。束（gzip）: rootだけ11,606 B（変わらない）、`./cursor` 12,421 B、`./list` 18,349 B（`@accesskit/core`・Kyselyを含む）。consumerで公開APIと型を確認 |
 | `pnpm audit` | 既知の脆弱性なし |
 | `shasum -a 256 -c MANIFEST.sha256`（`docs/plan/v0.1/`） | 29件中29件OK |

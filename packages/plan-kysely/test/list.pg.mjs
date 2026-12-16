@@ -446,6 +446,13 @@ test('I3-04b checkListResource: ok on the application role; the owner, a missing
   assert.equal(missing.status, 'mismatch');
   assert.ok(missing.problems.includes('column_missing:tenant_id') && missing.problems.includes('table_missing:no_such_table'), JSON.stringify(missing));
   assert.deepEqual(await checkListResource(app(), { ...TICKET_RESOURCE, table: 'Tickets' }), { status: 'mismatch', problems: ['table_name'] });
+  // A version read as a new object each time (a timestamp: a Date) would never compare equal: refused (PR #58 review).
+  await sql.raw(`create table versioned_by_time (tenant_id text not null, id text not null, updated_at timestamptz not null, owner_id text, restricted boolean,
+    status text, title text, priority bigint, primary key (tenant_id, id))`).execute(owner);
+  await sql.raw(`grant select on versioned_by_time to ${APP}`).execute(owner);
+  const byTime = await checkListResource(app(), { ...TICKET_RESOURCE, table: 'versioned_by_time', versionColumn: 'updated_at' });
+  assert.equal(byTime.status, 'mismatch');
+  assert.ok(byTime.problems.includes('column_type:updated_at') && !byTime.problems.some((p) => p.startsWith('column_missing:')), JSON.stringify(byTime));
   assert.deepEqual(await checkListResource(app(), { ...TICKET_RESOURCE, filters: { status: { field: 'status', attribute: 'nope' } } }), { status: 'mismatch', problems: ['filter'] });
 });
 

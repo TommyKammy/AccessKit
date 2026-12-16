@@ -42,6 +42,7 @@ export default {
     { name: "行の確認で表のtenantを条件にしない", edits: [{ file: SRC, find: "where ${sql.ref(mapping.tenantColumn)} = ${tenantId} and ${sql.ref(mapping.idColumn)}", replace: "where ${sql.ref(mapping.idColumn)}" }] },
     { name: "epochの確認でホストのpolicyHoldsを使わない", edits: [{ file: SRC, find: "  const holds = principals.policyHolds ?? policyHolds;\n  const latest", replace: "  const holds = policyHolds;\n  const latest" }] },
     { name: "起動時の検査でversionとfieldの列を確かめない", edits: [{ file: SRC, find: "if (!present.has(c) && !problems.includes(`column_missing:${c}`)) problems.push(`column_missing:${c}`);", replace: "void c;" }] },
+    { name: "起動時の検査でversion列の型を確かめない", edits: [{ file: SRC, find: "if (versionType !== undefined && !VERSION_TYPES.includes(versionType) && ", replace: "if (versionType === '' && " }] },
     { name: "起動時の検査でRLSを確かめない", edits: [{ file: SRC, find: "if (rls.status !== 'ok') problems.push(...rls.problems);", replace: "void rls;" }] },
   ],
 };
