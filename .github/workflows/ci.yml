@@ -65,5 +65,7 @@ jobs:
         run: pnpm run package:check
       - name: Performance and memory gate (08 §2)
         run: pnpm run bench
+      - name: DLP budget and deadline gate (D2-03b, L04)
+        run: pnpm run bench:dlp
       - name: Audit
         run: pnpm audit
