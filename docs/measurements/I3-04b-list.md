@@ -186,6 +186,6 @@
 ## 7. 安全上の残余リスク
 
 - **ホストの`snapshotOf`:** 確認は、`snapshotOf`の読みと同じだけ新しい。同じtransactionで1文で読むことは、文書にし、参照ホストで確かめた。ホスト自身の`snapshotOf`は、ホストが確かめる（ADR-055 Security invariants）。
-- **versionの意味:** 行が変わるたびにversionが動くことは、ホストの表の責任である。参照ホストでは、triggerで確かめている。`checkListResource`は、列があることだけを確かめ、versionが動くかどうかは確かめない。
+- **versionの意味:** 行が変わるたびにversionが動くことは、ホストの表の責任である。参照ホストでは、triggerで確かめている。`checkListResource`は、列があることと、その型（整数か文字列）だけを確かめ、versionが動くかどうかは確かめない。
 - **`policyHolds`の既定:** 既定の判定は、参照ホストの合成epochの形を前提にする。別の形のepochを持つホストは、自分の`policyHolds`を渡す必要がある。渡さなければ、policyの変化をいつも`policy_changed`とみなし、一覧は返らない（閉じる側に倒れる）。
 - **filterの値:** 文字列以外の値も受け取るようにした。型の違う値は`pageOf`が拒否する。
