@@ -1,0 +1,192 @@
+# ADR-059 | Honoによる限定APIのGateway（固定のroute、上限つきのHTTP、Honoの型は外に出さない）
+
+- Status: proposed（G1-02a、2026-12-17。採否はPO）
+- Date: 2026-12-17
+- Owner: PO（G0-05 D9。体制ができたら見直す）
+- 関係:
+  - 05 §1（Gatewayは限定APIのFacade、HTTP / transport）
+  - 02の表（HTTP: Hono。Node用adapterも別途SBOM。汎用proxyにはしない）
+  - 06 S12・S13・S20
+  - 受入G03・G05・G06（G04はG1-03）
+  - ADR-019（依存の導入）、ADR-058（identity）、ADR-018（MetricsPort）、ADR-002（純粋coreとadapter）
+  - 12 INV-01・INV-14・INV-17
+
+## Context
+
+G1は限定APIのGatewayである（05 §1）。G1-01で、Bearer token（JWT）の検証とJWKSの取得（`@accesskit/identity-jose`）を作った。G1-02は、そのtokenを受けるHTTPの入口であり、受入は3つある。
+
+- **G03:** 実chunkの累積、上限の境界、fatalなUTF-8のdecode、後始末。
+- **G05:** 未登録のrouteと直接の経路を通さない。許可した送り先だけ。
+- **G06:** stream・添付・未知の形式を素通ししない。
+
+05 §1の要求は次のとおり。
+
+- **Honoを使う:** Honoの固定のrouteとmiddlewareを使う。任意のURLを透過して中継する仕組みは作らない。
+- **routeの必須の段:** 各routeで、認証、resource・actionの認可、入力のSchemaとDLP、upstreamの呼出し、出力のSchema・投影・DLP、最終のepochの検査を必須にする。
+- **既定はdeny:** 未登録のroute・methodは404・405にする。
+- **応答:** ヘッダー・status・メタデータもallow-listにする。応答の全体をbufferして検査し、Content-Lengthを計算し直す。content encodingは、初期はidentityだけにする。
+- **上限:** requestもresponseも、実chunkのbytes、chunkの処理数、締切、同時数で制限する。
+- **本文の解釈:**
+  - UTF-8はfatalでdecodeし、上限を超えたらreaderをcancelする。
+  - Content-Typeは登録した値だけ。JSONはstrictに解釈し、重複キーは境界で拒否する。
+  - G1で対応parserを採用・固定する。重複キーを拒否できないrouteは未対応にする。
+- **委ねないもの:** 外部のURL、redirect、proxyの設定、Hostヘッダーを利用者に委ねない。
+
+G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす最新の版）を調べた（[記録](../measurements/G1-02a-hono-dependency.md)）。
+
+- **依存:** どちらもMIT、依存0。保守者は同じ1人。この2つの版に効く既知のadvisoryはない。
+- **advisoryの多さ:** honoには2026年に53件ある。多いのはJSX・`serveStatic`・cookie・adapter・`parseBody`・JWT・CORS・`mount()`・`bodyLimit`である。G0-02も「middleware迂回系のadvisoryが多数」と記録した。
+- **Honoの振る舞いで要求に足りない点（4.13.23のソース）:**
+  - pathを寛容にdecodeする。
+  - methodが合わないとき、405でなく404を返す。
+  - `HEAD`を`GET`として処理し、`GET`のhandlerを実行する。
+  - 既定のエラー処理は`console.error`と、textの500である。
+  - 本文の読取り（`c.req.json()`など）に上限がない。
+- **メジャー版:** Honoは2026-12-08にメジャー版5.0.0を出したばかりで、まだ14日を満たさない。
+- **重複キー:** 参照ホストには、重複キーの検査（`hasDuplicateKeys`）がすでにある。
+
+## Decision
+
+### 1. 置き場所は新しい製品パッケージ`@accesskit/gateway`、Honoの型は外に出さない
+
+- 依存は`hono`の正確な版と、`@accesskit/identity-jose`（`workspace:*`。検証の結果の型と、その結果から401・503への写像のため）だけにする。
+- 公開するのは、Web標準の形だけにする。
+  - `createGateway(options)`が`{ fetch(request: Request): Promise<Response> }`を返す。
+  - `Hono`・`Context`・middlewareの型は公開しない。
+  - これで、Honoを他の実装へ差し替えても、ホストのコードは変わらない（単独の保守者・advisoryの多さへの備え）。
+- Node用のadapter（`@hono/node-server`）には、製品パッケージは依存しない。
+  - Nodeでの受け方はホストが決める。参照ホストと試験は2.1.11を使う（§8、「POに決めてほしいこと」2）。
+
+### 2. 使うHonoの機能を限る
+
+使う:
+- `new Hono({ strict: true, getPath })`（`getPath`は§3の自前のもの）。
+- 登録したmethodとpathでの`app.on(...)`。pathは固定の段と名前つきの段だけ。
+- `notFound`・`onError`の置き換え。
+- `c.req.raw`（`Request`そのもの）、`c.req.param()`。
+
+使わない:
+- Honoのmiddleware（`bodyLimit`・`cors`・`jwt`・`bearerAuth`・`csrf`・`cache`・`ipRestriction`など）。
+- `mount()`・`route()`での入れ子、`serveStatic`・`toSSG`。
+- `c.req.json()`・`text()`・`arrayBuffer()`・`parseBody()`・`validator`・`c.req.query()`。
+- JSX・`css`・SSE（`streamSSE`）。
+- wildcardのroute・middleware、正規表現のroute。
+
+使う・使わないは、試験で固定する。
+- `package:check`の束で、取り込むHonoのmoduleを数える。
+- 使わない機能のimportを`check-boundaries`で拒否する。
+
+### 3. route・path・methodは既定でdeny
+
+- routeは、起動時に管理者が登録する。登録する値は次のとおり。
+  - method、path、本文の型（なし、またはJSONのDTOの制限）、認可・DLPの段、handler。
+  - 登録が誤っていれば、`TypeError`で起動しない。
+- **pathは、decodeせずに検査する。** 正規の形でないpathは、routeを探す前に404にする（Honoのdecodeに頼らない）。
+  - 正規の形とは、`/`で始まり、空でない段が`/`で区切られたものである。
+  - 段の文字は`[A-Za-z0-9._~-]`だけで、`.`・`..`の段は認めない。
+  - したがって、`%`・`\`・空白・非ASCII・`//`は認めない。
+  - URLの長さの上限は2,048。超えれば414。
+- 登録したpathに、登録していないmethodで来たときは、`Allow`つきの405にする。`HEAD`・`OPTIONS`も、登録していなければ同じ405にする。method・pathの検査はHonoへ渡す前に行うので、Honoの`HEAD`の扱い（`GET`のhandlerの実行）は起こらない。
+- queryは、routeが宣言したキーだけを受ける。キーごとに1回、値は上限つき。それ以外は400。Honoのquery解析は使わない。
+- `Host`・`Forwarded`・`X-Forwarded-*`で、送り先・URL・schemeを決めない。
+
+### 4. requestの上限と本文（G03・G06の入力側）
+
+- **ヘッダー:**
+  - `Content-Encoding`は、なし（identity）だけを受ける（他は415）。
+  - `Content-Type`は、routeが登録した値だけを受ける（初期は`application/json`。パラメーターは`charset=utf-8`だけ。他は415）。
+  - 本文のないrouteに本文が来たら、400。
+- **本文の読取り:** `request.body`のstreamを、自前の上限つきの読取りで読む。
+  - 宣言された`Content-Length`が上限を超えれば、読む前に413。
+  - 読んだbytesの累積が上限を超えれば、readerをcancelして413。
+  - chunkの数が上限を超えれば、readerをcancelして413。
+  - 締切を過ぎたら、readerをcancelして503。
+  - 上限の既定は、bytes 1 MiB（参照ホストと同じ）。chunkの数の既定は、G1-02bで実測して決める。
+- **本文の解釈（§5のparser）:**
+  - fatalなUTF-8でdecodeし、BOMは拒否する。
+  - `JSON.parse`で解釈する。
+  - 重複キー・深さ（16）・node数（10,000）を、1回の走査で検査する（04 §5の上限）。
+  - DTOの形（キーの集合と型）は、routeの検査で見る。
+- **締切と同時数:**
+  - 締切は、requestごとに1つ（既定5秒）とし、本文の読取りから応答を作り終えるまでに効かせる。
+  - 同時に処理するrequestの数に上限を置き、超えたら503にする。
+
+### 5. JSONの重複キーは、参照ホストの検査をパッケージに上げて使う
+
+05 §1が「G1で採用・固定する」としたparserは、外部のライブラリでなく、自前にする。
+
+- 参照ホストの`hasDuplicateKeys`は、`JSON.parse`を通った文字列だけを走査する。objectごとにキーの集合を持つ。キーは`JSON.parse`で比べるので、`"a"`と`"a"`も重複として見つける。
+- これを`@accesskit/gateway`に上げ、深さとnode数の検査と合わせて1回の走査にする。
+- 性質試験で確かめる。比較の相手は、重複を数える独立の実装で、ランダムなJSONと、エスケープの違うキーを使う。
+- 上げた後、参照ホストはパッケージの関数を使う（G1-02d）。
+
+### 6. 応答はbufferし、閉じた形で返す（G06の出力側）
+
+- handlerが返すのは、statusと、JSONにできる値（またはbytes）だけにする。
+  - `ReadableStream`・`Response`・`Blob`など、streamや任意のヘッダーを返す形は受けない（500）。
+- Gatewayは、本文を全体で作って大きさの上限で検査し、`Content-Length`を計算して付ける。
+- 応答のヘッダーは、Gatewayが付けるものだけにする。
+  - `content-type: application/json; charset=utf-8`、`content-length`、`cache-control: no-store`、`x-content-type-options: nosniff`。
+  - 405の`Allow`。401の`WWW-Authenticate: Bearer`。
+- **エラーは閉じた形にする:**
+  - 本文は`{ "code": ..., "correlationId": ... }`。
+  - `onError`は例外の内容を出さず、閉じた`code`と`correlationId`の500を返す。
+  - 例外は、ホストが渡したログ関数に、閉じた種類だけを渡す（INV-14）。
+
+### 7. 認証はBearerだけ、ADR-058の結果を使う
+
+- `Authorization`ヘッダーは、ちょうど1つで、`Bearer <token>`の形だけを受ける。
+  - schemeは大文字・小文字を区別しない。tokenはJWSのcompactの文字の範囲。
+  - 他のscheme・複数・空は401（Honoの`jwt` middlewareのadvisory、schemeを問わない問題を避ける）。
+- tokenは、ホストが渡す検証の関数（`createJwksVerifier(...).verify`）で検証する。
+  - `rejected`は401。
+  - `unavailable`は503。
+  - `verified`だけが、ホストの主体の解決へ進む。主体の解決は、ホストの関数が行う（ADR-058 §3。disabled・所属・epochはホストが確かめる）。
+- 認証のないrouteは作れない。登録で、認証の段を省けない。
+
+### 8. 参照ホストへの組込みと、deltaの分け方
+
+- **G1-02b:** `@accesskit/gateway`の骨組み。Hono 4.13.23を導入し、route・path・method・query（§3）、requestの上限と本文（§4・§5）、応答（§6）を作る。試験は実loopback HTTP（`@hono/node-server` 2.1.11を試験だけに）で、G03・G06を確かめる。
+- **G1-02c:** Bearerの認証（§7）と同時数。`@accesskit/identity-jose`と合わせた試験。
+- **G1-02d:** 参照ホストの1つのroute（チケットのGET）を、Gateway経由に置き換える。Bearer（JWT）で受け、直接の経路が残らないことを試験する（G05）。参照ホストは`@hono/node-server`を依存に持つ（exampleだけ）。
+- **G1-03:** upstreamの呼出し（許可した送り先だけ、締切、mock。G04・G05）。
+
+## Alternatives
+
+- **Honoのmiddleware（`bodyLimit`・`jwt`・`validator`）を使う:** コードは少ない。ただし、`bodyLimit`はchunkedで迂回された（2件）。`jwt`はschemeを問わなかった。`parseBody`・`validator`にもadvisoryがある。重複キーも拒否しない。05 §1の要求を満たすには、結局自前の検査が要る。
+- **Honoを使わず、`node:http`の上に自前で作る（参照ホストと同じ）:** 依存は増えない。ただし、02と05がHonoを指定している。Web標準の`Request`・`Response`で、Node以外のruntimeにも出せる利点もなくなる。§1のとおりHonoの型を出さなければ、後でこの案へ移れる。
+- **hono 5.xを待つ:** 5.0.0は2026-12-08の公開で、14日を満たすのは2026-12-22である。メジャー版の直後で、変更点の評価もまだである。4.xは並行して保守されている。G1-02bは4.13.23で始め、5.xへの移行は別のdeltaで見直す。
+- **重複キーを拒否できる外部のparserを使う:** 今回は調べていない（記録§4）。上限（深さ・node数）と同じ走査にしたいので、依存を足す利点が小さい。
+- **重複キーのあるrouteを未対応にする（05 §1の退路）:** 本文のあるroute（PATCH・PAP）がすべて未対応になる。
+- **Node用adapterを製品パッケージに含める:** ホストはすぐ動かせる。ただし、adapterのadvisory（`serveStatic`・pathの`\`・WebSocket）を製品が抱える。Node以外のruntimeでは不要になる。
+
+## Security invariants
+
+- **INV-01:** 未登録のroute・method、正規でないpath、認証の失敗、上限の超過、締切は、どれもhandlerに届かない。
+- **INV-14:** 例外の内容・token・本文を、応答・ログ・指標に出さない。閉じた`code`だけにする。
+- **INV-17:** stream・添付・未知のMIME・未登録のrouteを素通ししない（§3・§4・§6）。
+- **S12:** bytes・chunkの数・締切・同時数の上限。正規表現は固定のものだけ。
+- **S13:** 固定のrouteだけ。直接の経路は、参照ホストで試験する（G1-02d）。
+- **S19:** 外部の依存はhonoの正確な版だけ（ADR-019）。`@accesskit/identity-jose`は、検証の結果の型のために使う。Node用adapterはexampleと試験だけ。
+- **S20:** 応答は全体をbufferし、streamを返さない。
+
+## Compatibility
+
+- 新しいパッケージで、既存のパッケージ・契約は変えない。
+- 参照ホストの既存の入口（`node:http`）は、G1-02dで1つのrouteを置き換えるまで、そのまま残す。
+- 重複キーの検査を上げた後、参照ホストはパッケージの関数を使う。振る舞いは変えない。
+
+## Verification evidence
+
+- G1-02a: honoと@hono/node-serverの依存調査。Honoのpath・405・エラー処理・本文の読取りの振る舞いを、4.13.23のソースで確かめた（[記録](../measurements/G1-02a-hono-dependency.md)）。honoはまだ導入していない。
+
+## Rollback
+
+パッケージは参照ホストに組み込む前なので、外せば戻る。Honoを差し替えるときは、§1のとおり公開の形が`fetch(Request)`だけなので、パッケージの中だけを書き換える。
+
+## POに決めてほしいこと
+
+1. **置き場所:** 新しい製品パッケージ`@accesskit/gateway`にし、Honoの型を外に出さないか（§1）。
+2. **Node用adapter:** 製品パッケージは`@hono/node-server`に依存しないか（§1）。参照ホストと試験は2.1.11を使う。
+3. **Honoの版:** 4.13.23で始め、5.xは14日を満たした後に別のdeltaで見直すか（Alternatives）。
+4. **JSONの重複キー:** 外部のparserでなく、参照ホストの検査をパッケージに上げて、05 §1の「採用・固定するparser」とするか（§5）。
