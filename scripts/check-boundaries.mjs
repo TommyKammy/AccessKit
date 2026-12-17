@@ -62,7 +62,8 @@ export const BOUNDARIES = Object.freeze({
   // middleware, adapter, helper or JSX subpath may be imported (ADR-059 §2). lib "dom" for Request,
   // Response and streams. src/index.ts makes the request's deadline with AbortSignal.timeout and draws
   // the correlation ID's 16 random bytes from Web Crypto; nothing reads the clock.
-  gateway: { pure: true, allowedDependencies: ['hono'], rootOnly: ['hono'], allowedLibs: ['dom'], deadlineIn: ['index.ts'], secureRandomIn: ['index.ts'] },
+  // G1-02c: @accesskit/identity-jose for the verification result's type only (createBearerAuthenticator).
+  gateway: { pure: true, allowedDependencies: ['hono', '@accesskit/identity-jose'], rootOnly: ['hono'], allowedLibs: ['dom'], deadlineIn: ['index.ts'], secureRandomIn: ['index.ts'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];

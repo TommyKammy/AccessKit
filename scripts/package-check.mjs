@@ -73,7 +73,8 @@ export const PACKAGES = Object.freeze({
   'identity-jose': { name: '@accesskit/identity-jose', dependencies: { jose: '6.2.19' }, peerDependencies: {}, runtimePeers: [], entries: ['index', 'jwks'] },
   // G1-02b: the limited-API gateway (ADR-059); hono pinned, its own dependency. The Node adapter is
   // the host's (a devDependency for the package's tests only, ADR-059 decision 2).
-  gateway: { name: '@accesskit/gateway', dependencies: { hono: '4.13.23' }, peerDependencies: {}, runtimePeers: [], entries: ['index'] },
+  // G1-02c: @accesskit/identity-jose is a peer for the verification result's type only (ADR-059 §1, §7).
+  gateway: { name: '@accesskit/gateway', dependencies: { hono: '4.13.23' }, peerDependencies: { '@accesskit/identity-jose': '0.0.0' }, runtimePeers: [], entries: ['index'] },
 });
 
 /** Third-party peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */

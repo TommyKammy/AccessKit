@@ -1,9 +1,11 @@
 // G1-02b: type check of @accesskit/gateway inside the throwaway consumer of scripts/package-check.mjs
 // (lib "dom" for Request and Response, as identity-jose.ts). Not executed. No Hono type is reachable.
 import {
-  createGateway,
+  createBearerAuthenticator, createGateway, GATEWAY_LIMITS,
+  type BearerAuthenticator, type VerifiedIdentity,
   type AnswerStatus, type AuthResult, type Gateway, type GatewayEvent, type GatewayRoute, type JsonValue, type RouteAnswer, type RouteInput,
 } from '@accesskit/gateway';
+import type { JwksVerifier } from '@accesskit/identity-jose/jwks';
 
 interface Principal { readonly id: string }
 const route: GatewayRoute<Principal> = {
@@ -25,3 +27,16 @@ const redirect: RouteAnswer = { status: 302, body: {} };
 // @ts-expect-error HEAD is never a route's method
 const head: GatewayRoute<Principal> = { ...route, method: 'HEAD' };
 void redirect; void head;
+
+// G1-02c: a JwksVerifier's verify is the verifier the Bearer part takes (ADR-058, ADR-059 §7).
+declare const jwks: JwksVerifier;
+const bearer: BearerAuthenticator<Principal> = createBearerAuthenticator<Principal>({
+  verify: (token, now) => jwks.verify(token, now),
+  now: () => new Date(),
+  resolve: async (identity: VerifiedIdentity) => ({ status: 'authenticated', principal: { id: `${identity.profileId}:${identity.subject}` } }),
+});
+const withBearer: Gateway = createGateway({ routes: [route], authenticate: bearer, limits: { maxConcurrent: 32 } });
+const most: number = GATEWAY_LIMITS.maxConcurrent;
+// @ts-expect-error resolve sees the verified identity only: no claims, no token
+const claims = (identity: VerifiedIdentity): unknown => identity.claims;
+void withBearer; void most; void claims;

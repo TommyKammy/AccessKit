@@ -58,7 +58,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -319,7 +319,7 @@ assert.deepEqual(await jwksVerifier.verify(`${input}.${sig}`, new Date(190000000
 assert.deepEqual(asked, [[`${idp}/jwks`, 'manual']]);
 
 // G1-02b: the gateway with Hono from its own dependency, through fetch(Request) only (no server).
-assert.deepEqual(Object.keys(gateway).sort(), ['ANSWER_STATUSES', 'ERROR_CODES', 'GATEWAY_EVENT_KINDS', 'GATEWAY_LIMITS', 'METHODS', 'createGateway']);
+assert.deepEqual(Object.keys(gateway).sort(), ['ANSWER_STATUSES', 'ERROR_CODES', 'GATEWAY_EVENT_KINDS', 'GATEWAY_LIMITS', 'METHODS', 'bearerToken', 'createBearerAuthenticator', 'createGateway']);
 const gw = gateway.createGateway({
   routes: [{ method: 'GET', path: '/v1/tickets/:id', handle: async ({ params, principal }) => ({ status: 200, body: { id: params.id, principal } }) }],
   authenticate: async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' }),
@@ -331,5 +331,22 @@ assert.deepEqual(await served.json(), { id: 't-1', principal: 'svc-1' });
 assert.equal((await at('HEAD', '/v1/tickets/t-1')).headers.get('allow'), 'GET');
 assert.equal((await at('GET', '/v1/tickets/%74-1')).status, 404);
 assert.equal((await at('GET', '/v1/tickets/t-1', {})).status, 401);
+// G1-02c: Bearer authentication with the JWKS verifier above (its keys are cached: no new fetch).
+const bearerGw = gateway.createGateway({
+  routes: [{ method: 'GET', path: '/v1/me', handle: async ({ principal }) => ({ status: 200, body: principal }) }],
+  authenticate: gateway.createBearerAuthenticator({
+    verify: (token, time) => jwksVerifier.verify(token, time),
+    now: () => new Date(1900000002000),
+    resolve: async ({ profileId, subject }) => ({ status: 'authenticated', principal: { id: `${profileId}:${subject}` } }),
+  }),
+  limits: { maxConcurrent: 4 },
+});
+const me = (authorization) => bearerGw.fetch(new Request('http://consumer.test/v1/me', { headers: authorization === undefined ? {} : { authorization } }));
+const meOk = await me(`Bearer ${input}.${sig}`);
+assert.equal(meOk.status, 200);
+assert.deepEqual(await meOk.json(), { id: `idp:${verified.subject}` });
+assert.equal((await me(`Basic ${input}.${sig}`)).status, 401);
+assert.equal((await me(`Bearer ${input}.${sig}x`)).status, 401);
+assert.equal(asked.length, 1);
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));
