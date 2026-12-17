@@ -159,8 +159,9 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 - **認証:** G1-02bでは、hostの`authenticate(headers, signal)`を必須の関数として受ける。§7のBearer（`Authorization`の形とADR-058の結果からこの関数を作る部品）は、G1-02cで足す。認証のないrouteは、G1-02bの時点でも作れない。
 - **Content-Encoding:** `identity`も含め、ヘッダーがあれば415にする。
 - **fragment:** request targetにfragmentがあれば400にする。
-- **重なるroute:** 同じpathに合いうる違うpattern（`/a/:id`と`/a/b`）は、登録で拒否する。Gatewayの判定とHonoの判定がずれないようにするためである。
-- **答え:** handlerの答えは`{ status, body }`か`{ status, bytes }`で、statusは閉じた一覧（200・201・400・403・404・409・412・422・428・503）のどれかとする。
+- **重なるroute:** 同じpathに合いうる違うpattern（`/a/:id`と`/a/b`、引数の名前だけが違う`/a/:id`と`/a/:name`）は、登録で拒否する。Gatewayの判定とHonoの判定がずれないようにするためである。
+- **本文のないroute（§4）:** `Transfer-Encoding`も`Content-Length`もなくても、`Request`に本文があれば上限0 bytesで読み、1 byteでもあれば400にする。hostが作った`Request`は、どちらのヘッダーもなく本文を持てるためである。
+- **答え:** handlerの答えは`{ status, body }`か`{ status, bytes }`で、statusは閉じた一覧（200・201・400・403・404・409・412・422・428・503）のどれかとする。`body`のobjectと配列は、`toJSON`を持たない素のものだけを受ける。
 - **既定の上限:**
   - chunkの数は4,096。loopbackで1 MiBは17〜18 chunkだった。
   - 応答は1 MiB。
@@ -195,9 +196,9 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 
 - G1-02a: honoと@hono/node-serverの依存調査。Honoのpath・405・エラー処理・本文の読取りの振る舞いを、4.13.23のソースで確かめた（[記録](../measurements/G1-02a-hono-dependency.md)）。honoはまだ導入していない。
 - G1-02b（G03・G06）: `@accesskit/gateway`の骨組み（§2〜§6）。hono 4.13.23を導入し、@hono/node-server 2.1.11は試験だけに使う。
-  - 実loopback HTTPと生のsocketで、試験17件（strict JSON 4件、Gateway 13件）を行った。
+  - 実loopback HTTPと生のsocket、`fetch(Request)`への直接の呼出しで、試験18件（strict JSON 4件、Gateway 14件）を行った。
   - 試験した点: route・path・method（`HEAD`を含む）、認証が先、query、本文の形・大きさ・chunkの数・締切、答えの検査、Honoとの判定の一致（性質試験）、設定。
-  - 欠陥注入は32/32を検出した（[記録](../measurements/G1-02b-gateway.md)）。
+  - 欠陥注入は35/35を検出した（[記録](../measurements/G1-02b-gateway.md)）。PR #74のレビューで見つかった3件（引数の名前だけが違うroute、ヘッダーのない本文、配列の`toJSON`）を直し、その欠陥を加えた。
 
 ## Rollback
 

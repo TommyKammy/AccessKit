@@ -56,6 +56,10 @@ export default {
     { name: "bytesの答えがJSONかを検査しない", edits: [{ file: INDEX, find: "    try {\n      JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));\n    } catch {\n      return null;\n    }\n", replace: "" }] },
     { name: "handlerの例外の内容を応答に出す", edits: [{ file: INDEX, find: "      note('handler_error', route.name);\n      return failure(500, id);", replace: "      note('handler_error', route.name);\n      return respond(500, encoder.encode(JSON.stringify({ code: 'internal', correlationId: id, detail: String(e) })));" }] },
     { name: "締切の後もhandlerを待つ", edits: [{ file: INDEX, find: "      answer = await within(() => route.handle(input), signal);", replace: "      answer = await route.handle(input);" }] },
+    // Codex review of PR #74
+    { name: "引数の名前だけが違うpattern（/a/:idと/a/:name）を重なりとみなさない", edits: [{ file: ROUTE, find: "} else if ('fixed' in x || 'fixed' in y || x.param !== y.param) same = false;", replace: "} else if ('fixed' in x || 'fixed' in y) same = false;" }] },
+    { name: "本文のないrouteで、ヘッダーのない本文を読まない", edits: [{ file: INDEX, find: "      if (request.body !== null) {\n", replace: "      if (false) {\n" }] },
+    { name: "配列のtoJSONを検査しない", edits: [{ file: INDEX, find: "      if (Object.getPrototypeOf(v) !== Array.prototype || 'toJSON' in v) return false;\n", replace: "" }] },
     { name: "hostのlogの例外を止めない", edits: [{ file: INDEX, find: "    try {\n      log(Object.freeze({ kind, route }));\n    } catch {\n      // the host's log never changes an answer\n    }", replace: "    log(Object.freeze({ kind, route }));" }] },
   ],
 };

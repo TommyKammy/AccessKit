@@ -12,8 +12,8 @@
 | ファイル | 内容 |
 |---|---|
 | `packages/gateway/`（新規） | `createGateway`（§2）。`src/index.ts`・`route.ts`・`body.ts`・`json.ts` |
-| `packages/gateway/test/`（新規） | `json.test.mjs` 4件、`gateway.test.mjs` 13件（§3） |
-| `scripts/faults/G1-02b.mjs`（新規） | 欠陥注入32件（§4）。`test/scripts/fault-injection.test.mjs`に登録 |
+| `packages/gateway/test/`（新規） | `json.test.mjs` 4件、`gateway.test.mjs` 14件（§3） |
+| `scripts/faults/G1-02b.mjs`（新規） | 欠陥注入35件（§4）。`test/scripts/fault-injection.test.mjs`に登録 |
 | `scripts/check-boundaries.mjs`、`test/scripts/check-boundaries.test.mjs` | `gateway`の規則。新しい選択肢`rootOnly`で、`hono`はroot（`"hono"`）だけをimportできる。その試験1件 |
 | `scripts/package-check.mjs`、`test/consumer/app.mjs`、`test/consumer/gateway.ts`、`test/consumer/tsconfig.plan-kysely.json` | 配布の検査（§5） |
 | `tsconfig.json` | `packages/gateway`への参照 |
@@ -43,6 +43,7 @@
 6. **ヘッダーと本文**
    - `Content-Encoding`は、ヘッダーがあれば415（`identity`も含む）。
    - 本文のないroute（`GET`・`DELETE`と`body: 'none'`）に`Transfer-Encoding`か0でない`Content-Length`があれば、400。
+     - ヘッダーは、本文がないことの証明にならない。hostが作った`Request`は、どちらのヘッダーもなく本文を持てる。そこで、`Request`に本文があれば、上限0 bytesで読む。1 byteでもあれば400、締切までに終わらなければ503。空のstream（adapterが`Content-Length: 0`のPOSTに付けるもの）は通る。
    - JSONのroute:
      - `Content-Type`は`application/json`だけで、パラメーターは`charset=utf-8`だけ（他は415）。
      - 宣言された長さが上限を超えれば、読む前に413。
@@ -52,6 +53,7 @@
    - statusは`ANSWER_STATUSES`（200・201・400・403・404・409・412・422・428・503）のどれか。
    - 大きさは`maxResponseBytes`（既定1 MiB）以下。
    - これ以外（stream・`Response`・ヘッダーのキー・302・204・NaN・`Date`・`Map`・循環・JSONでないbytes）は500で、`answer_invalid`を記録する。
+   - objectと配列は、`toJSON`を持たない素のものだけを受ける。配列の`toJSON`（自身のものも継承したものも）と配列のsubclassも拒否する。`JSON.stringify`が検査の後にその関数を呼び、検査した値と違うものを書くからである。
    - Gatewayが本文と4つのヘッダー（`content-type`・`content-length`・`cache-control: no-store`・`x-content-type-options: nosniff`）を書く。
 
 **エラーの本文**は`{ "code", "correlationId" }`だけで、例外の内容・path・本文は入れない。correlation IDは、Web Cryptoの16 bytesをbase64urlにした22文字である。hostの`log`が受け取るのは、閉じた`kind`と、登録したpattern（例: `GET /v1/tickets/:id`）だけである。
@@ -77,6 +79,7 @@
 - methodは`GET`・`POST`・`PUT`・`PATCH`・`DELETE`のどれか。
 - pathは、固定の段と`:name`の段だけでできていること。
 - 同じ(method, pattern)は登録できない。同じpathに合いうる違うpattern（例: `/a/:id`と`/a/b`）も登録できない（Honoとの判定のずれを作らない）。
+  - 同じ位置の引数で名前だけが違うpattern（`/a/:id`と`/a/:name`）も、違うpatternとして拒否する。methodが違っても同じである。同じpatternを2つのmethodで使うことはできる。
 - `GET`・`DELETE`はJSONの本文を持てない。
 - queryの規則は`{ maxLength: 1〜8192 }`だけで、正規表現は受けない（S12）。
 
@@ -88,7 +91,7 @@
 - 境界: 深さ16は通り、17は拒否。値10,000は通り、10,001は拒否。キーは数えない。開き括弧100万個は、`JSON.parse`の前に拒否する。
 - 不正なbytes（BOM・不正なUTF-8・符号化したサロゲート・未完・末尾のゴミ・`NaN`ほか）17例は、例外を投げずに拒否する。`"__proto__"`は自身のpropertyになる。
 
-**`gateway.test.mjs`（13件）**
+**`gateway.test.mjs`（14件）**
 - サーバーは`@hono/node-server`（`serve`）を127.0.0.1に立てる。
 - 正確なrequest targetとchunkを送るときは、`node:net`の生のsocketを使う。
 
@@ -100,17 +103,18 @@
 | 認証が先 | なしは401（`WWW-Authenticate: Bearer`）。`unavailable`は503。例外・形の違う結果は500で、本文に例外の内容がない。拒否された呼び手の不正な本文は、解釈せずに401 |
 | query | 宣言したキー、`+`、UTF-8、長さちょうど8は通る。他の10例は400 |
 | 本文の形（G06） | JSONの4つの書き方は通る。他の8つのContent-Typeは415（multipart・form・octet-stream・charsetの違いを含む）。`Content-Encoding`の3つ（gzip・identity・br）は415。本文のある`GET`（長さの宣言あり、chunked）は400 |
+| ヘッダーのない本文 | `fetch(Request)`へ直接、本文のあるrequestを渡す（どちらのヘッダーもないことを確かめてから）。`DELETE`と`POST`で4例（文字列・stream・空のchunkの後の1 byte・`Uint8Array`）は400で、handlerは動かない。本文なし・空のstream・空の文字列は200。終わらないstreamは、締切300 msで503。adapterを通したPOST（本文なし、`Content-Length: 0`）は200 |
 | 本文の大きさ（G03） | 宣言1 MiB+1は、本文を送る前に413。chunkedで64 KiBずつ1 MiB+1は413。ちょうど1 MiBは、宣言ありでもchunkedでも通る。strictでない9例は400 |
 | chunkの数と締切（G03） | 上限8で、15 msずつ空けた1 byteのchunk 12個は413。同じbytesを1度に送れば通る。本文の途中で止まるclientは、締切300 msで503（250 ms以上2秒未満） |
-| 答え（G06） | bytesの答えは、そのまま返す。handlerの404は通す。不正な答え14例は500（`set-cookie`は出ない）。例外2例は500で、内容は出ない。締切を過ぎたhandlerは503になり、handlerは自分のsignalのabortを見る。遅れた答えは捨てる。記録は`kind`と`route`だけ |
+| 答え（G06） | bytesの答えは、そのまま返す。handlerの404は通す。不正な答え17例（`toJSON`を持つ配列、入れ子の`toJSON`つき配列、配列のsubclassを含む）は500（`set-cookie`は出ない）。例外2例は500で、内容は出ない。締切を過ぎたhandlerは503になり、handlerは自分のsignalのabortを見る。遅れた答えは捨てる。記録は`kind`と`route`だけ |
 | hostのlogの例外 | logが例外を投げても答えは変わらない。500のcorrelation IDは、handlerが受けたものと同じ |
 | Honoとの一致 | 性質試験（400回）: ランダムなpath（`.`・`%41`・`:id`・空の段を含む）とmethod（`HEAD`・`OPTIONS`・小文字の`patch`を含む）で、statusは独立に求めた答えと一致する。`routing_mismatch`は一度も起きない |
-| 設定 | 誤った設定27例は`TypeError`。同じpatternの2つのmethodと、境界の上限は受け付ける |
+| 設定 | 誤った設定29例は`TypeError`（引数の名前だけが違うpattern、同じmethodでも違うmethodでも、を含む）。同じpatternの2つのmethodと、境界の上限は受け付ける |
 | 公開の形 | 定数は閉じていてfrozen。宣言にHonoの型がない |
 
 ## 4. 欠陥注入（`node scripts/fault-injection.mjs G1-02b --allow-dirty --json <file>`）
 
-段は、build（`tsc -b packages/gateway`）→ `json.test` → `gateway.test`。baselineはpassした。32件すべてを検出した（等価なし）。
+段は、build（`tsc -b packages/gateway`）→ `json.test` → `gateway.test`。baselineはpassした。35件すべてを検出した（等価なし）。#32〜#34は、PR #74のレビューの指摘を直した後に加えた。
 
 | # | 欠陥 | 検出した段（失敗した試験の数） |
 |---|---|---|
@@ -129,9 +133,9 @@
 | 13 | Content-Typeのcharsetを問わない | gateway.test（1） |
 | 14 | 本文のないrouteで本文を拒否しない | gateway.test（1） |
 | 15 | 宣言されたContent-Lengthを検査しない | gateway.test（1） |
-| 16 | 読んだbytesの上限を外す | gateway.test（1） |
+| 16 | 読んだbytesの上限を外す | gateway.test（2） |
 | 17 | chunkの数を数えない | gateway.test（1） |
-| 18 | 締切で本文の読取りを止めない | gateway.test（1） |
+| 18 | 締切で本文の読取りを止めない | gateway.test（2） |
 | 19 | 不正なUTF-8を置換文字にする | json.test（1） |
 | 20 | BOMを読み飛ばす | json.test（1） |
 | 21 | 重複キーを検査しない | json.test（1） |
@@ -145,22 +149,35 @@
 | 29 | bytesの答えがJSONかを検査しない | gateway.test（1） |
 | 30 | handlerの例外の内容を応答に出す | gateway.test（2） |
 | 31 | 締切の後もhandlerを待つ | gateway.test（1） |
-| 32 | hostのlogの例外を止めない | gateway.test（1） |
+| 32 | 引数の名前だけが違うpattern（/a/:idと/a/:name）を重なりとみなさない | gateway.test（1） |
+| 33 | 本文のないrouteで、ヘッダーのない本文を読まない | gateway.test（1） |
+| 34 | 配列のtoJSONを検査しない | gateway.test（1） |
+| 35 | hostのlogの例外を止めない | gateway.test（1） |
 
 **試験を書いた後に見つけたこと（3件）**
 - **#15「宣言されたContent-Lengthを検査しない」:** 最初は等価（読んだbytesの上限が同じ413にする）として登録した。しかし検出された。宣言だけを送って待つclientに対して、宣言を見なければ、Gatewayは本文を待ち、締切で503を返す。読む前に止めることは、振る舞いの違いである。等価の印を外した。
-- **#32「hostのlogの例外を止めない」:** 最初は見逃した。例外はHonoの`onError`が受け、同じ閉じた500を返すためである。違いはcorrelation IDだけだった（`onError`は新しいIDを作る）。500のcorrelation IDがhandlerの受けたものと同じであることを、試験に足した。
+- **#35「hostのlogの例外を止めない」:** 最初は見逃した。例外はHonoの`onError`が受け、同じ閉じた500を返すためである。違いはcorrelation IDだけだった（`onError`は新しいIDを作る）。500のcorrelation IDがhandlerの受けたものと同じであることを、試験に足した。
 - **#2「空の段を認める」:** 1回目は、Honoとの一致の性質試験（ランダムなpath）でたまたま検出した。2回目は見逃した。空の引数（`/v1/tickets/`）を固定の例として足し、3回目は検出した。
+
+**PR #74のレビュー（Codex）で見つかったこと（3件。直して、欠陥#32〜#34を加えた）**
+- **引数の名前だけが違うroute:** `GET /a/:id`と`GET /a/:name`は、同じpathに合うのに登録できた。Gatewayの判定は後のroute、Honoは先のrouteを選ぶので、そのrouteは`routing_mismatch`の500になった。重なりの判定で、引数の名前も比べるようにした。
+- **ヘッダーのない本文:** 本文のないrouteで、検査はヘッダー（`Transfer-Encoding`・`Content-Length`）だけを見ていた。`fetch(Request)`へ直接渡した`Request`は、どちらのヘッダーもなく本文を持てるので、handlerまで届いた。loopbackの試験は、adapterがヘッダーを付けるので、これを見ていなかった。§2のとおり、本文そのものを上限0 bytesで読むようにした。
+- **配列の`toJSON`:** 答えの検査は、objectの`toJSON`だけを拒否していた。`toJSON`を持つ配列は通り、`JSON.stringify`がその関数を呼んで、検査した値と違うもの（例: 空の本文の200）を書いた。配列の`toJSON`とsubclassも拒否するようにした。
+
+**欠陥#18で試験が終わらなかったこと**
+- 締切で本文の読取りを止めない欠陥では、サーバーは本文を待ち続けて答えない。生のsocketの試験は、Nodeのrequest timeout（分の単位）まで待っていた。最初の欠陥注入に時間がかかったのは、このためである。
+- 新しい試験（終わらないstreamを`fetch(Request)`へ渡す）を足すと、試験のプロセスが終わらなくなった。
+- 生のsocketの補助に5秒の上限を、終わらないstreamの試験に2秒の上限を付けた。この欠陥は、待つ代わりに2件の失敗として検出される（約9秒）。
 
 ## 5. 配布（`pnpm run package:check`）
 
 | 検査 | 結果 |
 |---|---|
-| tarball | `@accesskit/gateway`: 10ファイル、10,966 B。entryは`index`だけ |
+| tarball | `@accesskit/gateway`: 10ファイル、11,429 B。entryは`index`だけ |
 | 依存の宣言 | `dependencies`は`hono` 4.13.23だけ。peerはない。`@hono/node-server`はdevDependencyだけで、消費者には入らない |
 | 消費者の実行（`app.mjs`） | 次を確かめた。<br>・公開の名前（6個）<br>・`dist/index.js`・`route.js`・`json.js`へのdeep importを拒否する<br>・`fetch(Request)`だけで、200、`HEAD`は405と`Allow: GET`、`%74`は404、認証なしは401 |
 | 消費者の型検査（lib `dom`） | ok。閉じたstatus以外の答え（302）と、`HEAD`のrouteは型エラーになる |
-| 束（neutral platform） | `createGateway`の束は31,112 B、gzip 12,208 B。module 27で、取り込むのは`@accesskit/gateway`と`hono`だけ（MIT）。Honoのmiddleware・adapter・JSXのmoduleはない。helperは、`hono-base.js`自身がimportする`helper/route`だけ |
+| 束（neutral platform） | `createGateway`の束は31,366 B、gzip 12,255 B。module 27で、取り込むのは`@accesskit/gateway`と`hono`だけ（MIT）。Honoのmiddleware・adapter・JSXのmoduleはない。helperは、`hono-base.js`自身がimportする`helper/route`だけ |
 | 消費者のthird party | hono 4.13.23（MIT、NOTICEなし） |
 
 最初の実行は、束の検査で失敗した（「`hono/dist/helper/route/index.js`を取り込む」）。このmoduleは、Honoのcore（`hono-base.js`）がimportするものである。束の許可は、helperのうちこの1つだけに限った。
@@ -196,10 +213,10 @@ ADR-059の決定（PO決定1〜4）は変えていない。
 
 | コマンド | 結果 |
 |---|---|
-| `node --test packages/gateway/test/*.test.mjs` | 17/17 pass（json 4、gateway 13）。gateway.testは3回続けてpass |
-| `node scripts/fault-injection.mjs G1-02b --allow-dirty --json <file>` | 32/32検出、baseline pass |
+| `node --test packages/gateway/test/*.test.mjs` | 18/18 pass（json 4、gateway 14）。3回続けてpass |
+| `node scripts/fault-injection.mjs G1-02b --allow-dirty --json <file>` | 35/35検出、baseline pass |
 | `node --test test/scripts/check-boundaries.test.mjs` | 10/10 pass（`rootOnly`の試験を含む） |
-| `pnpm test` | 614/614 pass（596件と、新しい18件）。boundaries ok（`gateway`を含む12パッケージ） |
+| `pnpm test` | 615/615 pass（596件と、新しい19件）。boundaries ok（`gateway`を含む12パッケージ） |
 | `pnpm run package:check` | exit 0（§5） |
 | `pnpm audit` | No known vulnerabilities found |
 | `shasum -a 256 -c MANIFEST.sha256`（`docs/plan/v0.1`） | 29件OK |

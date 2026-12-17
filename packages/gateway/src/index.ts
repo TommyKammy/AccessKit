@@ -288,7 +288,7 @@ function within<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * True for a JSON value made of plain objects (no toJSON), arrays, strings, finite numbers, booleans and
+ * True for a JSON value made of plain objects and plain arrays (neither with toJSON), strings, finite numbers, booleans and
  * null, at most 64 deep and 1,000,000 values (so a cycle ends the walk).
  */
 function isJsonValue(value: unknown): boolean {
@@ -303,6 +303,8 @@ function isJsonValue(value: unknown): boolean {
       continue;
     }
     if (Array.isArray(v)) {
+      // A toJSON hook (own or inherited) would be called by JSON.stringify after this check.
+      if (Object.getPrototypeOf(v) !== Array.prototype || 'toJSON' in v) return false;
       for (const c of v) stack.push([c, depth + 1]);
       continue;
     }
@@ -388,6 +390,13 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
     let body: JsonValue | undefined;
     if (route.body === 'none') {
       if (headers.get('transfer-encoding') !== null || (declared !== null && declared !== '0')) return failure(400, id);
+      // The headers do not prove there is no body: a Request built by the host can carry one without
+      // either header. Any byte of it is refused; an empty stream (an adapter's, for POST) is read.
+      if (request.body !== null) {
+        const read = await readBody(request.body, { maxBodyBytes: 0, maxBodyChunks: limits.maxBodyChunks }, signal);
+        if (read.status === 'aborted') return failure(503, id);
+        if (read.status !== 'ok') return failure(400, id);
+      }
     } else {
       const type = headers.get('content-type');
       if (type === null || !JSON_TYPE.test(type.trim())) return failure(415, id);

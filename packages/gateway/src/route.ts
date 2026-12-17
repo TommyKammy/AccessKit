@@ -57,7 +57,11 @@ export function matchParts(parts: readonly Part[], segments: readonly string[]):
   return params;
 }
 
-/** True if some request path could match both patterns (and they are not the same pattern). */
+/**
+ * True if some request path could match both patterns and they are not the same pattern. Two
+ * parameters in the same place are the same only with the same name: "/a/:id" and "/a/:name" match
+ * the same paths, and the gateway's own matcher and the dispatching router could pick different ones.
+ */
 export function overlap(a: readonly Part[], b: readonly Part[]): boolean {
   if (a.length !== b.length) return false;
   let same = true;
@@ -66,7 +70,7 @@ export function overlap(a: readonly Part[], b: readonly Part[]): boolean {
     const y = b[i]!;
     if ('fixed' in x && 'fixed' in y) {
       if (x.fixed !== y.fixed) return false;
-    } else if ('fixed' in x || 'fixed' in y) same = false;
+    } else if ('fixed' in x || 'fixed' in y || x.param !== y.param) same = false;
   }
   return !same;
 }

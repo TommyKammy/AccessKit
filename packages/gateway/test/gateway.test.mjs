@@ -59,15 +59,19 @@ const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
  * Sends `head` (the request line and headers, without the blank line) and then each part, `gapMs`
  * apart, on one connection; resolves with the response once the server closes it or answers.
  */
-function raw(port, head, parts = [], { gapMs = 0 } = {}) {
+function raw(port, head, parts = [], { gapMs = 0, timeoutMs = 5000 } = {}) {
   return new Promise((resolve, reject) => {
     const started = performance.now();
     const socket = connect(port, '127.0.0.1');
     const chunks = [];
     let done = false;
+    // A server that never answers fails the test here instead of holding it open (Node's own request
+    // timeout is minutes).
+    const timer = setTimeout(() => finish(), timeoutMs);
     const finish = () => {
       if (done) return;
       done = true;
+      clearTimeout(timer);
       socket.destroy();
       const text = Buffer.concat(chunks).toString('latin1');
       const at = text.indexOf('\r\n\r\n');
@@ -259,6 +263,56 @@ test('request bodies: only JSON in UTF-8, no content encoding, none where a rout
   assert.equal(calls.handle, 4);
 });
 
+test('a route without a body refuses one the headers do not declare, through fetch(Request) too', async () => {
+  let handled = 0;
+  const gateway = createGateway({
+    routes: [
+      { method: 'DELETE', path: '/v1/tickets/:id', handle: async () => { handled++; return { status: 200, body: {} }; } },
+      { method: 'POST', path: '/v1/close', handle: async () => { handled++; return { status: 200, body: {} }; } },
+    ],
+    authenticate: async () => ({ status: 'authenticated', principal: 'p-1' }),
+    limits: { deadlineMs: 300 },
+  });
+  const call = (method, path, init = {}) => gateway.fetch(new Request(`http://h${path}`, { method, headers: AUTH, ...init }));
+  const stream = (pieces, { stall = false } = {}) => new ReadableStream({
+    start(c) { for (const p of pieces) c.enqueue(enc(p)); if (!stall) c.close(); },
+  });
+  // A Request built with a body has neither Content-Length nor Transfer-Encoding in its headers.
+  const built = new Request('http://h/v1/tickets/t-1', { method: 'DELETE', headers: AUTH, body: '{}' });
+  assert.equal(built.headers.get('content-length'), null);
+  assert.equal(built.headers.get('transfer-encoding'), null);
+  const refused = [
+    ['DELETE', '/v1/tickets/t-1', { body: '{}' }],
+    ['DELETE', '/v1/tickets/t-1', { body: stream(['{}']), duplex: 'half' }],
+    ['POST', '/v1/close', { body: stream(['', 'x']), duplex: 'half' }],
+    ['POST', '/v1/close', { body: new Uint8Array([0]) }],
+  ];
+  for (const [method, path, init] of refused) {
+    const res = await call(method, path, init);
+    assert.equal(res.status, 400, `${method} ${path}`);
+    errorBody('bad_request')(await res.text());
+  }
+  // No body, or an empty one (as an adapter gives a POST with Content-Length: 0), is fine.
+  assert.equal((await call('DELETE', '/v1/tickets/t-1')).status, 200);
+  assert.equal((await call('POST', '/v1/close', { body: stream([]), duplex: 'half' })).status, 200);
+  assert.equal((await call('POST', '/v1/close', { body: '' })).status, 200);
+  // A body that never ends meets the deadline (a gateway that kept waiting fails here, not hangs).
+  const started = performance.now();
+  const stalled = await Promise.race([
+    call('POST', '/v1/close', { body: stream([], { stall: true }), duplex: 'half' }),
+    sleep(2000).then(() => 'still waiting after 2 s'),
+  ]);
+  assert.equal(stalled?.status, 503, String(stalled));
+  assert.ok(performance.now() - started < 2000);
+  assert.equal(handled, 3);
+  // Over HTTP, through the adapter.
+  const { base, port } = await start(gateway);
+  assert.equal((await fetch(`${base}/v1/close`, { method: 'POST', headers: AUTH })).status, 200);
+  const zero = await raw(port, 'POST /v1/close HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer good\r\nConnection: close\r\nContent-Length: 0');
+  assert.equal(zero.status, 200);
+  assert.equal(handled, 5);
+});
+
 test('request bodies: declared and read bytes, chunks, fatal UTF-8 and strict JSON (G03)', async () => {
   const { gateway, calls } = fixture();
   const { base, port } = await start(gateway);
@@ -332,6 +386,9 @@ test('answers are buffered and closed: no stream, header, unknown status or valu
     badjson: () => ({ status: 200, bytes: enc('{') }),
     badutf8: () => ({ status: 200, bytes: new Uint8Array([0x22, 0xff, 0x22]) }),
     blob: () => ({ status: 200, bytes: new Blob(['{}']) }),
+    arrayhook: () => ({ status: 200, body: Object.assign([1, 2], { toJSON: () => undefined }) }),
+    nestedhook: () => ({ status: 200, body: { list: Object.assign([1], { toJSON: () => 'replaced' }) } }),
+    subarray: () => ({ status: 200, body: new (class extends Array {})() }),
     throws: () => { throw new Error('secret-detail'); },
     rejects: async () => { throw new Error('secret-detail'); },
     slow: async (i) => { await sleep(1000); late.aborted = i.signal.aborted; return { status: 200, body: { late: true } }; },
@@ -345,7 +402,7 @@ test('answers are buffered and closed: no stream, header, unknown status or valu
   const nf = await get('notfound');
   assert.equal(nf.status, 404);
   assert.deepEqual(JSON.parse(await nf.text()), { code: 'not_found' });
-  const invalid = ['stream', 'response', 'headers', 'redirect', 'empty', 'nan', 'date', 'map', 'undef', 'cycle', 'big', 'badjson', 'badutf8', 'blob'];
+  const invalid = ['stream', 'response', 'headers', 'redirect', 'empty', 'nan', 'date', 'map', 'undef', 'cycle', 'big', 'badjson', 'badutf8', 'blob', 'arrayhook', 'nestedhook', 'subarray'];
   for (const kind of invalid) {
     const res = await get(kind);
     assert.equal(res.status, 500, kind);
@@ -428,6 +485,8 @@ test('options are checked when the gateway is made', () => {
     () => make([{ method: 'GET', path: '/a', handle }, { method: 'GET', path: '/a', handle }]),
     () => make([{ method: 'GET', path: '/a/:id', handle }, { method: 'POST', path: '/a/b', handle }]),
     () => make([{ method: 'GET', path: '/a/:x/c', handle }, { method: 'GET', path: '/a/b/:y', handle }]),
+    () => make([{ method: 'GET', path: '/a/:id', handle }, { method: 'GET', path: '/a/:name', handle }]),
+    () => make([{ method: 'GET', path: '/a/:id', handle }, { method: 'PATCH', path: '/a/:name', body: 'json', handle }]),
     () => make([{ method: 'GET', path: '/a', query: { 'bad key': { maxLength: 1 } }, handle }]),
     () => make([{ method: 'GET', path: '/a', query: { __proto__: null, _x: { maxLength: 1 } }, handle }]),
     () => make([{ method: 'GET', path: '/a', query: { k: { maxLength: 0 } }, handle }]),
