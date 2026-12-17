@@ -41,7 +41,7 @@ const check = (expr, imports) => `import { test } from 'node:test';\nimport asse
 
 test('every committed fault list applies to the code as it is', async () => {
   const ids = listIds();
-  assert.deepEqual(ids, ['D2-02d', 'D2-03a', 'D2-03b', 'D2-03c', 'G1-01b', 'I3-02a', 'I3-02b', 'I3-02c', 'I3-02d', 'I3-03a', 'I3-03c', 'I3-04a', 'I3-04b', 'I3-04c']);
+  assert.deepEqual(ids, ['D2-02d', 'D2-03a', 'D2-03b', 'D2-03c', 'G1-01b', 'G1-01c', 'I3-02a', 'I3-02b', 'I3-02c', 'I3-02d', 'I3-03a', 'I3-03c', 'I3-04a', 'I3-04b', 'I3-04c']);
   for (const id of ids) {
     const list = await loadList(id);
     const sources = new Map(filesOf(list).map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));

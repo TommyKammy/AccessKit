@@ -69,7 +69,8 @@ export const PACKAGES = Object.freeze({
     name: '@accesskit/audit-kysely', dependencies: {}, peerDependencies: { '@accesskit/audit': '0.0.0', kysely: '0.29.9' }, runtimePeers: ['kysely', '@accesskit/audit'],
   },
   // G1-01b: the jose identity adapter (ADR-058); jose pinned, its own dependency.
-  'identity-jose': { name: '@accesskit/identity-jose', dependencies: { jose: '6.2.19' }, peerDependencies: {}, runtimePeers: [] },
+  // G1-01c: ./jwks, the JWKS fetch and cache (the host's fetch).
+  'identity-jose': { name: '@accesskit/identity-jose', dependencies: { jose: '6.2.19' }, peerDependencies: {}, runtimePeers: [], entries: ['index', 'jwks'] },
 });
 
 /** Third-party peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
@@ -168,6 +169,12 @@ export const BUNDLES = Object.freeze({
   // no Node built-ins).
   'identity-jose': {
     source: "export { compileTokenProfiles, createKeySet, verifyAccessToken } from '@accesskit/identity-jose';",
+    modules: (p) => p.startsWith('@accesskit/identity-jose/') || p.startsWith('jose/'),
+  },
+  // G1-01c: the JWKS fetch and cache pulls in the verification entry and jose, nothing else (the
+  // host's fetch; neutral platform).
+  'identity-jose-jwks': {
+    source: "export { createJwksVerifier } from '@accesskit/identity-jose/jwks';",
     modules: (p) => p.startsWith('@accesskit/identity-jose/') || p.startsWith('jose/'),
   },
   'dlp-secretlint': {
