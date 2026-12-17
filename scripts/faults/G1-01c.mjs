@@ -19,7 +19,7 @@ export default {
     { name: "200以外も受け付ける（400未満）", edits: [{ file: JWKS, find: "if (res.status !== 200) throw new Failed('bad_status');", replace: "if (res.status >= 400) throw new Failed('bad_status');" }] },
     { name: "Content-Typeを検査しない", edits: [{ file: JWKS, find: "if (!acceptableType(res.headers.get('content-type'))) throw new Failed('bad_type');", replace: "" }] },
     { name: "charsetを検査しない", edits: [{ file: JWKS, find: "return params.every((p) => p === 'charset=utf-8' || p === 'charset=\"utf-8\"');", replace: "return params.length >= 0;" }] },
-    { name: "読んだbytesの上限を外す", edits: [{ file: JWKS, find: "    if (total > maxBytes) {", replace: "    if (total < 0) {" }] },
+    { name: "読んだbytesの上限を外す", edits: [{ file: JWKS, find: "      if (total > maxBytes) throw new Failed('too_large');", replace: "      if (total < 0) throw new Failed('too_large');" }] },
     { name: "宣言されたContent-Lengthを検査しない", equivalent: "読んだbytesの上限が同じ応答を同じ`too_large`にする（宣言の検査は読む前に止めるだけ）", edits: [{ file: JWKS, find: "if (declared !== null && (!/^[0-9]{1,16}$/.test(declared.trim()) || Number(declared.trim()) > maxBytes)) throw new Failed('too_large');", replace: "void declared;" }] },
     { name: "締切を20倍にする", edits: [{ file: JWKS, find: "const signal = AbortSignal.timeout(timeoutMs);", replace: "const signal = AbortSignal.timeout(timeoutMs * 20);" }] },
     { name: "不正なUTF-8を置換文字にする", edits: [{ file: JWKS, find: "new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })", replace: "new TextDecoder('utf-8', { fatal: false, ignoreBOM: false })" }] },

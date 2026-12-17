@@ -104,6 +104,17 @@ G1-01cで具体化したこと:
 - **応答の検査:** Content-Typeのパラメーターは`charset=utf-8`だけを許す。宣言された`Content-Length`が上限を超えれば、読む前に`too_large`にする。本文はfatalなUTF-8でdecodeし、`JSON.parse`で解釈する（重複キーは検出しない。G1-01cの記録§9）。鍵の検査は`createKeySet`（G1-01b）である。
 - **設定の範囲:** `timeoutMs` 100〜30,000、`maxBytes` 1,024〜1,048,576、`refreshAfterMs` 1,000〜86,400,000、`cooldownMs` 0〜3,600,000、`maxStaleMs` 0〜86,400,000。範囲の外は`TypeError`。
 
+G1-01dで足したこと（外部レビューの指摘H-2の1と3、[DOC-09の記録§4.2](../measurements/DOC-09-external-review.md)）:
+
+- **呼び手のsignal:** `verify(token, now, signal?)`。省略できる引数の追加で、今までの呼び方はそのまま動く。
+  - signalが止めるのは、その呼び手の鍵の取得の待ちだけである。abortすると、その呼び手は`unavailable`を受ける。
+  - 取得は要求の間で共有し（同時に1回）、取得自身の締切（`timeoutMs`）まで続く。同じ取得を待つ他の呼び手は、鍵を受け取る。
+  - 取得を始める前にabort済みの呼び手は、取得を始めない（cooldownも使わない）。
+  - 新しい鍵で済む検証と、鍵を求める前に失敗するtokenは、signalに関わらず今までと同じ結果になる。
+  - AbortSignalでない値は`TypeError`。
+- **本文の読取りの後始末:** 読取りを途中でやめるとき（上限・締切・ネットワーク・bytesでないchunk）は、readerをcancelし、必ず手放す。bytesでないchunk（ホストのfetchが返しうる）は`network`にする。
+- **Bearer（ADR-059 §7）:** `createBearerAuthenticator`は、要求のsignalを`verify`の3つ目の引数に渡す。要求の締切で503になり、同時数の枠もそのとき戻る。
+
 ### 6. 試験と欠陥注入（受入）
 
 - **G01（G1-01b）:**
@@ -139,7 +150,7 @@ G1-01cで具体化したこと:
 
 ## Compatibility
 
-新しいパッケージで、既存のパッケージ・契約は変えない。11の公開契約には、identityの型がない。このパッケージの型は、G1-01bで`package:check`の対象にした（消費者の型検査、neutral platformの束）。
+新しいパッケージで、既存のパッケージ・契約は変えない。G1-01dの`verify`の3つ目の引数は省略でき、2つの引数で呼ぶホストはそのまま動く（消費者の型検査で確かめた）。11の公開契約には、identityの型がない。このパッケージの型は、G1-01bで`package:check`の対象にした（消費者の型検査、neutral platformの束）。
 
 ## Verification evidence
 
@@ -149,6 +160,9 @@ G1-01cで具体化したこと:
 - G1-01c（G02）: `@accesskit/identity-jose/jwks`（`createJwksVerifier`）。実loopback HTTP（`node:http`）で試験13件を行った。
   - 試験した点: 最初の取得とキャッシュ、取得を起こさないtoken、同時の取得を1つにまとめること、更新・ローテーション・cooldown、更新の失敗と`maxStaleMs`、各outcome（redirectには従わない）、上限ちょうどの64 KiB、締切、接続の拒否、profileごとのURL、`observe`、設定。
   - 欠陥注入は16/16を検出した（等価1件）。束はneutral platformでgzip 9,372 B（[記録](../measurements/G1-01c-jwks.md)）。
+- G1-01d（DOC-09のH-2の1と3）: `verify(token, now, signal?)`、Bearerからsignalを渡すこと、`bodyOf`の後始末。試験4件（`jwks.test` 3件、実loopback HTTPの`bearer.test` 1件）。
+  - 試験した点: abortした呼び手だけが`unavailable`になり、同じ取得を待つ他の呼び手は鍵を受けること。abort済みの呼び手が取得を始めないこと。途中でやめた本文がcancelされ手放されること。Gatewayで締切に503が返り、同時数の枠がすぐ戻ること。
+  - 欠陥注入は9/9を検出した（等価1件）。束はneutral platformでgzip 9,554 B（[記録](../measurements/G1-01d-verify-signal.md)）。
 
 ## Rollback
 

@@ -316,6 +316,8 @@ const jwksVerifier = identityJwks.createJwksVerifier({
 });
 assert.deepEqual(await jwksVerifier.verify(`${input}.${sig}`, new Date(1900000000000)), verified);
 assert.deepEqual(await jwksVerifier.verify(`${input}.${sig}`, new Date(1900000001000)), verified);
+// G1-01d: a signal ends only a wait for keys; with the keys cached, an aborted one changes nothing.
+assert.deepEqual(await jwksVerifier.verify(`${input}.${sig}`, new Date(1900000001500), AbortSignal.abort()), verified);
 assert.deepEqual(asked, [[`${idp}/jwks`, 'manual']]);
 
 // G1-02b: the gateway with Hono from its own dependency, through fetch(Request) only (no server).
@@ -335,7 +337,7 @@ assert.equal((await at('GET', '/v1/tickets/t-1', {})).status, 401);
 const bearerGw = gateway.createGateway({
   routes: [{ method: 'GET', path: '/v1/me', handle: async ({ principal }) => ({ status: 200, body: principal }) }],
   authenticate: gateway.createBearerAuthenticator({
-    verify: (token, time) => jwksVerifier.verify(token, time),
+    verify: (token, time, signal) => jwksVerifier.verify(token, time, signal),
     now: () => new Date(1900000002000),
     resolve: async ({ profileId, subject }) => ({ status: 'authenticated', principal: { id: `${profileId}:${subject}` } }),
   }),

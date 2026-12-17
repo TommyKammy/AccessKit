@@ -1,4 +1,4 @@
-// G1-02c (ADR-059 §7): Bearer authentication in front of the gateway's routes, with the real
+// G1-02c (ADR-059 §7) and G1-01d: Bearer authentication in front of the gateway's routes, with the real
 // verifier of @accesskit/identity-jose (createJwksVerifier, ADR-058) over loopback HTTP. Keys and
 // tokens are synthetic, made here with Web Crypto (ES256); the JWKS comes from an injected fetch and
 // the time is the test's.
@@ -39,16 +39,19 @@ const compiled = compileTokenProfiles([{ id: 'idp-a', issuer: ISSUER, audience: 
 assert.equal(compiled.status, 'ok');
 
 /** A gateway with one route, the real JWKS verifier and a resolver the test controls. */
-function fixture({ jwks = 'ok', resolveWith } = {}) {
-  const calls = { verify: 0, resolve: [], fetch: 0, now: 0 };
-  const jwksFetch = async () => {
+function fixture({ jwks = 'ok', resolveWith, limits } = {}) {
+  const calls = { verify: 0, resolve: [], fetch: 0, now: 0, signals: [], jwksSignals: [] };
+  const jwksFetch = async (url, init) => {
     calls.fetch++;
+    calls.jwksSignals.push(init.signal);
     if (jwks === 'down') throw new Error('network');
+    // An IdP that does not answer: the fetch ends at the verifier's own deadline only.
+    if (jwks === 'hang') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
     return new Response(JSON.stringify({ keys: [k1.jwk] }), { headers: { 'content-type': 'application/json' } });
   };
   const verifier = createJwksVerifier({ profiles: compiled.profiles, fetch: jwksFetch });
   const authenticate = createBearerAuthenticator({
-    verify: (token, now) => { calls.verify++; return verifier.verify(token, now); },
+    verify: (token, now, signal) => { calls.verify++; calls.signals.push(signal); return verifier.verify(token, now, signal); },
     now: () => { calls.now++; return new Date(T0); },
     async resolve(identity, signal) {
       calls.resolve.push({ identity, frozen: Object.isFrozen(identity), signal: signal instanceof AbortSignal });
@@ -61,6 +64,7 @@ function fixture({ jwks = 'ok', resolveWith } = {}) {
     routes: [{ method: 'GET', path: '/v1/me', handle: async (i) => ({ status: 200, body: { who: i.principal.id } }) }],
     authenticate,
     log: (e) => events.push(e),
+    ...(limits === undefined ? {} : { limits }),
   });
   return { gateway, calls, events };
 }
@@ -106,6 +110,7 @@ test('a valid token reaches the route with the principal the host resolved, and 
     assert.deepEqual(await res.json(), { who: 'idp-a:svc-1' });
   }
   assert.equal(calls.verify, 2);
+  assert.ok(calls.signals.every((x) => x instanceof AbortSignal), 'verify gets the request\'s signal (G1-01d)');
   assert.equal(calls.fetch, 1); // the JWKS is cached
   for (const r of calls.resolve) {
     assert.deepEqual(r.identity, { profileId: 'idp-a', issuer: ISSUER, subject: 'svc-1' });
@@ -201,4 +206,24 @@ test('a verifier or clock that breaks its contract is 500, never an allow', asyn
   for (const bad of [undefined, null, {}, { verify: 1, now, resolve }, { verify: async () => {}, now: 1, resolve }, { verify: async () => {}, now, resolve: 'r' }]) {
     assert.throws(() => createBearerAuthenticator(bad), TypeError);
   }
+});
+
+test('past the deadline, a wait for the IdP\'s keys is 503 and the place comes back at once; the fetch goes on (G1-01d)', async () => {
+  const { gateway, calls } = fixture({ jwks: 'hang', limits: { deadlineMs: 200, maxConcurrent: 1 } });
+  const { base } = await start(gateway);
+  const token = await sign(k1);
+  const started = performance.now();
+  const res = await fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${token}` } });
+  const took = performance.now() - started;
+  assert.equal(res.status, 503);
+  errorBody('unavailable')(await res.text());
+  assert.ok(took >= 150 && took < 2_000, `took ${took} ms`);
+  // The one place is free again: a request with no token gets its 401, not the 503 of a full gateway.
+  const next = await fetch(`${base}/v1/me`);
+  assert.equal(next.status, 401);
+  errorBody('unauthorized')(await next.text());
+  // The JWKS fetch, shared with other requests, was not stopped by the request's deadline.
+  assert.equal(calls.fetch, 1);
+  assert.equal(calls.jwksSignals[0].aborted, false);
+  assert.equal(calls.resolve.length, 0);
 });

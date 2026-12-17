@@ -1,8 +1,10 @@
 // G1-01c (ADR-058 §5, acceptance G02): fetching and caching the JWKS over real loopback HTTP
 // (node:http on 127.0.0.1), with synthetic keys and tokens made here and the host's time passed in.
+// G1-01d: the caller's signal, and giving up a body (an injected fetch, to see the stream).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { getEventListeners } from 'node:events';
 import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 import { compileTokenProfiles } from '../dist/index.js';
 import { JWKS_DEFAULTS, JWKS_OUTCOMES, createJwksVerifier } from '../dist/jwks.js';
@@ -207,6 +209,73 @@ test('a deadline: a server that does not answer, or stops sending, is a timeout'
   }
 });
 
+test('a caller\'s signal ends its own wait only; the fetch goes on for the others (G1-01d)', async () => {
+  let answer;
+  const s = await server((req, res) => { answer = () => jwks(k1)(req, res); });
+  const { v, events } = verifier(s);
+  const t = await sign(k1);
+  const ac = new AbortController();
+  const a = v.verify(t, at(0), ac.signal);
+  const b = v.verify(t, at(0));
+  const kept = new AbortController().signal;
+  const c = v.verify(t, at(0), kept);
+  for (let i = 0; i < 200 && answer === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+  const started = performance.now();
+  ac.abort();
+  assert.deepEqual(await a, { status: 'unavailable', profileId: 'idp-a' });
+  assert.ok(performance.now() - started < 100, 'the aborted caller does not wait for the answer');
+  answer();
+  assert.deepEqual(await b, OK, 'a caller with no signal gets the keys');
+  assert.deepEqual(await c, OK, 'a caller whose signal did not abort gets the keys');
+  assert.equal(getEventListeners(kept, 'abort').length, 0, 'the listener is removed once the wait ends');
+  assert.equal(s.requests.length, 1);
+  assert.deepEqual(events, [{ profileId: 'idp-a', outcome: 'ok' }]);
+  assert.deepEqual(await v.verify(t, at(1), AbortSignal.abort()), OK, 'fresh keys need no wait: an aborted signal does not matter');
+  assert.equal(s.requests.length, 1);
+});
+
+test('an aborted caller starts no fetch and spends no cooldown (G1-01d)', async () => {
+  const s = await server(jwks(k1));
+  let fetches = 0; // counted when fetch is called, before any request reaches the server
+  const { v } = verifier(s, { fetch: (url, init) => { fetches++; return globalThis.fetch(url, init); } });
+  const t = await sign(k1);
+  assert.deepEqual(await v.verify(t, at(0), AbortSignal.abort()), { status: 'unavailable', profileId: 'idp-a' });
+  assert.equal(fetches, 0);
+  assert.deepEqual(await v.verify(t, at(1)), OK, 'the next caller fetches at once');
+  assert.equal(fetches, 1);
+  assert.equal(s.requests.length, 1);
+  // A token that fails before its keys are needed is still rejected, whatever the signal.
+  assert.equal((await v.verify('not-a-token', at(2), AbortSignal.abort())).status, 'rejected');
+});
+
+test('a body given up is cancelled and its reader released (G1-01d)', async () => {
+  const body = JSON.stringify({ keys: [k1.jwk] });
+  const t = await sign(k1);
+  const cases = [
+    // Past maxBytes (64 KiB), with more to come (128 KiB in all: without the limit it ends as bad_json).
+    ['too_large', () => { let n = 0; return { pull(c) { if (n++ < 8) c.enqueue(new TextEncoder().encode(' '.repeat(16_384))); else c.close(); } }; }, true],
+    // A chunk that is not bytes (given up while the stream is still open; it would error at the deadline).
+    ['network', (signal) => ({ start(c) { c.enqueue(body.slice(0, 10)); signal.addEventListener('abort', () => c.error(signal.reason)); } }), true],
+    // The deadline, partway through the body (the stream errors).
+    ['timeout', (signal) => ({ start(c) { c.enqueue(new TextEncoder().encode(body.slice(0, 10))); signal.addEventListener('abort', () => c.error(signal.reason)); } }), false],
+  ];
+  for (const [outcome, source, cancels] of cases) {
+    let res;
+    let cancelled = 0;
+    const fetch = async (url, init) => {
+      const src = source(init.signal);
+      res = new Response(new ReadableStream({ ...src, cancel() { cancelled++; } }), { headers: { 'content-type': 'application/json' } });
+      return res;
+    };
+    const events = [];
+    const v = createJwksVerifier({ profiles: profilesFor(['idp-a', ISSUER, 'http://127.0.0.1:9/jwks']), fetch, observe: (e) => events.push(e), timeoutMs: 100 });
+    assert.deepEqual(await v.verify(t, at(0)), { status: 'unavailable', profileId: 'idp-a' }, outcome);
+    assert.deepEqual(events, [{ profileId: 'idp-a', outcome }], outcome);
+    assert.equal(res.body.locked, false, `${outcome}: the reader is released`);
+    if (cancels) assert.equal(cancelled, 1, `${outcome}: the stream is cancelled`);
+  }
+});
+
 test('a refused connection is a network failure', async () => {
   const s = await server(jwks(k1));
   await s.close();
@@ -242,4 +311,5 @@ test('wrong options and calls are TypeErrors', async () => {
     { cooldownMs: -1 }, { maxStaleMs: 86_400_001 }, { maxStaleMs: 1.5 }]) assert.throws(make(o), TypeError, JSON.stringify(o));
   assert.doesNotThrow(make({ maxStaleMs: 86_400_000, cooldownMs: 0 }));
   await assert.rejects(make({})().verify(await sign(k1), Date.now()), TypeError);
+  for (const signal of [{}, null, 'abort', { aborted: true }]) await assert.rejects(make({})().verify(await sign(k1), at(0), signal), TypeError, String(signal));
 });
