@@ -53,7 +53,9 @@ export const BOUNDARIES = Object.freeze({
   'audit-kysely': { pure: true, allowedDependencies: ['@accesskit/audit', 'kysely'], allowedLibs: ['dom'], deadlineIn: ['index.ts'] },
   // G1-01b: the jose identity adapter (ADR-058). The verification entry is pure: the time and the key
   // sets are passed in. lib "dom" for jose's declarations (CryptoKey) and URL; jose only.
-  'identity-jose': { pure: true, allowedDependencies: ['jose'], allowedLibs: ['dom'] },
+  // G1-01c: ./jwks (src/jwks.ts) fetches with the host's fetch and makes its deadline with
+  // AbortSignal.timeout only (ADR-058 §5); the time is still the host's.
+  'identity-jose': { pure: true, allowedDependencies: ['jose'], allowedLibs: ['dom'], deadlineIn: ['jwks.ts'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];

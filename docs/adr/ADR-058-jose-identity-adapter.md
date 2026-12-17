@@ -91,11 +91,18 @@ joseには、鍵の集合から鍵を選んで検証することだけをさせ�
 | 鍵の検査 | 公開鍵だけ（秘密の成分`d`・`p`・`q`・`dp`・`dq`・`qi`・`k`があれば集合ごと拒否）。`kty`は`RSA`（2048 bit以上）・`EC`（P-256）・`OKP`（Ed25519）。`kid`は必須で重複しない。`use`があれば`sig`だけ。profileの`algorithms`に合わない鍵は使わない |
 | 更新 | 最後の成功から`refreshAfterMs`（既定10分）を過ぎたら、次の検証の前に取り直す。同時の取り直しは1つにまとめる |
 | 知らない`kid` | 最後の取得から`cooldownMs`（既定30秒）を過ぎていれば、1回だけ取り直す。その後も知らなければ`unknown_key` |
-| 更新の失敗 | 既存の鍵を、最後の成功から`maxStaleMs`（既定1時間、上限24時間）まで使う。過ぎたら`unavailable`（§POに決めてほしいこと 4） |
+| 更新の失敗 | 既存の鍵を、取り直しが必要になってから（最後の成功から`refreshAfterMs`の後）`maxStaleMs`（既定1時間、上限24時間）まで使う。過ぎたら`unavailable`（§POに決めてほしいこと 4）。G1-01cで具体化: 最初の版は「最後の成功から`maxStaleMs`」と書いていたが、次の行の「最長は`refreshAfterMs` + `maxStaleMs`」と合わないので、こちらに合わせた。失敗の後の取り直しも`cooldownMs`の間隔を空ける |
 | 鍵の失効 | IdPがJWKSから鍵を外したら、次の取り直しの後はその鍵のtokenを拒否する。失効が反映されるまでの最長は`refreshAfterMs` + `maxStaleMs`（取り直しが失敗し続けたとき） |
 | 指標 | `identity_jwks{profile, outcome}`（`ok`・`timeout`・`too_large`・`bad_status`・`bad_type`・`bad_json`・`bad_key`・`network`）。URLと応答の本文は出さない |
 
 DNS・ネットワークの出口の許可リスト、loopback・metadata・private宛への誤接続の防止は、配置の要件である（05 §1）。パッケージは許可したURLの文字列しか見ない。
+
+G1-01cで具体化したこと:
+
+- **API:** `createJwksVerifier({ profiles, fetch, observe?, timeoutMs?, maxBytes?, refreshAfterMs?, cooldownMs?, maxStaleMs? })`が`verify(token, now)`を返す。`fetch`はホストが渡す（`globalThis.fetch`でよい）。指標は`observe`に`{ profileId, outcome }`だけを渡す（例外は止める）。
+- **取得を起こせるtoken:** まず新しい鍵だけで検証する。鍵を求める前に失敗したtoken（形・ヘッダー・issuer・alg・`kid`の欠落）は、取得を起こさない。
+- **応答の検査:** Content-Typeのパラメーターは`charset=utf-8`だけを許す。宣言された`Content-Length`が上限を超えれば、読む前に`too_large`にする。本文はfatalなUTF-8でdecodeし、`JSON.parse`で解釈する（重複キーは検出しない。G1-01cの記録§9）。鍵の検査は`createKeySet`（G1-01b）である。
+- **設定の範囲:** `timeoutMs` 100〜30,000、`maxBytes` 1,024〜1,048,576、`refreshAfterMs` 1,000〜86,400,000、`cooldownMs` 0〜3,600,000、`maxStaleMs` 0〜86,400,000。範囲の外は`TypeError`。
 
 ### 6. 試験と欠陥注入（受入）
 
@@ -139,7 +146,9 @@ DNS・ネットワークの出口の許可リスト、loopback・metadata・priv
 - G1-01a: joseの依存調査と、検証・JWKSの取得の振る舞いの調査（[記録](../measurements/G1-01a-jose-dependency.md)）。joseはまだ導入していない。
 - G1-01b（G01）: `@accesskit/identity-jose`の検証の`.`（`compileTokenProfiles`・`createKeySet`・`verifyAccessToken`）。jose 6.2.19を導入（lockfileの差分はjoseの1件、`pnpm audit`で既知の脆弱性なし）。合成の鍵とtokenで試験19件（4つのalg、各`reason`、ID tokenの形、issuerが2つ、`alg`の混同（`HS256`に公開鍵）、`alg: none`、性質試験2件）。欠陥注入18/18を検出。束はneutral platformでgzip 9,107 B（joseだけ）（[記録](../measurements/G1-01b-jose-verify.md)）。
   - 具体化したこと: `crit`の拒否、ヘッダーの`alg`と`kid`の検査、`algorithm`の理由、結果の`profileId`、鍵の検査（RSAは2048〜8192 bitで指数65537だけ）を検証の`.`に置いたこと。
-- G02の試験はG1-01cで行う（未実施）。
+- G1-01c（G02）: `@accesskit/identity-jose/jwks`（`createJwksVerifier`）。実loopback HTTP（`node:http`）で試験13件を行った。
+  - 試験した点: 最初の取得とキャッシュ、取得を起こさないtoken、同時の取得を1つにまとめること、更新・ローテーション・cooldown、更新の失敗と`maxStaleMs`、各outcome（redirectには従わない）、上限ちょうどの64 KiB、締切、接続の拒否、profileごとのURL、`observe`、設定。
+  - 欠陥注入は16/16を検出した（等価1件）。束はneutral platformでgzip 9,372 B（[記録](../measurements/G1-01c-jwks.md)）。
 
 ## Rollback
 

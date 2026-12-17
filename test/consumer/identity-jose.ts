@@ -4,6 +4,7 @@ import {
   compileTokenProfiles, createKeySet, verifyAccessToken,
   type KeySet, type RejectReason, type TokenProfile, type TokenProfileDefinition, type VerifyResult,
 } from '@accesskit/identity-jose';
+import { createJwksVerifier, type JwksFetch, type JwksOutcome, type JwksVerifier } from '@accesskit/identity-jose/jwks';
 
 const definition: TokenProfileDefinition = {
   id: 'idp', issuer: 'https://idp.example.test', audience: ['https://api.example.test'], algorithms: ['RS256'],
@@ -27,3 +28,12 @@ if (compiled.status === 'ok') {
 // @ts-expect-error HS256 is not an access token algorithm
 const hs: TokenProfileDefinition = { ...definition, algorithms: ['HS256'] };
 void hs;
+
+// G1-01c: ./jwks with the global fetch (lib "dom").
+declare const profilesForJwks: Parameters<typeof verifyAccessToken>[1]['profiles'];
+const viaGlobal: JwksFetch = fetch;
+const jwksVerifier: JwksVerifier = createJwksVerifier({ profiles: profilesForJwks, fetch: viaGlobal, observe: (e) => { const o: JwksOutcome = e.outcome; void o; } });
+const later: Promise<VerifyResult> = jwksVerifier.verify('a.b.c', new Date(0));
+void later;
+// @ts-expect-error the time is required
+void jwksVerifier.verify('a.b.c');
