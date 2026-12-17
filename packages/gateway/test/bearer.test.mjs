@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { compileTokenProfiles } from '@accesskit/identity-jose';
 import { createJwksVerifier } from '@accesskit/identity-jose/jwks';
 import { bearerToken, createBearerAuthenticator, createGateway } from '../dist/index.js';
@@ -92,7 +93,7 @@ test('the Authorization header: one, "Bearer", one space, a compact JWS; nothing
     const pieces = token.split('.');
     const expected = at >= 0 && v.slice(0, at).toLowerCase() === 'bearer' && pieces.length === 3 && pieces.every((x) => /^[A-Za-z0-9_-]+$/.test(x)) ? token : null;
     assert.equal(bearerToken(headers), expected, JSON.stringify(value));
-  }), { numRuns: 500 });
+  }), params(500));
 });
 
 test('a valid token reaches the route with the principal the host resolved, and only the identity goes to resolve', async () => {

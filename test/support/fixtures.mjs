@@ -60,5 +60,5 @@ export function prng(seed) {
   };
 }
 
-export const SEED = Number(process.env.AK_SEED ?? 20261203);
-export const RUNS = Number(process.env.AK_RUNS ?? 2000);
+// AK_SEED and AK_RUNS: one reading for every property test (CI-02).
+export { SEED, RUNS } from './runs.mjs';

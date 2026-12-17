@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { compilePolicy } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { compileProtectionProfile } from '@accesskit/protector-json';
@@ -240,7 +241,7 @@ test('property (L01, L02 on the read path): delivered only if every required det
       return note === (redacts ? 'call [REDACTED] now' : `call ${PHONE} now`)
         && [...r.evidence.dlp.skipped].length === specs.filter((s) => !s.required && s.status !== 'ok').length;
     },
-  ), { numRuns: 200 });
+  ), params(200));
 });
 
 // --- write -------------------------------------------------------------------------------------

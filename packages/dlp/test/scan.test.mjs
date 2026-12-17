@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { createScanner, DLP_LIMITS } from '@accesskit/dlp';
 import { profile, detector, finds, answers, never, recorder, live } from './support.mjs';
 
@@ -69,7 +70,7 @@ test('L01 property: the scan blocks with DETECTOR_FAILED exactly when a required
     assert.equal(r.status, failedRequired ? 'blocked' : 'allow');
     if (failedRequired) assert.equal(r.reasonCode, 'DETECTOR_FAILED');
     else assert.deepEqual([...r.evidence.skipped], ids.filter((_, i) => ds[i].s !== 'ok'));
-  }), { numRuns: 300 });
+  }), params(300));
 });
 
 test('L02: block wins over redact and allow, for the whole text; an unknown classification blocks; no text is returned when blocked', async () => {
@@ -138,7 +139,7 @@ test('L02 property: for any findings, the result follows block > unknown > redac
     } else {
       assert.equal(r.text, want.text);
     }
-  }), { numRuns: 500 });
+  }), params(500));
 });
 
 test('S11: a finding outside the text, empty, reversed, inside a surrogate pair, or not this detector\'s is the detector\'s failure (invalid), never a range to use', async () => {

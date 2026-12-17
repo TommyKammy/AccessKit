@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { conforms } from '../dist/schema.js';
 import { encodeUtf8, jsonUtf8Length } from '../dist/utf8.js';
 
@@ -27,7 +28,7 @@ test('conforms: listed properties only, each of its type, constant and range; re
 
 test('encodeUtf8 equals the platform encoder for any well-formed string; lone surrogates and the limit refuse', () => {
   const str = fc.string({ unit: 'binary', maxLength: 32 }).filter((s) => !/[\uD800-\uDFFF]/u.test(s));
-  fc.assert(fc.property(str, (s) => assert.deepEqual(Buffer.from(encodeUtf8(s, 1 << 20)), Buffer.from(s, 'utf8'))), { numRuns: 5000 });
+  fc.assert(fc.property(str, (s) => assert.deepEqual(Buffer.from(encodeUtf8(s, 1 << 20)), Buffer.from(s, 'utf8'))), params(5000));
   for (const s of ['\u007f', '\u0080', '߿', 'ࠀ', '￿', '\u{10000}', '\u{10FFFF}']) {
     assert.deepEqual(Buffer.from(encodeUtf8(s, 8)), Buffer.from(s, 'utf8'), s.codePointAt(0).toString(16));
   }
@@ -52,7 +53,7 @@ test('jsonUtf8Length equals the UTF-8 length of JSON.stringify for any flat reco
       const max = n + delta;
       assert.equal(jsonUtf8Length(r, max), delta >= 0 ? n : undefined);
     }),
-    { numRuns: 5000 },
+    params(5000),
   );
   assert.equal(jsonUtf8Length(Object.create(null), 2), 2);
   assert.equal(jsonUtf8Length(Object.create(null), 1), undefined);

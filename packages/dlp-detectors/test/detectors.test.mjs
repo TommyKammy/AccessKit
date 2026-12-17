@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { compileDlpProfile, createScanner } from '@accesskit/dlp';
 import * as emailEntry from '@accesskit/dlp-detectors/email';
 import * as phoneEntry from '@accesskit/dlp-detectors/phone';
@@ -94,7 +95,7 @@ test('phone: exact ranges in Japanese formats, full-width, dash and tilde varian
 test('the folds replace one code unit by one: the length never changes, so a found range is a range of the scanned text', () => {
   assert.equal(widthFold('ＡＢＣ＠ｘ．ｊｐ　！～'), 'ABC@x.jp !~');
   assert.equal(phoneFold('０９０～1,2;3〜4ー5−6'), '090-1,2;3-4-5-6');
-  fc.assert(fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (s) => widthFold(s).length === s.length && phoneFold(s).length === s.length));
+  fc.assert(fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (s) => widthFold(s).length === s.length && phoneFold(s).length === s.length), params(100));
   // Code units outside the folded ranges are kept, lone surrogates included.
   assert.equal(widthFold('a\uD800b😀'), 'a\uD800b😀');
 });
@@ -112,7 +113,7 @@ test('offsets for adapters: a code point range converts exactly to UTF-16; a ran
     const r = codePointRangeToUtf16(s, start, end);
     if (end <= start) return r === undefined;
     return r !== undefined && s.slice(r[0], r[1]) === cps.slice(start, end).join('') && isRangeOf(s, r[0], r[1]);
-  }), { numRuns: 300 });
+  }), params(300));
 });
 
 test('bounded work (04 §5): 64 KiB of hostile text is scanned well within a detector deadline', () => {
@@ -163,7 +164,7 @@ test('property (L03): nothing of an inserted address or number survives the reda
     const r = await scan(text);
     if (r.status !== 'redact') return false;
     return parts.every(([, s]) => !r.text.includes(s) && !r.text.includes(s.slice(-4)));
-  }), { numRuns: 300 });
+  }), params(300));
 });
 
 test('property: the ranges of both detectors are ranges of the text, in order and not overlapping', () => {
@@ -178,7 +179,7 @@ test('property: the ranges of both detectors are ranges of the text, in order an
       }
     }
     return true;
-  }), { numRuns: 1000 });
+  }), params(1000));
 });
 
 test('the detectors answer `unsupported` for something that is not text, and never throw', async () => {

@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { authorize, compilePolicy } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { compileProtectionProfile, draftRead, MAX_DETECTOR_VERSIONS, protectRead, sealDraft } from '@accesskit/protector-json';
@@ -157,5 +158,5 @@ test('property: the sealed text of a field is its draft text with exactly the gi
       expected += text.slice(at);
       return bodyOf(r).internalNote === expected && r.response.evidence.outcome === (ranges.length === 0 ? 'allow' : 'redact');
     },
-  ), { numRuns: 300 });
+  ), params(300));
 });
