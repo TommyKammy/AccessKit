@@ -184,8 +184,19 @@ interface Pending {
   readonly params: Readonly<Record<string, string>>;
   readonly search: string;
   readonly correlationId: string;
-  /** The host functions this request started, which hold its place until they settle. */
-  readonly held: Promise<unknown>[];
+  /** The request's place among maxConcurrent. */
+  readonly place: Place;
+}
+
+/**
+ * A request's place: given back once its answer is made (`answered`) and no host function it started
+ * is still running. Both are counted synchronously, so a request whose host functions have all settled
+ * gives its place back before its fetch resolves; one still running gives it back when it settles.
+ */
+interface Place {
+  running: number;
+  answered: boolean;
+  readonly leave: () => void;
 }
 
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
@@ -288,19 +299,23 @@ function failure(status: ErrorStatus, correlationId: string, extra?: Readonly<Re
 
 /**
  * The promise's outcome, or ABORTED as a rejection once the signal aborts. Sync throws become
- * rejections. The host's promise is added to `held`, settled or not, so the request keeps its place
- * until it settles.
+ * rejections. The host function counts as running in its request's place until it settles, aborted or
+ * not; it stops counting before its outcome is passed on.
  */
-function within<T>(run: () => Promise<T>, signal: AbortSignal, held: Promise<unknown>[]): Promise<T> {
+function within<T>(run: () => Promise<T>, signal: AbortSignal, place: Place): Promise<T> {
   if (signal.aborted) return Promise.reject(ABORTED);
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => reject(ABORTED);
     signal.addEventListener('abort', onAbort, { once: true });
-    const inner = new Promise<T>((r) => r(run()));
-    held.push(inner.then(() => undefined, () => undefined));
-    inner.then(
-      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
-      (e) => { signal.removeEventListener('abort', onAbort); reject(e); },
+    place.running++;
+    const settled = (): void => {
+      signal.removeEventListener('abort', onAbort);
+      place.running--;
+      place.leave();
+    };
+    new Promise<T>((r) => r(run())).then(
+      (v) => { settled(); resolve(v); },
+      (e) => { settled(); reject(e); },
     );
   });
 }
@@ -389,7 +404,7 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
 
     let auth: AuthResult<P> | null;
     try {
-      auth = authOf<P>(await within(() => authenticate(headers, signal), signal, p.held));
+      auth = authOf<P>(await within(() => authenticate(headers, signal), signal, p.place));
     } catch (e) {
       if (e === ABORTED) return failure(503, id);
       auth = null;
@@ -437,7 +452,7 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
     });
     let answer: unknown;
     try {
-      answer = await within(() => route.handle(input), signal, p.held);
+      answer = await within(() => route.handle(input), signal, p.place);
     } catch (e) {
       if (e === ABORTED) return failure(503, id);
       note('handler_error', route.name);
@@ -501,16 +516,27 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
       if (index < 0 || params === null) return failure(405, correlationId, { allow: allowed.join(', ') });
       if (active >= limits.maxConcurrent) return failure(503, correlationId);
       active++;
-      const held: Promise<unknown>[] = [];
+      let left = false;
+      const place: Place = {
+        running: 0,
+        answered: false,
+        leave(): void {
+          if (left || !place.answered || place.running > 0) return;
+          left = true;
+          active--;
+        },
+      };
       pending.set(request, Object.freeze({
-        route: index, params: Object.freeze(params), search: url.search.slice(1), correlationId, held,
+        route: index, params: Object.freeze(params), search: url.search.slice(1), correlationId, place,
       }));
       try {
         return await app.fetch(request);
       } finally {
         pending.delete(request);
-        // Every host function was started before the answer: the place is free once they settle.
-        void Promise.all(held).then(() => { active--; });
+        // Every host function was started before the answer: the place is free now if they have all
+        // settled, else when the last one does.
+        place.answered = true;
+        place.leave();
       }
     },
   });

@@ -182,6 +182,7 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 - **同時数（§4）:** `limits.maxConcurrent`（既定64、1〜65,536）。
   - 数えるのはroutingを通った要求だけで、404・405は数えない。上限を超えれば、すぐに503を返し、ホストの関数は何も呼ばない。
   - 要求は、答えを作り終え、かつ自分が呼んだホストの関数（`authenticate`・handler）がすべて終わるまで、枠を持つ。signalを無視するhandlerは、503の後も枠を使い続ける。上流を守るためである。
+  - 枠は同期的に数える。ホストの関数がすべて終わっていれば、`fetch`の答えが呼び手に届く前に返す（PR #75のレビュー）。
 
 ## Alternatives
 
@@ -216,8 +217,8 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
   - 試験した点: route・path・method（`HEAD`を含む）、認証が先、query、本文の形・大きさ・chunkの数・締切、答えの検査、Honoとの判定の一致（性質試験）、設定。
   - 欠陥注入は35/35を検出した（[記録](../measurements/G1-02b-gateway.md)）。PR #74のレビューで見つかった3件（引数の名前だけが違うroute、ヘッダーのない本文、配列の`toJSON`）を直し、その欠陥を加えた。
 - G1-02c（§7・§4）: Bearerの認証（`createBearerAuthenticator`）と同時数（`limits.maxConcurrent`）。
-  - 本物の`createJwksVerifier`と、Web Cryptoで作った合成のtokenで、試験11件（Bearer 6件、同時数 5件）を行った。2つの`Authorization`は、@hono/node-server 2.1.11の上で401になる。
-  - 欠陥注入は21/21を検出した。G1-02bの35件も、この変更の上で検出した（[記録](../measurements/G1-02c-bearer.md)）。
+  - 本物の`createJwksVerifier`と、Web Cryptoで作った合成のtokenで、試験12件（Bearer 6件、同時数 6件）を行った。2つの`Authorization`は、@hono/node-server 2.1.11の上で401になる。
+  - 欠陥注入は22/22を検出した。G1-02bの35件も、この変更の上で検出した（[記録](../measurements/G1-02c-bearer.md)）。
 
 ## Rollback
 

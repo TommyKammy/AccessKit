@@ -14,10 +14,10 @@
 | `packages/gateway/src/index.ts` | `limits.maxConcurrent`と枠の管理（§3）。bearerの公開 |
 | `packages/gateway/package.json`、`tsconfig.json` | `@accesskit/identity-jose`を型だけのpeer（とdevDependency）にした。identity-joseへの参照 |
 | `packages/gateway/test/bearer.test.mjs`（新規） | 6件（§4） |
-| `packages/gateway/test/concurrency.test.mjs`（新規） | 5件（§4） |
+| `packages/gateway/test/concurrency.test.mjs`（新規） | 6件（§4） |
 | `packages/gateway/test/http.mjs`（新規） | loopbackのサーバー・生のsocket・エラーの本文の検査。`gateway.test.mjs`から移した |
 | `packages/gateway/test/gateway.test.mjs` | 共有の補助を`http.mjs`から読む。既定の上限と設定の試験に`maxConcurrent`を足した |
-| `scripts/faults/G1-02c.mjs`（新規）、`scripts/faults/G1-02b.mjs` | 欠陥注入21件（§5）。G1-02bの1件は、`within`の引数が変わったので、置き換える文字列を直した |
+| `scripts/faults/G1-02c.mjs`（新規）、`scripts/faults/G1-02b.mjs` | 欠陥注入22件（§5）。G1-02bの1件は、`within`の引数が変わったので、置き換える文字列を直した |
 | `scripts/check-boundaries.mjs`、`scripts/package-check.mjs` | gatewayに`@accesskit/identity-jose`（型だけ）を許す |
 | `test/consumer/app.mjs`、`test/consumer/gateway.ts` | 配布の検査（§6） |
 | `test/scripts/fault-injection.test.mjs` | `G1-02c`を登録 |
@@ -51,7 +51,8 @@
 - 要求は、答えを作り終え、かつ自分が呼んだホストの関数（`authenticate`・handler）がすべて終わるまで、枠を持つ。
   - signalを無視するhandlerは、締切の503の後も枠を使い続ける。上流を守るためで、handlerがsignalに従えば、すぐに枠は返る。
   - clientが去った要求も、`authenticate`が終わるまで枠を持つ。
-  - 枠は、答えの後、数microtask遅れて返る。
+  - 枠を数えるのは同期的である。答えを作る時点で、呼んだホストの関数がすべて終わっていれば、`fetch`の答えが呼び手に届く前に枠を返す。終わっていない関数があれば、最後の1つが終わったときに返す。
+    - 最初は、`Promise.all`の後で枠を返していた。PR #75のレビュー（Codex）が、上限1で`await`して続けて呼ぶと、2つ目が503になりうると指摘した。呼び手の続きのほうが、枠を返すより先に動くためである。§5の#16で、この遅れを欠陥として加えた。
 - 既定の64は、仮の値である。参照ホストに組み込むとき（G1-02d）に、上流の数と合わせて見直す。
 
 ## 4. 試験
@@ -68,12 +69,13 @@
 | ホストの`resolve` | `rejected`は401、`unavailable`は503、例外と形の違う結果（principalなし、余分なキー）は500と`authenticate_error`。例外の内容は出ない |
 | 契約違反 | 検証の結果の欠け・知らない`status`（項目がそろっていても）・`null`・例外、不正な時刻（NaN、数値）の7例は500。誤った設定6例は`TypeError` |
 
-**`concurrency.test.mjs`（5件）**
+**`concurrency.test.mjs`（6件）**
 - `fetch(Request)`へ直接、または loopback HTTPで送る。ホストの関数は、試験が開ける門で止める。
 
 | 試験 | 確かめること |
 |---|---|
 | 上限を超えた要求 | 上限2で2つを止めると、3つ目は503で、`authenticate`もhandlerも動かない。404・405はそのまま答える。門を開けると、2つずつ通る |
+| 続けて呼ぶ要求 | 上限1で、`await`して1つずつ送る10個（200・422・handlerの例外・不正な答え・401・400・415・未宣言のquery）は、どれも503にならない。待ちは入れない |
 | signalを無視するhandler | 上限1、締切100 msで、handlerが止まったままなら503。その後も枠は埋まっている（次は503）。handlerが終われば200 |
 | 遅い認証とclientの離脱 | 上限1で、`authenticate`が止まっている間にclientが去ると503。`authenticate`が終わるまで次は503。終われば200 |
 | 性質試験（100回） | 上限1〜6と、ランダムな要求の列（遅い・速い・route外）で、同時に止まるhandlerは上限以下。通るのはちょうど`min(上限, routeのある要求)`。404の数が合う。断られた要求は何も動かさない。終わった後、上限の数だけ通り、次の1つは503 |
@@ -81,13 +83,15 @@
 
 **試験を書いた後に見つけたこと（2件）**
 - **「verified以外の結果を通す」を見逃した:** 知らない`status`の例が、項目の検査でも止まる形（`{ status: 'ok' }`）だけだった。項目がそろった`{ status: 'pending', ... }`を足した。
-- **「handlerを枠で待たない」を見逃した:** 試験は、503を受けたのと同じtickで次の要求を送っていた。枠は数microtask遅れて返るので、欠陥があっても、まだ返っていなかった。確かめる前に10 ms待つようにした（遅い認証の試験も同じ）。
+- **「handlerを枠で待たない」を見逃した:** 試験は、503を受けたのと同じtickで次の要求を送っていた。当時は枠を数microtask遅れて返していたので、欠陥があっても、まだ返っていなかった。枠を持ち続けることを確かめる前に、10 ms待つようにした（遅い認証の試験も同じ）。
+- **PR #75のレビュー:** 枠を返すのが遅れること自体が誤りだった（§3）。枠を同期的に返すようにし、枠が戻ったことを確かめる前の`sleep(0)`（7か所）を外した。待ちを入れずに続けて呼ぶ試験を足した。
+  - 1 microtaskだけ遅らせる形は、検出されない。`fetch`のfinallyで積んだmicrotaskは、呼び手の`await`の続きより先に動くので、呼び手から見て違いがない。欠陥には、元のコードと同じ深さの遅れ（`Promise.all`の後）を使った。
 
 ## 5. 欠陥注入（`node scripts/fault-injection.mjs G1-02c --allow-dirty --json <file>`）
 
 段は、build（`tsc -b packages/gateway`）→ `bearer.test` → `concurrency.test` → `gateway.test`。baselineはpassした。
 
-21件すべてを検出した（等価なし）。
+22件すべてを検出した（等価なし）。#16は、PR #75のレビューの指摘を直した後に加えた。
 
 | # | 欠陥 | 検出した段（失敗した試験の数） |
 |---|---|---|
@@ -107,23 +111,24 @@
 | 14 | 同時数を検査しない | concurrency.test（5） |
 | 15 | 同時数の上限を1つ緩める | concurrency.test（5） |
 | 16 | 答えを返したら枠を返す（hostの関数を待たない） | concurrency.test（2） |
-| 17 | 認証の関数を枠で待たない | concurrency.test（1） |
-| 18 | handlerを枠で待たない | concurrency.test（1） |
-| 19 | 枠を返さない | concurrency.test（5） |
-| 20 | routeのない要求にも枠を使う（404の前に503） | concurrency.test（2） |
-| 21 | 同時数の範囲に0を認める | gateway.test（1） |
+| 17 | 枠を答えの後で遅れて返す（Promise.allの後） | concurrency.test（3） |
+| 18 | 認証の関数を枠で待たない | concurrency.test（1） |
+| 19 | handlerを枠で待たない | concurrency.test（1） |
+| 20 | 枠を返さない | concurrency.test（6） |
+| 21 | routeのない要求にも枠を使う（404の前に503） | concurrency.test（2） |
+| 22 | 同時数の範囲に0を認める | gateway.test（1） |
 
-`within`の引数が変わったので、G1-02bの欠陥「締切の後もhandlerを待つ」の置き換える文字列を直した。G1-02bの35件は、この変更の上でもすべて検出した。
+`within`の引数が変わったので、G1-02bの欠陥「締切の後もhandlerを待つ」の置き換える文字列を直した（PR #75の修正の後も、もう一度直した）。G1-02bの35件は、この変更の上でもすべて検出した。
 
 ## 6. 配布（`pnpm run package:check`）
 
 | 検査 | 結果 |
 |---|---|
-| tarball | `@accesskit/gateway`: 12ファイル、13,387 B（`bearer.js`・`bearer.d.ts`が増えた）。entryは`index`だけ |
+| tarball | `@accesskit/gateway`: 12ファイル、13,508 B（`bearer.js`・`bearer.d.ts`が増えた）。entryは`index`だけ |
 | 依存の宣言 | `dependencies`は`hono` 4.13.23だけ。`peerDependencies`は`@accesskit/identity-jose`（型だけ。実行時のpeerではない）。`@hono/node-server`はdevDependencyだけ |
 | 消費者の実行（`app.mjs`） | 公開の名前8個（`bearerToken`・`createBearerAuthenticator`を足した）。`dist/bearer.js`へのdeep importを拒否する。`createBearerAuthenticator`と消費者の`createJwksVerifier`で、正しいtokenは200、`Basic`と段の違うtokenは401。JWKSは追加で取得しない |
 | 消費者の型検査（lib `dom`） | ok。`JwksVerifier`の`verify`をそのまま`verify`に渡せる。`resolve`の`identity`にclaimはない（型エラー） |
-| 束（neutral platform） | `createGateway`の束は31,554 B、gzip 12,360 B。module 27で、取り込むのは`@accesskit/gateway`と`hono`だけ（MIT） |
+| 束（neutral platform） | `createGateway`の束は31,608 B、gzip 12,403 B。module 27で、取り込むのは`@accesskit/gateway`と`hono`だけ（MIT） |
 
 ## 7. 依存の差分（ADR-019）
 
@@ -145,11 +150,11 @@ ADR-059の決定（PO決定1〜4）は変えていない。
 
 | コマンド | 結果 |
 |---|---|
-| `node --test packages/gateway/test/*.test.mjs` | 29/29 pass（json 4、gateway 14、bearer 6、concurrency 5）。3回続けてpass |
-| `node scripts/fault-injection.mjs G1-02c --allow-dirty --json <file>` | 21/21検出、baseline pass |
+| `node --test packages/gateway/test/*.test.mjs` | 30/30 pass（json 4、gateway 14、bearer 6、concurrency 6）。3回続けてpass |
+| `node scripts/fault-injection.mjs G1-02c --allow-dirty --json <file>` | 22/22検出、baseline pass |
 | `node scripts/fault-injection.mjs G1-02c G1-02b --allow-dirty --json <file>` | G1-02bは35/35検出（この変更の上で） |
 | `node --test test/scripts/check-boundaries.test.mjs test/scripts/fault-injection.test.mjs` | 16/16 pass |
-| `pnpm test` | 626/626 pass（615件と、新しい11件）。boundaries ok（12パッケージ） |
+| `pnpm test` | 627/627 pass（615件と、新しい12件）。boundaries ok（12パッケージ） |
 | `pnpm run package:check` | exit 0（§6） |
 | `pnpm audit` | No known vulnerabilities found |
 | `shasum -a 256 -c MANIFEST.sha256`（`docs/plan/v0.1`） | 29件OK |

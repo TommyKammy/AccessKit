@@ -59,10 +59,31 @@ test('past the limit the answer is 503 at once and nothing runs; 404 and 405 tak
   assert.equal((await get('/v1/fast', { method: 'POST' })).status, 405);
   g.open();
   for (const r of await Promise.all(first)) assert.equal(r.status, 200);
-  await sleep(0);
   // The places are free again: two at once pass.
   const again = await Promise.all([get('/v1/fast'), get('/v1/fast')]);
   assert.deepEqual(again.map((r) => r.status), [200, 200]);
+});
+
+test('a request whose host functions have settled gives its place back before its answer resolves', async () => {
+  // One place, requests one after another: none may see the place of the one before it.
+  const answers = { ok: { status: 200, body: {} }, bad: { status: 422, body: {} } };
+  const gateway = createGateway({
+    routes: [
+      { method: 'GET', path: '/v1/a/:kind', handle: async (i) => { if (i.params.kind === 'throw') throw new Error('x'); return answers[i.params.kind] ?? { status: 302 }; } },
+      { method: 'POST', path: '/v1/b', body: 'json', handle: async () => answers.ok },
+    ],
+    authenticate: async (headers) => (headers.get('authorization') === 'Bearer good' ? { status: 'authenticated', principal: 'p' } : { status: 'rejected' }),
+    limits: { maxConcurrent: 1 },
+  });
+  const call = (path, init = {}) => gateway.fetch(new Request(`http://h${path}`, { headers: AUTH, ...init }));
+  const seen = [];
+  for (const [path, init] of [
+    ['/v1/a/ok'], ['/v1/a/ok'], ['/v1/a/bad'], ['/v1/a/throw'], ['/v1/a/odd'], ['/v1/a/ok', { headers: {} }],
+    ['/v1/b', { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: '{' }],
+    ['/v1/b', { method: 'POST', headers: { ...AUTH, 'content-type': 'text/plain' }, body: '{}' }],
+    ['/v1/a/ok?x=1'], ['/v1/a/ok'],
+  ]) seen.push((await call(path, init)).status);
+  assert.deepEqual(seen, [200, 200, 422, 500, 500, 401, 400, 415, 400, 200]);
 });
 
 test('a handler that ignores its signal keeps its place after its 503, until it settles', async () => {
@@ -77,7 +98,6 @@ test('a handler that ignores its signal keeps its place after its 503, until it 
   assert.equal((await get('/v1/fast')).status, 503); // and holds the one place
   g.open();
   await until(() => g.waiting === 0);
-  await sleep(0);
   assert.equal((await get('/v1/fast')).status, 200);
 });
 
@@ -94,7 +114,6 @@ test('a slow authentication holds its place too, and so does one the client gave
   assert.equal(calls.auth, 1);
   g.open();
   await until(() => g.waiting === 0);
-  await sleep(0);
   assert.equal((await get('/v1/fast')).status, 200);
 });
 
@@ -115,7 +134,6 @@ test('under any mix of requests, no more than the limit run at once, and every p
     assert.equal(calls.auth, ok); // a request turned away ran nothing
     // All the requests were sent before any finished: exactly the first `limit` routed ones got in.
     assert.equal(ok, Math.min(limit, routed));
-    await sleep(0);
     const after = (await Promise.all(Array.from({ length: limit + 1 }, () => get('/v1/fast')))).map((r) => r.status);
     assert.deepEqual(after, [...Array(limit).fill(200), 503], 'every place came back, and no more');
   }), { numRuns: 100 });
@@ -134,14 +152,12 @@ test('over HTTP: a refused body gives its place back, and a waiting handler hold
   const { base } = await start(gateway);
   const big = await fetch(`${base}/v1/echo`, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: `"${'x'.repeat(2000)}"` });
   assert.equal(big.status, 413);
-  await sleep(0);
   const slow = fetch(`${base}/v1/slow`, { headers: AUTH });
   await until(() => g.waiting === 1);
   const busy = await fetch(`${base}/v1/echo`, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(busy.status, 503);
   g.open();
   assert.equal((await slow).status, 200);
-  await sleep(0);
   const ok = await fetch(`${base}/v1/echo`, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: '{"a":1}' });
   assert.equal(ok.status, 200);
   assert.deepEqual(await ok.json(), { a: 1 });

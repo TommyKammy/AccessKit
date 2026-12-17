@@ -41,10 +41,12 @@ export default {
     // §4: concurrency
     { name: "同時数を検査しない", edits: [{ file: INDEX, find: "      if (active >= limits.maxConcurrent) return failure(503, correlationId);\n", replace: "" }] },
     { name: "同時数の上限を1つ緩める", edits: [{ file: INDEX, find: "      if (active >= limits.maxConcurrent) return failure(503, correlationId);", replace: "      if (active > limits.maxConcurrent) return failure(503, correlationId);" }] },
-    { name: "答えを返したら枠を返す（hostの関数を待たない）", edits: [{ file: INDEX, find: "        void Promise.all(held).then(() => { active--; });", replace: "        void Promise.resolve().then(() => { active--; });" }] },
-    { name: "認証の関数を枠で待たない", edits: [{ file: INDEX, find: "      auth = authOf<P>(await within(() => authenticate(headers, signal), signal, p.held));", replace: "      auth = authOf<P>(await within(() => authenticate(headers, signal), signal, []));" }] },
-    { name: "handlerを枠で待たない", edits: [{ file: INDEX, find: "      answer = await within(() => route.handle(input), signal, p.held);", replace: "      answer = await within(() => route.handle(input), signal, []);" }] },
-    { name: "枠を返さない", edits: [{ file: INDEX, find: "        void Promise.all(held).then(() => { active--; });", replace: "        void Promise.all(held);" }] },
+    { name: "答えを返したら枠を返す（hostの関数を待たない）", edits: [{ file: INDEX, find: "          if (left || !place.answered || place.running > 0) return;", replace: "          if (left || !place.answered) return;" }] },
+    // PR #75 review: the place came back after the caller's continuation (Promise.all(held).then).
+    { name: "枠を答えの後で遅れて返す（Promise.allの後）", edits: [{ file: INDEX, find: "        place.answered = true;\n        place.leave();", replace: "        place.answered = true;\n        void Promise.all([Promise.resolve().then(() => undefined)]).then(() => place.leave());" }] },
+    { name: "認証の関数を枠で待たない", edits: [{ file: INDEX, find: "      auth = authOf<P>(await within(() => authenticate(headers, signal), signal, p.place));", replace: "      auth = authOf<P>(await within(() => authenticate(headers, signal), signal, { running: 0, answered: false, leave() {} }));" }] },
+    { name: "handlerを枠で待たない", edits: [{ file: INDEX, find: "      answer = await within(() => route.handle(input), signal, p.place);", replace: "      answer = await within(() => route.handle(input), signal, { running: 0, answered: false, leave() {} });" }] },
+    { name: "枠を返さない", edits: [{ file: INDEX, find: "          left = true;\n          active--;", replace: "          left = true;" }] },
     { name: "routeのない要求にも枠を使う（404の前に503）", edits: [{ file: INDEX, find: "      if (allowed.length === 0) return failure(404, correlationId);", replace: "      if (active >= limits.maxConcurrent) return failure(503, correlationId);\n      if (allowed.length === 0) return failure(404, correlationId);" }] },
     { name: "同時数の範囲に0を認める", edits: [{ file: INDEX, find: "  maxConcurrent: [1, 65536],", replace: "  maxConcurrent: [0, 65536]," }] },
   ],
