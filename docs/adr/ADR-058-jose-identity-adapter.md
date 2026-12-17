@@ -1,6 +1,6 @@
 # ADR-058 | joseによるidentity adapter（固定のtoken profile、JWKSの取得とキャッシュはAccessKitが持つ）
 
-- Status: proposed（G1-01a、2026-12-17起案）
+- Status: accepted（DOC-07、2026-12-17 PO決定。提案どおり: 置き場所は新しいパッケージ`@accesskit/identity-jose`、profileに`tokenType`を必須、issuerが複数のときは案A、`maxStaleMs`は既定1時間・上限24時間）。起案: G1-01a、2026-12-17
 - Date: 2026-12-17
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 05 §1（認証（jose））、02の表（JWT/JWKS: jose。issuer/audience/alg固定、exp/nbf、鍵ローテーション、キャッシュとネットワーク制限）、06 S04、受入G01・G02、ADR-019（依存の導入）、ADR-002（純粋coreとadapter）、ADR-014（`principalKinds`とID名前空間）、ADR-032（参照ホストの主体snapshot）、ADR-018（MetricsPort）、12 INV-01・INV-14
@@ -28,7 +28,7 @@ G1-01aで、jose 6.2.19（14日ルールを満たす最新の版）を調べた�
   - Content-Typeを検査しない。
   - キャッシュが古いときに取り直しに失敗すると、検証は失敗する。既存の鍵を期限つきで使い続ける仕組みはない。時計は`Date.now()`で、外から渡せない。
 
-## Decision（提案）
+## Decision
 
 ### 1. 置き場所は新しい製品パッケージ`@accesskit/identity-jose`
 
@@ -144,9 +144,11 @@ DNS・ネットワークの出口の許可リスト、loopback・metadata・priv
 
 ## POに決めてほしいこと
 
+2026-12-17のPO決定（DOC-07）: 提案どおりacceptedにした。1〜4はすべて提案どおり（3は案A）。
+
 1. **置き場所:** 新しいパッケージ`@accesskit/identity-jose`（検証の`.`と、取得とキャッシュの`./jwks`）にするか（§1）。
 2. **ID tokenとの区別:** profileに`tokenType`を必須にし、`typ: at+jwt`（RFC 9068）かclaimの値のどちらかを選ばせるか（§2）。`at+jwt`を出さないIdPもあるため、claimでの区別を残す案である。
 3. **issuerが複数のとき:**
-   - 案A（提案）: 未検証の`iss`で、固定の一覧からprofileを1つ選び、そのprofileだけで検証する。
+   - 案A（提案。PO決定）: 未検証の`iss`で、固定の一覧からprofileを1つ選び、そのprofileだけで検証する。
    - 案B: routeごとにprofileを1つに固定し、tokenからは選ばない。
 4. **鍵の更新に失敗したときの期限:** 既定`maxStaleMs` 1時間・上限24時間にするか（§5）。短いほど失効は早く効くが、IdPの障害がAPIの停止（503）に早くつながる。
