@@ -167,6 +167,23 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
   - 応答は1 MiB。
 - **adapterの前処理:** @hono/node-server 2.1.11は、dot segmentを`new URL`で解決してから渡し、`\`は自身で400にする。Gatewayは、渡された`Request.url`で判定する。
 
+### G1-02cで具体化したこと
+
+決定（PO決定1〜4）は変えていない（[G1-02cの記録§6](../measurements/G1-02c-bearer.md)）。
+
+- **Bearerは部品にする（§7）:** `createBearerAuthenticator({ verify, now, resolve })`が、`createGateway`の`authenticate`を作る。`authenticate`は今も必須なので、認証のないrouteは作れない。
+  - `verify`はADR-058の検証（`createJwksVerifier(...).verify`）、`now`はホストの時計、`resolve`はホストの主体の解決である。
+  - `resolve`が受けるのは、凍結した`{ profileId, issuer, subject }`とsignalだけである。tokenとclaimは渡さない。
+  - 検証の結果が閉じた形でなければ（`verified`の項目の欠け、知らない`status`、不正な時刻）、500と`authenticate_error`にする。許可にはしない。
+- **`Authorization`の形:** `Bearer`（大文字・小文字は問わない）、空白1つ、JWSのcompact（base64urlの3つの段）だけを受ける。
+  - 2つのヘッダーは、`Headers`が`, `でつなぐので拒否される。@hono/node-server 2.1.11は、Nodeが捨てる重複の`Authorization`も`rawHeaders`から渡す（試験で401を確かめた）。
+  - 形の違うヘッダーでは、時計も検証も呼ばない。
+- **`@accesskit/identity-jose`は型だけのpeer（§1の改め）:** 検証の結果の型（`VerifyResult`）だけを使うので、`dependencies`でなく`peerDependencies`にする（`@accesskit/dlp-detectors`と同じ形）。実行時のimportはない。
+- **同時数（§4）:** `limits.maxConcurrent`（既定64、1〜65,536）。
+  - 数えるのはroutingを通った要求だけで、404・405は数えない。上限を超えれば、すぐに503を返し、ホストの関数は何も呼ばない。
+  - 要求は、答えを作り終え、かつ自分が呼んだホストの関数（`authenticate`・handler）がすべて終わるまで、枠を持つ。signalを無視するhandlerは、503の後も枠を使い続ける。上流を守るためである。
+  - 枠は同期的に数える。ホストの関数がすべて終わっていれば、`fetch`の答えが呼び手に届く前に返す（PR #75のレビュー）。
+
 ## Alternatives
 
 - **Honoのmiddleware（`bodyLimit`・`jwt`・`validator`）を使う:** コードは少ない。ただし、`bodyLimit`はchunkedで迂回された（2件）。`jwt`はschemeを問わなかった。`parseBody`・`validator`にもadvisoryがある。重複キーも拒否しない。05 §1の要求を満たすには、結局自前の検査が要る。
@@ -199,6 +216,9 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
   - 実loopback HTTPと生のsocket、`fetch(Request)`への直接の呼出しで、試験18件（strict JSON 4件、Gateway 14件）を行った。
   - 試験した点: route・path・method（`HEAD`を含む）、認証が先、query、本文の形・大きさ・chunkの数・締切、答えの検査、Honoとの判定の一致（性質試験）、設定。
   - 欠陥注入は35/35を検出した（[記録](../measurements/G1-02b-gateway.md)）。PR #74のレビューで見つかった3件（引数の名前だけが違うroute、ヘッダーのない本文、配列の`toJSON`）を直し、その欠陥を加えた。
+- G1-02c（§7・§4）: Bearerの認証（`createBearerAuthenticator`）と同時数（`limits.maxConcurrent`）。
+  - 本物の`createJwksVerifier`と、Web Cryptoで作った合成のtokenで、試験12件（Bearer 6件、同時数 6件）を行った。2つの`Authorization`は、@hono/node-server 2.1.11の上で401になる。
+  - 欠陥注入は22/22を検出した。G1-02bの35件も、この変更の上で検出した（[記録](../measurements/G1-02c-bearer.md)）。
 
 ## Rollback
 

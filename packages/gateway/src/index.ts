@@ -1,5 +1,6 @@
 /**
- * @accesskit/gateway (G1-02b, ADR-059): the limited-API gateway.
+ * @accesskit/gateway (G1-02b, ADR-059): the limited-API gateway. G1-02c: Bearer authentication
+ * (createBearerAuthenticator, bearer.ts, ADR-059 §7) and the limit on concurrent requests (§4).
  *
  * createGateway({ routes, authenticate, log?, limits? }) returns { fetch(Request): Promise<Response> }.
  * Hono (pinned) dispatches the fixed routes; no Hono type leaves this package (ADR-059 §1). Everything
@@ -8,16 +9,19 @@
  *   1. The URL: at most maxUrlBytes of path and query (414), no fragment (400); the path must be canonical, checked
  *      undecoded (404); some route must match it (404); the method must be one registered for that
  *      path (405 with Allow; HEAD and OPTIONS too, so Hono never runs a GET handler for a HEAD).
- *   2. Hono dispatches to the route's handler (its own path matching must agree, or 500).
- *   3. The request's deadline starts (deadlineMs, and the client going away): authentication, the
+ *   2. Concurrency: at most maxConcurrent requests past step 1 at once (503 at once past it, nothing
+ *      runs). A request holds its place until its answer is made and every host function it started
+ *      (authenticate, the handler) has settled: a handler that ignores its signal still counts.
+ *   3. Hono dispatches to the route's handler (its own path matching must agree, or 500).
+ *   4. The request's deadline starts (deadlineMs, and the client going away): authentication, the
  *      body and the handler all run within it (503 when it passes).
- *   4. authenticate(headers, signal): rejected is 401 with WWW-Authenticate: Bearer, unavailable 503.
- *   5. The query: declared keys only, each once, strictly percent-decoded (400).
- *   6. Content-Encoding: none accepted (415). A route without a body refuses a body (400). A JSON
+ *   5. authenticate(headers, signal): rejected is 401 with WWW-Authenticate: Bearer, unavailable 503.
+ *   6. The query: declared keys only, each once, strictly percent-decoded (400).
+ *   7. Content-Encoding: none accepted (415). A route without a body refuses a body (400). A JSON
  *      route takes application/json (charset utf-8 only; 415), a declared Content-Length within
  *      maxBodyBytes (413), the read bytes and chunks within their limits (413), and strict JSON:
  *      fatal UTF-8, no duplicate key, depth and values within limits, JSON.parse (400).
- *   7. The handler's answer: a status from ANSWER_STATUSES with a JSON value (or JSON bytes), within
+ *   8. The handler's answer: a status from ANSWER_STATUSES with a JSON value (or JSON bytes), within
  *      maxResponseBytes, or 500. The gateway writes the body and every header itself.
  *
  * Errors are {"code", "correlationId"} only: no exception text, path, token or body (INV-14). The
@@ -41,6 +45,8 @@ import {
 
 export type { GatewayMethod, JsonValue, QueryRule };
 export { METHODS };
+export { bearerToken, createBearerAuthenticator } from './bearer.js';
+export type { BearerAuthenticator, BearerOptions, VerifiedIdentity } from './bearer.js';
 
 export interface GatewayLimits {
   /** Path and query of the request target, in bytes (414 past it). */
@@ -57,6 +63,8 @@ export interface GatewayLimits {
   readonly maxDepth: number;
   /** Values in a JSON request body (04 §5). */
   readonly maxNodes: number;
+  /** Requests past routing at once, until their host functions settle (503 past it). */
+  readonly maxConcurrent: number;
 }
 
 export const GATEWAY_LIMITS: GatewayLimits = Object.freeze({
@@ -67,6 +75,7 @@ export const GATEWAY_LIMITS: GatewayLimits = Object.freeze({
   deadlineMs: 5000,
   maxDepth: 16,
   maxNodes: 10000,
+  maxConcurrent: 64,
 });
 
 const LIMIT_RANGES: { readonly [K in keyof GatewayLimits]: readonly [number, number] } = Object.freeze({
@@ -77,6 +86,7 @@ const LIMIT_RANGES: { readonly [K in keyof GatewayLimits]: readonly [number, num
   deadlineMs: [100, 60000],
   maxDepth: [1, 64],
   maxNodes: [1, 1000000],
+  maxConcurrent: [1, 65536],
 });
 
 /** The closed error codes, by status. */
@@ -174,6 +184,19 @@ interface Pending {
   readonly params: Readonly<Record<string, string>>;
   readonly search: string;
   readonly correlationId: string;
+  /** The request's place among maxConcurrent. */
+  readonly place: Place;
+}
+
+/**
+ * A request's place: given back once its answer is made (`answered`) and no host function it started
+ * is still running. Both are counted synchronously, so a request whose host functions have all settled
+ * gives its place back before its fetch resolves; one still running gives it back when it settles.
+ */
+interface Place {
+  running: number;
+  answered: boolean;
+  readonly leave: () => void;
 }
 
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
@@ -274,15 +297,25 @@ function failure(status: ErrorStatus, correlationId: string, extra?: Readonly<Re
   return respond(status, encoder.encode(JSON.stringify({ code: ERROR_CODES[status], correlationId })), extra);
 }
 
-/** The promise's outcome, or ABORTED as a rejection once the signal aborts. Sync throws become rejections. */
-function within<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> {
+/**
+ * The promise's outcome, or ABORTED as a rejection once the signal aborts. Sync throws become
+ * rejections. The host function counts as running in its request's place until it settles, aborted or
+ * not; it stops counting before its outcome is passed on.
+ */
+function within<T>(run: () => Promise<T>, signal: AbortSignal, place: Place): Promise<T> {
   if (signal.aborted) return Promise.reject(ABORTED);
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => reject(ABORTED);
     signal.addEventListener('abort', onAbort, { once: true });
+    place.running++;
+    const settled = (): void => {
+      signal.removeEventListener('abort', onAbort);
+      place.running--;
+      place.leave();
+    };
     new Promise<T>((r) => r(run())).then(
-      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
-      (e) => { signal.removeEventListener('abort', onAbort); reject(e); },
+      (v) => { settled(); resolve(v); },
+      (e) => { settled(); reject(e); },
     );
   });
 }
@@ -362,6 +395,7 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
   };
 
   const pending = new WeakMap<Request, Pending>();
+  let active = 0;
 
   async function run(route: Compiled<P>, request: Request, p: Pending): Promise<Response> {
     const id = p.correlationId;
@@ -370,7 +404,7 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
 
     let auth: AuthResult<P> | null;
     try {
-      auth = authOf<P>(await within(() => authenticate(headers, signal), signal));
+      auth = authOf<P>(await within(() => authenticate(headers, signal), signal, p.place));
     } catch (e) {
       if (e === ABORTED) return failure(503, id);
       auth = null;
@@ -418,7 +452,7 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
     });
     let answer: unknown;
     try {
-      answer = await within(() => route.handle(input), signal);
+      answer = await within(() => route.handle(input), signal, p.place);
     } catch (e) {
       if (e === ABORTED) return failure(503, id);
       note('handler_error', route.name);
@@ -480,13 +514,29 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
       }
       if (allowed.length === 0) return failure(404, correlationId);
       if (index < 0 || params === null) return failure(405, correlationId, { allow: allowed.join(', ') });
+      if (active >= limits.maxConcurrent) return failure(503, correlationId);
+      active++;
+      let left = false;
+      const place: Place = {
+        running: 0,
+        answered: false,
+        leave(): void {
+          if (left || !place.answered || place.running > 0) return;
+          left = true;
+          active--;
+        },
+      };
       pending.set(request, Object.freeze({
-        route: index, params: Object.freeze(params), search: url.search.slice(1), correlationId,
+        route: index, params: Object.freeze(params), search: url.search.slice(1), correlationId, place,
       }));
       try {
         return await app.fetch(request);
       } finally {
         pending.delete(request);
+        // Every host function was started before the answer: the place is free now if they have all
+        // settled, else when the last one does.
+        place.answered = true;
+        place.leave();
       }
     },
   });

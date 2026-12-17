@@ -1,17 +1,13 @@
 // G1-02b: @accesskit/gateway over real loopback HTTP (@hono/node-server 2.1.11, tests only; ADR-059
 // decision 2). G03: real chunks, limits at their boundaries, fatal UTF-8, the deadline. G06: no
 // stream, attachment or unknown form in or out. Raw sockets send exact request targets and chunks.
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connect } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import fc from 'fast-check';
-import { serve } from '@hono/node-server';
+import { chunked, errorBody, raw, start } from './http.mjs';
 import { ANSWER_STATUSES, ERROR_CODES, GATEWAY_EVENT_KINDS, GATEWAY_LIMITS, METHODS, createGateway } from '../dist/index.js';
-
-const servers = [];
-after(() => { for (const s of servers) s.close(); });
 
 const enc = (s) => new TextEncoder().encode(s);
 const MiB = 1024 * 1024;
@@ -44,70 +40,9 @@ function fixture({ limits, answers = {} } = {}) {
   return { gateway, calls };
 }
 
-async function start(gateway) {
-  const server = serve({ fetch: gateway.fetch, hostname: '127.0.0.1', port: 0 });
-  servers.push(server);
-  if (!server.listening) await new Promise((r) => server.once('listening', r));
-  const { port } = server.address();
-  return { port, base: `http://127.0.0.1:${port}` };
-}
-
 const AUTH = { authorization: 'Bearer good' };
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 
-/**
- * Sends `head` (the request line and headers, without the blank line) and then each part, `gapMs`
- * apart, on one connection; resolves with the response once the server closes it or answers.
- */
-function raw(port, head, parts = [], { gapMs = 0, timeoutMs = 5000 } = {}) {
-  return new Promise((resolve, reject) => {
-    const started = performance.now();
-    const socket = connect(port, '127.0.0.1');
-    const chunks = [];
-    let done = false;
-    // A server that never answers fails the test here instead of holding it open (Node's own request
-    // timeout is minutes).
-    const timer = setTimeout(() => finish(), timeoutMs);
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      socket.destroy();
-      const text = Buffer.concat(chunks).toString('latin1');
-      const at = text.indexOf('\r\n\r\n');
-      if (at < 0) return reject(new Error(`no response: ${JSON.stringify(text)}`));
-      const [line, ...lines] = text.slice(0, at).split('\r\n');
-      const headers = Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf(':')).toLowerCase(), l.slice(l.indexOf(':') + 1).trim()]));
-      const body = text.slice(at + 4);
-      resolve({ status: Number(line.split(' ')[1]), headers, body, ms: performance.now() - started });
-    };
-    socket.on('data', (d) => {
-      chunks.push(d);
-      const text = Buffer.concat(chunks).toString('latin1');
-      const at = text.indexOf('\r\n\r\n');
-      const length = /\r\ncontent-length: *(\d+)/i.exec(text.slice(0, at));
-      if (at >= 0 && length !== null && text.length - at - 4 >= Number(length[1])) finish();
-    });
-    socket.on('error', () => {}); // a reset after an early answer
-    socket.on('close', finish);
-    socket.on('connect', async () => {
-      socket.write(`${head}\r\n\r\n`);
-      for (const p of parts) {
-        if (gapMs > 0) await sleep(gapMs);
-        if (done || socket.destroyed) return;
-        socket.write(p);
-      }
-    });
-  });
-}
-
-const chunked = (pieces) => [...pieces.map((p) => `${Buffer.byteLength(p).toString(16)}\r\n${p}\r\n`), '0\r\n\r\n'];
-const errorBody = (code) => (b) => {
-  const v = JSON.parse(b);
-  assert.deepEqual(Object.keys(v).sort(), ['code', 'correlationId']);
-  assert.equal(v.code, code);
-  assert.match(v.correlationId, /^[A-Za-z0-9_-]{22}$/);
-};
 
 test('a registered route answers with the gateway\'s own headers only', async () => {
   const { gateway, calls } = fixture();
@@ -498,11 +433,13 @@ test('options are checked when the gateway is made', () => {
     () => make([{ method: 'GET', path: '/a', handle }], { limits: { deadlineMs: 60001 } }),
     () => make([{ method: 'GET', path: '/a', handle }], { limits: { maxDepth: 1.5 } }),
     () => make([{ method: 'GET', path: '/a', handle }], { limits: { maxSockets: 1 } }),
+    () => make([{ method: 'GET', path: '/a', handle }], { limits: { maxConcurrent: 0 } }),
+    () => make([{ method: 'GET', path: '/a', handle }], { limits: { maxConcurrent: 65537 } }),
   ];
   for (const [i, f] of bad.entries()) assert.throws(f, TypeError, `case ${i}`);
   // The same pattern with two methods, and a fixed path beside a parameter of another length, are fine.
   make([{ method: 'GET', path: '/a/:id', handle }, { method: 'PATCH', path: '/a/:id', body: 'json', handle }, { method: 'GET', path: '/a', handle }],
-    { limits: { maxBodyBytes: 16 * MiB, deadlineMs: 100, maxBodyChunks: 1 } });
+    { limits: { maxBodyBytes: 16 * MiB, deadlineMs: 100, maxBodyChunks: 1, maxConcurrent: 1 } });
 });
 
 test('the public surface: closed constants, and no Hono type in the declarations', () => {
@@ -510,8 +447,8 @@ test('the public surface: closed constants, and no Hono type in the declarations
   assert.deepEqual([...ANSWER_STATUSES], [200, 201, 400, 403, 404, 409, 412, 422, 428, 503]);
   assert.deepEqual([...GATEWAY_EVENT_KINDS], ['authenticate_error', 'handler_error', 'answer_invalid', 'routing_mismatch']);
   assert.deepEqual(Object.values(ERROR_CODES), ['bad_request', 'unauthorized', 'not_found', 'method_not_allowed', 'payload_too_large', 'uri_too_long', 'unsupported_media_type', 'internal', 'unavailable']);
-  assert.deepEqual({ ...GATEWAY_LIMITS }, { maxUrlBytes: 2048, maxBodyBytes: MiB, maxBodyChunks: 4096, maxResponseBytes: MiB, deadlineMs: 5000, maxDepth: 16, maxNodes: 10000 });
+  assert.deepEqual({ ...GATEWAY_LIMITS }, { maxUrlBytes: 2048, maxBodyBytes: MiB, maxBodyChunks: 4096, maxResponseBytes: MiB, deadlineMs: 5000, maxDepth: 16, maxNodes: 10000, maxConcurrent: 64 });
   for (const c of [METHODS, ANSWER_STATUSES, GATEWAY_EVENT_KINDS, ERROR_CODES, GATEWAY_LIMITS]) assert.equal(Object.isFrozen(c), true);
-  const dts = ['index', 'route', 'json', 'body'].map((f) => readFileSync(new URL(`../dist/${f}.d.ts`, import.meta.url), 'utf8')).join('\n');
+  const dts = ['index', 'route', 'json', 'body', 'bearer'].map((f) => readFileSync(new URL(`../dist/${f}.d.ts`, import.meta.url), 'utf8')).join('\n');
   assert.equal(/hono/i.test(dts), false);
 });
