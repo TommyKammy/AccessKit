@@ -184,6 +184,20 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
   - 要求は、答えを作り終え、かつ自分が呼んだホストの関数（`authenticate`・handler）がすべて終わるまで、枠を持つ。signalを無視するhandlerは、503の後も枠を使い続ける。上流を守るためである。
   - 枠は同期的に数える。ホストの関数がすべて終わっていれば、`fetch`の答えが呼び手に届く前に返す（PR #75のレビュー）。
 
+### DOC-09で足したdelta（G1-02dの前）
+
+外部レビューの指摘を受け、POの指示（2026-12-17）で、G1-02dの前に次を行う（[DOC-09の記録§4](../measurements/DOC-09-external-review.md)）。決定（PO決定1〜4）は、まだ変えていない。
+
+- **§3の「認可・DLPの段」は、G1-02b・G1-02cで実装していない。** routeの登録は、method・path・本文の型・query・handlerだけである。置き場所は、DOC-10でPOが決める。
+- **順:**
+  1. **CI-02:** 性質試験をすべて`AK_SEED`・`AK_RUNS`に従わせる。
+  2. **G1-01d:** Bearerの待ちを、要求のsignalで止める（`verify`にsignalを渡す）。JWKSの本文の読取りの後始末。
+  3. **DOC-10:** このADRの改め案（proposed）。認可・投影・DLPの段の置き場所、答えの`ETag`、重複キーの検査の渡し方、エラーの`code`、§3のdot segmentの文。
+  4. **G1-02e:** 締切を終わったら消すtimerにする。答えの大きさを解釈の前に見る。DOC-10の決定を実装する。
+  5. **DOC-11・I3-04d:** 一覧（ADR-055のP2）の行を、保護と出力のDLPへつなぐ。
+  6. **G1-02d:** §8のとおり。旧`node:http`の入口に同じ経路が残らないことも試験する。
+- `G1-02e`はG1-02dより先に行う。`G1-02d`の名前は、既存の記録が参照しているので変えない。
+
 ## Alternatives
 
 - **Honoのmiddleware（`bodyLimit`・`jwt`・`validator`）を使う:** コードは少ない。ただし、`bodyLimit`はchunkedで迂回された（2件）。`jwt`はschemeを問わなかった。`parseBody`・`validator`にもadvisoryがある。重複キーも拒否しない。05 §1の要求を満たすには、結局自前の検査が要る。
