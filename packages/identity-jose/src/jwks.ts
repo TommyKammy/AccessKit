@@ -20,6 +20,8 @@
 //     `unavailable` until a refetch succeeds;
 //   - an unknown `kid` refetches once, if `cooldownMs` has passed since the last attempt;
 //   - attempts, whatever starts them, are at least `cooldownMs` apart, and concurrent ones are one.
+//   - a caller's signal (G1-01d) ends only that caller's wait for the keys, as `unavailable`: the
+//     attempt goes on for the others, with its own deadline. An aborted caller starts no attempt.
 //   A key the IdP removes is refused after the next successful refetch: at the latest
 //   `refreshAfterMs` + `maxStaleMs` after the last success.
 // - What leaves: the closed VerifyResult, and to `observe` the profile ID and a closed outcome. No URL,
@@ -59,8 +61,12 @@ export interface JwksVerifierOptions {
 }
 
 export interface JwksVerifier {
-  /** Verifies a token with the cached keys, fetching them when ADR-058 §5 says so. `now` is the host's time. */
-  verify(token: unknown, now: Date): Promise<VerifyResult>;
+  /**
+   * Verifies a token with the cached keys, fetching them when ADR-058 §5 says so. `now` is the host's
+   * time. `signal` (the request's) ends the wait for the keys: the result is then `unavailable`, and
+   * the fetch, shared with other verifications, goes on. Without it, the wait ends with the fetch.
+   */
+  verify(token: unknown, now: Date, signal?: AbortSignal): Promise<VerifyResult>;
 }
 
 export const JWKS_DEFAULTS: Readonly<{ timeoutMs: number; maxBytes: number; refreshAfterMs: number; cooldownMs: number; maxStaleMs: number }> = Object.freeze({
@@ -88,21 +94,28 @@ class Failed {
   }
 }
 
-/** The body, read incrementally and given up past `maxBytes`. */
+/** The body, read incrementally and given up past `maxBytes`. The reader is always released. */
 async function bodyOf(res: Response, maxBytes: number): Promise<Uint8Array> {
   const reader = res.body?.getReader();
   if (reader === undefined) return new Uint8Array(0);
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw new Failed('too_large');
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      // Only bytes count against the limit (an injected fetch could give anything).
+      if (!(value instanceof Uint8Array)) throw new Failed('network');
+      total += value.byteLength;
+      if (total > maxBytes) throw new Failed('too_large');
+      chunks.push(value);
     }
-    chunks.push(value);
+  } catch (e) {
+    // Given up (past the limit, the deadline, the network): the stream is cancelled and unlocked.
+    await reader.cancel().catch(() => undefined);
+    throw e;
+  } finally {
+    reader.releaseLock();
   }
   const out = new Uint8Array(total);
   let at = 0;
@@ -142,6 +155,24 @@ async function fetchKeySet(profile: TokenProfile, fetch: JwksFetch, timeoutMs: n
     if (e instanceof Failed) return { outcome: e.outcome };
     return { outcome: signal.aborted ? 'timeout' : 'network' };
   }
+}
+
+/**
+ * True once `wait` resolves, false as soon as `signal` aborts. `wait` itself goes on either way, and
+ * the listener is removed when it settles. A rejection of `wait` (none is expected: an attempt's
+ * failures are outcomes) reaches a caller that is still waiting.
+ */
+function waitUnlessAborted(wait: Promise<void>, signal: AbortSignal | undefined): Promise<boolean> {
+  if (signal === undefined) return wait.then(() => true);
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise<boolean>((resolve, reject) => {
+    const onAbort = (): void => resolve(false);
+    signal.addEventListener('abort', onAbort, { once: true });
+    wait.then(
+      () => { signal.removeEventListener('abort', onAbort); resolve(true); },
+      (e: unknown) => { signal.removeEventListener('abort', onAbort); reject(e); },
+    );
+  });
 }
 
 function setting(options: JwksVerifierOptions, name: keyof typeof JWKS_DEFAULTS): number {
@@ -208,8 +239,9 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
   }
 
   return Object.freeze({
-    async verify(token: unknown, now: Date): Promise<VerifyResult> {
+    async verify(token: unknown, now: Date, signal?: AbortSignal): Promise<VerifyResult> {
       if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError('now must be a valid Date');
+      if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('signal must be an AbortSignal');
       const t = now.getTime();
       // Whether the verification got as far as asking for the profile's keys (after the input, the
       // headers, the issuer, the alg and the kid were checked).
@@ -223,9 +255,12 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
       if (!due || first.profileId === undefined) return first;
       const c = caches.get(first.profileId);
       if (c === undefined) return first;
-      // 2. Keys missing or due, or an unknown kid: one refetch (cooldown and single flight), then the usable keys.
+      // 2. Keys missing or due, or an unknown kid: one refetch (cooldown and single flight), then the
+      // usable keys. The caller's signal ends its own wait only; an aborted caller starts nothing.
+      const unavailable: VerifyResult = Object.freeze({ status: 'unavailable', profileId: first.profileId });
+      if (signal?.aborted === true) return unavailable;
       const before = c.keySet;
-      await refetch(first.profileId, c, t);
+      if (!(await waitUnlessAborted(refetch(first.profileId, c, t), signal))) return unavailable;
       if (first.status === 'rejected' && c.keySet === before && fresh(c, t) !== undefined) return first;
       return verifyWith(usable);
     },

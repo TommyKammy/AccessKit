@@ -31,10 +31,17 @@ void redirect; void head;
 // G1-02c: a JwksVerifier's verify is the verifier the Bearer part takes (ADR-058, ADR-059 §7).
 declare const jwks: JwksVerifier;
 const bearer: BearerAuthenticator<Principal> = createBearerAuthenticator<Principal>({
-  verify: (token, now) => jwks.verify(token, now),
+  verify: (token, now, signal) => jwks.verify(token, now, signal),
   now: () => new Date(),
   resolve: async (identity: VerifiedIdentity) => ({ status: 'authenticated', principal: { id: `${identity.profileId}:${identity.subject}` } }),
 });
+// G1-01d: a verify written for G1-02c (no signal) still type-checks.
+const older: BearerAuthenticator<Principal> = createBearerAuthenticator<Principal>({
+  verify: (token, now) => jwks.verify(token, now),
+  now: () => new Date(),
+  resolve: async () => ({ status: 'rejected' }),
+});
+void older;
 const withBearer: Gateway = createGateway({ routes: [route], authenticate: bearer, limits: { maxConcurrent: 32 } });
 const most: number = GATEWAY_LIMITS.maxConcurrent;
 // @ts-expect-error resolve sees the verified identity only: no claims, no token

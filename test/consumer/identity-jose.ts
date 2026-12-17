@@ -37,3 +37,8 @@ const later: Promise<VerifyResult> = jwksVerifier.verify('a.b.c', new Date(0));
 void later;
 // @ts-expect-error the time is required
 void jwksVerifier.verify('a.b.c');
+// G1-01d: the caller's signal is optional.
+const waited: Promise<VerifyResult> = jwksVerifier.verify('a.b.c', new Date(0), AbortSignal.timeout(1_000));
+void waited;
+// @ts-expect-error the signal is an AbortSignal
+void jwksVerifier.verify('a.b.c', new Date(0), 'abort');
