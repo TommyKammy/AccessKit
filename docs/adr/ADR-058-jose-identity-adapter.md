@@ -57,15 +57,16 @@ G1-01aで、jose 6.2.19（14日ルールを満たす最新の版）を調べた�
 
 1. **入力の上限:** tokenは8 KiB以下のASCIIで、`.`で区切られた3つの部分（JWS Compact）。超えたら、decodeせずに拒否する。
 2. **profileの選択:** 未検証の`iss`は、固定のprofileの一覧から1つを選ぶためだけに使う（§POに決めてほしいこと 3）。一致するprofileがなければ拒否する。作成時に、profileのissuerが互いに異なることを検査する。
-3. **鍵の取得先をtokenから決めない:** ヘッダーに`jku`・`x5u`・`jwk`・`x5c`があれば拒否する。鍵は、選んだprofileのJWKSのキャッシュ（§5）からだけ取る。
-4. **joseの検証:** `jwtVerify`に`algorithms`・`issuer`・`audience`・`typ`（指定したとき）・`clockTolerance`・`maxTokenAge`・`currentDate`（ホストの時刻）を渡し、`requiredClaims`に`iss`・`aud`・`exp`・`sub`を入れる。`nbf`はあれば検査される。`crit`は何も認識しない（認識しない`crit`は拒否）。
-5. **用途:** `tokenType`が`claim`のときは、検証の後にclaimの値を照合する。
+3. **鍵の取得先をtokenから決めない:** ヘッダーに`jku`・`x5u`・`jwk`・`x5c`があれば拒否する。`crit`も、あれば拒否する（拡張は何も認識しない。G1-01bで具体化: joseの既定は、認識しない`crit`だけを拒否する）。鍵は、選んだprofileの鍵の集合（`createKeySet`。§5の「鍵の検査」を行う。G1-01bで検証の`.`に置いた）からだけ取る。
+4. **algとkid（G1-01bで具体化）:** ヘッダーの`alg`は、profileの`algorithms`のどれかでなければならない（でなければ`algorithm`）。`kid`は必須で、profileの鍵の集合の鍵を指さなければならない（でなければ`unknown_key`）。
+5. **joseの検証:** `jwtVerify`に`algorithms`・`issuer`・`audience`・`typ`（指定したとき）・`clockTolerance`・`maxTokenAge`・`currentDate`（ホストの時刻）を渡し、`requiredClaims`に`iss`・`aud`・`exp`・`sub`を入れる。`nbf`はあれば検査される。
+6. **用途:** `tokenType`が`claim`のときは、検証の後にclaimの値を照合する。
 
 ### 3. 結果は閉じた形で、role・tenantを含めない
 
 - **成功:** `{ status: 'verified', profileId, issuer, subject }`だけ。tokenの他のclaim（role・tenant・email・scopeなど）は返さない。
-- **失敗:** `{ status: 'rejected', reason }`。`reason`は閉じた一覧（`malformed`・`unknown_issuer`・`forbidden_header`・`unknown_key`・`signature`・`claims`・`expired`・`not_yet_valid`・`token_type`）。joseのエラーのmessageは返さない。
-- **鍵がない:** `{ status: 'unavailable' }`（§5の期限を過ぎて使える鍵がないとき）。allowにはならない（INV-01）。
+- **失敗:** `{ status: 'rejected', profileId, reason }`。`profileId`は、profileを選ぶ前の拒否では`undefined`（指標のため。G1-01bで具体化）。`reason`は閉じた一覧（`malformed`・`forbidden_header`・`unknown_issuer`・`algorithm`・`unknown_key`・`signature`・`claims`・`expired`・`not_yet_valid`・`token_type`。`algorithm`はG1-01bで足した）。joseのエラーのmessageは返さない。
+- **鍵がない:** `{ status: 'unavailable', profileId }`（`.`ではprofileの鍵の集合が渡されないとき。`./jwks`では§5の期限を過ぎて使える鍵がないとき）。allowにはならない（INV-01）。
 - **ホストの責任:** `subject`を、ホストの主体（ADR-032のsnapshot）に解決する。主体の種別（human・service、ADR-014）、disabled、所属、権限epochは、ホストのDBで確かめる。
 - **HTTPの応答（G1-02で決める）:** `rejected`は401、`unavailable`は503。応答の本文に`reason`を出すかは、G1-02で決める。
 - **記録（INV-14）:** 指標と監査に出すのは、profileの`id`と`reason`だけ。token、claimの値、`kid`、joseのmessageは出さない。
@@ -131,12 +132,14 @@ DNS・ネットワークの出口の許可リスト、loopback・metadata・priv
 
 ## Compatibility
 
-新しいパッケージで、既存のパッケージ・契約は変えない。11の公開契約には、identityの型がない。このパッケージの型は、G1-01bで`package:check`の対象にする。
+新しいパッケージで、既存のパッケージ・契約は変えない。11の公開契約には、identityの型がない。このパッケージの型は、G1-01bで`package:check`の対象にした（消費者の型検査、neutral platformの束）。
 
 ## Verification evidence
 
 - G1-01a: joseの依存調査と、検証・JWKSの取得の振る舞いの調査（[記録](../measurements/G1-01a-jose-dependency.md)）。joseはまだ導入していない。
-- G01・G02の試験はG1-01b・G1-01cで行う（未実施）。
+- G1-01b（G01）: `@accesskit/identity-jose`の検証の`.`（`compileTokenProfiles`・`createKeySet`・`verifyAccessToken`）。jose 6.2.19を導入（lockfileの差分はjoseの1件、`pnpm audit`で既知の脆弱性なし）。合成の鍵とtokenで試験19件（4つのalg、各`reason`、ID tokenの形、issuerが2つ、`alg`の混同（`HS256`に公開鍵）、`alg: none`、性質試験2件）。欠陥注入18/18を検出。束はneutral platformでgzip 9,107 B（joseだけ）（[記録](../measurements/G1-01b-jose-verify.md)）。
+  - 具体化したこと: `crit`の拒否、ヘッダーの`alg`と`kid`の検査、`algorithm`の理由、結果の`profileId`、鍵の検査（RSAは2048〜8192 bitで指数65537だけ）を検証の`.`に置いたこと。
+- G02の試験はG1-01cで行う（未実施）。
 
 ## Rollback
 

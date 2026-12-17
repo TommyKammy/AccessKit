@@ -68,6 +68,8 @@ export const PACKAGES = Object.freeze({
   'audit-kysely': {
     name: '@accesskit/audit-kysely', dependencies: {}, peerDependencies: { '@accesskit/audit': '0.0.0', kysely: '0.29.9' }, runtimePeers: ['kysely', '@accesskit/audit'],
   },
+  // G1-01b: the jose identity adapter (ADR-058); jose pinned, its own dependency.
+  'identity-jose': { name: '@accesskit/identity-jose', dependencies: { jose: '6.2.19' }, peerDependencies: {}, runtimePeers: [] },
 });
 
 /** Third-party peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
@@ -162,6 +164,12 @@ export const BUNDLES = Object.freeze({
     source: "export { outboxTableStatements, outboxGrantStatements, checkOutboxTable, enqueueAuditEvent, claimNext, markDelivered, markRetry, markDead, release, deliverOnce } from '@accesskit/audit-kysely';",
     modules: (p) => p === '@accesskit/audit-kysely/dist/index.js' || p === '@accesskit/audit/dist/index.js' || p === '@accesskit/audit/dist/event.js' || p.startsWith('kysely/'),
   },
+  // G1-01b: the verification entry pulls in only itself and jose's Web API build (neutral platform:
+  // no Node built-ins).
+  'identity-jose': {
+    source: "export { compileTokenProfiles, createKeySet, verifyAccessToken } from '@accesskit/identity-jose';",
+    modules: (p) => p.startsWith('@accesskit/identity-jose/') || p.startsWith('jose/'),
+  },
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",
     platform: 'node',
@@ -233,7 +241,7 @@ try {
   // tarball too, never to a registry.
   const overrides = Object.values(PACKAGES).map(({ name }) => `  '${name}': ${tarballOf(name)}\n`).join('');
   writeFileSync(join(consumer, 'pnpm-workspace.yaml'), `minimumReleaseAge: 20160\nonlyBuiltDependencies: []\noverrides:\n${overrides}`);
-  for (const f of ['app.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
+  for (const f of ['app.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   run('pnpm', ['install', '--ignore-scripts', '--prefer-offline', '--config.confirmModulesPurge=false'], consumer);
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
 

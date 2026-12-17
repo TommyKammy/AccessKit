@@ -51,6 +51,9 @@ export const BOUNDARIES = Object.freeze({
   // and AbortSignal. The send's deadline is the package's own (ADR-057 §4 option A): only src/index.ts,
   // and only AbortSignal.timeout.
   'audit-kysely': { pure: true, allowedDependencies: ['@accesskit/audit', 'kysely'], allowedLibs: ['dom'], deadlineIn: ['index.ts'] },
+  // G1-01b: the jose identity adapter (ADR-058). The verification entry is pure: the time and the key
+  // sets are passed in. lib "dom" for jose's declarations (CryptoKey) and URL; jose only.
+  'identity-jose': { pure: true, allowedDependencies: ['jose'], allowedLibs: ['dom'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
