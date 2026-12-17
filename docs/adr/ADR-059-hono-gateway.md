@@ -151,6 +151,21 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 - **G1-02d:** 参照ホストの1つのroute（チケットのGET）を、Gateway経由に置き換える。Bearer（JWT）で受け、直接の経路が残らないことを試験する（G05）。参照ホストは`@hono/node-server`を依存に持つ（exampleだけ）。
 - **G1-03:** upstreamの呼出し（許可した送り先だけ、締切、mock。G04・G05）。
 
+### G1-02bで具体化したこと
+
+決定（PO決定1〜4）は変えていない（[G1-02bの記録§7](../measurements/G1-02b-gateway.md)）。
+
+- **routeの引数:** Gatewayが、正規のpathから自分で取り出す。§2の`c.req.param()`は使わない。Honoは、dispatchだけをする。
+- **認証:** G1-02bでは、hostの`authenticate(headers, signal)`を必須の関数として受ける。§7のBearer（`Authorization`の形とADR-058の結果からこの関数を作る部品）は、G1-02cで足す。認証のないrouteは、G1-02bの時点でも作れない。
+- **Content-Encoding:** `identity`も含め、ヘッダーがあれば415にする。
+- **fragment:** request targetにfragmentがあれば400にする。
+- **重なるroute:** 同じpathに合いうる違うpattern（`/a/:id`と`/a/b`）は、登録で拒否する。Gatewayの判定とHonoの判定がずれないようにするためである。
+- **答え:** handlerの答えは`{ status, body }`か`{ status, bytes }`で、statusは閉じた一覧（200・201・400・403・404・409・412・422・428・503）のどれかとする。
+- **既定の上限:**
+  - chunkの数は4,096。loopbackで1 MiBは17〜18 chunkだった。
+  - 応答は1 MiB。
+- **adapterの前処理:** @hono/node-server 2.1.11は、dot segmentを`new URL`で解決してから渡し、`\`は自身で400にする。Gatewayは、渡された`Request.url`で判定する。
+
 ## Alternatives
 
 - **Honoのmiddleware（`bodyLimit`・`jwt`・`validator`）を使う:** コードは少ない。ただし、`bodyLimit`はchunkedで迂回された（2件）。`jwt`はschemeを問わなかった。`parseBody`・`validator`にもadvisoryがある。重複キーも拒否しない。05 §1の要求を満たすには、結局自前の検査が要る。
@@ -179,6 +194,10 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 ## Verification evidence
 
 - G1-02a: honoと@hono/node-serverの依存調査。Honoのpath・405・エラー処理・本文の読取りの振る舞いを、4.13.23のソースで確かめた（[記録](../measurements/G1-02a-hono-dependency.md)）。honoはまだ導入していない。
+- G1-02b（G03・G06）: `@accesskit/gateway`の骨組み（§2〜§6）。hono 4.13.23を導入し、@hono/node-server 2.1.11は試験だけに使う。
+  - 実loopback HTTPと生のsocketで、試験17件（strict JSON 4件、Gateway 13件）を行った。
+  - 試験した点: route・path・method（`HEAD`を含む）、認証が先、query、本文の形・大きさ・chunkの数・締切、答えの検査、Honoとの判定の一致（性質試験）、設定。
+  - 欠陥注入は32/32を検出した（[記録](../measurements/G1-02b-gateway.md)）。
 
 ## Rollback
 

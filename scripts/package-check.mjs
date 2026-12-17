@@ -71,6 +71,9 @@ export const PACKAGES = Object.freeze({
   // G1-01b: the jose identity adapter (ADR-058); jose pinned, its own dependency.
   // G1-01c: ./jwks, the JWKS fetch and cache (the host's fetch).
   'identity-jose': { name: '@accesskit/identity-jose', dependencies: { jose: '6.2.19' }, peerDependencies: {}, runtimePeers: [], entries: ['index', 'jwks'] },
+  // G1-02b: the limited-API gateway (ADR-059); hono pinned, its own dependency. The Node adapter is
+  // the host's (a devDependency for the package's tests only, ADR-059 decision 2).
+  gateway: { name: '@accesskit/gateway', dependencies: { hono: '4.13.23' }, peerDependencies: {}, runtimePeers: [], entries: ['index'] },
 });
 
 /** Third-party peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
@@ -177,6 +180,14 @@ export const BUNDLES = Object.freeze({
     source: "export { createJwksVerifier } from '@accesskit/identity-jose/jwks';",
     modules: (p) => p.startsWith('@accesskit/identity-jose/') || p.startsWith('jose/'),
   },
+  // G1-02b: the gateway pulls in itself and Hono's core (the Hono class, its routers, request,
+  // context and utils): no middleware, adapter or JSX module, and of the helpers only
+  // helper/route, which hono-base.js itself imports (ADR-059 §2; neutral platform).
+  gateway: {
+    source: "export { createGateway } from '@accesskit/gateway';",
+    modules: (p) => p.startsWith('@accesskit/gateway/') || p === 'hono/dist/helper/route/index.js'
+      || (p.startsWith('hono/') && !/^hono\/dist\/(middleware|adapter|helper|jsx)\//.test(p)),
+  },
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",
     platform: 'node',
@@ -248,7 +259,7 @@ try {
   // tarball too, never to a registry.
   const overrides = Object.values(PACKAGES).map(({ name }) => `  '${name}': ${tarballOf(name)}\n`).join('');
   writeFileSync(join(consumer, 'pnpm-workspace.yaml'), `minimumReleaseAge: 20160\nonlyBuiltDependencies: []\noverrides:\n${overrides}`);
-  for (const f of ['app.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
+  for (const f of ['app.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   run('pnpm', ['install', '--ignore-scripts', '--prefer-offline', '--config.confirmModulesPurge=false'], consumer);
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
 

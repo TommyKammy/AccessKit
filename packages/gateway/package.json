@@ -1,0 +1,28 @@
+{
+  "name": "@accesskit/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AccessKit limited-API gateway (G1-02b, ADR-059). Fixed routes on Hono (pinned), exposed only as fetch(Request): Promise<Response>; no Hono types leave the package. Paths are checked undecoded and must be canonical; a registered path with another method is 405 (HEAD included). Every route authenticates through the host's function first. Request bodies are bounded by declared and read bytes, chunk count and a deadline; Content-Type and Content-Encoding are allow-listed; JSON is fatal UTF-8, JSON.parse, and one scan for duplicate keys, depth and nodes. Answers are buffered with closed headers; errors carry a closed code and a correlation ID only.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "hono": "4.13.23"
+  },
+  "devDependencies": {
+    "@hono/node-server": "2.1.11"
+  }
+}
