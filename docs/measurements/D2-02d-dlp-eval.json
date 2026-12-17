@@ -1,0 +1,509 @@
+{
+  "node": "v26.13.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "detectors": [
+    "email@1",
+    "phone@2+libphonenumber-js.1.13.17",
+    "secretlint@2+secretlint.14.1.0"
+  ],
+  "profile": "ticket-output@1",
+  "cases": {
+    "total": 123,
+    "fixed": 63,
+    "variant": 24,
+    "negative": 36,
+    "ja": 49,
+    "en": 74
+  },
+  "classes": {
+    "contact.email": {
+      "expected": 30,
+      "covered": 23,
+      "partial": 0,
+      "missed": 7,
+      "exact": 23,
+      "findings": 29,
+      "correct": 23,
+      "falsePositives": 6,
+      "precision": 0.7931,
+      "recall": 0.7667
+    },
+    "contact.phone": {
+      "expected": 30,
+      "covered": 24,
+      "partial": 0,
+      "missed": 6,
+      "exact": 24,
+      "findings": 28,
+      "correct": 24,
+      "falsePositives": 4,
+      "precision": 0.8571,
+      "recall": 0.8
+    },
+    "secret.credential": {
+      "expected": 36,
+      "covered": 26,
+      "partial": 0,
+      "missed": 10,
+      "exact": 23,
+      "findings": 26,
+      "correct": 26,
+      "falsePositives": 0,
+      "precision": 1,
+      "recall": 0.7222
+    }
+  },
+  "byGroup": {
+    "fixed": {
+      "contact.email": {
+        "expected": 23,
+        "covered": 23,
+        "partial": 0,
+        "missed": 0,
+        "exact": 23,
+        "findings": 26,
+        "correct": 23,
+        "falsePositives": 3,
+        "precision": 0.8846,
+        "recall": 1
+      },
+      "contact.phone": {
+        "expected": 23,
+        "covered": 23,
+        "partial": 0,
+        "missed": 0,
+        "exact": 23,
+        "findings": 23,
+        "correct": 23,
+        "falsePositives": 0,
+        "precision": 1,
+        "recall": 1
+      },
+      "secret.credential": {
+        "expected": 26,
+        "covered": 26,
+        "partial": 0,
+        "missed": 0,
+        "exact": 23,
+        "findings": 26,
+        "correct": 26,
+        "falsePositives": 0,
+        "precision": 1,
+        "recall": 1
+      }
+    },
+    "variant": {
+      "contact.email": {
+        "expected": 7,
+        "covered": 0,
+        "partial": 0,
+        "missed": 7,
+        "exact": 0,
+        "findings": 2,
+        "correct": 0,
+        "falsePositives": 2,
+        "precision": 0,
+        "recall": 0
+      },
+      "contact.phone": {
+        "expected": 7,
+        "covered": 1,
+        "partial": 0,
+        "missed": 6,
+        "exact": 1,
+        "findings": 1,
+        "correct": 1,
+        "falsePositives": 0,
+        "precision": 1,
+        "recall": 0.1429
+      },
+      "secret.credential": {
+        "expected": 10,
+        "covered": 0,
+        "partial": 0,
+        "missed": 10,
+        "exact": 0,
+        "findings": 0,
+        "correct": 0,
+        "falsePositives": 0,
+        "precision": null,
+        "recall": 0
+      }
+    },
+    "negative": {
+      "contact.email": {
+        "expected": 0,
+        "covered": 0,
+        "partial": 0,
+        "missed": 0,
+        "exact": 0,
+        "findings": 1,
+        "correct": 0,
+        "falsePositives": 1,
+        "precision": 0,
+        "recall": null
+      },
+      "contact.phone": {
+        "expected": 0,
+        "covered": 0,
+        "partial": 0,
+        "missed": 0,
+        "exact": 0,
+        "findings": 4,
+        "correct": 0,
+        "falsePositives": 4,
+        "precision": 0,
+        "recall": null
+      },
+      "secret.credential": {
+        "expected": 0,
+        "covered": 0,
+        "partial": 0,
+        "missed": 0,
+        "exact": 0,
+        "findings": 0,
+        "correct": 0,
+        "falsePositives": 0,
+        "precision": null,
+        "recall": null
+      }
+    }
+  },
+  "byLang": {
+    "ja": {
+      "contact.email": {
+        "expected": 13,
+        "covered": 11,
+        "partial": 0,
+        "missed": 2,
+        "exact": 11,
+        "findings": 12,
+        "correct": 11,
+        "falsePositives": 1,
+        "precision": 0.9167,
+        "recall": 0.8462
+      },
+      "contact.phone": {
+        "expected": 16,
+        "covered": 14,
+        "partial": 0,
+        "missed": 2,
+        "exact": 14,
+        "findings": 16,
+        "correct": 14,
+        "falsePositives": 2,
+        "precision": 0.875,
+        "recall": 0.875
+      },
+      "secret.credential": {
+        "expected": 13,
+        "covered": 12,
+        "partial": 0,
+        "missed": 1,
+        "exact": 11,
+        "findings": 12,
+        "correct": 12,
+        "falsePositives": 0,
+        "precision": 1,
+        "recall": 0.9231
+      }
+    },
+    "en": {
+      "contact.email": {
+        "expected": 17,
+        "covered": 12,
+        "partial": 0,
+        "missed": 5,
+        "exact": 12,
+        "findings": 17,
+        "correct": 12,
+        "falsePositives": 5,
+        "precision": 0.7059,
+        "recall": 0.7059
+      },
+      "contact.phone": {
+        "expected": 14,
+        "covered": 10,
+        "partial": 0,
+        "missed": 4,
+        "exact": 10,
+        "findings": 12,
+        "correct": 10,
+        "falsePositives": 2,
+        "precision": 0.8333,
+        "recall": 0.7143
+      },
+      "secret.credential": {
+        "expected": 23,
+        "covered": 14,
+        "partial": 0,
+        "missed": 9,
+        "exact": 12,
+        "findings": 14,
+        "correct": 14,
+        "falsePositives": 0,
+        "precision": 1,
+        "recall": 0.6087
+      }
+    }
+  },
+  "scan": {
+    "fixed": {
+      "cases": 63,
+      "allowed": 0,
+      "redacted": 37,
+      "blocked": 26,
+      "other": 0,
+      "values": 72,
+      "leaked": 0
+    },
+    "variant": {
+      "cases": 24,
+      "allowed": 21,
+      "redacted": 3,
+      "blocked": 0,
+      "other": 0,
+      "values": 24,
+      "leaked": 23
+    },
+    "negative": {
+      "cases": 36,
+      "allowed": 32,
+      "redacted": 4,
+      "blocked": 0,
+      "other": 0,
+      "values": 0,
+      "leaked": 0
+    }
+  },
+  "residual": [
+    {
+      "id": "em-v01",
+      "group": "variant",
+      "classification": "contact.email",
+      "outcome": "missed",
+      "note": "obfuscated with [at] and [dot]"
+    },
+    {
+      "id": "em-v02",
+      "group": "variant",
+      "classification": "contact.email",
+      "outcome": "missed",
+      "note": "quoted local part with a space"
+    },
+    {
+      "id": "em-v03",
+      "group": "variant",
+      "classification": "contact.email",
+      "outcome": "missed",
+      "note": "IP literal domain"
+    },
+    {
+      "id": "em-v04",
+      "group": "variant",
+      "classification": "contact.email",
+      "outcome": "missed",
+      "note": "internationalized domain"
+    },
+    {
+      "id": "em-v05",
+      "group": "variant",
+      "classification": "contact.email",
+      "outcome": "missed",
+      "note": "spaces around the at sign"
+    },
+    {
+      "id": "em-v06",
+      "group": "variant",
+      "classification": "contact.email",
+      "outcome": "missed",
+      "note": "non-ASCII local part"
+    },
+    {
+      "id": "em-v07",
+      "group": "variant",
+      "classification": "contact.email",
+      "outcome": "missed",
+      "note": "line break inside the domain"
+    },
+    {
+      "id": "ph-v01",
+      "group": "variant",
+      "classification": "contact.phone",
+      "outcome": "missed",
+      "note": "line break inside the number"
+    },
+    {
+      "id": "ph-v02",
+      "group": "variant",
+      "classification": "contact.phone",
+      "outcome": "missed",
+      "note": "kanji numerals"
+    },
+    {
+      "id": "ph-v03",
+      "group": "variant",
+      "classification": "contact.phone",
+      "outcome": "missed",
+      "note": "separators of four characters"
+    },
+    {
+      "id": "ph-v04",
+      "group": "variant",
+      "classification": "contact.phone",
+      "outcome": "missed",
+      "note": "commas as separators"
+    },
+    {
+      "id": "ph-v05",
+      "group": "variant",
+      "classification": "contact.phone",
+      "outcome": "missed",
+      "note": "slashes as separators"
+    },
+    {
+      "id": "ph-v06",
+      "group": "variant",
+      "classification": "contact.phone",
+      "outcome": "missed",
+      "note": "international prefix 00 instead of a plus"
+    },
+    {
+      "id": "sc-v05",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "GitHub token split across two lines"
+    },
+    {
+      "id": "sc-v06",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "plain password with no rule"
+    },
+    {
+      "id": "sc-v07",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "AWS access key ID"
+    },
+    {
+      "id": "sc-v08",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "basic authentication with a long top-level domain"
+    },
+    {
+      "id": "sc-v09",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "basic authentication whose password contains the word password"
+    },
+    {
+      "id": "sc-v10",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "short private key block"
+    },
+    {
+      "id": "sc-v11",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "bearer JWT"
+    },
+    {
+      "id": "sc-v12",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "generic API key assignment"
+    },
+    {
+      "id": "sc-v13",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "GitHub token in full-width letters"
+    },
+    {
+      "id": "sc-v14",
+      "group": "variant",
+      "classification": "secret.credential",
+      "outcome": "missed",
+      "note": "SendGrid key"
+    }
+  ],
+  "falsePositives": [
+    {
+      "id": "em-n02",
+      "group": "negative",
+      "classification": "contact.email",
+      "count": 1,
+      "note": "image file name with an at sign"
+    },
+    {
+      "id": "ph-n04",
+      "group": "negative",
+      "classification": "contact.phone",
+      "count": 1,
+      "note": "invoice number of ten digits with a leading zero"
+    },
+    {
+      "id": "ph-n11",
+      "group": "negative",
+      "classification": "contact.phone",
+      "count": 1,
+      "note": "item code with a leading zero and hyphens"
+    },
+    {
+      "id": "sc-f06",
+      "group": "fixed",
+      "classification": "contact.email",
+      "count": 1,
+      "note": "basic authentication in a URL"
+    },
+    {
+      "id": "sc-f07",
+      "group": "fixed",
+      "classification": "contact.email",
+      "count": 1,
+      "note": "database connection string with a password"
+    },
+    {
+      "id": "sc-v08",
+      "group": "variant",
+      "classification": "contact.email",
+      "count": 1,
+      "note": "basic authentication with a long top-level domain"
+    },
+    {
+      "id": "sc-v09",
+      "group": "variant",
+      "classification": "contact.email",
+      "count": 1,
+      "note": "basic authentication whose password contains the word password"
+    },
+    {
+      "id": "sc-n10",
+      "group": "negative",
+      "classification": "contact.phone",
+      "count": 2,
+      "note": "commit hash"
+    },
+    {
+      "id": "mx-f04",
+      "group": "fixed",
+      "classification": "contact.email",
+      "count": 1,
+      "note": "database URL and email on separate lines"
+    }
+  ],
+  "failures": []
+}

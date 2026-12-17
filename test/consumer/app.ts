@@ -251,7 +251,7 @@ export const checked: boolean = isRangeOf('text', 0 as unknown, 1 as unknown);
 export const wrongVersion: '1' = PHONE_DETECTOR_VERSION;
 // D2-02b: the Secretlint adapter is a detector like the others; its rule list is read-only.
 export const secretDetector: RegisteredDetector = secretlintDetector();
-export const secretVersion: `1+secretlint.${string}` = SECRETLINT_DETECTOR_VERSION;
+export const secretVersion: `2+secretlint.${string}` = SECRETLINT_DETECTOR_VERSION;
 // @ts-expect-error the rule list is read-only
 SECRETLINT_RULE_IDS.push('x');
 // @ts-expect-error the port module is not exported

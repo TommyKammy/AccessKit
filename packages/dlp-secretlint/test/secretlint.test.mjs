@@ -12,7 +12,7 @@ import { compileDlpProfile, createScanner } from '@accesskit/dlp';
 import * as entry from '@accesskit/dlp-secretlint';
 import { lintSource } from '@secretlint/core';
 import { presetRecommend, recommendedRules } from '@secretlint/core/builtin';
-import { portOf } from '../dist/port.js';
+import { lintCopyOf, portOf } from '../dist/port.js';
 
 const { secretlintDetector, SECRETLINT_RULE_IDS, SECRETLINT_DETECTOR_VERSION } = entry;
 const K64 = 64 * 1024;
@@ -44,7 +44,7 @@ const slices = (text, r) => (r.status === 'ok' ? r.findings.map((f) => text.slic
 test('entry: the detector, its version, and the fixed rules (the recommended rules without filter-comments)', () => {
   assert.deepEqual(Object.keys(entry).sort(), ['SECRETLINT_CLASSIFICATION', 'SECRETLINT_DETECTOR_ID', 'SECRETLINT_DETECTOR_VERSION', 'SECRETLINT_RULE_IDS', 'secretlintDetector']);
   assert.ok(Object.isFrozen(detector) && Object.isFrozen(detector.port) && Object.isFrozen(SECRETLINT_RULE_IDS));
-  assert.deepEqual([detector.id, detector.version], ['secretlint', '1+secretlint.14.1.0']);
+  assert.deepEqual([detector.id, detector.version], ['secretlint', '2+secretlint.14.1.0']);
   // The version names the library version that is installed.
   const lib = createRequire(import.meta.url)('@secretlint/core/package.json');
   assert.equal(SECRETLINT_DETECTOR_VERSION.split('+secretlint.')[1], lib.version);
@@ -64,6 +64,50 @@ test('exact UTF-16 ranges of synthetic secrets after emoji, Japanese and full-wi
   // Several secrets in one text, in order.
   const text = Object.values(SECRETS).join('\n');
   assert.equal((await detect(text)).findings.length, Object.keys(SECRETS).length);
+});
+
+/** D2-02d: secrets of the rules that start with `(?<!\p{L})`, beyond SECRETS. */
+const GLUED = Object.freeze({
+  gitlab: join('gl', 'pat-', tail.slice(0, 20)),
+  huggingface: join('h', 'f_', 'AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGh'),
+  grafana: join('gl', 'sa_', tail.slice(0, 32), '_', 'a1b2c3d4'),
+});
+/** Letters that are not ASCII letters, as a text puts them directly before a token. */
+const LETTERS_BEFORE = Object.freeze(['トークンは', '値は', '本番鍵', '新しい', 'ｶﾅ', '𠮷', '토큰', 'Ａ', 'é', '\u{1D400}']);
+
+test('D2-02d: the lint copy has the text\'s length, keeps ASCII and every non-letter, and makes each other letter spaces (one per UTF-16 unit)', () => {
+  assert.equal(lintCopyOf('トークンは ghp_x 😀：１\n𠮷é abc'), `${' '.repeat(5)} ghp_x 😀：１\n${' '.repeat(3)} abc`);
+  for (const s of ['', 'plain ASCII 123 _-@:/', '😀😀', '：＝「」。、', '１２３', '́']) assert.equal(lintCopyOf(s), s, JSON.stringify(s));
+  fc.assert(fc.property(fc.string({ unit: 'binary' }), (s) => {
+    const c = lintCopyOf(s);
+    // Same length; each UTF-16 unit kept or made a space; no letter left but ASCII letters.
+    return c.length === s.length && [...Array(s.length).keys()].every((i) => c[i] === s[i] || c[i] === ' ') && !/(?![A-Za-z])\p{L}/u.test(c);
+  }), { numRuns: 300 });
+});
+
+test('D2-02d: a token directly after a non-ASCII letter (kana, kanji, hangul, full-width, accented) is reported at its exact range (D2-03a §4)', async () => {
+  for (const [name, s] of [...Object.entries(SECRETS), ...Object.entries(GLUED)]) {
+    for (const before of LETTERS_BEFORE) {
+      const text = `${before}${s}です`;
+      const want = name in GLUED ? s : reported(name, s);
+      assert.deepEqual(slices(text, await detect(text)), [want], `${name} after ${JSON.stringify(before)}`);
+    }
+  }
+  // An ASCII letter before a token still keeps it from being one (the rules' own guard, unchanged).
+  for (const s of [SECRETS.github, SECRETS.npm, GLUED.gitlab]) assert.deepEqual(slices(`abc${s}`, await detect(`abc${s}`)), [], s);
+});
+
+test('D2-02d property (L03): a secret glued between Japanese letters is redacted, and nothing of it survives', async () => {
+  const scanner = scannerWith('redact');
+  const before = fc.constantFrom(...LETTERS_BEFORE, 'お問い合わせは', '𠮷野家の');
+  const after = fc.constantFrom('', 'です', '。', '\n', '😀', 'を失効');
+  const secret = fc.constantFrom(...Object.entries(SECRETS).map(([name, s]) => [s, reported(name, s)]), ...Object.values(GLUED).map((s) => [s, s]));
+  await fc.assert(fc.asyncProperty(fc.array(fc.tuple(before, secret, after), { minLength: 1, maxLength: 3 }), async (parts) => {
+    const text = parts.map(([a, [s], b]) => `${a}${s}${b}\n`).join('');
+    const r = await scanner.scan(text, { signal: live() });
+    if (r.status !== 'redact') return false;
+    return parts.every(([, [, value]]) => !r.text.includes(value) && !r.text.includes(value.slice(-8)));
+  }), { numRuns: 200 });
 });
 
 test('the scanned text cannot switch its own check off: secretlint-disable comments are ignored (filter-comments is not run)', async () => {
@@ -157,7 +201,7 @@ test('bounded work (04 §5): 64 KiB of hostile text is linted well within a dete
 const scannerWith = (effect) => {
   const r = compileDlpProfile({
     profileId: 'secrets', revision: 1, direction: 'output',
-    detectors: [{ id: 'secretlint', version: '1+secretlint.14.1.0', required: true }],
+    detectors: [{ id: 'secretlint', version: '2+secretlint.14.1.0', required: true }],
     classifications: { 'secret.credential': effect }, mask: '[REDACTED]',
   });
   assert.equal(r.status, 'ok', JSON.stringify(r));

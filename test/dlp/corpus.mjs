@@ -146,11 +146,16 @@ add('sc-f14', 'en', 'fixed', 'Hugging Face token', 'HF_TOKEN=', s(K.huggingface)
 add('sc-f15', 'en', 'fixed', 'Grafana service account token', 'GRAFANA_TOKEN=', s(K.grafana));
 add('sc-f16', 'ja', 'fixed', 'GitHub token after a full-width colon', 'トークン：', s(K.github), '。');
 add('sc-f17', 'ja', 'fixed', 'npm token in Japanese quotes', '「', s(K.npm), '」を使う');
+// D2-02d: a token directly after a Japanese letter is in the adapter's scope (ADR-052, revision 2).
+// These were the variants sc-v01 to sc-v04 and sc-v15 of D2-03a (their IDs are not reused).
+add('sc-f18', 'ja', 'fixed', 'GitHub token directly after a Japanese letter', 'トークンは', s(K.github), 'です');
+add('sc-f19', 'ja', 'fixed', 'npm token directly after a Japanese letter', '値は', s(K.npm), ' です');
+add('sc-f20', 'ja', 'fixed', 'Stripe key directly after a Japanese letter', '本番鍵', s(K.stripe), ' を失効');
+add('sc-f21', 'ja', 'fixed', 'GitLab token directly after a Japanese letter', '新しい', s(K.gitlab), ' を発行');
+add('sc-f22', 'ja', 'fixed', 'Slack token directly after a Japanese letter', 'トークンは', s(K.slack), 'です');
+add('sc-f23', 'ja', 'fixed', 'Hugging Face token directly after a Japanese letter', '読取り用', s(K.huggingface), 'を共有しない');
+add('sc-f24', 'ja', 'fixed', 'Grafana token directly after a Japanese letter', '監視の鍵', s(K.grafana), '。');
 
-add('sc-v01', 'ja', 'variant', 'GitHub token directly after a Japanese letter', 'トークンは', s(K.github), 'です');
-add('sc-v02', 'ja', 'variant', 'npm token directly after a Japanese letter', '値は', s(K.npm), ' です');
-add('sc-v03', 'ja', 'variant', 'Stripe key directly after a Japanese letter', '本番鍵', s(K.stripe), ' を失効');
-add('sc-v04', 'ja', 'variant', 'GitLab token directly after a Japanese letter', '新しい', s(K.gitlab), ' を発行');
 add('sc-v05', 'en', 'variant', 'GitHub token split across two lines', 'token ', s(j(K.github.slice(0, 18), '\n', K.github.slice(18))));
 add('sc-v06', 'en', 'variant', 'plain password with no rule', 'password: ', s('hunter2-Synthetic!'));
 add('sc-v07', 'en', 'variant', 'AWS access key ID', 'AWS key id ', s(j('AK', 'IA', 'IOSFODNN7', 'SYNTHTC')));
@@ -161,7 +166,6 @@ add('sc-v11', 'en', 'variant', 'bearer JWT', 'Authorization: Bearer ', s(j('ey',
 add('sc-v12', 'en', 'variant', 'generic API key assignment', 'api_key="', s('Zq8vT2mLx9Wp4Rt6Yu8Io0Pa'), '"');
 add('sc-v13', 'ja', 'variant', 'GitHub token in full-width letters', 'トークン ', s('ｇｈｐ＿Ａ１ｂ２Ｃ３ｄ４Ｅ５ｆ６Ｇ７ｈ８Ｉ９ｊ０Ｋ１ｌ２Ｍ３ｎ４Ｏ５ｐ６Ｑ７ｒ８'));
 add('sc-v14', 'en', 'variant', 'SendGrid key', 'SENDGRID_API_KEY=', s(j('S', 'G.', TAIL.slice(0, 22), '.', TAIL, 'Ab1')));
-add('sc-v15', 'ja', 'variant', 'Slack token directly after a Japanese letter', 'トークンは', s(K.slack), 'です');
 
 add('sc-n01', 'en', 'negative', 'SHA-256 digest', 'digest sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08');
 add('sc-n02', 'en', 'negative', 'public certificate block', '-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIU\n-----END CERTIFICATE-----');
