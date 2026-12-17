@@ -1,0 +1,493 @@
+/**
+ * @accesskit/gateway (G1-02b, ADR-059): the limited-API gateway.
+ *
+ * createGateway({ routes, authenticate, log?, limits? }) returns { fetch(Request): Promise<Response> }.
+ * Hono (pinned) dispatches the fixed routes; no Hono type leaves this package (ADR-059 §1). Everything
+ * that decides whether a request reaches a handler happens here, in this order:
+ *
+ *   1. The URL: at most maxUrlBytes of path and query (414), no fragment (400); the path must be canonical, checked
+ *      undecoded (404); some route must match it (404); the method must be one registered for that
+ *      path (405 with Allow; HEAD and OPTIONS too, so Hono never runs a GET handler for a HEAD).
+ *   2. Hono dispatches to the route's handler (its own path matching must agree, or 500).
+ *   3. The request's deadline starts (deadlineMs, and the client going away): authentication, the
+ *      body and the handler all run within it (503 when it passes).
+ *   4. authenticate(headers, signal): rejected is 401 with WWW-Authenticate: Bearer, unavailable 503.
+ *   5. The query: declared keys only, each once, strictly percent-decoded (400).
+ *   6. Content-Encoding: none accepted (415). A route without a body refuses a body (400). A JSON
+ *      route takes application/json (charset utf-8 only; 415), a declared Content-Length within
+ *      maxBodyBytes (413), the read bytes and chunks within their limits (413), and strict JSON:
+ *      fatal UTF-8, no duplicate key, depth and values within limits, JSON.parse (400).
+ *   7. The handler's answer: a status from ANSWER_STATUSES with a JSON value (or JSON bytes), within
+ *      maxResponseBytes, or 500. The gateway writes the body and every header itself.
+ *
+ * Errors are {"code", "correlationId"} only: no exception text, path, token or body (INV-14). The
+ * host's log, if given, receives a closed kind and the route's registered pattern only.
+ */
+import { Hono } from 'hono';
+import { readBody } from './body.js';
+import { parseStrictJson, type JsonValue } from './json.js';
+import {
+  METHODS,
+  QUERY_KEY,
+  canonicalSegments,
+  compilePath,
+  matchParts,
+  overlap,
+  parseQuery,
+  type GatewayMethod,
+  type Part,
+  type QueryRule,
+} from './route.js';
+
+export type { GatewayMethod, JsonValue, QueryRule };
+export { METHODS };
+
+export interface GatewayLimits {
+  /** Path and query of the request target, in bytes (414 past it). */
+  readonly maxUrlBytes: number;
+  /** A request body, declared or read (413 past it). */
+  readonly maxBodyBytes: number;
+  /** Chunks read from a request body (413 past it). */
+  readonly maxBodyChunks: number;
+  /** An answer's body (500 past it). */
+  readonly maxResponseBytes: number;
+  /** From dispatch to the handler's answer (503 past it). */
+  readonly deadlineMs: number;
+  /** Depth of a JSON request body (04 §5). */
+  readonly maxDepth: number;
+  /** Values in a JSON request body (04 §5). */
+  readonly maxNodes: number;
+}
+
+export const GATEWAY_LIMITS: GatewayLimits = Object.freeze({
+  maxUrlBytes: 2048,
+  maxBodyBytes: 1024 * 1024,
+  maxBodyChunks: 4096,
+  maxResponseBytes: 1024 * 1024,
+  deadlineMs: 5000,
+  maxDepth: 16,
+  maxNodes: 10000,
+});
+
+const LIMIT_RANGES: { readonly [K in keyof GatewayLimits]: readonly [number, number] } = Object.freeze({
+  maxUrlBytes: [256, 8192],
+  maxBodyBytes: [1024, 16 * 1024 * 1024],
+  maxBodyChunks: [1, 1024 * 1024],
+  maxResponseBytes: [1024, 16 * 1024 * 1024],
+  deadlineMs: [100, 60000],
+  maxDepth: [1, 64],
+  maxNodes: [1, 1000000],
+});
+
+/** The closed error codes, by status. */
+export const ERROR_CODES: {
+  readonly 400: 'bad_request';
+  readonly 401: 'unauthorized';
+  readonly 404: 'not_found';
+  readonly 405: 'method_not_allowed';
+  readonly 413: 'payload_too_large';
+  readonly 414: 'uri_too_long';
+  readonly 415: 'unsupported_media_type';
+  readonly 500: 'internal';
+  readonly 503: 'unavailable';
+} = Object.freeze({
+  400: 'bad_request',
+  401: 'unauthorized',
+  404: 'not_found',
+  405: 'method_not_allowed',
+  413: 'payload_too_large',
+  414: 'uri_too_long',
+  415: 'unsupported_media_type',
+  500: 'internal',
+  503: 'unavailable',
+} as const);
+type ErrorStatus = keyof typeof ERROR_CODES;
+
+/** The statuses a handler may answer with. */
+export type AnswerStatus = 200 | 201 | 400 | 403 | 404 | 409 | 412 | 422 | 428 | 503;
+export const ANSWER_STATUSES: readonly AnswerStatus[] = Object.freeze([200, 201, 400, 403, 404, 409, 412, 422, 428, 503] as const);
+
+/** What the host's log may receive: a closed kind and the route's registered pattern. */
+export type GatewayEventKind = 'authenticate_error' | 'handler_error' | 'answer_invalid' | 'routing_mismatch';
+export const GATEWAY_EVENT_KINDS: readonly GatewayEventKind[] = Object.freeze(['authenticate_error', 'handler_error', 'answer_invalid', 'routing_mismatch'] as const);
+export interface GatewayEvent {
+  readonly kind: GatewayEventKind;
+  /** "METHOD /registered/:pattern", never the request's own path. */
+  readonly route: string;
+}
+
+export type AuthResult<P> =
+  | { readonly status: 'authenticated'; readonly principal: P }
+  | { readonly status: 'rejected' }
+  | { readonly status: 'unavailable' };
+
+export interface RouteInput<P> {
+  readonly principal: P;
+  readonly params: Readonly<Record<string, string>>;
+  readonly query: Readonly<Record<string, string>>;
+  /** The parsed JSON body of a JSON route; undefined for a route without a body. */
+  readonly body: JsonValue | undefined;
+  /** Aborts at the deadline or when the client goes away; the answer is then discarded. */
+  readonly signal: AbortSignal;
+  readonly correlationId: string;
+}
+
+export type RouteAnswer =
+  | { readonly status: AnswerStatus; readonly body: JsonValue }
+  | { readonly status: AnswerStatus; readonly bytes: Uint8Array };
+
+export interface GatewayRoute<P> {
+  readonly method: GatewayMethod;
+  /** Fixed segments and ":name" segments, e.g. "/v1/tickets/:id". */
+  readonly path: string;
+  /** "none" (the default; required for GET and DELETE) or "json". */
+  readonly body?: 'none' | 'json';
+  /** The query keys this route accepts. Any other key is 400. */
+  readonly query?: Readonly<Record<string, QueryRule>>;
+  handle(input: RouteInput<P>): Promise<RouteAnswer>;
+}
+
+export interface GatewayOptions<P> {
+  readonly routes: readonly GatewayRoute<P>[];
+  /** Every route authenticates first; it sees the request's headers only. */
+  authenticate(headers: Headers, signal: AbortSignal): Promise<AuthResult<P>>;
+  log?(event: GatewayEvent): void;
+  readonly limits?: Partial<GatewayLimits>;
+}
+
+export interface Gateway {
+  fetch(request: Request): Promise<Response>;
+}
+
+interface Compiled<P> {
+  readonly method: GatewayMethod;
+  readonly pattern: string;
+  readonly parts: readonly Part[];
+  readonly body: 'none' | 'json';
+  readonly query: Readonly<Record<string, QueryRule>>;
+  readonly handle: GatewayRoute<P>['handle'];
+  readonly name: string;
+}
+
+interface Pending {
+  readonly route: number;
+  readonly params: Readonly<Record<string, string>>;
+  readonly search: string;
+  readonly correlationId: string;
+}
+
+const JSON_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
+const LENGTH = /^[0-9]{1,16}$/;
+const ABORTED = Symbol('aborted');
+
+const isFn = (v: unknown): v is (...a: never[]) => unknown => typeof v === 'function';
+const isPlain = (v: unknown): v is Record<string, unknown> => {
+  if (typeof v !== 'object' || v === null) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+};
+const exactKeys = (v: Record<string, unknown>, keys: readonly string[]): boolean =>
+  Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+
+function compileLimits(given: unknown): GatewayLimits {
+  if (given === undefined) return GATEWAY_LIMITS;
+  if (!isPlain(given)) throw new TypeError('limits must be a plain object');
+  const out: Record<string, number> = { ...GATEWAY_LIMITS };
+  for (const [key, value] of Object.entries(given)) {
+    if (!Object.hasOwn(LIMIT_RANGES, key)) throw new TypeError(`limits.${key} is not a limit`);
+    const [min, max] = LIMIT_RANGES[key as keyof GatewayLimits];
+    if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
+      throw new TypeError(`limits.${key} must be an integer from ${min} to ${max}`);
+    }
+    out[key] = value as number;
+  }
+  return Object.freeze(out) as unknown as GatewayLimits;
+}
+
+function compileQuery(pattern: string, given: unknown): Readonly<Record<string, QueryRule>> {
+  if (given === undefined) return Object.freeze({});
+  if (!isPlain(given)) throw new TypeError(`route ${pattern}: query must be a plain object`);
+  const out: Record<string, QueryRule> = {};
+  for (const [key, rule] of Object.entries(given)) {
+    if (!QUERY_KEY.test(key)) throw new TypeError(`route ${pattern}: query key ${JSON.stringify(key)} is not allowed`);
+    if (!isPlain(rule) || !exactKeys(rule, ['maxLength']) || !Number.isInteger(rule.maxLength)
+      || (rule.maxLength as number) < 1 || (rule.maxLength as number) > 8192) {
+      throw new TypeError(`route ${pattern}: query.${key} must be { maxLength: 1 to 8192 }`);
+    }
+    out[key] = Object.freeze({ maxLength: rule.maxLength as number });
+  }
+  return Object.freeze(out);
+}
+
+function compileRoutes<P>(given: unknown): readonly Compiled<P>[] {
+  if (!Array.isArray(given) || given.length < 1 || given.length > 256) throw new TypeError('routes must be an array of 1 to 256 routes');
+  const routes = given.map((r: unknown): Compiled<P> => {
+    if (!isPlain(r)) throw new TypeError('a route must be a plain object');
+    const method = r.method;
+    if (typeof method !== 'string' || !(METHODS as readonly string[]).includes(method)) throw new TypeError(`a route's method must be one of ${METHODS.join(', ')}`);
+    const parts = compilePath(r.path);
+    const pattern = r.path as string;
+    const body = r.body ?? 'none';
+    if (body !== 'none' && body !== 'json') throw new TypeError(`route ${method} ${pattern}: body must be "none" or "json"`);
+    if (body === 'json' && (method === 'GET' || method === 'DELETE')) throw new TypeError(`route ${method} ${pattern}: ${method} takes no body`);
+    if (!isFn(r.handle)) throw new TypeError(`route ${method} ${pattern}: handle must be a function`);
+    return Object.freeze({
+      method: method as GatewayMethod, pattern, parts, body, query: compileQuery(pattern, r.query),
+      handle: r.handle as GatewayRoute<P>['handle'], name: `${method} ${pattern}`,
+    });
+  });
+  for (let i = 0; i < routes.length; i++) {
+    for (let j = i + 1; j < routes.length; j++) {
+      const a = routes[i]!;
+      const b = routes[j]!;
+      if (a.pattern === b.pattern && a.method === b.method) throw new TypeError(`route ${a.name} is registered twice`);
+      if (overlap(a.parts, b.parts)) throw new TypeError(`routes ${a.pattern} and ${b.pattern} can match the same path`);
+    }
+  }
+  return Object.freeze(routes);
+}
+
+/** 16 random bytes, base64url (22 characters). */
+function newCorrelationId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  let s = '';
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+const encoder = new TextEncoder();
+
+function respond(status: number, bytes: Uint8Array<ArrayBuffer>, extra: Readonly<Record<string, string>> = {}): Response {
+  return new Response(bytes, {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'content-length': String(bytes.byteLength),
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...extra,
+    },
+  });
+}
+
+function failure(status: ErrorStatus, correlationId: string, extra?: Readonly<Record<string, string>>): Response {
+  return respond(status, encoder.encode(JSON.stringify({ code: ERROR_CODES[status], correlationId })), extra);
+}
+
+/** The promise's outcome, or ABORTED as a rejection once the signal aborts. Sync throws become rejections. */
+function within<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(ABORTED);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(ABORTED);
+    signal.addEventListener('abort', onAbort, { once: true });
+    new Promise<T>((r) => r(run())).then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
+      (e) => { signal.removeEventListener('abort', onAbort); reject(e); },
+    );
+  });
+}
+
+/**
+ * True for a JSON value made of plain objects and plain arrays (neither with toJSON), strings, finite numbers, booleans and
+ * null, at most 64 deep and 1,000,000 values (so a cycle ends the walk).
+ */
+function isJsonValue(value: unknown): boolean {
+  const stack: [unknown, number][] = [[value, 1]];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const [v, depth] = stack.pop()!;
+    if (depth > 64 || ++nodes > 1000000) return false;
+    if (v === null || typeof v === 'string' || typeof v === 'boolean') continue;
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) return false;
+      continue;
+    }
+    if (Array.isArray(v)) {
+      // A toJSON hook (own or inherited) would be called by JSON.stringify after this check.
+      if (Object.getPrototypeOf(v) !== Array.prototype || 'toJSON' in v) return false;
+      for (const c of v) stack.push([c, depth + 1]);
+      continue;
+    }
+    if (!isPlain(v) || 'toJSON' in v) return false;
+    for (const c of Object.values(v)) stack.push([c, depth + 1]);
+  }
+  return true;
+}
+
+/** The answer's body bytes and status, or null if the answer is not one the gateway sends. */
+function answerOf(answer: unknown, limits: GatewayLimits): { status: AnswerStatus; bytes: Uint8Array<ArrayBuffer> } | null {
+  if (!isPlain(answer) || !(ANSWER_STATUSES as readonly unknown[]).includes(answer.status)) return null;
+  let bytes: Uint8Array<ArrayBuffer>;
+  if (exactKeys(answer, ['status', 'body'])) {
+    if (!isJsonValue(answer.body)) return null;
+    bytes = encoder.encode(JSON.stringify(answer.body));
+  } else if (exactKeys(answer, ['status', 'bytes'])) {
+    if (!(answer.bytes instanceof Uint8Array)) return null;
+    bytes = new Uint8Array(answer.bytes); // a copy: the host cannot change it after the check
+    try {
+      JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+    } catch {
+      return null;
+    }
+  } else return null;
+  if (bytes.byteLength > limits.maxResponseBytes) return null;
+  return { status: answer.status as AnswerStatus, bytes };
+}
+
+function authOf<P>(result: unknown): AuthResult<P> | null {
+  if (!isPlain(result)) return null;
+  if (result.status === 'authenticated' && exactKeys(result, ['status', 'principal']) && result.principal !== undefined) {
+    return result as AuthResult<P>;
+  }
+  if ((result.status === 'rejected' || result.status === 'unavailable') && exactKeys(result, ['status'])) return result as AuthResult<P>;
+  return null;
+}
+
+export function createGateway<P>(options: GatewayOptions<P>): Gateway {
+  if (!isPlain(options)) throw new TypeError('options must be a plain object');
+  const routes = compileRoutes<P>(options.routes);
+  const authenticate = options.authenticate;
+  if (!isFn(authenticate)) throw new TypeError('authenticate must be a function');
+  const log = options.log;
+  if (log !== undefined && !isFn(log)) throw new TypeError('log must be a function');
+  const limits = compileLimits(options.limits);
+
+  const note = (kind: GatewayEventKind, route: string): void => {
+    if (log === undefined) return;
+    try {
+      log(Object.freeze({ kind, route }));
+    } catch {
+      // the host's log never changes an answer
+    }
+  };
+
+  const pending = new WeakMap<Request, Pending>();
+
+  async function run(route: Compiled<P>, request: Request, p: Pending): Promise<Response> {
+    const id = p.correlationId;
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(limits.deadlineMs)]);
+    const headers = request.headers;
+
+    let auth: AuthResult<P> | null;
+    try {
+      auth = authOf<P>(await within(() => authenticate(headers, signal), signal));
+    } catch (e) {
+      if (e === ABORTED) return failure(503, id);
+      auth = null;
+    }
+    if (auth === null) {
+      note('authenticate_error', route.name);
+      return failure(500, id);
+    }
+    if (auth.status === 'rejected') return failure(401, id, { 'www-authenticate': 'Bearer' });
+    if (auth.status === 'unavailable') return failure(503, id);
+
+    const query = parseQuery(p.search, route.query);
+    if (query === null) return failure(400, id);
+
+    if (headers.get('content-encoding') !== null) return failure(415, id);
+    const declared = headers.get('content-length');
+    let body: JsonValue | undefined;
+    if (route.body === 'none') {
+      if (headers.get('transfer-encoding') !== null || (declared !== null && declared !== '0')) return failure(400, id);
+      // The headers do not prove there is no body: a Request built by the host can carry one without
+      // either header. Any byte of it is refused; an empty stream (an adapter's, for POST) is read.
+      if (request.body !== null) {
+        const read = await readBody(request.body, { maxBodyBytes: 0, maxBodyChunks: limits.maxBodyChunks }, signal);
+        if (read.status === 'aborted') return failure(503, id);
+        if (read.status !== 'ok') return failure(400, id);
+      }
+    } else {
+      const type = headers.get('content-type');
+      if (type === null || !JSON_TYPE.test(type.trim())) return failure(415, id);
+      if (declared !== null) {
+        if (!LENGTH.test(declared)) return failure(400, id);
+        if (Number(declared) > limits.maxBodyBytes) return failure(413, id);
+      }
+      const read = await readBody(request.body, limits, signal);
+      if (read.status === 'aborted') return failure(503, id);
+      if (read.status === 'too_large') return failure(413, id);
+      if (read.status === 'bad_body') return failure(400, id);
+      const parsed = parseStrictJson(read.bytes, limits);
+      if (parsed.status !== 'ok') return failure(400, id);
+      body = parsed.value;
+    }
+
+    const input: RouteInput<P> = Object.freeze({
+      principal: auth.principal, params: p.params, query: Object.freeze(query), body, signal, correlationId: id,
+    });
+    let answer: unknown;
+    try {
+      answer = await within(() => route.handle(input), signal);
+    } catch (e) {
+      if (e === ABORTED) return failure(503, id);
+      note('handler_error', route.name);
+      return failure(500, id);
+    }
+    const out = answerOf(answer, limits);
+    if (out === null) {
+      note('answer_invalid', route.name);
+      return failure(500, id);
+    }
+    return respond(out.status, out.bytes);
+  }
+
+  const app = new Hono({ strict: true, getPath: (request: Request) => new URL(request.url).pathname });
+  routes.forEach((route, index) => {
+    app.on(route.method, route.pattern, (c) => {
+      const request = c.req.raw;
+      const p = pending.get(request);
+      pending.delete(request);
+      if (p === undefined || p.route !== index) {
+        note('routing_mismatch', route.name);
+        return failure(500, p?.correlationId ?? newCorrelationId());
+      }
+      return run(route, request, p);
+    });
+  });
+  app.notFound((c) => {
+    const p = pending.get(c.req.raw);
+    note('routing_mismatch', p === undefined ? '' : routes[p.route]!.name);
+    return failure(500, p?.correlationId ?? newCorrelationId());
+  });
+  app.onError(() => failure(500, newCorrelationId()));
+
+  return Object.freeze({
+    async fetch(request: Request): Promise<Response> {
+      const correlationId = newCorrelationId();
+      let url: URL;
+      try {
+        url = new URL(request.url);
+      } catch {
+        return failure(400, correlationId);
+      }
+      if (url.pathname.length + url.search.length > limits.maxUrlBytes) return failure(414, correlationId);
+      if (url.hash !== '') return failure(400, correlationId); // a request target has no fragment
+      const segments = canonicalSegments(url.pathname);
+      if (segments === null) return failure(404, correlationId);
+      let params: Record<string, string> | null = null;
+      const allowed: GatewayMethod[] = [];
+      let index = -1;
+      for (let i = 0; i < routes.length; i++) {
+        const route = routes[i]!;
+        const m = matchParts(route.parts, segments);
+        if (m === null) continue;
+        allowed.push(route.method);
+        if (route.method === request.method) {
+          index = i;
+          params = m;
+        }
+      }
+      if (allowed.length === 0) return failure(404, correlationId);
+      if (index < 0 || params === null) return failure(405, correlationId, { allow: allowed.join(', ') });
+      pending.set(request, Object.freeze({
+        route: index, params: Object.freeze(params), search: url.search.slice(1), correlationId,
+      }));
+      try {
+        return await app.fetch(request);
+      } finally {
+        pending.delete(request);
+      }
+    },
+  });
+}

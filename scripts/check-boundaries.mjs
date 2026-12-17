@@ -16,6 +16,8 @@
 //   crypto.getRandomValues only: never Math.random, randomUUID or the clock;
 // - no timers (I3-04c): setTimeout, setInterval, setImmediate, AbortSignal.timeout. A rule may name
 //   source files (`deadlineIn`) that may make a deadline with AbortSignal.timeout only (ADR-057 §4).
+// - a rule may list dependencies in `rootOnly`: only their root entry may be imported, no subpath
+//   (G1-02b: Hono's middleware and helpers stay out of the gateway, ADR-059 §2);
 // - emitted .d.ts files reference no external type packages.
 // Usage: node scripts/check-boundaries.mjs   (exit 1 and one line per violation on failure)
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
@@ -56,6 +58,11 @@ export const BOUNDARIES = Object.freeze({
   // G1-01c: ./jwks (src/jwks.ts) fetches with the host's fetch and makes its deadline with
   // AbortSignal.timeout only (ADR-058 §5); the time is still the host's.
   'identity-jose': { pure: true, allowedDependencies: ['jose'], allowedLibs: ['dom'], deadlineIn: ['jwks.ts'] },
+  // G1-02b: the limited-API gateway (ADR-059). Hono only, and only its root entry ("hono"): no
+  // middleware, adapter, helper or JSX subpath may be imported (ADR-059 §2). lib "dom" for Request,
+  // Response and streams. src/index.ts makes the request's deadline with AbortSignal.timeout and draws
+  // the correlation ID's 16 random bytes from Web Crypto; nothing reads the clock.
+  gateway: { pure: true, allowedDependencies: ['hono'], rootOnly: ['hono'], allowedLibs: ['dom'], deadlineIn: ['index.ts'], secureRandomIn: ['index.ts'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
@@ -85,7 +92,7 @@ export function effectiveCompilerOptions(tsconfigPath) {
 }
 
 /** Returns violation strings for one package directory. */
-export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [] } = {}) {
+export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [], rootOnly = [] } = {}) {
   const v = [];
   const rel = (p) => relative(root, p).split(sep).join('/');
   const pkg = readJson(join(pkgDir, 'package.json'));
@@ -110,6 +117,7 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
     for (const [, , spec] of text.matchAll(SPECIFIER)) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) {
         if (!allowedDependencies.some((d) => spec === d || spec.startsWith(`${d}/`))) v.push(`${rel(file)}: import "${spec}" is outside the package`);
+        else if (rootOnly.some((d) => spec.startsWith(`${d}/`))) v.push(`${rel(file)}: import "${spec}" is a subpath of ${spec.split('/')[0]} (only its root entry is allowed)`);
       } else if (!resolve(dirname(file), spec).startsWith(src + sep)) {
         v.push(`${rel(file)}: import "${spec}" leaves src/`);
       }

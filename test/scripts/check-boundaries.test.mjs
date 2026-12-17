@@ -82,6 +82,17 @@ test('timers are rejected in a pure package; deadlineIn allows AbortSignal.timeo
   assert.match(check({ 'a.ts': 'Date.now();' }).join('\n'), /clock/);
 });
 
+test('rootOnly: an allowed dependency may be imported by its root entry only, never a subpath (G1-02b)', () => {
+  const check = (line) => { const dir = fakePackage({ src: { 'a.ts': line } }); try { return checkPackage(dir, { pure: true, allowedDependencies: ['hono'], rootOnly: ['hono'] }); } finally { rmSync(dir, { recursive: true }); } };
+  assert.deepEqual(check("import { Hono } from 'hono';"), []);
+  for (const line of ["import { cors } from 'hono/cors';", "export * from 'hono/body-limit';", "const m = await import('hono/jsx');"]) {
+    assert.match(check(line).join('\n'), /is a subpath of hono \(only its root entry is allowed\)/, line);
+  }
+  // Without rootOnly a subpath of an allowed dependency stays allowed.
+  const dir = fakePackage({ src: { 'a.ts': "import { cors } from 'hono/cors';" } });
+  try { assert.deepEqual(checkPackage(dir, { pure: true, allowedDependencies: ['hono'] }), []); } finally { rmSync(dir, { recursive: true }); }
+});
+
 test('emitted declarations must not reference external types', () => {
   assert.match(violations({ dist: { 'index.d.ts': '/// <reference types="node" />\nexport {};' } })[0], /emitted declaration/);
 });
