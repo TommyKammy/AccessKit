@@ -20,6 +20,7 @@ import * as planKysely from '@accesskit/plan-kysely';
 import * as planKyselyCursor from '@accesskit/plan-kysely/cursor';
 import * as planKyselyList from '@accesskit/plan-kysely/list';
 import * as auditKysely from '@accesskit/audit-kysely';
+import * as identityJose from '@accesskit/identity-jose';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
@@ -34,7 +35,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', 'kysely']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -55,7 +56,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -285,5 +286,24 @@ await pgDb.transaction().execute(async (t) => {
 });
 assert.equal(enqueued, 'refused');
 await pgDb.destroy();
+
+// G1-01b: the identity adapter (ADR-058) with jose from its own dependency; a synthetic ES256 key and
+// token made here with Web Crypto.
+assert.deepEqual(Object.keys(identityJose).sort(), [
+  'ACCESS_TOKEN_ALGORITHMS', 'MAX_AUDIENCES', 'MAX_CLOCK_TOLERANCE_SECONDS', 'MAX_KEYS', 'MAX_PROFILES', 'MAX_SUBJECT_LENGTH', 'MAX_TOKEN_AGE_SECONDS', 'MAX_TOKEN_LENGTH',
+  'REJECT_REASONS', 'compileTokenProfiles', 'createKeySet', 'isTokenProfiles', 'verifyAccessToken',
+]);
+const idp = 'https://idp.example.test';
+const tokenProfiles = identityJose.compileTokenProfiles([{ id: 'idp', issuer: idp, audience: ['https://api.example.test'], algorithms: ['ES256'], tokenType: { typ: 'at+jwt' }, jwks: { url: `${idp}/jwks` } }]);
+assert.equal(tokenProfiles.status, 'ok');
+const es = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+const { kty, crv, x, y } = await crypto.subtle.exportKey('jwk', es.publicKey);
+const keySet = identityJose.createKeySet({ keys: [{ kty, crv, x, y, kid: 'k-1' }] }, tokenProfiles.profiles.profiles[0]);
+assert.equal(keySet.status, 'ok');
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const input = `${b64({ alg: 'ES256', kid: 'k-1', typ: 'at+jwt' })}.${b64({ iss: idp, sub: 'svc-1', aud: 'https://api.example.test', exp: 2000000000 })}`;
+const sig = Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, es.privateKey, new TextEncoder().encode(input))).toString('base64url');
+const verified = await identityJose.verifyAccessToken(`${input}.${sig}`, { profiles: tokenProfiles.profiles, keys: new Map([['idp', keySet.keySet]]), now: new Date(1900000000000) });
+assert.deepEqual(verified, { status: 'verified', profileId: 'idp', issuer: idp, subject: 'svc-1' });
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));
