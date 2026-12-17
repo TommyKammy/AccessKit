@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { compileDlpProfile, createScanner } from '@accesskit/dlp';
 import * as entry from '@accesskit/dlp-secretlint';
 import { lintSource } from '@secretlint/core';
@@ -82,7 +83,7 @@ test('D2-02d: the lint copy has the text\'s length, keeps ASCII and every non-le
     const c = lintCopyOf(s);
     // Same length; each UTF-16 unit kept or made a space; no letter left but ASCII letters.
     return c.length === s.length && [...Array(s.length).keys()].every((i) => c[i] === s[i] || c[i] === ' ') && !/(?![A-Za-z])\p{L}/u.test(c);
-  }), { numRuns: 300 });
+  }), params(300));
 });
 
 test('D2-02d: a token directly after a non-ASCII letter (kana, kanji, hangul, full-width, accented) is reported at its exact range (D2-03a §4)', async () => {
@@ -107,7 +108,7 @@ test('D2-02d property (L03): a secret glued between Japanese letters is redacted
     const r = await scanner.scan(text, { signal: live() });
     if (r.status !== 'redact') return false;
     return parts.every(([, [, value]]) => !r.text.includes(value) && !r.text.includes(value.slice(-8)));
-  }), { numRuns: 200 });
+  }), params(200));
 });
 
 test('the scanned text cannot switch its own check off: secretlint-disable comments are ignored (filter-comments is not run)', async () => {
@@ -227,5 +228,5 @@ test('property (L03): nothing of an inserted secret survives the redact, around 
     const r = await scanner.scan(text, { signal: live() });
     if (r.status !== 'redact') return false;
     return parts.every(([, [, value]]) => !r.text.includes(value) && !r.text.includes(value.slice(-8)));
-  }), { numRuns: 200 });
+  }), params(200));
 });

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { createGateway } from '../dist/index.js';
 import { errorBody, start } from './http.mjs';
 
@@ -136,7 +137,7 @@ test('under any mix of requests, no more than the limit run at once, and every p
     assert.equal(ok, Math.min(limit, routed));
     const after = (await Promise.all(Array.from({ length: limit + 1 }, () => get('/v1/fast')))).map((r) => r.status);
     assert.deepEqual(after, [...Array(limit).fill(200), 503], 'every place came back, and no more');
-  }), { numRuns: 100 });
+  }), params(100));
 });
 
 test('over HTTP: a refused body gives its place back, and a waiting handler holds it', async () => {

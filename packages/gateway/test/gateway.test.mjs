@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { chunked, errorBody, raw, start } from './http.mjs';
 import { ANSWER_STATUSES, ERROR_CODES, GATEWAY_EVENT_KINDS, GATEWAY_LIMITS, METHODS, createGateway } from '../dist/index.js';
 
@@ -395,7 +396,7 @@ test('the gateway and Hono agree on every path: no request reaches Hono that Hon
     const expected = methods.length === 0 ? 404 : !methods.includes(m) ? 405
       : m === 'GET' && resolved[1] === 'answer' ? 500 /* no such answer kind: the handler throws */ : m === 'GET' ? 200 : 415;
     assert.equal(res.status, expected, `${m} ${path}`);
-  }), { numRuns: 400 });
+  }), params(400));
   assert.equal(calls.events.some((e) => e.kind === 'routing_mismatch'), false);
 });
 

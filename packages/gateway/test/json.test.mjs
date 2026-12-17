@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { parseStrictJson, withinJsonLimits } from '../dist/json.js';
 
 const LIMITS = Object.freeze({ maxDepth: 16, maxNodes: 10000 });
@@ -32,7 +33,7 @@ test('any JSON text within the limits parses to the same value, and outside them
       assert.equal(r.status, 'ok');
       assert.deepEqual(r.value, JSON.parse(text));
     } else assert.equal(r.status, 'invalid');
-  }), { numRuns: 400 });
+  }), params(400));
 });
 
 test('a duplicate key anywhere is refused, also when the keys are spelled differently', () => {
@@ -46,7 +47,7 @@ test('a duplicate key anywhere is refused, also when the keys are spelled differ
     }
     // The same key in sibling objects is not a duplicate.
     assert.equal(parseStrictJson(enc(`[{${JSON.stringify(key)}:1},{${spelled}:2}]`), LIMITS).status, 'ok');
-  }), { numRuns: 300 });
+  }), params(300));
 });
 
 test('the limits at their boundaries: depth 16 and 10,000 values pass, one more is refused', () => {

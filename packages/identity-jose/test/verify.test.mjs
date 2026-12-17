@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 import {
   MAX_TOKEN_LENGTH, REJECT_REASONS, compileTokenProfiles, createKeySet, isTokenProfiles, verifyAccessToken,
@@ -335,7 +336,7 @@ test('property: changing any one character of a valid token never verifies it', 
       const [x, y, z] = good.split('.');
       assert.ok(Buffer.from(a, 'base64url').equals(Buffer.from(x, 'base64url')) && Buffer.from(b, 'base64url').equals(Buffer.from(y, 'base64url')) && Buffer.from(c, 'base64url').equals(Buffer.from(z, 'base64url')), changed);
     }
-  }), { numRuns: 300 });
+  }), params(300));
 });
 
 test('property: whatever other claims a token carries, only the subject comes out', async () => {
@@ -343,5 +344,5 @@ test('property: whatever other claims a token carries, only the subject comes ou
   await fc.assert(fc.asyncProperty(fc.dictionary(fc.string({ maxLength: 12 }).filter((k) => !reserved.has(k)), fc.jsonValue({ maxDepth: 2 }), { maxKeys: 6 }), async (extra) => {
     const r = await verify(await sign(keysRS, { ...extra, ...claims() }));
     assert.deepEqual(r, { status: 'verified', profileId: 'idp-a', issuer: ISSUER, subject: 'svc-123' });
-  }), { numRuns: 100 });
+  }), params(100));
 });

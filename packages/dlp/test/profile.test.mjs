@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import { params } from '../../../test/support/runs.mjs';
 import { compileDlpProfile, createScanner, DLP_LIMITS } from '@accesskit/dlp';
 import { profileDoc, profile, detector, finds } from './support.mjs';
 
@@ -60,7 +61,7 @@ test('an invalid profile is refused with the path of the first problem; nothing 
 });
 
 test('compileDlpProfile never throws, whatever it is given', () => {
-  fc.assert(fc.property(fc.anything({ withNullPrototype: true, withObjectString: true }), (v) => ['ok', 'error'].includes(compileDlpProfile(v).status)));
+  fc.assert(fc.property(fc.anything({ withNullPrototype: true, withObjectString: true }), (v) => ['ok', 'error'].includes(compileDlpProfile(v).status)), params(100));
   const hostile = new Proxy({}, { ownKeys() { throw new Error('boom'); }, getPrototypeOf: () => Object.prototype });
   assert.equal(compileDlpProfile(hostile).status, 'error');
 });
