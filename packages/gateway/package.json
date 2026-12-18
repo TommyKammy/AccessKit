@@ -2,7 +2,7 @@
   "name": "@accesskit/gateway",
   "version": "0.0.0",
   "private": true,
-  "description": "AccessKit limited-API gateway (G1-02b, ADR-059). Fixed routes on Hono (pinned), exposed only as fetch(Request): Promise<Response>; no Hono types leave the package. Paths are checked undecoded and must be canonical; a registered path with another method is 405 (HEAD included). Every route authenticates through the host's function first. Request bodies are bounded by declared and read bytes, chunk count and a deadline; Content-Type and Content-Encoding are allow-listed; JSON is fatal UTF-8, JSON.parse, and one scan for duplicate keys, depth and nodes. Answers are buffered with closed headers; errors carry a closed code and a correlation ID only. G1-02c: createBearerAuthenticator builds authenticate from exactly one Authorization: Bearer header, the host's token verifier (ADR-058) and its principal resolver; a limit on concurrent requests holds each place until the host functions it started settle.",
+  "description": "AccessKit limited-API gateway (G1-02b, ADR-059). Fixed routes on Hono (pinned), exposed only as fetch(Request): Promise<Response>; no Hono types leave the package. Paths are checked undecoded and must be canonical; a registered path with another method is 405 (HEAD included). Every route authenticates through the host's function first. Request bodies are bounded by declared and read bytes, chunk count and a deadline; Content-Type and Content-Encoding are allow-listed; JSON is fatal UTF-8, JSON.parse, and one scan for duplicate keys, depth and nodes. Answers are buffered with closed headers; errors carry a closed code and a correlation ID only. G1-02c: createBearerAuthenticator builds authenticate from exactly one Authorization: Bearer header, the host's token verifier (ADR-058) and its principal resolver; a limit on concurrent requests holds each place until the host functions it started settle. G1-02e: the request's deadline timer is cleared once the answer is made; an answer's size is checked before it is copied or decoded; 200 and 201 answers may carry a closed etag (ETag); error codes follow the reference host (401 unauthenticated, 500 internal_error); ./json exports the strict JSON check without Hono (DOC-10).",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./json": {
+      "types": "./dist/json.d.ts",
+      "default": "./dist/json.js"
     },
     "./package.json": "./package.json"
   },

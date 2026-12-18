@@ -15,7 +15,8 @@
 //   files (`secureRandomIn`, relative to src/) that may draw random bytes from Web Crypto's
 //   crypto.getRandomValues only: never Math.random, randomUUID or the clock;
 // - no timers (I3-04c): setTimeout, setInterval, setImmediate, AbortSignal.timeout. A rule may name
-//   source files (`deadlineIn`) that may make a deadline with AbortSignal.timeout only (ADR-057 §4).
+//   source files (`deadlineIn`) that may make a deadline with AbortSignal.timeout only (ADR-057 §4),
+//   or (`clearedTimerIn`, G1-02e) with setTimeout only, in a file that also calls clearTimeout.
 // - a rule may list dependencies in `rootOnly`: only their root entry may be imported, no subpath
 //   (G1-02b: Hono's middleware and helpers stay out of the gateway, ADR-059 §2);
 // - emitted .d.ts files reference no external type packages.
@@ -60,10 +61,12 @@ export const BOUNDARIES = Object.freeze({
   'identity-jose': { pure: true, allowedDependencies: ['jose'], allowedLibs: ['dom'], deadlineIn: ['jwks.ts'] },
   // G1-02b: the limited-API gateway (ADR-059). Hono only, and only its root entry ("hono"): no
   // middleware, adapter, helper or JSX subpath may be imported (ADR-059 §2). lib "dom" for Request,
-  // Response and streams. src/index.ts makes the request's deadline with AbortSignal.timeout and draws
-  // the correlation ID's 16 random bytes from Web Crypto; nothing reads the clock.
+  // Response and streams. src/index.ts draws the correlation ID's 16 random bytes from Web Crypto;
+  // nothing reads the clock.
   // G1-02c: @accesskit/identity-jose for the verification result's type only (createBearerAuthenticator).
-  gateway: { pure: true, allowedDependencies: ['hono', '@accesskit/identity-jose'], rootOnly: ['hono'], allowedLibs: ['dom'], deadlineIn: ['index.ts'], secureRandomIn: ['index.ts'] },
+  // G1-02e: src/index.ts makes the request's deadline with setTimeout and clears it once the answer is
+  // made (DOC-09 H-2(2)), so it is a clearedTimerIn file, no longer a deadlineIn one.
+  gateway: { pure: true, allowedDependencies: ['hono', '@accesskit/identity-jose'], rootOnly: ['hono'], allowedLibs: ['dom'], clearedTimerIn: ['index.ts'], secureRandomIn: ['index.ts'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
@@ -80,6 +83,9 @@ const FORBIDDEN_SOURCE = [
   [/\bset(?:Timeout|Interval|Immediate)\s*\(|\bAbortSignal\s*\.\s*timeout\s*\(/, 'timer'],
 ];
 const OTHER_TIMER = [/\bset(?:Timeout|Interval|Immediate)\s*\(/, 'timer other than AbortSignal.timeout'];
+const UNCLEARED_TIMER = [/\bset(?:Interval|Immediate)\s*\(|\bAbortSignal\s*\.\s*timeout\s*\(/, 'timer other than a cleared setTimeout'];
+const SET_TIMEOUT = /\bsetTimeout\s*\(/;
+const CLEAR_TIMEOUT = /\bclearTimeout\s*\(/;
 
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const walk = (dir, ext) => (existsSync(dir) ? readdirSync(dir, { recursive: true }) : [])
@@ -93,7 +99,7 @@ export function effectiveCompilerOptions(tsconfigPath) {
 }
 
 /** Returns violation strings for one package directory. */
-export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [], rootOnly = [] } = {}) {
+export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [], clearedTimerIn = [], rootOnly = [] } = {}) {
   const v = [];
   const rel = (p) => relative(root, p).split(sep).join('/');
   const pkg = readJson(join(pkgDir, 'package.json'));
@@ -126,7 +132,10 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
     const name = relative(src, file).split(sep).join('/');
     let rules = secureRandomIn.includes(name) ? [...FORBIDDEN_SOURCE.filter(([, what]) => what !== 'randomness'), WEAK_RANDOM] : FORBIDDEN_SOURCE;
     if (deadlineIn.includes(name)) rules = [...rules.filter(([, what]) => what !== 'timer'), OTHER_TIMER];
+    const cleared = clearedTimerIn.includes(name);
+    if (cleared) rules = [...rules.filter(([, what]) => what !== 'timer'), UNCLEARED_TIMER];
     if (pure) for (const [re, what] of rules) if (re.test(text)) v.push(`${rel(file)}: ${what} is not allowed in a pure package`);
+    if (pure && cleared && SET_TIMEOUT.test(text) && !CLEAR_TIMEOUT.test(text)) v.push(`${rel(file)}: setTimeout without clearTimeout is not allowed in a pure package`);
   }
   for (const file of walk(join(pkgDir, 'dist'), '.d.ts')) {
     if (/\/\/\/\s*<reference\s+(types|lib)=/.test(readFileSync(file, 'utf8'))) v.push(`${rel(file)}: emitted declaration references external types`);

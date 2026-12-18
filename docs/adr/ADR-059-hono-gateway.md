@@ -189,6 +189,25 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
   - 要求は、答えを作り終え、かつ自分が呼んだホストの関数（`authenticate`・handler）がすべて終わるまで、枠を持つ。signalを無視するhandlerは、503の後も枠を使い続ける。上流を守るためである。
   - 枠は同期的に数える。ホストの関数がすべて終わっていれば、`fetch`の答えが呼び手に届く前に返す（PR #75のレビュー）。
 
+### G1-02eで実装したこと
+
+DOC-09のH-2(2)・M-2(1)と、DOC-10の決定(b)〜(d)を実装した（[G1-02eの記録](../measurements/G1-02e-gateway-decisions.md)）。決定は変えていない。(a)の層はG1-03で作る。
+
+- **締切（§4）:** 要求の締切を、`setTimeout`と`AbortController`で作り、答えを作り終えたら`clearTimeout`で消す。
+  - 締切の前に終わった要求は、timerを残さない。その要求のsignalは、後でabortしない。
+  - `check-boundaries`の規則は、`deadlineIn`（`AbortSignal.timeout`だけ）から`clearedTimerIn`（`setTimeout`だけ、同じファイルに`clearTimeout`が要る）に替えた。
+- **答えの大きさ（§6）:** 大きさを、コピー・encode・decodeの前に見る。
+  - `bytes`は、`byteLength`をコピーとUTF-8のdecode・`JSON.parse`の前に見る。
+  - `body`は、`JSON.stringify`の文字列の長さを、encodeの前に見る。UTF-8のbytesの数は、UTF-16のcode unitの数より少なくならないためである。encodeの後にも、bytesの数を見る。
+- **`etag`（§6、DOC-10 (b)）:** 答えに`etag`のキーがあれば、値は`%x21 / %x23-7E`の1〜256文字の文字列で、statusは200か201でなければならない。外れれば500（`answer_invalid`）。キーがあって値が`undefined`の答えも500にする（キーの集合は今までどおり閉じている）。
+  - Gatewayは`ETag: "<値>"`を付ける。`If-Match`・`If-None-Match`は読まない。
+  - 値の正規表現は外に出さない。共有した`RegExp`は、持ち手が`compile`で変えられるためである。
+- **エラーの`code`（§6、DOC-10 (d)）:** 401は`unauthenticated`、500は`internal_error`にした。
+- **`@accesskit/gateway/json`（§5、DOC-10 (c)）:** `parseStrictJson`と`withinJsonLimits`を出す。
+  - このentryは他のmoduleをimportしない（bundleは`dist/json.js`だけ）。
+  - 公開の関数なので、型の違う引数は`TypeError`にする。上限は、整数の`maxDepth`（1〜64）と`maxNodes`（1〜1,000,000）で、1回だけ読む。
+  - 参照ホストの`hasDuplicateKeys`の置換えは、G1-02dで行う。
+
 ### DOC-09で足したdelta（G1-02dの前）
 
 外部レビューの指摘を受け、POの指示（2026-12-17）で、G1-02dの前に次を行う（[DOC-09の記録§4](../measurements/DOC-09-external-review.md)）。決定（PO決定1〜4）は、まだ変えていない。
@@ -308,6 +327,8 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 - G1-02c（§7・§4）: Bearerの認証（`createBearerAuthenticator`）と同時数（`limits.maxConcurrent`）。
   - 本物の`createJwksVerifier`と、Web Cryptoで作った合成のtokenで、試験12件（Bearer 6件、同時数 6件）を行った。2つの`Authorization`は、@hono/node-server 2.1.11の上で401になる。
   - 欠陥注入は22/22を検出した。G1-02bの35件も、この変更の上で検出した（[記録](../measurements/G1-02c-bearer.md)）。
+
+- G1-02e（§4・§5・§6、DOC-10 (b)〜(d)）: 締切のtimer、答えの大きさの検査の順、`etag`、エラーの`code`、`./json`。試験は答え9件と`./json`の1件を足し、既存の試験の`code`を改めた。欠陥注入とその他の検証は、[記録](../measurements/G1-02e-gateway-decisions.md)に書いた。
 
 ## Rollback
 

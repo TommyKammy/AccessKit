@@ -10,6 +10,11 @@
  * member or element one more than its container, and every value (containers and scalars, not keys)
  * counts once. Keys are compared after JSON.parse of the key's own text, so "a" and "a" are the
  * same key (the reference host's hasDuplicateKeys, promoted: ADR-059 decision 4).
+ *
+ * DOC-10 (c): this module is also the entry @accesskit/gateway/json, so the reference host can use the
+ * same check for HTTP bodies and stored policy documents. It imports no other module. Arguments of the
+ * wrong type are a TypeError: limits are plain objects with integer maxDepth (1 to 64) and maxNodes (1
+ * to 1,000,000), read once.
  */
 
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
@@ -24,6 +29,20 @@ export type JsonResult =
   | { readonly status: 'invalid' };
 
 const INVALID: JsonResult = Object.freeze({ status: 'invalid' });
+const RANGES = Object.freeze({ maxDepth: [1, 64], maxNodes: [1, 1000000] } as const);
+
+/** The limits, read once and checked; a TypeError if they are not limits. */
+function limitsOf(given: unknown): JsonLimits {
+  if (typeof given !== 'object' || given === null) throw new TypeError('limits must be an object with maxDepth and maxNodes');
+  const { maxDepth, maxNodes } = given as Record<string, unknown>;
+  for (const [key, value] of [['maxDepth', maxDepth], ['maxNodes', maxNodes]] as const) {
+    const [min, max] = RANGES[key];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+      throw new TypeError(`limits.${key} must be an integer from ${min} to ${max}`);
+    }
+  }
+  return Object.freeze({ maxDepth: maxDepth as number, maxNodes: maxNodes as number });
+}
 const QUOTE = 0x22;
 const BACKSLASH = 0x5c;
 
@@ -44,8 +63,14 @@ const SCALAR_PART = /[-+.0-9A-Za-z]/;
 /**
  * True if the text has no duplicate key, no value deeper than maxDepth and at most maxNodes values.
  * False also for structure the scan cannot follow (an unterminated string, an unbalanced bracket).
+ * It does not prove the text is JSON: parseStrictJson does.
  */
 export function withinJsonLimits(text: string, limits: JsonLimits): boolean {
+  if (typeof text !== 'string') throw new TypeError('text must be a string');
+  return scan(text, limitsOf(limits));
+}
+
+function scan(text: string, limits: JsonLimits): boolean {
   // One entry per open container: the keys seen so far for an object, null for an array.
   const stack: (Set<string> | null)[] = [];
   let expectKey = false;
@@ -93,15 +118,17 @@ export function withinJsonLimits(text: string, limits: JsonLimits): boolean {
   return stack.length === 0;
 }
 
-/** Fatal UTF-8, the scan, then JSON.parse. Never throws. */
+/** Fatal UTF-8, the scan, then JSON.parse. Throws only for arguments of the wrong type. */
 export function parseStrictJson(bytes: Uint8Array, limits: JsonLimits): JsonResult {
+  if (!(bytes instanceof Uint8Array)) throw new TypeError('bytes must be a Uint8Array');
+  const checked = limitsOf(limits);
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     return INVALID;
   }
-  if (!withinJsonLimits(text, limits)) return INVALID;
+  if (!scan(text, checked)) return INVALID;
   try {
     return { status: 'ok', value: JSON.parse(text) as JsonValue };
   } catch {

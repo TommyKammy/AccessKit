@@ -82,6 +82,17 @@ test('timers are rejected in a pure package; deadlineIn allows AbortSignal.timeo
   assert.match(check({ 'a.ts': 'Date.now();' }).join('\n'), /clock/);
 });
 
+test('clearedTimerIn: the named source may use setTimeout only, and must also call clearTimeout (G1-02e)', () => {
+  const check = (src) => { const dir = fakePackage({ src }); try { return checkPackage(dir, { pure: true, allowedDependencies: [], clearedTimerIn: ['a.ts'] }); } finally { rmSync(dir, { recursive: true }); } };
+  assert.deepEqual(check({ 'a.ts': 'const t = setTimeout(f, 1); clearTimeout(t);' }), []);
+  assert.match(check({ 'a.ts': 'setTimeout(f, 1);' }).join('\n'), /a\.ts: setTimeout without clearTimeout/);
+  assert.match(check({ 'b.ts': 'const t = setTimeout(f, 1); clearTimeout(t);' }).join('\n'), /b\.ts: timer is not allowed/);
+  for (const code of ['setInterval(f, 1); clearTimeout(t);', 'setImmediate(f);', 'AbortSignal.timeout(1000);']) {
+    assert.match(check({ 'a.ts': code }).join('\n'), /timer other than a cleared setTimeout/, code);
+  }
+  assert.match(check({ 'a.ts': 'Date.now();' }).join('\n'), /clock/);
+});
+
 test('rootOnly: an allowed dependency may be imported by its root entry only, never a subpath (G1-02b)', () => {
   const check = (line) => { const dir = fakePackage({ src: { 'a.ts': line } }); try { return checkPackage(dir, { pure: true, allowedDependencies: ['hono'], rootOnly: ['hono'] }); } finally { rmSync(dir, { recursive: true }); } };
   assert.deepEqual(check("import { Hono } from 'hono';"), []);

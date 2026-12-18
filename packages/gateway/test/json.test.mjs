@@ -79,3 +79,26 @@ test('bytes that are not strict JSON are refused, and none of it throws', () => 
   assert.equal(Object.hasOwn(r.value, '__proto__'), true);
   assert.equal({}.x, undefined);
 });
+
+test('./json is the public entry (DOC-10 (c)): arguments of the wrong type are a TypeError, the limits are read once', async () => {
+  const entry = await import('@accesskit/gateway/json');
+  assert.deepEqual(Object.keys(entry).sort(), ['parseStrictJson', 'withinJsonLimits']);
+  assert.equal(entry.parseStrictJson, parseStrictJson);
+  for (const bytes of ['{}', new ArrayBuffer(2), [0x7b, 0x7d], null, undefined]) {
+    assert.throws(() => parseStrictJson(bytes, LIMITS), TypeError, String(bytes));
+  }
+  for (const text of [enc('{}'), null, 1, undefined]) assert.throws(() => withinJsonLimits(text, LIMITS), TypeError, String(text));
+  for (const limits of [undefined, null, 16, {}, { maxDepth: 16 }, { maxNodes: 1 }, { maxDepth: 0, maxNodes: 1 }, { maxDepth: 65, maxNodes: 1 },
+    { maxDepth: 1, maxNodes: 0 }, { maxDepth: 1, maxNodes: 1000001 }, { maxDepth: 1.5, maxNodes: 1 }, { maxDepth: '16', maxNodes: 1 }, { maxDepth: NaN, maxNodes: 1 }]) {
+    assert.throws(() => parseStrictJson(enc('{}'), limits), TypeError, JSON.stringify(limits));
+    assert.throws(() => withinJsonLimits('{}', limits), TypeError, JSON.stringify(limits));
+  }
+  // The bounds themselves are limits.
+  assert.equal(parseStrictJson(enc('1'), { maxDepth: 1, maxNodes: 1 }).status, 'ok');
+  assert.equal(withinJsonLimits('[[1]]', { maxDepth: 64, maxNodes: 1000000 }), true);
+  // A getter is read once: a limit that changes after the check cannot widen the scan.
+  let reads = 0;
+  const shifty = { get maxDepth() { reads++; return reads === 1 ? 1 : 64; }, maxNodes: 10 };
+  assert.equal(parseStrictJson(enc('[[1]]'), shifty).status, 'invalid');
+  assert.equal(reads, 1);
+});
