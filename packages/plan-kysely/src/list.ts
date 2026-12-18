@@ -20,10 +20,27 @@
 // is read and at the confirmation). Otherwise `unavailable` (`policy_changed`), never tried again with
 // the same compiled policy: the host loads the active policy and asks again.
 //
+// The items (I3-04d, DOC-11 (a)): each allowed row goes to the host's presenter right after its
+// decision and before the confirmation, so the order is a single read's (decide, protect, output DLP,
+// then the confirmation: enforceRead's final check). The page's items are what the presenter returned,
+// nothing else: no column value leaves the page on its own. The presenter gets the decision and the
+// row as a FieldSource whose values hold only the fields the decision allows (and, in dual, the
+// existing host's fields too); the projection never shows a field the source does not have. A row
+// the presenter refuses refuses the page (`item_refused`, with the row's position and a code only:
+// INV-14). @accesskit/enforcement's listPresenterOf is the presenter of a read profile and output DLP.
+//
+// The filters: only allow-listed names, each at most once (DOC-11 (e)); a filter on a field the
+// presenter does not show (shownFields: the read profile's protected output schema, without a fixed
+// value) is `filter_not_shown` (DOC-11 (c), ADR-039). The cursor is bound to the filters sorted by
+// name, so their order in a request does not matter.
+//
 // The next page's cursor goes to the shared store (./cursor), bound to the tenant, the principal, the
 // plan, the epoch and the filters (and to the existing host's condition, when there is one: ADR-054
 // dual). The statements of a page do not depend on its size: 10 for a first page, 11 for a page after
-// a cursor (ADR-037, I3-01d).
+// a cursor (ADR-037, I3-01d); the presenter runs no statement. The page's transaction stays open while
+// the presenter scans (output DLP), bounded by the request's signal: once it aborts, the page is
+// refused (`aborted`) and no cursor is handed out (one made just before is rolled back; the signal is
+// read once more after the commit).
 //
 // Not here: the per_row way of the SQLite host (I3-01d's point of comparison stays on the test side,
 // ADR-055 §3); the update's transaction, which locks the host's rows (ADR-055 §4).
@@ -77,14 +94,51 @@ export interface DecidedRow {
   readonly version: unknown;
 }
 
-export type ListPage =
-  | { readonly status: 'ok'; readonly items: readonly Readonly<Record<string, unknown>>[]; readonly nextCursor?: string; readonly retried: boolean }
+/** An allowed row as the presenter gets it: the resource the decision was made for and the values of the fields it allows. */
+export interface ListRowSource {
+  readonly type: string;
+  readonly id: string;
+  readonly tenantId: string;
+  /** The row's version as the decision has it (the version column as a string). */
+  readonly version: string;
+  /** Catalog field -> value as read, for the fields the decision allows (in dual, the existing host's too). */
+  readonly values: Readonly<Record<string, unknown>>;
+}
+
+/** One allowed row for the presenter: its decision, its source and its position in the page. */
+export interface ListPresentInput {
+  readonly decision: AuthorizationDecision;
+  readonly source: ListRowSource;
+  readonly row: number;
+}
+
+/** The presenter's answer for one row: the item, or a refusal of the page with a code (A-Z, 0-9, _). */
+export type ListPresented<Item> =
+  | { readonly status: 'deliver'; readonly item: Item }
+  | { readonly status: 'refuse'; readonly reasonCode: string };
+
+/**
+ * The host's presenter of the list's rows (DOC-11 (a)): makes each allowed row an item. For a read
+ * profile and output DLP, @accesskit/enforcement's listPresenterOf (one per request).
+ */
+export interface ListPresenter<Item> {
+  /** The fields a filter may compare: what the items show as stored (the protected output schema, without a fixed value). */
+  readonly shownFields: readonly string[];
+  /** Called once per allowed row, after its decision and before the page's confirmation. */
+  readonly present: (input: ListPresentInput) => ListPresented<Item> | PromiseLike<ListPresented<Item>>;
+  /** The request's signal: once aborted, the page is refused (`aborted`). */
+  readonly signal?: { readonly aborted: boolean } | undefined;
+}
+
+export type ListPage<Item = unknown> =
+  | { readonly status: 'ok'; readonly items: readonly Item[]; readonly nextCursor?: string; readonly retried: boolean }
   | { readonly status: 'invalid_cursor'; readonly reason: CursorRefusal['reason'] }
   | { readonly status: 'empty'; readonly reasonCode: string }
   | { readonly status: 'unsupported'; readonly reason: string }
-  | { readonly status: 'unavailable'; readonly reason: 'policy_changed' | 'row_refused' | 'stale' };
+  | { readonly status: 'unavailable'; readonly reason: 'policy_changed' | 'row_refused' | 'stale' | 'aborted' }
+  | { readonly status: 'unavailable'; readonly reason: 'item_refused'; readonly row: number; readonly reasonCode: string };
 
-export interface ListRequest {
+export interface ListRequest<Item = unknown> {
   /** The tenant's active policy (compiled). */
   readonly compiled: CompiledPolicy;
   /** The tenant policy epoch `compiled` was loaded at. */
@@ -108,6 +162,8 @@ export interface ListRequest {
   readonly host?: (principal: PrincipalSnapshot) => Expression<SqlBool>;
   /** The existing host's fields for an allowed row (ADR-054 dual): an item shows only fields both allow. */
   readonly hostReadFields?: (principal: PrincipalSnapshot, row: Readonly<Record<string, unknown>>) => readonly string[];
+  /** Makes each allowed row an item (required: DOC-11 (a)). */
+  readonly presenter: ListPresenter<Item>;
 }
 
 export const MAX_LIST_LIMIT = 100;
@@ -119,6 +175,10 @@ export const MAX_LIST_LIMIT = 100;
 export const policyHolds = (snapshot: Pick<PrincipalSnapshot, 'accessEpoch'>, policyEpoch: number): boolean => snapshot.accessEpoch.startsWith(`t${policyEpoch}.`);
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && roundTrips(v);
+/** Thrown inside a page's transaction to roll it back when the signal aborts after the cursor was made; never leaves listPage. */
+const ABORTED_PAGE: unique symbol = Symbol('aborted page');
+/** A presenter's refusal code: an upper-case code, never a value (INV-14). */
+const REASON_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 /** What is wrong with a descriptor's shape, or undefined. */
 function resourceProblem(resource: ListResource): string | undefined {
@@ -200,10 +260,16 @@ export async function epochConfirmed(
  * @param db the application role's connection (not a transaction)
  * @returns `unavailable` with `policy_changed`: the tenant's policy epoch is not `policyEpoch` (load the policy again)
  */
-export async function listPage<DB>(db: Kysely<DB>, resource: ListResource, principals: PrincipalSource, request: ListRequest): Promise<ListPage> {
+export async function listPage<DB, Item>(db: Kysely<DB>, resource: ListResource, principals: PrincipalSource, request: ListRequest<Item>): Promise<ListPage<Item>> {
   checkResource(resource, 'listPage');
   if (typeof principals?.snapshotOf !== 'function') throw new TypeError('listPage: principals.snapshotOf');
-  const { compiled, policyEpoch, tenantId, principalId, filters = [], cursor, limit = MAX_LIST_LIMIT, cursorOptions, tenantSetting = 'accesskit.tenant_id', host, hostReadFields } = request;
+  const { compiled, policyEpoch, tenantId, principalId, filters = [], cursor, limit = MAX_LIST_LIMIT, cursorOptions, tenantSetting = 'accesskit.tenant_id', host, hostReadFields, presenter } = request;
+  if (typeof presenter !== 'object' || presenter === null) throw new TypeError('presenter: { shownFields, present }');
+  const { shownFields, present, signal } = presenter;
+  if (typeof present !== 'function' || !Array.isArray(shownFields) || !shownFields.every(text)) throw new TypeError('presenter: { shownFields, present }');
+  if (signal !== undefined && (typeof signal !== 'object' || signal === null)) throw new TypeError('presenter.signal');
+  const shown: ReadonlySet<string> = new Set(shownFields);
+  const aborted = (): boolean => signal?.aborted === true;
   if (!Number.isSafeInteger(policyEpoch) || policyEpoch < 1) throw new TypeError('policyEpoch: the epoch the policy was loaded at');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT) throw new TypeError('limit: 1-100');
   if (!text(tenantId) || !text(principalId)) throw new TypeError('listPage: tenantId and principalId');
@@ -213,11 +279,17 @@ export async function listPage<DB>(db: Kysely<DB>, resource: ListResource, princ
   const allowed = resource.filters ?? {};
   const scalar = (v: unknown): boolean => typeof v === 'string' || typeof v === 'boolean' || Number.isSafeInteger(v);
   if (!Array.isArray(filters) || filters.some((f) => !Object.hasOwn(allowed, f?.name) || !scalar(f.value))) return { status: 'unsupported', reason: 'filter' };
-  const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value])) + (host === undefined ? '' : '+host');
+  // Each name at most once; the cursor is bound to them sorted by name (their order does not matter).
+  const given = filters.map((f) => ({ name: f.name, value: f.value }));
+  if (new Set(given.map((f) => f.name)).size !== given.length) return { status: 'unsupported', reason: 'filter' };
+  // Only on a field the items show as stored: else the rows returned would tell a value they hide.
+  if (given.some((f) => !shown.has(allowed[f.name]!.field))) return { status: 'unsupported', reason: 'filter_not_shown' };
+  given.sort((a, b) => (a.name < b.name ? -1 : 1));
+  const filterKey = JSON.stringify(given.map((f) => [f.name, f.value])) + (host === undefined ? '' : '+host');
   const store = cursorOptions?.table === undefined ? {} : { table: cursorOptions.table };
   const { table, subjectType, mapping, versionColumn, fieldColumns } = resource;
   const selected = [...new Set([...decidedColumns(resource), ...Object.values(fieldColumns)])];
-  const pageFilters = filters.map((f) => ({ ...allowed[f.name]!, value: f.value }));
+  const pageFilters = given.map((f) => ({ ...allowed[f.name]!, value: f.value }));
   const holds = principals.policyHolds ?? policyHolds;
 
   const decide = (principal: PrincipalSnapshot, row: Readonly<Record<string, unknown>>): AuthorizationDecision => authorize(compiled, {
@@ -229,10 +301,23 @@ export async function listPage<DB>(db: Kysely<DB>, resource: ListResource, princ
     action: 'read',
     expectedAccessEpoch: principal.accessEpoch,
   });
-  const itemOf = (row: Readonly<Record<string, unknown>>, fields: readonly string[]): Record<string, unknown> =>
-    Object.fromEntries(fields.filter((f) => Object.hasOwn(fieldColumns, f)).map((f) => [f, row[fieldColumns[f]!]]));
+  // The row as the decision saw it, with the values of the fields it allows (and, in dual, the host's).
+  const sourceOf = (row: Readonly<Record<string, unknown>>, fields: readonly string[]): ListRowSource => Object.freeze({
+    type: subjectType, id: row[mapping.idColumn] as string, tenantId: row[mapping.tenantColumn] as string, version: String(row[versionColumn]),
+    values: Object.freeze(Object.fromEntries(fields.filter((f) => Object.hasOwn(fieldColumns, f)).map((f) => [f, row[fieldColumns[f]!]]))),
+  });
+  type Presentation = { readonly item: Item } | { readonly refused: string };
+  const presentRow = async (input: ListPresentInput): Promise<Presentation> => {
+    const r: unknown = await present.call(presenter, input);
+    if (typeof r !== 'object' || r === null) return { refused: 'INVALID_PRESENTATION' };
+    const { status } = r as { status?: unknown };
+    if (status === 'deliver' && Object.hasOwn(r, 'item')) return { item: (r as { item: Item }).item };
+    if (status !== 'refuse') return { refused: 'INVALID_PRESENTATION' };
+    const code = (r as { reasonCode?: unknown }).reasonCode;
+    return { refused: typeof code === 'string' && REASON_CODE.test(code) ? code : 'INVALID_PRESENTATION' };
+  };
 
-  return (db as Kysely<any>).transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { [tenantSetting]: tenantId }, async (t): Promise<ListPage> => {
+  const page = (db as Kysely<any>).transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { [tenantSetting]: tenantId }, async (t): Promise<ListPage<Item>> => {
     let bound: FoundCursor | undefined;
     if (cursor !== undefined) {
       bound = await findCursor(t, cursor, store);
@@ -243,6 +328,7 @@ export async function listPage<DB>(db: Kysely<DB>, resource: ListResource, princ
       }
     }
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (aborted()) return { status: 'unavailable', reason: 'aborted' };
       const principal = await principals.snapshotOf(t, principalId, tenantId);
       if (principal === undefined) return { status: 'empty', reasonCode: 'NO_PRINCIPAL' };
       if (!holds(principal, policyEpoch)) return { status: 'unavailable', reason: 'policy_changed' };
@@ -262,14 +348,18 @@ export async function listPage<DB>(db: Kysely<DB>, resource: ListResource, princ
       const listed: Readonly<Record<string, unknown>>[] = await page.query.execute();
       const pageRows = listed.slice(0, limit);
       const more = listed.length > limit;
-      const items: Record<string, unknown>[] = [];
-      for (const row of pageRows) {
+      const items: Item[] = [];
+      for (const [index, row] of pageRows.entries()) {
         const d = decide(principal, row);
         // A row the clause selected that authorize does not allow: the plan and the single decision
         // disagree; the page is refused, never filtered afterwards (INV-12).
         if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
-        const shown = hostReadFields === undefined ? d.fields : d.fields.filter((f) => hostReadFields(principal, row).includes(f));
-        items.push(itemOf(row, shown));
+        const fields = hostReadFields === undefined ? d.fields : d.fields.filter((f) => hostReadFields(principal, row).includes(f));
+        // The item: the presenter's, right after the decision and before the confirmation.
+        const presented = await presentRow({ decision: d, source: sourceOf(row, fields), row: index });
+        if (aborted()) return { status: 'unavailable', reason: 'aborted' };
+        if ('refused' in presented) return { status: 'unavailable', reason: 'item_refused', row: index, reasonCode: presented.refused };
+        items.push(presented.item);
       }
       // 1. The rows in one statement: each still at the version it was decided on and still matching the filters.
       const decided = pageRows.map((row) => ({ id: row[mapping.idColumn] as string, version: row[versionColumn] }));
@@ -282,6 +372,7 @@ export async function listPage<DB>(db: Kysely<DB>, resource: ListResource, princ
         if (attempt === 0) continue;
         return { status: 'unavailable', reason: 'stale' };
       }
+      if (aborted()) return { status: 'unavailable', reason: 'aborted' };
       const nextCursor = more
         ? await issueCursor(t, {
             tenantId, principalId: plan.principalId, subjectType: plan.subjectType, action: plan.action,
@@ -289,10 +380,21 @@ export async function listPage<DB>(db: Kysely<DB>, resource: ListResource, princ
             filterKey, sort: 'id', position: decided.at(-1)!.id,
           }, cursorOptions)
         : undefined;
+      // Aborted while the cursor was made: rolled back (the record is not kept).
+      if (aborted()) throw ABORTED_PAGE;
       return { status: 'ok', items, ...(nextCursor === undefined ? {} : { nextCursor }), retried: attempt > 0 };
     }
     return { status: 'unavailable', reason: 'stale' };
   }));
+  try {
+    const result = await page;
+    // Aborted while the transaction committed: the page is not handed out (its cursor, if any, is
+    // never told to anyone and expires).
+    return result.status === 'ok' && aborted() ? { status: 'unavailable', reason: 'aborted' } : result;
+  } catch (e) {
+    if (e === ABORTED_PAGE) return { status: 'unavailable', reason: 'aborted' };
+    throw e;
+  }
 }
 
 /** information_schema's data_type of the version columns compared as read: integers (a number, or a string for bigint) and text. */

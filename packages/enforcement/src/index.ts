@@ -5,6 +5,8 @@
 // E1-03: the evidence of every result (no body, value or ID) and the operational metrics port.
 // D2-01b: optional input DLP (before the commit) and output DLP (before the seal) with scanners of
 // @accesskit/dlp (ADR-050).
+// I3-04d: the presenter of a list page (DOC-11 (b)): each allowed row through the same protection,
+// output DLP and seal as a read, one DLP budget per request.
 export type { Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, LoadedResource, Subject } from './common.js';
 export { ENFORCEMENT_REASON_CODES } from './common.js';
 export type { DlpBlockReasonCode, DlpRecord, InputDlpReasonCode } from './dlp.js';
@@ -13,6 +15,8 @@ export { METRIC_NAMES } from './evidence.js';
 export type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';
 export type { Claim, Owner } from './owner.js';
 export { createOwner } from './owner.js';
+export type { ListPresenterPlan, Presented, PresentReasonCode, PresentStage, ReadPresenter } from './list.js';
+export { listPresenterOf } from './list.js';
 export type { ReadEnforcement, ReadEvidence, ReadPlan, ReadReasonCode, ReadStage } from './read.js';
 export { enforceRead } from './read.js';
 export type { CommitOutcome, ResponseEvidence, ResponseReasonCode, ResponseStage, WriteCommand, WriteEnforcement, WriteEvidence, WritePlan, WriteReasonCode, WriteStage } from './write.js';

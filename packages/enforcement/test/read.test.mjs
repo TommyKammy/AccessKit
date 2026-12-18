@@ -50,7 +50,7 @@ const noSecrets = (r) => {
 };
 
 test('exports: the read and write compositions, the owner, and the closed list of their own reason codes', () => {
-  assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite']);
+  assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite', 'listPresenterOf']);
   assert.deepEqual(ENFORCEMENT_REASON_CODES, ['NOT_FOUND', 'RESOURCE_MISMATCH', 'FINAL_CHECK_FAILED', 'HOST_ERROR', 'ABORTED', 'DEADLINE_EXCEEDED']);
   assert.ok(Object.isFrozen(ENFORCEMENT_REASON_CODES));
 });

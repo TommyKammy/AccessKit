@@ -3,7 +3,9 @@
 //
 //   batched: the product's listPage (@accesskit/plan-kysely/list, I3-04b, ADR-055 P2): the clause
 //     selects the rows themselves, each is decided from that one read; then one statement reads the
-//     page's rows again and one reads the principal's epoch again;
+//     page's rows again and one reads the principal's epoch again. Its presenter (I3-04d, DOC-11) is
+//     PLAIN_PRESENTER unless the call gives one: the allowed values as they are, which is what the
+//     per_row page's items are, so the two stay comparable;
 //   per_row (the SQLite host's way, I1-02; stays here as I3-01d's point of comparison, ADR-055 §3):
 //     the clause selects IDs; each row is loaded on its own and read again for the single read's
 //     final check, and the page reads every row once more to confirm it (1 + 3 x rows statements: the
@@ -54,6 +56,15 @@ export const TICKET_FILTERS = TICKET_RESOURCE.filters;
 const FIELD_COLUMNS = TICKET_RESOURCE.fieldColumns;
 const COLUMNS = ['tenant_id', 'id', 'version', 'owner_id', 'restricted', 'status', 'title', 'priority'];
 export const MAX_LIMIT = 100;
+/**
+ * The presenter the batched page uses unless the call gives one: the source's values as they are,
+ * every field of the Ticket read shown (no read profile, no DLP). The protected presenter is
+ * @accesskit/enforcement's listPresenterOf (list.pg.mjs, I3-04d).
+ */
+export const PLAIN_PRESENTER = Object.freeze({
+  shownFields: Object.freeze(['id', 'title', 'status', 'internalNote']),
+  present: ({ source }) => ({ status: 'deliver', item: { ...source.values } }),
+});
 
 const decide = (compiled, principal, row) => authorize(compiled, {
   principal,
@@ -74,7 +85,7 @@ const loadRow = async (t, tenantId, id) => (await sql`select ${sql.join(COLUMNS.
  * @param {'batched' | 'per_row'} [o.mode]
  */
 export async function listPage(db, { mode = 'batched', ...o }) {
-  if (mode === 'batched') return productListPage(db, TICKET_RESOURCE, TICKET_PRINCIPALS, o);
+  if (mode === 'batched') return productListPage(db, TICKET_RESOURCE, TICKET_PRINCIPALS, { presenter: PLAIN_PRESENTER, ...o });
   if (mode !== 'per_row') throw new TypeError('mode');
   return perRowPage(db, o);
 }

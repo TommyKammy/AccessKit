@@ -22,7 +22,7 @@ export default {
   after: [build],
   faults: [
     { name: "許可されない行を拒否せずに飛ばす", edits: [{ file: SRC, find: "if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };", replace: "if (d.outcome !== 'allow') continue;" }] },
-    { name: "既存ホストのfieldを重ねない", edits: [{ file: SRC, find: "const shown = hostReadFields === undefined ? d.fields : d.fields.filter((f) => hostReadFields(principal, row).includes(f));", replace: "const shown = d.fields;" }] },
+    { name: "既存ホストのfieldを重ねない", edits: [{ file: SRC, find: "const fields = hostReadFields === undefined ? d.fields : d.fields.filter((f) => hostReadFields(principal, row).includes(f));", replace: "const fields = d.fields;" }] },
     { name: "itemを表にあるfieldに限らない", edits: [{ file: SRC, find: "Object.fromEntries(fields.filter((f) => Object.hasOwn(fieldColumns, f)).map(", replace: "Object.fromEntries(fields.map(" }] },
     { name: "変化の後にやり直さない", edits: [{ file: SRC, find: "if (attempt === 0) continue;", replace: "if (attempt < 0) continue;" }] },
     {

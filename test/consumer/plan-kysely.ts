@@ -10,8 +10,10 @@ import {
 } from '@accesskit/plan-kysely/cursor';
 import {
   MAX_LIST_LIMIT, checkListResource, epochConfirmed, listPage, policyHolds, rowsChanged,
-  type ListPage, type ListResource, type PrincipalSource,
+  type ListPage, type ListPresenter, type ListResource, type PrincipalSource,
 } from '@accesskit/plan-kysely/list';
+import { listPresenterOf } from '@accesskit/enforcement';
+import type { ProtectedResponse } from '@accesskit/protector-json';
 import type { Kysely, SqlBool, RawBuilder } from 'kysely';
 
 interface Database {
@@ -93,15 +95,25 @@ const resource: ListResource = {
 };
 declare const principals: PrincipalSource;
 declare const compiledPolicy: Parameters<typeof listPage>[3]['compiled'];
-const listed: Promise<ListPage> = listPage(db, resource, principals, {
-  compiled: compiledPolicy, policyEpoch: 1, tenantId: 'org-a', principalId: 'u-1', filters: [{ name: 'status', value: 'open' }], limit: MAX_LIST_LIMIT,
+// I3-04d: the presenter is required; @accesskit/enforcement's listPresenterOf is one, its items the sealed responses.
+declare const protection: Parameters<typeof listPresenterOf>[0]['protection'];
+const presenter = listPresenterOf({ protection });
+const listed: Promise<ListPage<ProtectedResponse>> = listPage(db, resource, principals, {
+  compiled: compiledPolicy, policyEpoch: 1, tenantId: 'org-a', principalId: 'u-1', filters: [{ name: 'status', value: 'open' }], limit: MAX_LIST_LIMIT, presenter,
 });
 void listed.then((p) => {
-  if (p.status === 'ok') { const n: number = p.items.length; void n; }
-  else if (p.status === 'unavailable') { const r: 'policy_changed' | 'row_refused' | 'stale' = p.reason; void r; }
+  if (p.status === 'ok') { const bytes: Uint8Array | undefined = p.items[0]?.copyBytes(); void bytes; }
+  else if (p.status === 'unavailable' && p.reason === 'item_refused') { const at: number = p.row; const code: string = p.reasonCode; void at; void code; }
+  else if (p.status === 'unavailable') { const r: 'policy_changed' | 'row_refused' | 'stale' | 'aborted' = p.reason; void r; }
 });
+// A presenter of the host's own items (synchronous).
+const own: ListPresenter<{ readonly id: unknown }> = { shownFields: ['status'], present: ({ source }) => ({ status: 'deliver', item: { id: source.values['id'] } }) };
+const ownPage: Promise<ListPage<{ readonly id: unknown }>> = listPage(db, resource, principals, { compiled: compiledPolicy, policyEpoch: 1, tenantId: 'org-a', principalId: 'u-1', presenter: own });
+void ownPage;
+// @ts-expect-error the presenter is required
+void listPage(db, resource, principals, { compiled: compiledPolicy, policyEpoch: 1, tenantId: 'org-a', principalId: 'u-1' });
 // @ts-expect-error the policy epoch is a number
-void listPage(db, resource, principals, { compiled: compiledPolicy, policyEpoch: '1', tenantId: 'org-a', principalId: 'u-1' });
+void listPage(db, resource, principals, { compiled: compiledPolicy, policyEpoch: '1', tenantId: 'org-a', principalId: 'u-1', presenter });
 const changedRows: Promise<boolean> = rowsChanged(db, resource, { tenantId: 'org-a', rows: [{ id: 't-1', version: '1' }] });
 void changedRows;
 const confirmed: Promise<'held' | 'policy_changed' | 'changed'> = epochConfirmed(db, principals, { tenantId: 'org-a', principalId: 'u-1', accessEpoch: 't1.p1', policyEpoch: 1 });

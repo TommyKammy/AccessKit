@@ -70,7 +70,7 @@ export default {
     {
       name: "dualの一覧のcursorを既存ホストの条件に束縛しない",
       edits: [
-        { file: "packages/plan-kysely/src/list.ts", find: "const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value])) + (host === undefined ? '' : '+host');", replace: "const filterKey = JSON.stringify(filters.map((f) => [f.name, f.value]));" },
+        { file: "packages/plan-kysely/src/list.ts", find: "const filterKey = JSON.stringify(given.map((f) => [f.name, f.value])) + (host === undefined ? '' : '+host');", replace: "const filterKey = JSON.stringify(given.map((f) => [f.name, f.value]));" },
       ],
     },
     {
