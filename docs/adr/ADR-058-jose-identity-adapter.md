@@ -1,6 +1,6 @@
 # ADR-058 | joseによるidentity adapter（固定のtoken profile、JWKSの取得とキャッシュはAccessKitが持つ）
 
-- Status: accepted（DOC-07、2026-12-17 PO決定。提案どおり: 置き場所は新しいパッケージ`@accesskit/identity-jose`、profileに`tokenType`を必須、issuerが複数のときは案A、`maxStaleMs`は既定1時間・上限24時間）。起案: G1-01a、2026-12-17
+- Status: accepted（DOC-07、2026-12-17 PO決定。提案どおり: 置き場所は新しいパッケージ`@accesskit/identity-jose`、profileに`tokenType`を必須、issuerが複数のときは案A、`maxStaleMs`は既定1時間・上限24時間）。起案: G1-01a、2026-12-17。DOC-14の改め案（2026-12-18、JWKSの答えの`Content-Encoding`）はproposedで、POの決定を待つ
 - Date: 2026-12-17
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 05 §1（認証（jose））、02の表（JWT/JWKS: jose。issuer/audience/alg固定、exp/nbf、鍵ローテーション、キャッシュとネットワーク制限）、06 S04、受入G01・G02、ADR-019（依存の導入）、ADR-002（純粋coreとadapter）、ADR-014（`principalKinds`とID名前空間）、ADR-032（参照ホストの主体snapshot）、ADR-018（MetricsPort）、12 INV-01・INV-14
@@ -131,6 +131,30 @@ G1-01dで足したこと（外部レビューの指摘H-2の1と3、[DOC-09の�
 
 参照ホストへのBearerの組込みは、Honoのroute（G1-02）と一緒に行う。G1-01b・cは、パッケージとその試験だけを作る。
 
+## 改め案（DOC-14、proposed）
+
+JWKSの答えの`Content-Encoding`についての、このADRの改め案である（[DOC-14の記録](../measurements/DOC-14-jwks-encoding.md)）。POが決めるまで、上の決定（DOC-07の1〜4）と§1〜§7の文は変えない。決まった後、G1-01eで実装する（案Cならコードは変えない）。
+
+### (a) JWKSの答えの`Content-Encoding`
+
+今の取得（G1-01c）は`Accept`だけを送り、答えの`Content-Encoding`を見ない。そのため:
+
+- fetchの既定の`Accept-Encoding: gzip, deflate`が送られ、求めに応じてgzipで答えるIdPの本文を、fetchが展開して受ける。大きさの上限（64 KiB）は展開した後のbytesで数えるので、gzipの爆弾は`too_large`で止まる（DOC-14 §2.1）。
+- fetchが知らない`Content-Encoding`（`compress`・`foo`など）の本文は、展開されずにそのまま渡り、JSONなら受ける（DOC-14 §2.2）。
+- 05 §1の「content encodingは初期identity限定…未知形式はreject」と、upstreamの呼出し（ADR-060 §4、G1-03b）のidentityだけの規則に合っていない。
+
+- **案A（提案）: identityだけ。**
+  - 要求に`Accept-Encoding: identity`を足す。
+  - 答えの`Content-Encoding`は、ないか`identity`だけを受ける。他は本文を読まずに`cancel`し、失敗にする。
+  - outcomeに`encoding`を足す（`JwksOutcome`・`JWKS_OUTCOMES`・指標`identity_jwks{outcome}`）。
+  - 求めに従うIdPでは何も変わらない。`Accept-Encoding`を無視するIdPでは、鍵の取得が`encoding`で失敗し続け、既存の鍵が`maxStaleMs`を過ぎると`unavailable`になる。
+- **案B: identityを求め、既知の圧縮も受ける。**
+  - 要求に`Accept-Encoding: identity`を足す。
+  - 答えの`Content-Encoding`は、なし・`identity`・`gzip`・`x-gzip`・`deflate`（1つだけ）を受け、展開した後のbytesを今までどおり数える。他（`br`・`zstd`・2重・知らない値）は`encoding`で失敗にする。
+  - 求めに従わないIdPでも動き続ける。規則は、upstreamの呼出しと2つになる。
+- **案C: 変えない。**
+  - 05 §1との差と、知らない`Content-Encoding`を受けることを、Security invariantsの残余に書く。
+
 ## Alternatives
 
 - **joseの`createRemoteJWKSet`をそのまま使う:** 実装は最も少ない。ただし、bytesの上限・Content-Typeの検査・既存の鍵の利用期限を持たず、時計を外から渡せない（記録§4）。05 §1の要求を満たさない。
@@ -178,3 +202,4 @@ G1-01dで足したこと（外部レビューの指摘H-2の1と3、[DOC-09の�
    - 案A（提案。PO決定）: 未検証の`iss`で、固定の一覧からprofileを1つ選び、そのprofileだけで検証する。
    - 案B: routeごとにprofileを1つに固定し、tokenからは選ばない。
 4. **鍵の更新に失敗したときの期限:** 既定`maxStaleMs` 1時間・上限24時間にするか（§5）。短いほど失効は早く効くが、IdPの障害がAPIの停止（503）に早くつながる。
+5. **JWKSの答えの`Content-Encoding`（DOC-14、改め案(a)）:** 案A（identityだけ。提案）・案B（identityを求め、gzip・x-gzip・deflateも受ける）・案C（変えない）のどれにするか。
