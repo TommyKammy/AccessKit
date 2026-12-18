@@ -1,6 +1,6 @@
 # ADR-055 | PostgreSQLの参照実装を製品APIに上げる範囲と順（段階3）
 
-- Status: accepted（DOC-03、2026-12-16 PO決定。提案どおり: 置き場所は`@accesskit/plan-kysely`のsubpath、`per_row`は試験側に残す、P3の候補はP1・P2の後に決める）。起案: DOC-03、2026-12-16。P2の`listPage`の形の改め案（DOC-11、外部レビューH-3）は、2026-12-18にPOが提案どおりに決めた（「改め案（DOC-11、2026-12-18 PO決定）」）。実装はI3-04d
+- Status: accepted（DOC-03、2026-12-16 PO決定。提案どおり: 置き場所は`@accesskit/plan-kysely`のsubpath、`per_row`は試験側に残す、P3の候補はP1・P2の後に決める）。起案: DOC-03、2026-12-16。P2の`listPage`の形の改め案（DOC-11、外部レビューH-3）は、2026-12-18にPOが提案どおりに決めた（「改め案（DOC-11、2026-12-18 PO決定）」）。I3-04dで実装した
 - Date: 2026-12-16
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-037（PostgreSQL・Kysely adapter。I3-01c・I3-01dの置き場所）、ADR-039（cursor）、ADR-054（Shadow Evaluation・Dual Enforcement。置き場所）、ADR-016（epoch）、ADR-041（receipt・outbox）、DOC-02（段階3の前の棚卸し）、12 INV-11・INV-12・INV-14
@@ -227,6 +227,8 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
 - P1: [I3-04aの記録](../measurements/I3-04a-cursor-store.md)。cursorの共有storeを`@accesskit/plan-kysely/cursor`に上げた。既存の実PostgreSQLの試験は製品APIの上で同じに通り、試験を足した（DBなし6件、実PostgreSQL 2件）。欠陥注入は18件中18件を検出した。neutral platformで束ねられる（`package:check`）。乱数は`src/cursor.ts`の`crypto.getRandomValues`だけを、pure packageの規則の例外にした（`check:boundaries`の`secureRandomIn`）。
 - P2: [I3-04bの記録](../measurements/I3-04b-list.md)。判定の後の確認と一覧の1ページ（batched）を`@accesskit/plan-kysely/list`に上げた。既存の実PostgreSQLの試験（一覧、確認、割込み、shadow）は製品APIの上で同じに通り、試験を足した（DBなし8件、実PostgreSQL 2件。ホストが名付けた表での一覧を含む）。欠陥注入は、新しい16件と、`src/list.ts`に書き直した一覧（I3-03c 8件、I3-03a 12件、I3-02a 19件）のすべてを検出した。§5のI3-03cの「9件」は8件の数え違いである。
 - P3: 範囲と置き場所は[ADR-057](ADR-057-promoting-postgresql-outbox.md)で決めた（accepted、2026-12-16。outboxの配送だけを`@accesskit/audit-kysely`に上げる。receiptと観測の集計は§4の見直しの時のまま）。実装は[I3-04cの記録](../measurements/I3-04c-outbox.md)（欠陥注入27/27）。
+
+- DOC-11の改め（H-3）: [I3-04dの記録](../measurements/I3-04d-list-presenter.md)。`listPage`はpresenterを必須にし、各行を判定の直後・確認の前にpresenterに通す。項目はpresenterの答えだけになった。`@accesskit/enforcement`の`listPresenterOf`は、`enforceRead`と同じ保護・出力のDLP・封をし、DLPの予算は要求ごとに1つ。filterは`filter_not_shown`と名前の重複を拒否し、`filterKey`は名前順。実PostgreSQLで、各項目がその行の`enforceRead`と同じbytesであること、DLPの最中の取り消しで古い判定が返らないこと、ページで予算を共有することを確かめた。欠陥注入は22件中22件を検出した。
 
 移す元の性質の証拠は、[I3-01d](../measurements/I3-01d-list-cursor-index.md)、[I3-03a](../measurements/I3-03a-interleaving.md)、[I3-03b](../measurements/I3-03b-fault-runner.md)、[I3-03c](../measurements/I3-03c-recheck.md)の記録にある。
 

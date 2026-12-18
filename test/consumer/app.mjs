@@ -53,7 +53,7 @@ assert.deepEqual(Object.keys(protector).sort(), [
   'WRITE_ERROR_CODES', 'compileProtectionProfile', 'draftRead', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'sealDraft', 'validateWrite', 'writeSchemaOf',
 ]);
 
-assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite']);
+assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite', 'listPresenterOf']);
 
 // I1-07: the audit port and the Retraced adapter.
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
@@ -102,6 +102,10 @@ for (const c of load('authorization-cases.json').cases) {
     });
     assert.equal(e.status, 'deliver', `${c.id} ${JSON.stringify(e)}`);
     assert.deepEqual(Buffer.from(e.response.copyBytes()), Buffer.from(s.response.copyBytes()), c.id);
+    // I3-04d: a list page's presenter gives the same bytes for the same decision and row.
+    const presented = await enforcement.listPresenterOf({ protection: profile.protection }).present({ decision: d, source: { type: c.resource.type, id: c.resource.id, tenantId: c.resource.tenantId, version: c.resource.version, values } });
+    assert.equal(presented.status, 'deliver', `${c.id} ${JSON.stringify(presented)}`);
+    assert.deepEqual(Buffer.from(presented.item.copyBytes()), Buffer.from(s.response.copyBytes()), c.id);
     enforced++;
     // E1-02 with the platform's own AbortController and AbortSignal.timeout: the latest claim
     // owns the result; a superseded read is aborted and delivers nothing.

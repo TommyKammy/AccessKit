@@ -18,18 +18,25 @@
 //     statistics; the primary key under the database collation, or the indexes alone, do not;
 //   - I3-04b: checkListResource on the live database; the product's listPage on a table the host named
 //     with its own column names gives the same pages as on the tickets.
+//   - I3-04d (DOC-11): with @accesskit/enforcement's listPresenterOf, every item is the sealed bytes
+//     enforceRead gives for that row (read profile and output DLP), a filter on a field the profile
+//     removes is filter_not_shown, a revocation committed while the presenter scans refuses the old
+//     decision, and the rows of a page share one DLP budget.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import { authorize, compilePolicy, planAccess } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
+import { compileProtectionProfile } from '@accesskit/protector-json';
+import { compileDlpProfile, createScanner } from '@accesskit/dlp';
+import { enforceRead, listPresenterOf } from '@accesskit/enforcement';
 import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { catalog, catalogRef, policy } from '../../../test/support/fixtures.mjs';
 import { CURSOR_SCHEMA, SCHEMA, TICKET_MAPPING, TICKET_PRINCIPALS, TICKET_RESOURCE, cursorGrantsTo, grantsTo, snapshotOf } from './pg-host.mjs';
 import { checkListResource, listPage as productListPage } from '@accesskit/plan-kysely/list';
 import { checkCursorTable, cursorTableStatements, findCursor, forgetCursor, issueCursor, sweepExpired } from '@accesskit/plan-kysely/cursor';
-import { LIST_INDEXES, LIST_SCHEMA, LIST_STATISTICS, listPage } from './pg-list.mjs';
+import { LIST_INDEXES, LIST_SCHEMA, LIST_STATISTICS, PLAIN_PRESENTER, listPage } from './pg-list.mjs';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
 
 const DATABASE = 'i301d_list';
@@ -472,7 +479,7 @@ test('I3-04b listPage on a table the host named: the same pages as on the ticket
       const pages = [];
       let cursor;
       for (let n = 0; n < 100; n++) {
-        const page = await productListPage(db, resource, TICKET_PRINCIPALS, { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', limit: 37, ...o, ...(cursor === undefined ? {} : { cursor }) });
+        const page = await productListPage(db, resource, TICKET_PRINCIPALS, { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', limit: 37, presenter: PLAIN_PRESENTER, ...o, ...(cursor === undefined ? {} : { cursor }) });
         assert.equal(page.status, 'ok', JSON.stringify(page));
         pages.push(page.items);
         if (page.nextCursor === undefined) return pages;
@@ -488,4 +495,102 @@ test('I3-04b listPage on a table the host named: the same pages as on the ticket
   const seen = await db.transaction().execute((trx) => withAuthzContext(trx, { 'accesskit.tenant_id': 'org-b' },
     async (t) => (await sql`select org_id, count(*)::int as n from support_cases group by org_id`.execute(t)).rows));
   assert.deepEqual(seen, [{ org_id: 'org-b', n: 50 }]);
+});
+
+// --- I3-04d: the protected presenter (DOC-11) -----------------------------------------------------
+const protectionOf = (rules) => {
+  const r = compileProtectionProfile(compiled, { profileId: 'ticket-read', revision: 1, resourceType: 'Ticket', action: 'read', rules });
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+  return r.protection;
+};
+/** An output scanner whose one required detector redacts `needle` (and calls `onScan` first, if given). */
+const redacting = (needle, onScan = async () => {}) => {
+  const r = compileDlpProfile({ profileId: 'ticket-output', revision: 1, direction: 'output', detectors: [{ id: 'd', version: '1', required: true }], classifications: { 'contact.phone': 'redact' }, mask: '[REDACTED]' });
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+  return createScanner(r.profile, [{
+    id: 'd', version: '1', port: {
+      detect: async (text) => {
+        await onScan(text);
+        const findings = [];
+        for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length)) findings.push({ detectorId: 'd', detectorVersion: '1', classification: 'contact.phone', start: at, end: at + needle.length });
+        return { status: 'ok', findings };
+      },
+    },
+  }]);
+};
+const bytesOf = (response) => Buffer.from(response.copyBytes()).toString();
+/** A principal of its own (the tenant, the principal, its membership and role), for a test that changes it. */
+async function addPrincipal(id, tenantId, role) {
+  await sql`insert into tenants (tenant_id) values (${tenantId}) on conflict do nothing`.execute(owner);
+  await sql`insert into principals (id, kind, active) values (${id}, 'human', true) on conflict do nothing`.execute(owner);
+  await sql`insert into memberships (principal_id, tenant_id, active) values (${id}, ${tenantId}, true) on conflict do nothing`.execute(owner);
+  await sql`insert into role_assignments (principal_id, tenant_id, role) values (${id}, ${tenantId}, ${role}) on conflict do nothing`.execute(owner);
+}
+
+test('I3-04d listPresenterOf: every item is the sealed bytes enforceRead gives for that row; a filter on a removed field is filter_not_shown', T, async () => {
+  const db = app();
+  const protection = protectionOf([{ field: 'status', effect: 'remove' }]);
+  const signal = new AbortController().signal;
+  // The scan finds nothing: a redaction of a writable field (title, status) is refused (REDACT_WRITABLE).
+  const presenter = listPresenterOf({ protection, dlp: redacting('NOT-THERE'), signal });
+  assert.ok(!presenter.shownFields.includes('status'));
+  const page = await productListPage(db, TICKET_RESOURCE, TICKET_PRINCIPALS, { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', principalId: 'agent-1', limit: 20, presenter });
+  assert.equal(page.status, 'ok', JSON.stringify(page));
+  assert.equal(page.items.length, 20);
+  const principal = await snapshotOf(owner, 'agent-1', 'org-a');
+  for (const item of page.items) {
+    const body = JSON.parse(bytesOf(item));
+    assert.ok(!('status' in body), 'removed by the profile');
+    assert.deepEqual([...item.evidence.detectorVersions], ['d@1'], 'scanned by the output DLP');
+    // The single read of the same row with the same profile and DLP gives the same bytes.
+    const row = (await sql`select * from tickets where tenant_id = 'org-a' and id = ${body.id}`.execute(owner)).rows[0];
+    const read = await enforceRead({
+      compiled, protection, resourceId: row.id, principal, expectedAccessEpoch: principal.accessEpoch, dlp: redacting('NOT-THERE'), signal,
+      load: async () => ({ resource: { type: 'Ticket', id: row.id, tenantId: row.tenant_id, version: String(row.version), attributes: attributesOf(row, TICKET_MAPPING) }, values: { id: row.id, title: row.title, status: row.status } }),
+    });
+    assert.equal(read.status, 'deliver');
+    assert.equal(bytesOf(item), bytesOf(read.response), row.id);
+  }
+  // A redaction of a writable field refuses the page at that row (no value in the refusal).
+  const redacted = await productListPage(db, TICKET_RESOURCE, TICKET_PRINCIPALS, { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', principalId: 'agent-1', limit: 20, presenter: listPresenterOf({ protection, dlp: redacting('ticket'), signal }) });
+  assert.deepEqual(redacted, { status: 'unavailable', reason: 'item_refused', row: 1, reasonCode: 'REDACT_WRITABLE' });
+  const filtered = await productListPage(db, TICKET_RESOURCE, TICKET_PRINCIPALS, { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', principalId: 'agent-1', filters: [{ name: 'status', value: 'open' }], presenter: listPresenterOf({ protection }) });
+  assert.deepEqual(filtered, { status: 'unsupported', reason: 'filter_not_shown' });
+});
+
+test('I3-04d a revocation committed while the presenter scans (output DLP): the page is not delivered on the old decision', T, async () => {
+  await addPrincipal('dlp-1', 'org-a', 'agent');
+  let fired = false;
+  // The first scan of the page: the owner removes the principal's role and commits, while the
+  // page's transaction is open and before its confirmation.
+  const dlp = redacting('NOT-THERE', async () => {
+    if (fired) return;
+    fired = true;
+    await sql`delete from role_assignments where principal_id = 'dlp-1'`.execute(owner);
+  });
+  const presenter = listPresenterOf({ protection: protectionOf([]), dlp, signal: new AbortController().signal });
+  const page = await productListPage(app(), TICKET_RESOURCE, TICKET_PRINCIPALS, { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', principalId: 'dlp-1', limit: 10, presenter });
+  assert.equal(fired, true);
+  // Tried again on the new snapshot: no role, no plan; never the items scanned on the old decision.
+  assert.equal(page.status, 'empty', JSON.stringify(page));
+});
+
+test('I3-04d the rows of a page share one DLP budget (04 §5: 64 KiB of text per request): the row past it refuses the page', T, async () => {
+  // An employee sees only the tickets it owns: three of its own, each with a 30 KiB title.
+  await addPrincipal('emp-c', 'org-a', 'employee');
+  const long = 'x'.repeat(30 * 1024);
+  for (const id of ['c-1', 'c-2', 'c-3']) {
+    await sql`insert into tickets (tenant_id, id, owner_id, restricted, status, title, priority) values ('org-a', ${id}, 'emp-c', false, 'open', ${long}, 1)`.execute(owner);
+  }
+  const request = async (presenter, limit = 10) => productListPage(app(), TICKET_RESOURCE, TICKET_PRINCIPALS, { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', principalId: 'emp-c', limit, presenter });
+  const presenterOf = () => listPresenterOf({ protection: protectionOf([]), dlp: redacting('NOT-THERE'), signal: new AbortController().signal });
+  assert.deepEqual(await request(presenterOf()), { status: 'unavailable', reason: 'item_refused', row: 2, reasonCode: 'TEXT_TOO_LARGE' });
+  // Two rows fit (about 60 KiB with the IDs and statuses): a page of two, and the third on the next page with a new budget.
+  const two = await request(presenterOf(), 2);
+  assert.equal(two.status, 'ok', JSON.stringify(two).slice(0, 200));
+  assert.equal(two.items.length, 2);
+  assert.ok(two.nextCursor !== undefined);
+  const rest = await productListPage(app(), TICKET_RESOURCE, TICKET_PRINCIPALS, { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', principalId: 'emp-c', limit: 2, cursor: two.nextCursor, presenter: presenterOf() });
+  assert.equal(rest.status, 'ok', JSON.stringify(rest).slice(0, 200));
+  assert.equal(rest.items.length, 1);
 });

@@ -3,6 +3,10 @@
 // script and the statements are captured from Kysely's log; the principal's snapshot comes from a
 // function, as the host's would. The real-database behavior is list.pg.mjs and recheck.pg.mjs (pnpm
 // run test:postgres).
+//
+// I3-04d (DOC-11): the presenter. PLAIN below shows the source's values as they are (what I3-04b's
+// items were), so the page's own behavior is seen on its own; @accesskit/enforcement's
+// listPresenterOf (a read profile and output DLP) is tried in list.pg.mjs and in enforcement's tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, sql } from 'kysely';
@@ -69,7 +73,14 @@ function principalsOf(id, epochs, roles) {
     principals: { snapshotOf: async (t, principalId, tenantId) => { calls.push([principalId, tenantId]); return snapshot(id, epochs[Math.min(calls.length - 1, epochs.length - 1)], roles); } },
   };
 }
-const REQUEST = Object.freeze({ compiled, policyEpoch: 1, tenantId: 'org-a', principalId: 'agent-1' });
+/** A presenter that shows the source's values as they are; it shows every field of the Ticket read. */
+const PLAIN = Object.freeze({ shownFields: ['id', 'title', 'status', 'internalNote'], present: ({ source }) => ({ status: 'deliver', item: { ...source.values } }) });
+/** A presenter answering `answer(input)` and recording what it got, with the statements sent before each call. */
+function recording(answer, queries = []) {
+  const calls = [];
+  return { calls, presenter: { shownFields: PLAIN.shownFields, present: (input) => { calls.push({ ...input, before: queries.length }); return answer(input); } } };
+}
+const REQUEST = Object.freeze({ compiled, policyEpoch: 1, tenantId: 'org-a', principalId: 'agent-1', presenter: PLAIN });
 const isPage = (q) => / limit \$\d+$/.test(q.sql);
 const isRecheck = (q) => /= any\(cast\(\$\d+ as text\[\]\)\)$/.test(q.sql);
 
@@ -188,6 +199,9 @@ test('listPage: malformed requests are refused before any query; a filter not al
     { policyEpoch: 0 }, { policyEpoch: 1.5 }, { policyEpoch: '1' }, { limit: 0 }, { limit: 101 }, { limit: 2.5 },
     { tenantId: '' }, { tenantId: 7 }, { principalId: '\ud800' }, { tenantSetting: 'tenant' }, { tenantSetting: "a.b', true) --" },
     { host: 'owner_id = 1' }, { hostReadFields: ['id'] },
+    { presenter: undefined }, { presenter: null }, { presenter: { shownFields: [] } }, { presenter: { present: PLAIN.present } },
+    { presenter: { shownFields: 'status', present: PLAIN.present } }, { presenter: { shownFields: [''], present: PLAIN.present } },
+    { presenter: { ...PLAIN, signal: 'aborted' } },
   ]) {
     await assert.rejects(listPage(none, CASES, principals, { ...REQUEST, ...o }), TypeError, JSON.stringify(o));
   }
@@ -199,6 +213,110 @@ test('listPage: malformed requests are refused before any query; a filter not al
   // A value of another type than the attribute: the page's clause refuses it (pageOf).
   const { db } = scripted(() => []);
   assert.deepEqual(await listPage(db, CASES, principals, { ...REQUEST, filters: [{ name: 'status', value: 1 }] }), { status: 'unsupported', reason: 'filter_value' });
+});
+
+test('listPage: each allowed row goes to the presenter after its decision and before the confirmation; the items are its answers only', async () => {
+  const { principals } = principalsOf('agent-1', ['t1.p1']);
+  const page = [row('c-1', { rev: 7 }), row('c-2')];
+  const { db, queries } = scripted((q) => (isPage(q) ? page : isRecheck(q) ? page : []));
+  const { calls, presenter } = recording(({ row: at }) => ({ status: 'deliver', item: `sealed ${at}` }), queries);
+  assert.deepEqual(await listPage(db, CASES, principals, { ...REQUEST, presenter }), { status: 'ok', items: ['sealed 0', 'sealed 1'], retried: false });
+  assert.equal(calls.length, 2);
+  for (const [i, c] of calls.entries()) {
+    assert.equal(c.row, i);
+    assert.equal(c.before, 2, 'after the context and the page, before the rows are read again');
+    assert.equal(c.decision.outcome, 'allow');
+    assert.deepEqual(c.decision.fields, ['id', 'title', 'status', 'internalNote']);
+    assert.ok(Object.isFrozen(c.source) && Object.isFrozen(c.source.values));
+  }
+  // The resource the decision was made for (the version as a string, as the decision has it), and
+  // the values of the fields it allows that the table has.
+  assert.deepEqual(calls[0].source, { type: 'Ticket', id: 'c-1', tenantId: 'org-a', version: '7', values: { id: 'c-1', title: 'case c-1', status: 'open' } });
+  assert.equal(calls[0].decision.evidence.resourceVersion, '7');
+  // An employee's own row: the decision allows id, title and status. In dual, the existing host's
+  // fields too: the source has only what both allow.
+  const own = principalsOf('emp-3', ['t1.p1'], ['employee']);
+  const dual = recording(({ source }) => ({ status: 'deliver', item: source.values }));
+  const r = await listPage(scripted((q) => (isPage(q) ? [row('c-1')] : isRecheck(q) ? [row('c-1')] : [])).db, CASES, own.principals,
+    { ...REQUEST, principalId: 'emp-3', presenter: dual.presenter, hostReadFields: () => ['id', 'internalNote'] });
+  assert.deepEqual(r, { status: 'ok', items: [{ id: 'c-1' }], retried: false });
+  assert.deepEqual(dual.calls[0].decision.fields, ['id', 'title', 'status']);
+});
+
+test('listPage: a row the presenter refuses refuses the page (item_refused: its position and a code only), with no confirmation', async () => {
+  const { principals } = principalsOf('agent-1', ['t1.p1']);
+  const page = [row('c-1'), row('c-2'), row('c-3')];
+  const answers = [
+    [{ status: 'refuse', reasonCode: 'BLOCK_FINDING' }, 'BLOCK_FINDING'],
+    [{ status: 'refuse', reasonCode: 'secret c-2' }, 'INVALID_PRESENTATION'],
+    [{ status: 'refuse', reasonCode: 'X'.repeat(65) }, 'INVALID_PRESENTATION'],
+    [{ status: 'refuse' }, 'INVALID_PRESENTATION'],
+    [{ status: 'deliver' }, 'INVALID_PRESENTATION'],
+    [{ status: 'ok', item: 1 }, 'INVALID_PRESENTATION'],
+    [undefined, 'INVALID_PRESENTATION'],
+    ['deliver', 'INVALID_PRESENTATION'],
+  ];
+  for (const [answer, reasonCode] of answers) {
+    const { db, queries } = scripted((q) => (isPage(q) ? page : isRecheck(q) ? page : []));
+    const { calls, presenter } = recording(({ row: at }) => (at === 1 ? answer : { status: 'deliver', item: at }), queries);
+    assert.deepEqual(await listPage(db, CASES, principals, { ...REQUEST, presenter }), { status: 'unavailable', reason: 'item_refused', row: 1, reasonCode }, JSON.stringify(answer));
+    assert.equal(calls.length, 2, 'no row after the refused one');
+    assert.ok(!queries.some(isRecheck));
+  }
+  // An answer that is a promise; a presenter that throws rejects the page (its transaction is rolled back).
+  const later = { ...PLAIN, present: async () => ({ status: 'deliver', item: 'later' }) };
+  assert.deepEqual((await listPage(scripted((q) => (isPage(q) || isRecheck(q) ? page : [])).db, CASES, principals, { ...REQUEST, presenter: later })).items, ['later', 'later', 'later']);
+  const throwing = { ...PLAIN, present: () => { throw new Error('presenter failed'); } };
+  await assert.rejects(listPage(scripted((q) => (isPage(q) || isRecheck(q) ? page : [])).db, CASES, principals, { ...REQUEST, presenter: throwing }), /presenter failed/);
+  // The presenter is called as a method of itself.
+  const own = { ...PLAIN, tag: 'mine', present() { return { status: 'deliver', item: this.tag }; } };
+  assert.deepEqual((await listPage(scripted((q) => (isPage(q) || isRecheck(q) ? page : [])).db, CASES, principals, { ...REQUEST, presenter: own })).items, ['mine', 'mine', 'mine']);
+});
+
+test('listPage: once the presenter\'s signal aborts, the page is refused (aborted) and no cursor is made', async () => {
+  const { principals } = principalsOf('agent-1', ['t1.p1']);
+  const page = [row('c-1'), row('c-2'), row('c-3')];
+  // Aborted before: nothing but the context.
+  const before = scripted((q) => (isPage(q) || isRecheck(q) ? page : []));
+  assert.deepEqual(await listPage(before.db, CASES, principals, { ...REQUEST, presenter: { ...PLAIN, signal: { aborted: true } } }), { status: 'unavailable', reason: 'aborted' });
+  assert.equal(before.queries.length, 1);
+  // Aborted while the second row is presented: no confirmation.
+  const signal = { aborted: false };
+  const during = scripted((q) => (isPage(q) || isRecheck(q) ? page : []));
+  const presenter = { ...PLAIN, signal, present: ({ source, row: at }) => { if (at === 1) signal.aborted = true; return { status: 'deliver', item: source.id }; } };
+  assert.deepEqual(await listPage(during.db, CASES, principals, { ...REQUEST, limit: 2, presenter }), { status: 'unavailable', reason: 'aborted' });
+  assert.ok(!during.queries.some(isRecheck));
+  // Aborted during the confirmation: no cursor.
+  const late = { aborted: false };
+  const confirm = scripted((q) => { if (isRecheck(q)) late.aborted = true; return isPage(q) || isRecheck(q) ? page : []; });
+  assert.deepEqual(await listPage(confirm.db, CASES, principals, { ...REQUEST, limit: 2, presenter: { ...PLAIN, signal: late } }), { status: 'unavailable', reason: 'aborted' });
+  assert.ok(!confirm.queries.some((q) => /^insert into/.test(q.sql)));
+});
+
+test('listPage: filters at most once by name, only on fields the presenter shows; the cursor is bound to them sorted by name', async () => {
+  const { principals } = principalsOf('agent-1', ['t1.p1']);
+  const TWO = { ...CASES, filters: { ...CASES.filters, owner: { field: 'internalNote', attribute: 'ownerId' } } };
+  const page = [row('c-1'), row('c-2'), row('c-3')];
+  // The same name twice.
+  assert.deepEqual(await listPage(none, TWO, principals, { ...REQUEST, filters: [{ name: 'status', value: 'open' }, { name: 'status', value: 'closed' }] }), { status: 'unsupported', reason: 'filter' });
+  // A field the items do not show as stored (removed, masked or blocked by the read profile).
+  const hiding = { ...PLAIN, shownFields: ['id', 'title', 'status'] };
+  assert.deepEqual(await listPage(none, TWO, principals, { ...REQUEST, presenter: hiding, filters: [{ name: 'owner', value: 'emp-3' }] }), { status: 'unsupported', reason: 'filter_not_shown' });
+  assert.deepEqual(await listPage(none, TWO, principals, { ...REQUEST, presenter: { ...PLAIN, shownFields: ['id'] }, filters: [{ name: 'status', value: 'open' }] }), { status: 'unsupported', reason: 'filter_not_shown' });
+  // Shown: the filter goes to the page.
+  const shown = scripted((q) => (isPage(q) || isRecheck(q) ? page : []));
+  assert.equal((await listPage(shown.db, TWO, principals, { ...REQUEST, filters: [{ name: 'owner', value: 'emp-3' }] })).status, 'ok');
+  // The cursor's filter key does not depend on the order of the filters.
+  const keyOf = async (filters) => {
+    const { db, queries } = scripted((q) => (isPage(q) || isRecheck(q) ? page : []));
+    const r = await listPage(db, TWO, principals, { ...REQUEST, limit: 2, filters });
+    assert.equal(r.status, 'ok');
+    assert.ok(r.nextCursor !== undefined);
+    return queries.find((q) => /^insert into/.test(q.sql)).parameters[8];
+  };
+  const ab = await keyOf([{ name: 'status', value: 'open' }, { name: 'owner', value: 'emp-3' }]);
+  assert.equal(ab, JSON.stringify([['owner', 'emp-3'], ['status', 'open']]));
+  assert.equal(await keyOf([{ name: 'owner', value: 'emp-3' }, { name: 'status', value: 'open' }]), ab);
 });
 
 test('checkListResource: a malformed descriptor is listed without a query', async () => {
