@@ -40,7 +40,10 @@
 - `present`が`refuse`を返したら、ページを拒否する（`{ status: 'unavailable', reason: 'item_refused', row, reasonCode }`）。
   - `reasonCode`は`/^[A-Z][A-Z0-9_]{0,63}$/`に合うときだけ、そのまま返す。合わないコードと、形の違う答え（`item`のない`deliver`など）は`INVALID_PRESENTATION`にする。値がコードに紛れて出ないようにするためである（INV-14）。
   - `present`がthrowしたら、そのままrejectする（transactionはrollbackされる）。
-- presenterの`signal`は、各行の`present`の後、各回の初め、cursorを作る前に見る。abortしていれば`{ status: 'unavailable', reason: 'aborted' }`で、cursorは作らない。
+- presenterの`signal`は、各回の初め、各行の`present`の後、cursorを作る前に見る。abortしていれば`{ status: 'unavailable', reason: 'aborted' }`で、cursorは作らない。
+  - cursorを作った後にもう一度見る。abortしていればtransactionをrollbackし（cursorの記録は残らない）、`aborted`にする。
+  - commitの後にもう一度見る。abortしていれば、ページもcursorも渡さない（そのcursorは誰にも渡らず、期限で消える）。
+  - この2つは、PRのレビュー（Codex）の指摘で足した。cursorを作る間（digestと挿入）に締切が来ても、`ok`を返していた。
 - 文の数は変わらない（`present`はSQLを出さない）。
 
 ### 3.2 filterと`filterKey`（DOC-11 (c)・(e)）
@@ -63,18 +66,18 @@
 
 | 試験 | 件数 | 確かめたこと |
 |---|---:|---|
-| `plan-kysely/test/list.test.mjs`（DBなし） | 12（4件を足した） | presenterは判定の後・確認の前に呼ばれる（その時点の文は2つ）。`source`の形とversionの文字列、dualでの`values`の重なり。項目はpresenterの答えだけ。拒否は`item_refused`で、位置とコードだけ（不正なコード・形の違う答えは`INVALID_PRESENTATION`、確認の文は出さない）。Promiseの答え、throwはreject、thisはpresenter。signal（前・行の途中・確認の途中で`aborted`、cursorの文を出さない）。filterの2度目・`filter_not_shown`・名前順の`filterKey`。presenterの形の誤りは問い合わせ前の`TypeError` |
+| `plan-kysely/test/list.test.mjs`（DBなし） | 12（4件を足した） | presenterは判定の後・確認の前に呼ばれる（その時点の文は2つ）。`source`の形とversionの文字列、dualでの`values`の重なり。項目はpresenterの答えだけ。拒否は`item_refused`で、位置とコードだけ（不正なコード・形の違う答えは`INVALID_PRESENTATION`、確認の文は出さない）。Promiseの答え、throwはreject、thisはpresenter。signal（前・行の途中・確認の途中で`aborted`、cursorの文を出さない。cursorを作る間なら`aborted`でrollback、commitの間なら`aborted`）。filterの2度目・`filter_not_shown`・名前順の`filterKey`。presenterの形の誤りは問い合わせ前の`TypeError` |
 | `enforcement/test/list.test.mjs`（DBなし） | 6（新規） | 同じ行・同じ決定で`enforceRead`と同じbytesと証跡（DLPあり・なし）。`shownFields`はremove・mask・blockを除く。拒否（別の行・別のversionの決定は`BINDING_MISMATCH`、型の違う値、blockの検出、blockした項目）に本文の値が出ない。予算は1つのpresenterで共有（30 KiB × 3行の3行目が`TEXT_TOO_LARGE`で、検出器に渡らない。新しいpresenterは新しい予算）。signal（`ABORTED`・`DEADLINE_EXCEEDED`、答えない検出器もsignalで切る）。planの形の誤りは`TypeError` |
 | `plan-kysely/test/list.pg.mjs`（実PostgreSQL） | 16（3件を足した） | `listPresenterOf`で、20行のページの各項目が、その行の`enforceRead`（同じprofileとDLP）と同じbytes。書込みできる項目のredactは、その行で`item_refused`（`REDACT_WRITABLE`）。removeした項目でのfilterは`filter_not_shown`。presenterのDLPの最中に役割を外してcommitすると、古い判定の項目は返らない（やり直しで`empty`）。30 KiBの題の3行は3行目で`TEXT_TOO_LARGE`、2行のページと次のページは通る |
 
 ## 5. 欠陥注入
 
-`scripts/faults/I3-04d.mjs`（22件）。段は、build（`tsc -b packages/enforcement packages/plan-kysely`）、`enforcement/test/list.test.mjs`、`plan-kysely/test/list.test.mjs`、`list.pg.mjs`（実PostgreSQL）。
+`scripts/faults/I3-04d.mjs`（25件）。段は、build（`tsc -b packages/enforcement packages/plan-kysely`）、`enforcement/test/list.test.mjs`、`plan-kysely/test/list.test.mjs`、`list.pg.mjs`（実PostgreSQL）。
 
-- `listPage`（14件）: presenterを必須にしない、項目に値をそのまま入れる、拒否でページを拒否しない、拒否のコードを検査しない、`item`のない`deliver`を受ける、thisを渡さない、presenterを確認の後に呼ぶ、`source`の値を決定のfieldに限らない、versionを文字列にしない、`present`の後とcursorの前にsignalを見ない（2件）、隠した項目でのfilterを拒否しない、同じ名前のfilterを受ける、filterを並べ替えない。
+- `listPage`（17件）: presenterを必須にしない、項目に値をそのまま入れる、拒否でページを拒否しない、拒否のコードを検査しない、`item`のない`deliver`を受ける、thisを渡さない、presenterを確認の後に呼ぶ、`source`の値を決定のfieldに限らない、versionを文字列にしない、`present`の後とcursorの前にsignalを見ない（2件）、cursorを作った後にsignalを見ない、その中止でrollbackしない、commitの後にsignalを見ない、隠した項目でのfilterを拒否しない、同じ名前のfilterを受ける、filterを並べ替えない。
 - `listPresenterOf`（8件）: 出力のDLPを通さない、DLPのblockで拒否しない、予算を行ごとに作る、固定値の項目も`shownFields`に入れる、封の後にsignalを見ない、中止を`HOST_ERROR`にする、scannerを検査しない、保護の失敗で拒否しない。
 
-結果は22件中22件を検出した（同値0）。どれも、DBなしの段（`enforcement.list.test`が8件、`plan-kysely.list.test`が14件）で検出した。そのため、実PostgreSQLの段はbaselineでだけ走った。baselineは4段ともpassした。
+結果は25件中25件を検出した（同値0）。どれも、DBなしの段（`enforcement.list.test`が8件、`plan-kysely.list.test`が17件）で検出した。そのため、実PostgreSQLの段はbaselineでだけ走った。baselineは4段ともpassした。
 
 書き換えた行を探す既存の一覧も、流し直した（§6）。
 
@@ -84,7 +87,7 @@
 |---|---|
 | `pnpm test`（typecheck、`check:generated`、`check:boundaries`、DBなしの全試験） | 654件中654件pass（644件に、`plan-kysely`の4件と`enforcement`の6件を足した） |
 | `pnpm run test:postgres`（実PostgreSQL 17.12） | 90件中90件pass（87件に、`list.pg.mjs`の3件を足した） |
-| 欠陥注入（`--allow-dirty`、commit前の作業ツリーで実行） | I3-04d 22/22。`list.ts`を書き換える既存の一覧も流し直した: I3-04b 16/16、I3-03c 8/8、I3-03a 12/12（同値1）、I3-02a 19/19（同値1）。どれもbaselineがpassし、終了後に`after`で束ね直した |
+| 欠陥注入（`--allow-dirty`、commit前の作業ツリーで実行） | I3-04d 25/25（レビューの修正の後に流し直した）。`list.ts`を書き換える既存の一覧も流し直した: I3-04b 16/16、I3-03c 8/8、I3-03a 12/12（同値1）、I3-02a 19/19（同値1）。どれもbaselineがpassし、終了後に`after`で束ね直した |
 | `pnpm run package:check` | exit 0、failuresなし。tarball: `@accesskit/enforcement` 19,044 B、`@accesskit/plan-kysely` 20,541 B。束（gzip）: `enforcement` 9,490 B（`enforceRead`・`enforceWrite`だけの束で、`listPresenterOf`は入らない）、`plan-kysely`（root）11,606 B（変わらない）、`plan-kysely-list` 18,829 B（I3-04bの記録では18,349 B）。consumerで、`listPresenterOf`のbytesが`protectRead`と同じこと、presenterの型を確認 |
 | `pnpm audit` | 既知の脆弱性なし |
 | `git diff --check` | 問題なし |

@@ -39,7 +39,8 @@
 // dual). The statements of a page do not depend on its size: 10 for a first page, 11 for a page after
 // a cursor (ADR-037, I3-01d); the presenter runs no statement. The page's transaction stays open while
 // the presenter scans (output DLP), bounded by the request's signal: once it aborts, the page is
-// refused (`aborted`) and no cursor is made.
+// refused (`aborted`) and no cursor is handed out (one made just before is rolled back; the signal is
+// read once more after the commit).
 //
 // Not here: the per_row way of the SQLite host (I3-01d's point of comparison stays on the test side,
 // ADR-055 §3); the update's transaction, which locks the host's rows (ADR-055 §4).
@@ -174,6 +175,8 @@ export const MAX_LIST_LIMIT = 100;
 export const policyHolds = (snapshot: Pick<PrincipalSnapshot, 'accessEpoch'>, policyEpoch: number): boolean => snapshot.accessEpoch.startsWith(`t${policyEpoch}.`);
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && roundTrips(v);
+/** Thrown inside a page's transaction to roll it back when the signal aborts after the cursor was made; never leaves listPage. */
+const ABORTED_PAGE: unique symbol = Symbol('aborted page');
 /** A presenter's refusal code: an upper-case code, never a value (INV-14). */
 const REASON_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
@@ -314,7 +317,7 @@ export async function listPage<DB, Item>(db: Kysely<DB>, resource: ListResource,
     return { refused: typeof code === 'string' && REASON_CODE.test(code) ? code : 'INVALID_PRESENTATION' };
   };
 
-  return (db as Kysely<any>).transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { [tenantSetting]: tenantId }, async (t): Promise<ListPage<Item>> => {
+  const page = (db as Kysely<any>).transaction().setIsolationLevel('read committed').execute((trx) => withAuthzContext(trx, { [tenantSetting]: tenantId }, async (t): Promise<ListPage<Item>> => {
     let bound: FoundCursor | undefined;
     if (cursor !== undefined) {
       bound = await findCursor(t, cursor, store);
@@ -377,10 +380,21 @@ export async function listPage<DB, Item>(db: Kysely<DB>, resource: ListResource,
             filterKey, sort: 'id', position: decided.at(-1)!.id,
           }, cursorOptions)
         : undefined;
+      // Aborted while the cursor was made: rolled back (the record is not kept).
+      if (aborted()) throw ABORTED_PAGE;
       return { status: 'ok', items, ...(nextCursor === undefined ? {} : { nextCursor }), retried: attempt > 0 };
     }
     return { status: 'unavailable', reason: 'stale' };
   }));
+  try {
+    const result = await page;
+    // Aborted while the transaction committed: the page is not handed out (its cursor, if any, is
+    // never told to anyone and expires).
+    return result.status === 'ok' && aborted() ? { status: 'unavailable', reason: 'aborted' } : result;
+  } catch (e) {
+    if (e === ABORTED_PAGE) return { status: 'unavailable', reason: 'aborted' };
+    throw e;
+  }
 }
 
 /** information_schema's data_type of the version columns compared as read: integers (a number, or a string for bigint) and text. */

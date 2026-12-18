@@ -17,26 +17,30 @@ import { catalog, catalogRef, policy, policyRef } from '../../../test/support/fi
 
 /** A driver whose every statement is answered by `answer(compiledQuery)` (rows), or fails when there is none. */
 class Scripted extends DummyDriver {
-  constructor(answer) { super(); this.answer = answer; }
+  constructor(answer, ends = []) { super(); this.answer = answer; this.ends = ends; }
+  /** How each transaction ended, in `ends`; `onCommit` (if set) runs as the commit is made. */
+  async commitTransaction() { this.ends.push('commit'); this.ends.onCommit?.(); }
+  async rollbackTransaction() { this.ends.push('rollback'); }
   async acquireConnection() {
     if (this.answer === undefined) throw new Error('no query expected');
     const answer = this.answer;
     return { executeQuery: async (q) => ({ rows: answer(q) }), async *streamQuery() {} };
   }
 }
-/** A database answered by `answer`, and the statements it was sent (SQL and parameters). */
+/** A database answered by `answer`, the statements it was sent (SQL and parameters) and how its transactions ended. */
 function scripted(answer) {
   const queries = [];
+  const ends = [];
   const db = new Kysely({
     dialect: {
       createAdapter: () => new PostgresAdapter(),
-      createDriver: () => new Scripted(answer),
+      createDriver: () => new Scripted(answer, ends),
       createIntrospector: (k) => new PostgresIntrospector(k),
       createQueryCompiler: () => new PostgresQueryCompiler(),
     },
     log: (e) => { if (e.level === 'query') queries.push({ sql: e.query.sql, parameters: e.query.parameters }); },
   });
-  return { db, queries };
+  return { db, queries, ends };
 }
 const none = scripted(undefined).db;
 
@@ -291,6 +295,24 @@ test('listPage: once the presenter\'s signal aborts, the page is refused (aborte
   const confirm = scripted((q) => { if (isRecheck(q)) late.aborted = true; return isPage(q) || isRecheck(q) ? page : []; });
   assert.deepEqual(await listPage(confirm.db, CASES, principals, { ...REQUEST, limit: 2, presenter: { ...PLAIN, signal: late } }), { status: 'unavailable', reason: 'aborted' });
   assert.ok(!confirm.queries.some((q) => /^insert into/.test(q.sql)));
+  // Aborted while the cursor is made: the page's transaction is rolled back (the record is not kept).
+  const making = { aborted: false };
+  const cursor = scripted((q) => { if (/^insert into/.test(q.sql)) making.aborted = true; return isPage(q) || isRecheck(q) ? page : []; });
+  assert.deepEqual(await listPage(cursor.db, CASES, principals, { ...REQUEST, limit: 2, presenter: { ...PLAIN, signal: making } }), { status: 'unavailable', reason: 'aborted' });
+  assert.ok(cursor.queries.some((q) => /^insert into/.test(q.sql)));
+  assert.deepEqual(cursor.ends, ['rollback']);
+  // Aborted while the transaction commits: the page and its cursor are not handed out.
+  const committing = { aborted: false };
+  const commit = scripted((q) => (isPage(q) || isRecheck(q) ? page : []));
+  commit.ends.onCommit = () => { committing.aborted = true; };
+  assert.deepEqual(await listPage(commit.db, CASES, principals, { ...REQUEST, limit: 2, presenter: { ...PLAIN, signal: committing } }), { status: 'unavailable', reason: 'aborted' });
+  assert.deepEqual([...commit.ends], ['commit']);
+  // Not aborted: committed and handed out.
+  const plain = scripted((q) => (isPage(q) || isRecheck(q) ? page : []));
+  const handed = await listPage(plain.db, CASES, principals, { ...REQUEST, limit: 2, presenter: { ...PLAIN, signal: { aborted: false } } });
+  assert.equal(handed.status, 'ok');
+  assert.ok(handed.nextCursor !== undefined);
+  assert.deepEqual(plain.ends, ['commit']);
 });
 
 test('listPage: filters at most once by name, only on fields the presenter shows; the cursor is bound to them sorted by name', async () => {
