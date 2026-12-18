@@ -154,7 +154,7 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 - **G1-02b:** `@accesskit/gateway`の骨組み。Hono 4.13.23を導入し、route・path・method・query（§3）、requestの上限と本文（§4・§5）、応答（§6）を作る。試験は実loopback HTTP（`@hono/node-server` 2.1.11を試験だけに）で、G03・G06を確かめる。
 - **G1-02c:** Bearerの認証（§7）と同時数。`@accesskit/identity-jose`と合わせた試験。
 - **G1-02d:** 参照ホストの1つのroute（チケットのGET）を、Gateway経由に置き換える。Bearer（JWT）で受け、直接の経路が残らないことを試験する（G05）。参照ホストは`@hono/node-server`を依存に持つ（exampleだけ）。
-- **G1-03:** upstreamの呼出し（許可した送り先だけ、締切、mock。G04・G05）。段を合成する層と合わせて、[ADR-060](ADR-060-composed-routes-and-upstream.md)（proposed）で分け方を提案した。
+- **G1-03:** upstreamの呼出し（許可した送り先だけ、締切、mock。G04・G05）。段を合成する層と合わせて、[ADR-060](ADR-060-composed-routes-and-upstream.md)で分け方を決めた（DOC-13、2026-12-18 PO決定で提案どおり）。
 
 ### G1-02bで具体化したこと
 
