@@ -134,7 +134,7 @@ test('every route authenticates first, with the headers only', async () => {
   const none = await fetch(`${base}/v1/tickets/t-1`);
   assert.equal(none.status, 401);
   assert.equal(none.headers.get('www-authenticate'), 'Bearer');
-  errorBody('unauthorized')(await none.text());
+  errorBody('unauthenticated')(await none.text());
   const down = await fetch(`${base}/v1/tickets/t-1`, { headers: { authorization: 'Bearer down' } });
   assert.equal(down.status, 503);
   errorBody('unavailable')(await down.text());
@@ -142,7 +142,7 @@ test('every route authenticates first, with the headers only', async () => {
     const res = await fetch(`${base}/v1/tickets/t-1`, { headers: { authorization: a } });
     assert.equal(res.status, 500);
     const text = await res.text();
-    errorBody('internal')(text);
+    errorBody('internal_error')(text);
     assert.equal(text.includes('secret'), false);
   }
   assert.deepEqual(calls.events, [
@@ -343,13 +343,13 @@ test('answers are buffered and closed: no stream, header, unknown status or valu
     const res = await get(kind);
     assert.equal(res.status, 500, kind);
     assert.equal(res.headers.get('set-cookie'), null);
-    errorBody('internal')(await res.text());
+    errorBody('internal_error')(await res.text());
   }
   for (const kind of ['throws', 'rejects']) {
     const res = await get(kind);
     assert.equal(res.status, 500);
     const text = await res.text();
-    errorBody('internal')(text);
+    errorBody('internal_error')(text);
     assert.equal(text.includes('secret'), false);
   }
   const slow = await get('slow');
@@ -375,7 +375,7 @@ test('a host log that throws changes no answer, nor its correlation ID', async (
     const res = await gateway.fetch(new Request(`http://h${path}`, { headers }));
     assert.equal(res.status, 500, path);
     const text = await res.text();
-    errorBody('internal')(text);
+    errorBody('internal_error')(text);
     if (path === '/a' && headers === AUTH) assert.equal(JSON.parse(text).correlationId, seen[0]); // the handler's own
   }
 });
@@ -447,7 +447,7 @@ test('the public surface: closed constants, and no Hono type in the declarations
   assert.deepEqual([...METHODS], ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
   assert.deepEqual([...ANSWER_STATUSES], [200, 201, 400, 403, 404, 409, 412, 422, 428, 503]);
   assert.deepEqual([...GATEWAY_EVENT_KINDS], ['authenticate_error', 'handler_error', 'answer_invalid', 'routing_mismatch']);
-  assert.deepEqual(Object.values(ERROR_CODES), ['bad_request', 'unauthorized', 'not_found', 'method_not_allowed', 'payload_too_large', 'uri_too_long', 'unsupported_media_type', 'internal', 'unavailable']);
+  assert.deepEqual(Object.values(ERROR_CODES), ['bad_request', 'unauthenticated', 'not_found', 'method_not_allowed', 'payload_too_large', 'uri_too_long', 'unsupported_media_type', 'internal_error', 'unavailable']);
   assert.deepEqual({ ...GATEWAY_LIMITS }, { maxUrlBytes: 2048, maxBodyBytes: MiB, maxBodyChunks: 4096, maxResponseBytes: MiB, deadlineMs: 5000, maxDepth: 16, maxNodes: 10000, maxConcurrent: 64 });
   for (const c of [METHODS, ANSWER_STATUSES, GATEWAY_EVENT_KINDS, ERROR_CODES, GATEWAY_LIMITS]) assert.equal(Object.isFrozen(c), true);
   const dts = ['index', 'route', 'json', 'body', 'bearer'].map((f) => readFileSync(new URL(`../dist/${f}.d.ts`, import.meta.url), 'utf8')).join('\n');

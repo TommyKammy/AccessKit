@@ -49,10 +49,14 @@ export default {
     { name: "深さの上限を1つ緩める", edits: [{ file: JSON_TS, find: "stack.length + 1 <= limits.maxDepth", replace: "stack.length <= limits.maxDepth" }] },
     { name: "node数にscalarを数えない", edits: [{ file: JSON_TS, find: "    } else if (SCALAR_START.test(ch)) {\n      if (!value()) return false;", replace: "    } else if (SCALAR_START.test(ch)) {" }] },
     // §6: answers
-    { name: "handlerの答えのキーを検査しない（headersを通す）", edits: [{ file: INDEX, find: "  if (exactKeys(answer, ['status', 'body'])) {", replace: "  if (Object.hasOwn(answer, 'body')) {" }] },
+    { name: "handlerの答えのキーを検査しない（headersを通す）", edits: [{ file: INDEX, find: "  if (exactKeys(answer, keys('body'))) {", replace: "  if (Object.hasOwn(answer, 'body')) {" }] },
     { name: "答えのstatusを検査しない", edits: [{ file: INDEX, find: "  if (!isPlain(answer) || !(ANSWER_STATUSES as readonly unknown[]).includes(answer.status)) return null;", replace: "  if (!isPlain(answer)) return null;" }] },
     { name: "JSONでない値（NaN・Date）を通す", edits: [{ file: INDEX, find: "    if (!isJsonValue(answer.body)) return null;\n", replace: "" }] },
-    { name: "答えの大きさを検査しない", edits: [{ file: INDEX, find: "  if (bytes.byteLength > limits.maxResponseBytes) return null;\n", replace: "" }] },
+    { name: "答えの大きさを検査しない", edits: [
+      { file: INDEX, find: "  if (bytes.byteLength > limits.maxResponseBytes) return null;\n", replace: "" },
+      { file: INDEX, find: "    if (text.length > limits.maxResponseBytes) return null;\n", replace: "" },
+      { file: INDEX, find: "    if (answer.bytes.byteLength > limits.maxResponseBytes) return null;\n", replace: "" },
+    ] },
     { name: "bytesの答えがJSONかを検査しない", edits: [{ file: INDEX, find: "    try {\n      JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));\n    } catch {\n      return null;\n    }\n", replace: "" }] },
     { name: "handlerの例外の内容を応答に出す", edits: [{ file: INDEX, find: "      note('handler_error', route.name);\n      return failure(500, id);", replace: "      note('handler_error', route.name);\n      return respond(500, encoder.encode(JSON.stringify({ code: 'internal', correlationId: id, detail: String(e) })));" }] },
     { name: "締切の後もhandlerを待つ", edits: [{ file: INDEX, find: "      answer = await within(() => route.handle(input), signal, p.place);", replace: "      answer = await route.handle(input);" }] },

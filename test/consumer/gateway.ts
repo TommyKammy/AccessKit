@@ -6,6 +6,7 @@ import {
   type AnswerStatus, type AuthResult, type Gateway, type GatewayEvent, type GatewayRoute, type JsonValue, type RouteAnswer, type RouteInput,
 } from '@accesskit/gateway';
 import type { JwksVerifier } from '@accesskit/identity-jose/jwks';
+import { parseStrictJson, withinJsonLimits, type JsonLimits, type JsonResult } from '@accesskit/gateway/json';
 
 interface Principal { readonly id: string }
 const route: GatewayRoute<Principal> = {
@@ -27,6 +28,17 @@ const redirect: RouteAnswer = { status: 302, body: {} };
 // @ts-expect-error HEAD is never a route's method
 const head: GatewayRoute<Principal> = { ...route, method: 'HEAD' };
 void redirect; void head;
+
+// G1-02e: an answer may carry an etag (DOC-10 (b)); the JSON check is its own entry (DOC-10 (c)).
+const tagged: RouteAnswer = { status: 200, body: { id: 't-1' }, etag: 'v-1' };
+// @ts-expect-error an etag is a string
+const numbered: RouteAnswer = { status: 200, body: {}, etag: 1 };
+// @ts-expect-error exactOptionalPropertyTypes: an etag that is present is a string, never undefined
+const missing: RouteAnswer = { status: 200, body: {}, etag: undefined };
+const jsonLimits: JsonLimits = { maxDepth: 16, maxNodes: 10000 };
+const parsed: JsonResult = parseStrictJson(new Uint8Array(0), jsonLimits);
+const within: boolean = withinJsonLimits('{}', jsonLimits);
+void tagged; void numbered; void missing; void parsed; void within;
 
 // G1-02c: a JwksVerifier's verify is the verifier the Bearer part takes (ADR-058, ADR-059 §7).
 declare const jwks: JwksVerifier;

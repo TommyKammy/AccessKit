@@ -23,6 +23,7 @@ import * as auditKysely from '@accesskit/audit-kysely';
 import * as identityJose from '@accesskit/identity-jose';
 import * as identityJwks from '@accesskit/identity-jose/jwks';
 import * as gateway from '@accesskit/gateway';
+import * as gatewayJson from '@accesskit/gateway/json';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
@@ -37,7 +38,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', 'kysely']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -327,6 +328,18 @@ const gw = gateway.createGateway({
   authenticate: async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' }),
 });
 const at = (method, path, headers = { authorization: 'Bearer ok' }) => gw.fetch(new Request(`http://consumer.test${path}`, { method, headers }));
+// G1-02e: a 200 may carry a closed etag (DOC-10 (b)); 401 is unauthenticated (DOC-10 (d)).
+const tagged = gateway.createGateway({
+  routes: [{ method: 'GET', path: '/v1/tickets/:id', handle: async ({ params }) => ({ status: 200, body: { id: params.id }, etag: 'v-7' }) }],
+  authenticate: async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' }),
+});
+const tag = await tagged.fetch(new Request('http://consumer.test/v1/tickets/t-1', { headers: { authorization: 'Bearer ok' } }));
+assert.equal(tag.headers.get('etag'), '"v-7"');
+assert.equal((await (await tagged.fetch(new Request('http://consumer.test/v1/tickets/t-1'))).json()).code, 'unauthenticated');
+// G1-02e: the strict JSON check on its own (DOC-10 (c)).
+assert.deepEqual(Object.keys(gatewayJson).sort(), ['parseStrictJson', 'withinJsonLimits']);
+assert.equal(gatewayJson.parseStrictJson(new TextEncoder().encode('{"a":1,"a":2}'), { maxDepth: 16, maxNodes: 10000 }).status, 'invalid');
+assert.equal(gatewayJson.withinJsonLimits('{"a":{"b":1}}', { maxDepth: 2, maxNodes: 10 }), false);
 const served = await at('GET', '/v1/tickets/t-1');
 assert.equal(served.status, 200);
 assert.deepEqual(await served.json(), { id: 't-1', principal: 'svc-1' });

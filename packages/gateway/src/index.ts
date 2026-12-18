@@ -14,7 +14,8 @@
  *      (authenticate, the handler) has settled: a handler that ignores its signal still counts.
  *   3. Hono dispatches to the route's handler (its own path matching must agree, or 500).
  *   4. The request's deadline starts (deadlineMs, and the client going away): authentication, the
- *      body and the handler all run within it (503 when it passes).
+ *      body and the handler all run within it (503 when it passes). Its timer is cleared once the
+ *      answer is made (G1-02e), so a request that ends early leaves no timer behind.
  *   5. authenticate(headers, signal): rejected is 401 with WWW-Authenticate: Bearer, unavailable 503.
  *   6. The query: declared keys only, each once, strictly percent-decoded (400).
  *   7. Content-Encoding: none accepted (415). A route without a body refuses a body (400). A JSON
@@ -22,10 +23,15 @@
  *      maxBodyBytes (413), the read bytes and chunks within their limits (413), and strict JSON:
  *      fatal UTF-8, no duplicate key, depth and values within limits, JSON.parse (400).
  *   8. The handler's answer: a status from ANSWER_STATUSES with a JSON value (or JSON bytes), within
- *      maxResponseBytes, or 500. The gateway writes the body and every header itself.
+ *      maxResponseBytes, or 500. Bytes are measured before they are copied or decoded (G1-02e). A 200 or
+ *      201 may carry an etag (1 to 256 of %x21 / %x23-7E), sent as ETag: "<etag>" (DOC-10 (b)). The gateway writes the
+ *      body and every header itself.
  *
- * Errors are {"code", "correlationId"} only: no exception text, path, token or body (INV-14). The
- * host's log, if given, receives a closed kind and the route's registered pattern only.
+ * Errors are {"code", "correlationId"} only: no exception text, path, token or body (INV-14). The codes
+ * are the reference host's (DOC-10 (d)). The host's log, if given, receives a closed kind and the
+ * route's registered pattern only.
+ *
+ * The strict JSON check is also exported on its own, as @accesskit/gateway/json (DOC-10 (c)).
  */
 import { Hono } from 'hono';
 import { readBody } from './body.js';
@@ -92,23 +98,23 @@ const LIMIT_RANGES: { readonly [K in keyof GatewayLimits]: readonly [number, num
 /** The closed error codes, by status. */
 export const ERROR_CODES: {
   readonly 400: 'bad_request';
-  readonly 401: 'unauthorized';
+  readonly 401: 'unauthenticated';
   readonly 404: 'not_found';
   readonly 405: 'method_not_allowed';
   readonly 413: 'payload_too_large';
   readonly 414: 'uri_too_long';
   readonly 415: 'unsupported_media_type';
-  readonly 500: 'internal';
+  readonly 500: 'internal_error';
   readonly 503: 'unavailable';
 } = Object.freeze({
   400: 'bad_request',
-  401: 'unauthorized',
+  401: 'unauthenticated',
   404: 'not_found',
   405: 'method_not_allowed',
   413: 'payload_too_large',
   414: 'uri_too_long',
   415: 'unsupported_media_type',
-  500: 'internal',
+  500: 'internal_error',
   503: 'unavailable',
 } as const);
 type ErrorStatus = keyof typeof ERROR_CODES;
@@ -142,9 +148,21 @@ export interface RouteInput<P> {
   readonly correlationId: string;
 }
 
+/**
+ * An answer: a JSON value or JSON bytes. `etag`, if the key is present, must be 1 to 256 visible ASCII characters
+ * other than '"', and the status 200 or 201 (else 500); it is sent as a strong ETag: "<etag>". The gateway never reads
+ * If-Match or If-None-Match (DOC-10 (b)).
+ */
 export type RouteAnswer =
-  | { readonly status: AnswerStatus; readonly body: JsonValue }
-  | { readonly status: AnswerStatus; readonly bytes: Uint8Array };
+  | { readonly status: AnswerStatus; readonly body: JsonValue; readonly etag?: string }
+  | { readonly status: AnswerStatus; readonly bytes: Uint8Array; readonly etag?: string };
+
+/**
+ * An answer's etag: 1 to 256 visible ASCII characters other than '"' (RFC 9110 etagc, DOC-10 (b)). Not
+ * exported: a shared RegExp could be changed by its holder (RegExp.prototype.compile).
+ */
+const ETAG_VALUE = /^[\x21\x23-\x7e]{1,256}$/;
+const ETAG_STATUSES: readonly AnswerStatus[] = Object.freeze([200, 201] as const);
 
 export interface GatewayRoute<P> {
   readonly method: GatewayMethod;
@@ -347,15 +365,33 @@ function isJsonValue(value: unknown): boolean {
   return true;
 }
 
-/** The answer's body bytes and status, or null if the answer is not one the gateway sends. */
-function answerOf(answer: unknown, limits: GatewayLimits): { status: AnswerStatus; bytes: Uint8Array<ArrayBuffer> } | null {
+interface Answer {
+  readonly status: AnswerStatus;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly etag: string | undefined;
+}
+
+/**
+ * The answer's status, body bytes and etag, or null if the answer is not one the gateway sends. The size
+ * is checked before the body is encoded, copied or decoded (G1-02e): a JSON text has at least as many
+ * UTF-8 bytes as UTF-16 code units, so a text longer than the limit is refused unencoded.
+ */
+function answerOf(answer: unknown, limits: GatewayLimits): Answer | null {
   if (!isPlain(answer) || !(ANSWER_STATUSES as readonly unknown[]).includes(answer.status)) return null;
+  const status = answer.status as AnswerStatus;
+  const tagged = Object.hasOwn(answer, 'etag');
+  const etag = answer.etag;
+  if (tagged && (typeof etag !== 'string' || !ETAG_VALUE.test(etag) || !ETAG_STATUSES.includes(status))) return null;
+  const keys = (k: string): readonly string[] => (tagged ? ['status', k, 'etag'] : ['status', k]);
   let bytes: Uint8Array<ArrayBuffer>;
-  if (exactKeys(answer, ['status', 'body'])) {
+  if (exactKeys(answer, keys('body'))) {
     if (!isJsonValue(answer.body)) return null;
-    bytes = encoder.encode(JSON.stringify(answer.body));
-  } else if (exactKeys(answer, ['status', 'bytes'])) {
+    const text = JSON.stringify(answer.body);
+    if (text.length > limits.maxResponseBytes) return null;
+    bytes = encoder.encode(text);
+  } else if (exactKeys(answer, keys('bytes'))) {
     if (!(answer.bytes instanceof Uint8Array)) return null;
+    if (answer.bytes.byteLength > limits.maxResponseBytes) return null;
     bytes = new Uint8Array(answer.bytes); // a copy: the host cannot change it after the check
     try {
       JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
@@ -364,7 +400,7 @@ function answerOf(answer: unknown, limits: GatewayLimits): { status: AnswerStatu
     }
   } else return null;
   if (bytes.byteLength > limits.maxResponseBytes) return null;
-  return { status: answer.status as AnswerStatus, bytes };
+  return { status, bytes, etag: tagged ? (etag as string) : undefined };
 }
 
 function authOf<P>(result: unknown): AuthResult<P> | null {
@@ -397,9 +433,22 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
   const pending = new WeakMap<Request, Pending>();
   let active = 0;
 
+  /**
+   * The request's deadline is a timer cleared once the answer is made (G1-02e): a request that ends
+   * before its deadline leaves no timer, and its signal never aborts afterwards.
+   */
   async function run(route: Compiled<P>, request: Request, p: Pending): Promise<Response> {
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), limits.deadlineMs);
+    try {
+      return await steps(route, request, p, AbortSignal.any([request.signal, deadline.signal]));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function steps(route: Compiled<P>, request: Request, p: Pending, signal: AbortSignal): Promise<Response> {
     const id = p.correlationId;
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(limits.deadlineMs)]);
     const headers = request.headers;
 
     let auth: AuthResult<P> | null;
@@ -463,7 +512,7 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
       note('answer_invalid', route.name);
       return failure(500, id);
     }
-    return respond(out.status, out.bytes);
+    return respond(out.status, out.bytes, out.etag === undefined ? {} : { etag: `"${out.etag}"` });
   }
 
   const app = new Hono({ strict: true, getPath: (request: Request) => new URL(request.url).pathname });

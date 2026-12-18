@@ -127,7 +127,7 @@ test('a header in any other form is 401 before anything is verified', async () =
     const res = await fetch(`${base}/v1/me`, { headers: value === undefined ? {} : { authorization: value } });
     assert.equal(res.status, 401, String(value));
     assert.equal(res.headers.get('www-authenticate'), 'Bearer');
-    errorBody('unauthorized')(await res.text());
+    errorBody('unauthenticated')(await res.text());
   }
   // Two Authorization headers on the wire: the adapter keeps both (joined), and the pair is refused.
   const twice = await raw(port, `GET /v1/me HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer ${token}\r\nAuthorization: Bearer ${token}\r\nConnection: close`);
@@ -151,7 +151,7 @@ test('a token the verifier rejects is 401, an unavailable verifier 503; neither 
   for (const [i, token] of cases.entries()) {
     const res = await fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(res.status, 401, `case ${i}`);
-    errorBody('unauthorized')(await res.text());
+    errorBody('unauthenticated')(await res.text());
   }
   assert.equal(calls.verify, cases.length);
   assert.equal(calls.resolve.length, 0);
@@ -167,11 +167,11 @@ test('a token the verifier rejects is 401, an unavailable verifier 503; neither 
 test('the host\'s resolve decides: rejected is 401, unavailable 503, a throw or a bad result 500', async () => {
   const token = await sign(k1);
   const cases = [
-    [() => ({ status: 'rejected' }), 401, 'unauthorized'],
+    [() => ({ status: 'rejected' }), 401, 'unauthenticated'],
     [() => ({ status: 'unavailable' }), 503, 'unavailable'],
-    [() => { throw new Error('secret-detail'); }, 500, 'internal'],
-    [() => ({ status: 'authenticated' }), 500, 'internal'],
-    [() => ({ status: 'authenticated', principal: { id: 'x' }, role: 'admin' }), 500, 'internal'],
+    [() => { throw new Error('secret-detail'); }, 500, 'internal_error'],
+    [() => ({ status: 'authenticated' }), 500, 'internal_error'],
+    [() => ({ status: 'authenticated', principal: { id: 'x' }, role: 'admin' }), 500, 'internal_error'],
   ];
   for (const [resolveWith, status, code] of cases) {
     const { gateway, events } = fixture({ resolveWith });
@@ -221,7 +221,7 @@ test('past the deadline, a wait for the IdP\'s keys is 503 and the place comes b
   // The one place is free again: a request with no token gets its 401, not the 503 of a full gateway.
   const next = await fetch(`${base}/v1/me`);
   assert.equal(next.status, 401);
-  errorBody('unauthorized')(await next.text());
+  errorBody('unauthenticated')(await next.text());
   // The JWKS fetch, shared with other requests, was not stopped by the request's deadline.
   assert.equal(calls.fetch, 1);
   assert.equal(calls.jwksSignals[0].aborted, false);
