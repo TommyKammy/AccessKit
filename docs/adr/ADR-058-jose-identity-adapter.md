@@ -1,6 +1,6 @@
 # ADR-058 | joseによるidentity adapter（固定のtoken profile、JWKSの取得とキャッシュはAccessKitが持つ）
 
-- Status: accepted（DOC-07、2026-12-17 PO決定。提案どおり: 置き場所は新しいパッケージ`@accesskit/identity-jose`、profileに`tokenType`を必須、issuerが複数のときは案A、`maxStaleMs`は既定1時間・上限24時間）。起案: G1-01a、2026-12-17。DOC-14の改め案（2026-12-18、JWKSの答えの`Content-Encoding`）はproposedで、POの決定を待つ
+- Status: accepted（DOC-07、2026-12-17 PO決定。提案どおり: 置き場所は新しいパッケージ`@accesskit/identity-jose`、profileに`tokenType`を必須、issuerが複数のときは案A、`maxStaleMs`は既定1時間・上限24時間）。起案: G1-01a、2026-12-17。DOC-14の改め案（JWKSの答えの`Content-Encoding`）は、2026-12-18 PO決定で案A（identityだけ。実装はG1-01e）
 - Date: 2026-12-17
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 05 §1（認証（jose））、02の表（JWT/JWKS: jose。issuer/audience/alg固定、exp/nbf、鍵ローテーション、キャッシュとネットワーク制限）、06 S04、受入G01・G02、ADR-019（依存の導入）、ADR-002（純粋coreとadapter）、ADR-014（`principalKinds`とID名前空間）、ADR-032（参照ホストの主体snapshot）、ADR-018（MetricsPort）、12 INV-01・INV-14
@@ -87,13 +87,14 @@ joseには、鍵の集合から鍵を選んで検証することだけをさせ�
 | 締切 | 既定5,000 ms（`AbortSignal.timeout`） |
 | 大きさ | 実際に読んだbytesで64 KiBまで。超えたらreaderを止めて失敗 |
 | Content-Type | `application/json`か`application/jwk-set+json`だけ |
+| Content-Encoding | 要求に`Accept-Encoding: identity`を送る。答えは`Content-Encoding`がないか`identity`だけを受け、他は本文を読まずに失敗（`encoding`）。DOC-14（案A）で決めた。実装はG1-01e |
 | 解釈 | strictなJSON。`keys`の配列で、鍵は32個まで |
 | 鍵の検査 | 公開鍵だけ（秘密の成分`d`・`p`・`q`・`dp`・`dq`・`qi`・`k`があれば集合ごと拒否）。`kty`は`RSA`（2048 bit以上）・`EC`（P-256）・`OKP`（Ed25519）。`kid`は必須で重複しない。`use`があれば`sig`だけ。profileの`algorithms`に合わない鍵は使わない |
 | 更新 | 最後の成功から`refreshAfterMs`（既定10分）を過ぎたら、次の検証の前に取り直す。同時の取り直しは1つにまとめる |
 | 知らない`kid` | 最後の取得から`cooldownMs`（既定30秒）を過ぎていれば、1回だけ取り直す。その後も知らなければ`unknown_key` |
 | 更新の失敗 | 既存の鍵を、取り直しが必要になってから（最後の成功から`refreshAfterMs`の後）`maxStaleMs`（既定1時間、上限24時間）まで使う。過ぎたら`unavailable`（§POに決めてほしいこと 4）。G1-01cで具体化: 最初の版は「最後の成功から`maxStaleMs`」と書いていたが、次の行の「最長は`refreshAfterMs` + `maxStaleMs`」と合わないので、こちらに合わせた。失敗の後の取り直しも`cooldownMs`の間隔を空ける |
 | 鍵の失効 | IdPがJWKSから鍵を外したら、次の取り直しの後はその鍵のtokenを拒否する。失効が反映されるまでの最長は`refreshAfterMs` + `maxStaleMs`（取り直しが失敗し続けたとき） |
-| 指標 | `identity_jwks{profile, outcome}`（`ok`・`timeout`・`too_large`・`bad_status`・`bad_type`・`bad_json`・`bad_key`・`network`）。URLと応答の本文は出さない |
+| 指標 | `identity_jwks{profile, outcome}`（`ok`・`timeout`・`too_large`・`bad_status`・`bad_type`・`bad_json`・`bad_key`・`network`。DOC-14で`encoding`を足す。G1-01e）。URLと応答の本文は出さない |
 
 DNS・ネットワークの出口の許可リスト、loopback・metadata・private宛への誤接続の防止は、配置の要件である（05 §1）。パッケージは許可したURLの文字列しか見ない。
 
@@ -131,11 +132,11 @@ G1-01dで足したこと（外部レビューの指摘H-2の1と3、[DOC-09の�
 
 参照ホストへのBearerの組込みは、Honoのroute（G1-02）と一緒に行う。G1-01b・cは、パッケージとその試験だけを作る。
 
-## 改め案（DOC-14、proposed）
+## 改め案（DOC-14、2026-12-18 PO決定）
 
-JWKSの答えの`Content-Encoding`についての、このADRの改め案である（[DOC-14の記録](../measurements/DOC-14-jwks-encoding.md)）。POが決めるまで、上の決定（DOC-07の1〜4）と§1〜§7の文は変えない。決まった後、G1-01eで実装する（案Cならコードは変えない）。
+JWKSの答えの`Content-Encoding`についての、このADRの改め案である（[DOC-14の記録](../measurements/DOC-14-jwks-encoding.md)）。2026-12-18、POは(a)を案A（identityだけ）に決めた（「POに決めてほしいこと」5）。§5の表とCompatibilityの文は、決定に合わせて改めた。DOC-07の1〜4は変えていない。実装はG1-01eで行う。以下は、決める前の案を、比べた記録として残す。
 
-### (a) JWKSの答えの`Content-Encoding`
+### (a) JWKSの答えの`Content-Encoding`（決定: 案A）
 
 今の取得（G1-01c）は`Accept`だけを送り、答えの`Content-Encoding`を見ない。そのため:
 
@@ -143,7 +144,7 @@ JWKSの答えの`Content-Encoding`についての、このADRの改め案であ�
 - fetchが知らない`Content-Encoding`（`compress`・`foo`など）の本文は、展開されずにそのまま渡り、JSONなら受ける（DOC-14 §2.2）。
 - 05 §1の「content encodingは初期identity限定…未知形式はreject」と、upstreamの呼出し（ADR-060 §4、G1-03b）のidentityだけの規則に合っていない。
 
-- **案A（提案）: identityだけ。**
+- **案A（提案、採用）: identityだけ。**
   - 要求に`Accept-Encoding: identity`を足す。
   - 答えの`Content-Encoding`は、ないか`identity`だけを受ける。他は本文を読まずに`cancel`し、失敗にする。
   - outcomeに`encoding`を足す（`JwksOutcome`・`JWKS_OUTCOMES`・指標`identity_jwks{outcome}`）。
@@ -174,7 +175,7 @@ JWKSの答えの`Content-Encoding`についての、このADRの改め案であ�
 
 ## Compatibility
 
-新しいパッケージで、既存のパッケージ・契約は変えない。G1-01dの`verify`の3つ目の引数は省略でき、2つの引数で呼ぶホストはそのまま動く（消費者の型検査で確かめた）。11の公開契約には、identityの型がない。このパッケージの型は、G1-01bで`package:check`の対象にした（消費者の型検査、neutral platformの束）。
+新しいパッケージで、既存のパッケージ・契約は変えない。DOC-14（案A）で、`JwksOutcome`と`JWKS_OUTCOMES`に`encoding`が加わる（閉じた和が広がる。G1-01e。パッケージは`private`の0.0.0で、まだ公開していない）。また、`Content-Encoding`を付けて答えるIdP（`Accept-Encoding: identity`を無視するもの）からは、鍵を取れなくなる。G1-01dの`verify`の3つ目の引数は省略でき、2つの引数で呼ぶホストはそのまま動く（消費者の型検査で確かめた）。11の公開契約には、identityの型がない。このパッケージの型は、G1-01bで`package:check`の対象にした（消費者の型検査、neutral platformの束）。
 
 ## Verification evidence
 
@@ -195,6 +196,8 @@ JWKSの答えの`Content-Encoding`についての、このADRの改め案であ�
 ## POに決めてほしいこと
 
 2026-12-17のPO決定（DOC-07）: 提案どおりacceptedにした。1〜4はすべて提案どおり（3は案A）。
+
+2026-12-18のPO決定（DOC-14）: 5は案A（identityだけ）にした。
 
 1. **置き場所:** 新しいパッケージ`@accesskit/identity-jose`（検証の`.`と、取得とキャッシュの`./jwks`）にするか（§1）。
 2. **ID tokenとの区別:** profileに`tokenType`を必須にし、`typ: at+jwt`（RFC 9068）かclaimの値のどちらかを選ばせるか（§2）。`at+jwt`を出さないIdPもあるため、claimでの区別を残す案である。

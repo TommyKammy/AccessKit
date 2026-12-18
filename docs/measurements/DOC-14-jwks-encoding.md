@@ -3,8 +3,8 @@
 - 実施日: 2026-12-18 JST
 - ブランチ: `doc/14-jwks-encoding`（main `cee0fc4`の上）
 - 位置付け: G1-03aの調査§6で気づいた差（JWKSの取得は`Content-Encoding`を見ない）を、ADR-058の改め案にする。G1-03bで作ったupstreamの呼出し（ADR-060 §4）は、identityだけを受ける
-- 成果: [ADR-058](../adr/ADR-058-jose-identity-adapter.md)の「改め案（DOC-14、proposed）」。POが(a)を決める
-- しなかったこと: コード・契約は変えていない。ADR-058の決定（DOC-07の1〜4）と§1〜§7の文も、POが決めるまで変えない。実際のIdPには接続していない（外部への接続はPOの指示が要る）
+- 成果: [ADR-058](../adr/ADR-058-jose-identity-adapter.md)の「改め案（DOC-14、2026-12-18 PO決定）」。POは(a)を案A（identityだけ）に決めた（§3）。ADR-058の§5の表とCompatibilityの文を、決定に合わせて改めた
+- しなかったこと: コード・契約は変えていない（実装はG1-01e）。ADR-058のDOC-07の1〜4は変えていない。実際のIdPには接続していない（外部への接続はPOの指示が要る）
 - 環境: Node v26.13.0 / darwin-arm64（同梱のundici 8.12.2）
 
 ## 1. 問題
@@ -54,11 +54,11 @@ gzipの爆弾の答えのヘッダーだけを受け、本文を500 ms読まず�
 
 fetchは、読む前にも少し先まで展開するが、その量は爆弾の大きさに比例しなかった（約15 MiBで止まる）。JWKSの取得は、profileごとに同時1回で、`cooldownMs`の間隔を空けるので、同時に増えるのはprofileの数までである。
 
-## 3. 案
+## 3. 案と決定
 
-ADR-058の「改め案（DOC-14、proposed）」に書いた。要点:
+ADR-058の「改め案（DOC-14）」に書いた。2026-12-18、POは案Aに決めた（ADR-058「POに決めてほしいこと」5）。要点:
 
-- **案A（推す）: identityだけ。** `Accept-Encoding: identity`を送り、`Content-Encoding`がないか`identity`の答えだけを受ける。他は本文を読まずに失敗にし、outcomeに`encoding`を足す。upstreamの呼出し（ADR-060 §4）と同じ規則で、05 §1の文どおり。
+- **案A（推す、採用）: identityだけ。** `Accept-Encoding: identity`を送り、`Content-Encoding`がないか`identity`の答えだけを受ける。他は本文を読まずに失敗にし、outcomeに`encoding`を足す。upstreamの呼出し（ADR-060 §4）と同じ規則で、05 §1の文どおり。
 - **案B: identityを求め、既知の圧縮も受ける。** `Accept-Encoding: identity`を送る。求めに従わないIdPがgzip・x-gzip・deflateで答えたときは、今までどおり展開した後のbytesを数えて受ける。他（br・zstd・2重・知らない値）は`encoding`で拒否する。
 - **案C: 変えない。** 05 §1との差を、ADR-058の残余に書く。知らない`Content-Encoding`も受け続ける。
 
@@ -70,10 +70,10 @@ ADR-058の「改め案（DOC-14、proposed）」に書いた。要点:
 
 案Aの懸念: 実際のIdP（とその前のCDN）が`Accept-Encoding: identity`に従うかは、確かめていない。案Bは、その場合にも動き続ける代わりに、規則が2つになる。
 
-## 4. 決めた後の作業（案A・案Bのとき）
+## 4. 決定の後の作業
 
 - G1-01e: `@accesskit/identity-jose/jwks`に、`Accept-Encoding: identity`と`Content-Encoding`の検査を足す。`JwksOutcome`と`JWKS_OUTCOMES`に`encoding`を足す（閉じた和が広がる。パッケージは`private`の0.0.0で、まだ公開していない）。試験（gzip・知らない値・identity・爆弾）と欠陥注入。ADR-058 §5の表とG1-01cの記録への参照を改める。
-- 案Cなら、ADR-058の「Security invariants」か残余に差を書くだけで、コードは変えない。
+- 残余: `Accept-Encoding: identity`を無視するIdPからは、鍵を取れなくなる（既存の鍵は`maxStaleMs`まで使える）。実際のIdPが従うかは、配置の前に、そのIdPで確かめる。
 
 ## 5. 実行したコマンド
 
