@@ -1,6 +1,6 @@
 # ADR-060 | 段を合成する層（`@accesskit/facade`）と、許可した送り先だけへのupstreamの呼出し
 
-- Status: proposed（G1-03a、2026-12-18。採否はPO）
+- Status: accepted（DOC-13、2026-12-18 PO決定。提案どおり: 層は新しい製品パッケージ`@accesskit/facade`、Gatewayは印のあるrouteだけを受け印のないhandlerは残さない、upstreamは`@accesskit/gateway/upstream`でv0.1は読取りだけ、`planAccess`が`deny`ならupstreamを呼ばずに404、移すのはチケットのGET・upstreamの型・PATCH、deltaはG1-03b〜e）。起案: G1-03a、2026-12-18
 - Date: 2026-12-18
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係:
@@ -155,6 +155,8 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - facadeとGatewayの印・upstreamのsubpathを外し、参照ホストのhandlerが`enforceRead`を呼ぶG1-02dの形に戻す。データ・契約の変更はない。
 
 ## POに決めてほしいこと
+
+2026-12-18のPO決定（DOC-13）: 提案どおりacceptedにした。1〜6はすべて提案どおり。
 
 1. **層の置き場所:** 新しい製品パッケージ`@accesskit/facade`にするか（§1。他の案はGatewayのsubpath）。
 2. **印:** Gatewayは印のあるrouteだけを受け、印のないhandlerは残さないか。印を付ける`@accesskit/gateway/route`のimportを、facadeとGatewayの試験だけに限るか（§2）。
