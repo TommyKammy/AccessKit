@@ -18,6 +18,9 @@ import { createHost } from '../src/host.mjs';
 import { openTicketWriter } from '../src/write.mjs';
 import { openPolicyAdmin, openPolicySource } from '../src/pap.mjs';
 import { readDocument } from '../src/policy.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
 const config = join(dirname(fileURLToPath(import.meta.url)), '../config');
@@ -93,11 +96,11 @@ after(async () => {
 
 function hostWith(o = {}) {
   const s = o.source ?? source;
-  return createHost({ policies: s.policies, protections: s.protections, store, directory, writer, pap: { source: s, admin: o.admin ?? admin }, log: (e) => logs.push(e), ...o.deps });
+  return createHost({ identity: testIdentity(), policies: s.policies, protections: s.protections, store, directory, writer, pap: { source: s, admin: o.admin ?? admin }, log: (e) => logs.push(e), ...o.deps });
 }
 
 async function send(path_, who, { method = 'GET', body, url = base } = {}) {
-  const headers = who === undefined ? {} : { authorization: `Bearer ${tokens[who] ?? who}` };
+  const headers = who === undefined ? {} : { authorization: `Bearer ${await bearerOf(method, path_, tokens[who] ?? who)}` };
   const init = { method, headers };
   if (body !== undefined) {
     init.body = typeof body === 'string' ? body : JSON.stringify(body);
@@ -166,7 +169,7 @@ test('I08: without the host\'s PAP permission, publishing, activating and readin
   assert.equal((await send('/v1/policies', 'u-pap')).status, 405);
   assert.equal((await send('/v1/policies', 'u-pap')).headers.get('allow'), 'POST');
   assert.equal((await send('/v1/policies/active', 'u-pap', { method: 'POST', body: {} })).headers.get('allow'), 'GET, PUT');
-  const plain = createHost({ policies: source.policies, protections: source.protections, store, directory, writer });
+  const plain = createHost({ identity: testIdentity(), policies: source.policies, protections: source.protections, store, directory, writer });
   const url = await plain.listen();
   try {
     assert.equal((await send('/v1/policies/active', 'u-pap', { url })).status, 404);
@@ -571,7 +574,7 @@ test('ADR-024 at load: a stored row is checked on every use, not only when its c
 });
 
 test('GET /v1/operations/:id is offered with a PAP alone: a PAP operation\'s receipt reads without a ticket writer (PR #24 review)', async () => {
-  const h = createHost({ policies: source.policies, protections: source.protections, store, directory, pap: { source, admin }, log: (e) => logs.push(e) });
+  const h = createHost({ identity: testIdentity(), policies: source.policies, protections: source.protections, store, directory, pap: { source, admin }, log: (e) => logs.push(e) });
   const url = await h.listen();
   try {
     const opId = op();

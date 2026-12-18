@@ -18,6 +18,9 @@ import { createDatabase, openReadWrite, openTicketStore } from '../src/db.mjs';
 import { openDirectory } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
 const config = join(dirname(fileURLToPath(import.meta.url)), '../config');
@@ -69,7 +72,7 @@ before(async () => {
   }
   assert.deepEqual([...policies.keys()], POLICY_TENANTS);
   logs = [];
-  host = createHost({ policies, protections, store, directory, log: (e) => logs.push(e) });
+  host = createHost({ identity: testIdentity(), policies, protections, store, directory, log: (e) => logs.push(e) });
   base = await host.listen();
   for (const p of PRINCIPALS) for (const m of p.memberships) sessions.push({ principal: p, tenantId: m.tenantId, token: directory.createSession(p.id, m.tenantId) });
 });
@@ -102,7 +105,7 @@ function model(principal, tenantId, id, rows = ROWS) {
 }
 
 async function get(token, id, url = base) {
-  const res = await fetch(`${url}/v1/tickets/${id}`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await fetch(`${url}/v1/tickets/${id}`, { headers: { authorization: `Bearer ${await bearerOf('GET', '/v1/tickets/', token)}` } });
   const text = await res.text();
   const headers = Object.fromEntries([...res.headers].filter(([k]) => k !== 'date'));
   return { status: res.status, text, headers, log: logs.at(-1) };
@@ -272,18 +275,20 @@ test('a replacing insert cannot reset a tenant, principal or membership behind t
   }
 });
 
-test('a tenant\'s policy epoch bump makes only that tenant\'s sessions refresh; a membership deactivated in one tenant is seen at once', async () => {
+test('a tenant\'s policy epoch bump moves only that tenant\'s epoch; a membership deactivated in one tenant is seen at once', async () => {
+  // G1-02d: a bearer request reads its principal's snapshot in its bound tenant when it is authenticated.
   const a = sessions.find((s) => s.principal.id === 'u-a-agent').token;
   const b = sessions.find((s) => s.principal.id === 'u-b-agent').token;
-  await get(a, 't-1');
-  await get(b, 't-1');
+  const ea = (await get(a, 't-1')).log.evidence.decision.accessEpoch;
+  const eb = (await get(b, 't-1')).log.evidence.decision.accessEpoch;
   directory.bumpTenantPolicyEpoch('org-b');
   const ra = await get(a, 't-1');
   assert.equal(ra.status, 200);
-  assert.ok(!('retry' in ra.log.evidence));
+  assert.equal(ra.log.evidence.decision.accessEpoch, ea);
   const rb = await get(b, 't-1');
   assert.equal(rb.status, 200);
-  assert.equal(rb.log.evidence.retry, 'authorize');
+  assert.notEqual(rb.log.evidence.decision.accessEpoch, eb);
+  assert.ok(!('retry' in rb.log.evidence));
   assert.equal(JSON.parse(rb.text).title, 'TITLE-org-b-t-1');
 
   const multiA = sessions.find((s) => s.principal.id === 'u-multi' && s.tenantId === 'org-a').token;
@@ -292,7 +297,7 @@ test('a tenant\'s policy epoch bump makes only that tenant\'s sessions refresh; 
   try {
     const gone = await get(multiA, 't-1');
     assert.equal(gone.status, 404);
-    assert.deepEqual([gone.log.evidence.retry, gone.log.evidence.reasonCode], ['authorize', 'INACTIVE']);
+    assert.deepEqual([gone.log.evidence.retry, gone.log.evidence.reasonCode], [undefined, 'INACTIVE']);
     assert.equal((await get(multiB, 't-1')).status, 200);
   } finally {
     directory.update('u-multi', { tenantId: 'org-a', membershipActive: true });
@@ -301,7 +306,7 @@ test('a tenant\'s policy epoch bump makes only that tenant\'s sessions refresh; 
 
 test('a finished request keeps no deadline timer (E1-04 handoff)', async () => {
   const token = sessions.find((s) => s.principal.id === 'u-a-agent').token;
-  const slow = createHost({ policies, protections, store, directory, deadlineMs: 600_000, log: () => {} });
+  const slow = createHost({ identity: testIdentity(), policies, protections, store, directory, deadlineMs: 60_000, log: () => {} }); // the Gateway's longest deadline
   const timers = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
   const url = await slow.listen();
   try {

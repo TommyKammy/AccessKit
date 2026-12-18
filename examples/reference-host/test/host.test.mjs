@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { authorize } from '@accesskit/core';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
-import { activatePolicy, activateProtection, readDocument, hasDuplicateKeys } from '../src/policy.mjs';
+import { activatePolicy, activateProtection, readDocument } from '../src/policy.mjs';
+import { testIdentity, tokenFor } from './idp.mjs';
 import { createHost } from '../src/host.mjs';
 import { resourceOf } from '../src/snapshot.mjs';
 
@@ -55,9 +56,10 @@ before(async () => {
   policy = activatePolicy(join(fixtures, 'policy.example.json'), join(fixtures, 'catalog.example.json'));
   logs = [];
   protections = new Map([[policy.tenantId, activateProtection(policy.compiled, join(config, 'ticket-read.profile.json'))]]);
-  host = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections, store, directory, log: (e) => logs.push(e) });
+  host = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections, store, directory, log: (e) => logs.push(e), identity: testIdentity() });
   base = await host.listen();
-  for (const p of PRINCIPALS) tokens[p.id] = directory.createSession(p.id);
+  // G1-02d: the single GET is the Gateway's, with Bearer (JWT): each principal's token from the test IdP.
+  for (const p of PRINCIPALS) tokens[p.id] = await tokenFor(directory, p.id);
 });
 
 after(async () => {
@@ -153,9 +155,11 @@ test('authentication, routes and methods: nothing outside the two routes passes'
   assert.equal((await get('/v1/tickets/t-1', 'not-a-session')).status, 401);
   assert.equal((await get('/v1/tickets/t-1', undefined, { headers: { authorization: `Basic ${tokens['u-admin']}` } })).status, 401);
   // GET /v1/tickets is the I1-02 list (list.test.mjs).
-  for (const path of ['/v1/tickets/', '/v1/ticketsx','/v1/tickets/t-1/', '/v1/tickets/t-1?fields=internalNote', '/v1/tickets/t-1/x', '/v2/tickets/t-1', '/']) {
+  for (const path of ['/v1/tickets/', '/v1/ticketsx','/v1/tickets/t-1/', '/v1/tickets/t-1/x', '/v2/tickets/t-1', '/']) {
     assert.equal((await get(path, 'u-admin')).status, 404, path);
   }
+  // G1-02d: the Gateway refuses a query the route does not declare (ADR-059 §3) as a bad request.
+  assert.equal((await get('/v1/tickets/t-1?fields=internalNote', 'u-admin')).status, 400);
   for (const method of ['POST', 'PATCH', 'DELETE', 'PUT']) {
     const r = await get('/v1/tickets/t-1', 'u-admin', { method });
     assert.equal(r.status, 405, method);
@@ -164,8 +168,10 @@ test('authentication, routes and methods: nothing outside the two routes passes'
   assert.equal((await get(`/v1/tickets/${'a'.repeat(3000)}`, 'u-admin')).status, 414);
 });
 
-test('a role change after login: the stale snapshot is refreshed, never used for the answer', async () => {
-  const token = directory.createSession('u-emp-b');
+test('a role change after the token was issued: each request decides on the principal as it is now', async () => {
+  // G1-02d: a bearer request reads the bound principal's snapshot when it is authenticated; nothing is
+  // cached across requests (a stale snapshot within one request is refreshed: gateway.test.mjs).
+  const token = await tokenFor(directory, 'u-emp-b');
   tokens.late = token;
   assert.equal((await get('/v1/tickets/t-1', 'late')).status, 404); // employee, not the owner
   directory.update('u-emp-b', { roles: ['agent'] }); // bumps the principal epoch
@@ -173,26 +179,27 @@ test('a role change after login: the stale snapshot is refreshed, never used for
   const promoted = await get('/v1/tickets/t-1', 'late');
   assert.equal(promoted.status, 200);
   assert.ok('internalNote' in promoted.body);
-  assert.equal(logs.at(-1).evidence.retry, 'authorize');
+  assert.ok(!('retry' in logs.at(-1).evidence));
   directory.update('u-emp-b', { roles: [] }); // revoked
   assert.equal((await get('/v1/tickets/t-1', 'late')).status, 404);
   assert.equal((await get('/v1/tickets/t-2', 'late')).status, 404);
 });
 
-test('a tenant policy epoch bump makes every cached snapshot of that tenant stale', async () => {
+test('a tenant policy epoch bump: the next request decides at the new epoch', async () => {
+  const before = directory.currentAccessEpoch('u-emp-a', 'org-a');
   directory.bumpTenantPolicyEpoch('org-a');
   logs.length = 0;
   assert.equal((await get('/v1/tickets/t-1', 'u-emp-a')).status, 200);
-  assert.equal(logs.at(-1).evidence.retry, 'authorize');
-  assert.equal((await get('/v1/tickets/t-1', 'u-emp-a')).status, 200);
   assert.ok(!('retry' in logs.at(-1).evidence));
+  assert.notEqual(logs.at(-1).evidence.decision.accessEpoch, before);
+  assert.equal(logs.at(-1).evidence.decision.accessEpoch, directory.currentAccessEpoch('u-emp-a', 'org-a'));
 });
 
 test('parity: for every session and row of its tenant, HTTP equals authorize on the same snapshots', async () => {
   const seen = { allow: 0, other: 0 };
   for (const p of PRINCIPALS.filter((x) => x.tenantId === 'org-a')) {
     for (const r of ROWS.filter((x) => x.tenant_id === 'org-a')) {
-      const principal = directory.refreshSession(tokens[p.id]);
+      const principal = directory.snapshotOf(p.id, 'org-a');
       const stored = store.find('org-a', r.id);
       const d = authorize(policy.compiled, { principal, resource: resourceOf(stored), action: 'read', expectedAccessEpoch: directory.currentAccessEpoch(p.id, 'org-a') });
       const res = await get(`/v1/tickets/${r.id}`, p.id);
@@ -219,6 +226,7 @@ test('a row the projection rejects is answered with the same 404, and the reason
     store: { find: (tenant, id) => (id === 't-2' ? { ...t2, title: 42 } : id === 't-1' ? { ...t1, internal_note: 'x\uD800' } : undefined) },
     directory,
     log: (e) => logs.push(e),
+    identity: testIdentity(),
   });
   const url = await bad.listen();
   try {
@@ -279,7 +287,7 @@ test('the 200 body is exactly the sealed bytes; a tenant profile masks and block
     const masked = createHost({
       policies: new Map([[policy.tenantId, policy.compiled]]),
       protections: new Map([[policy.tenantId, activateProtection(policy.compiled, file)]]),
-      store, directory, log: (e) => logs.push(e),
+      store, directory, log: (e) => logs.push(e), identity: testIdentity(),
     });
     const url = await masked.listen();
     try {
@@ -296,7 +304,7 @@ test('the 200 body is exactly the sealed bytes; a tenant profile masks and block
   // A profile that does not compile is never activated; a tenant without one gets the same 404.
   writeFileSync(profile, JSON.stringify({ profileId: 'bad', revision: 1, resourceType: 'Ticket', action: 'read', mask: '*', rules: [{ field: 'title', effect: 'mask' }] }));
   assert.throws(() => activateProtection(policy.compiled, profile), /mask_writable/);
-  const none = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections: new Map(), store, directory, log: (e) => logs.push(e) });
+  const none = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections: new Map(), store, directory, log: (e) => logs.push(e), identity: testIdentity() });
   const url = await none.listen();
   try {
     const r = await fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-emp-a']}` } });
@@ -312,21 +320,18 @@ test('policy activation (ADR-024): digests are over the stored bytes; duplicate 
   const doc = readDocument(join(fixtures, 'policy.example.json'));
   assert.match(doc.digest, /^sha256:[0-9a-f]{64}$/);
   assert.equal(policy.compiled.policyRef.digest, doc.digest);
-  assert.equal(hasDuplicateKeys('{"a":1,"b":{"a":2},"c":[{"a":1,"b":2}]}'), false);
-  assert.equal(hasDuplicateKeys('{"a":1,"b":{"x":"\\"a\\"","x":2}}'), true);
-  assert.equal(hasDuplicateKeys('{"grants":[],"grants":[{"id":"x"}]}'), true);
   const dup = join(dir, 'dup.json');
   writeFileSync(dup, '{"id":"ticket-policy","grants":[],"grants":[]}');
-  assert.throws(() => readDocument(dup), /duplicate keys/);
+  assert.throws(() => readDocument(dup), /not strict JSON/); // G1-02d: @accesskit/gateway/json
   writeFileSync(dup, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"id":"x"}')]));
   assert.throws(() => readDocument(dup), /BOM/);
   writeFileSync(dup, Buffer.concat([Buffer.from('{"id":"'), Buffer.from([0xc3, 0x28]), Buffer.from('"}')]));
-  assert.throws(() => readDocument(dup), TypeError); // invalid UTF-8, not replaced with U+FFFD
+  assert.throws(() => readDocument(dup), /not strict JSON/); // invalid UTF-8, not replaced with U+FFFD
 });
 
 /** A second host on the same data, whose store runs `onFind` before each lookup (E1-02). */
 async function withHost(storeOf, run, o = {}) {
-  const h = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections, store: storeOf(store), directory, log: (e) => logs.push(e), ...o });
+  const h = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections, store: storeOf(store), directory, log: (e) => logs.push(e), identity: testIdentity(), ...o });
   const url = await h.listen();
   try {
     await run(async (path, who) => {
@@ -339,7 +344,7 @@ async function withHost(storeOf, run, o = {}) {
 }
 
 test('E02: a revocation between the load and the answer: the final check sees the new epoch, and the old bytes are not sent', async () => {
-  const token = directory.createSession('u-emp-b');
+  const token = await tokenFor(directory, 'u-emp-b');
   tokens.revoked = token;
   directory.update('u-emp-b', { roles: ['agent'] });
   directory.refreshSession(token);
@@ -390,14 +395,14 @@ test('E04: the deadline passes while loading: 503, and the late row is not used'
   let resolved = false;
   let lateLoad;
   await withHost((s) => ({
-    find: (tenant, id) => (lateLoad = new Promise((resolve) => setTimeout(() => { resolved = true; resolve(s.find(tenant, id)); }, 200))),
+    find: (tenant, id) => (lateLoad = new Promise((resolve) => setTimeout(() => { resolved = true; resolve(s.find(tenant, id)); }, 600))),
   }), async (get2) => {
     logs.length = 0;
     const started = Date.now();
     const r = await get2('/v1/tickets/t-1', 'u-agent');
     assert.equal(r.status, 503);
     assert.deepEqual(Object.keys(r.body), ['code', 'correlationId']);
-    assert.ok(Date.now() - started < 180, 'answered before the slow load ends');
+    assert.ok(Date.now() - started < 500, 'answered before the slow load ends');
     assert.equal(resolved, false);
     assert.equal(logs.at(-1).evidence.stage, 'load');
     assert.equal(logs.at(-1).evidence.reasonCode, 'DEADLINE_EXCEEDED');
@@ -406,11 +411,11 @@ test('E04: the deadline passes while loading: 503, and the late row is not used'
     await lateLoad;
     assert.equal(resolved, true);
     assert.equal(logs.length, logged);
-  }, { deadlineMs: 20 });
+  }, { deadlineMs: 100 }); // G1-02d: the Gateway's shortest deadline (ADR-059 §4)
 });
 
 test('E02: a revocation while the final check reads the row: the check sees it after the lookup', async () => {
-  const token = directory.createSession('u-emp-b');
+  const token = await tokenFor(directory, 'u-emp-b');
   tokens.revokedLate = token;
   directory.update('u-emp-b', { roles: ['agent'] });
   directory.refreshSession(token);

@@ -16,6 +16,9 @@ import { activatePolicy, activateProtection } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
 import { checkResource, ticketResource } from '../src/resources.mjs';
 import { openTicketWriter } from '../src/write.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
 const config = join(dirname(fileURLToPath(import.meta.url)), '../config');
@@ -49,7 +52,7 @@ after(() => {
 
 async function withHost(deps, fn) {
   const logs = [];
-  const host = createHost({ policies, protections, store, directory, log: (e) => logs.push(e), ...deps });
+  const host = createHost({ identity: testIdentity(), policies, protections, store, directory, log: (e) => logs.push(e), ...deps });
   const base = await host.listen();
   try {
     return await fn(base, logs);
@@ -58,7 +61,7 @@ async function withHost(deps, fn) {
   }
 }
 const call = async (base, p, who, { method = 'GET', body } = {}) => {
-  const headers = { authorization: `Bearer ${tokens[who]}` };
+  const headers = { authorization: `Bearer ${await bearerOf(method, p, tokens[who])}` };
   if (body !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(`${base}${p}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
@@ -125,7 +128,7 @@ test('a second descriptor gets its own routes, read profiles and no update; the 
 
 test('descriptors that are not well formed, or that share a path or a type, refuse the host at creation', () => {
   const ticket = ticketResource({ store, writer, protections });
-  const make = (resources) => createHost({ policies, protections, store, directory, resources });
+  const make = (resources) => createHost({ identity: testIdentity(), policies, protections, store, directory, resources });
   for (const bad of [
     { ...ticket, path: 'Tickets' }, { ...ticket, path: 'a/b' }, { ...ticket, path: '' }, { ...ticket, find: undefined },
     { ...ticket, protections: {} }, { ...ticket, listFilters: null }, { ...ticket, update: () => undefined, updatePurpose: undefined }, null,

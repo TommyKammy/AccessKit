@@ -6,6 +6,9 @@ import { readFileSync } from 'node:fs';
 import { compilePolicy } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { compileProtectionProfile } from '@accesskit/protector-json';
+import { parseStrictJson } from '@accesskit/gateway/json';
+
+const DOCUMENT_LIMITS = Object.freeze({ maxDepth: 64, maxNodes: 1000000 });
 
 export const sha256 = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 
@@ -17,10 +20,11 @@ export const sha256 = (bytes) => `sha256:${createHash('sha256').update(bytes).di
 export function documentOf(bytes) {
   // ADR-024: the digest covers these exact bytes, so nothing may be dropped or replaced in decoding.
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) throw new Error('BOM in a stored policy document');
-  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  const value = JSON.parse(text);
-  if (hasDuplicateKeys(text)) throw new Error('duplicate keys in a stored policy document');
-  return { value, digest: sha256(bytes) };
+  // G1-02d (DOC-10 (c)): the Gateway's strict JSON (fatal UTF-8, no duplicate key, JSON.parse), with its
+  // widest limits: a stored document is bounded by its own checks (ADR-024), not by a request's.
+  const parsed = parseStrictJson(bytes, DOCUMENT_LIMITS);
+  if (parsed.status !== 'ok') throw new Error('a stored policy document that is not strict JSON');
+  return { value: parsed.value, digest: sha256(bytes) };
 }
 
 /** Reads a stored JSON document from a file (documentOf). */
@@ -38,35 +42,6 @@ export function activatePolicy(policyPath, catalogPath) {
   const r = compilePolicy(policy.value, policyRef, catalog.value, catalogRef, createCaslProvider());
   if (r.status !== 'ok') throw new Error(`policy did not compile: ${r.reasonCode}/${r.stage}`);
   return { tenantId: r.compiled.tenantId, compiled: r.compiled, catalog: catalog.value };
-}
-
-/** True if any JSON object in the text repeats a key. A small scanner over valid JSON text. */
-export function hasDuplicateKeys(text) {
-  const stack = [];
-  let i = 0;
-  let expectKey = false;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === '"') {
-      let j = i + 1;
-      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
-      const top = stack[stack.length - 1];
-      if (expectKey && top instanceof Set) {
-        const key = JSON.parse(text.slice(i, j + 1));
-        if (top.has(key)) return true;
-        top.add(key);
-        expectKey = false;
-      }
-      i = j + 1;
-      continue;
-    }
-    if (ch === '{') { stack.push(new Set()); expectKey = true; }
-    else if (ch === '[') stack.push([]);
-    else if (ch === '}' || ch === ']') stack.pop();
-    else if (ch === ',') expectKey = stack[stack.length - 1] instanceof Set;
-    i++;
-  }
-  return false;
 }
 
 /**

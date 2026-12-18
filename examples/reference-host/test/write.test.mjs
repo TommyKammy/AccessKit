@@ -19,6 +19,9 @@ import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
 import { openTicketWriter } from '../src/write.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
 const config = join(dirname(fileURLToPath(import.meta.url)), '../config');
@@ -60,7 +63,7 @@ before(async () => {
   policies = new Map([[policy.tenantId, policy.compiled]]);
   protections = new Map([[policy.tenantId, activateProtection(policy.compiled, join(config, 'ticket-read.profile.json'))]]);
   logs = [];
-  host = createHost({ policies, protections, store, directory, writer, log: (e) => logs.push(e) });
+  host = createHost({ identity: testIdentity(), policies, protections, store, directory, writer, log: (e) => logs.push(e) });
   base = await host.listen();
   for (const p of PRINCIPALS) tokens[p.id] = directory.createSession(p.id);
 });
@@ -73,12 +76,12 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const auth = (who) => (who === undefined ? {} : { authorization: `Bearer ${tokens[who] ?? who}` });
+const auth = async (who, method, path) => (who === undefined ? {} : { authorization: `Bearer ${await bearerOf(method, path, tokens[who] ?? who)}` });
 /** A PATCH body object without an operationId gets a new one (I1-05): each such call is a new operation. */
 const withOperation = (body) => (typeof body === 'object' && body !== null && !(body instanceof Uint8Array) && !Array.isArray(body) && !('operationId' in body)
   ? { operationId: `op-${randomUUID()}`, ...body } : body);
 async function send(url, path_, who, { method = 'PATCH', body: given, headers = {} } = {}) {
-  const init = { method, headers: { ...auth(who), ...headers } };
+  const init = { method, headers: { ...(await auth(who, method, path_)), ...headers } };
   const body = method === 'PATCH' ? withOperation(given) : given;
   if (body !== undefined) {
     init.body = typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body);
@@ -95,14 +98,15 @@ async function send(url, path_, who, { method = 'PATCH', body: given, headers = 
  * whole body did, once, on macOS CI). This client declares the whole body's length, sends only its
  * first KiB and reads the answer; a write error after the answer is ignored.
  */
-function oversized(url, path_, who, body) {
+async function oversized(url, path_, who, body) {
   const bytes = Buffer.from(body);
+  const authorization = await auth(who, 'PATCH', path_);
   return new Promise((resolve, reject) => {
     let answered = false;
     const req = request(`${url}${path_}`, {
       method: 'PATCH',
       agent: false,
-      headers: { ...auth(who), 'content-type': 'application/json', 'content-length': String(bytes.length) },
+      headers: { ...authorization, 'content-type': 'application/json', 'content-length': String(bytes.length) },
     });
     req.on('response', (res) => {
       answered = true;
@@ -136,7 +140,7 @@ function stored(id, tenant = 'org-a') {
 
 /** A host on the same database whose writer (or other dependencies) a test replaces. */
 async function withHost(deps, fn) {
-  const h = createHost({ policies, protections, store, directory, writer, log: (e) => logs.push(e), ...deps });
+  const h = createHost({ identity: testIdentity(), policies, protections, store, directory, writer, log: (e) => logs.push(e), ...deps });
   const url = await h.listen();
   try {
     return await fn((id, who, body, opts = {}) => send(url, `/v1/tickets/${id}`, who, { ...opts, body }), url);

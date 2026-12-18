@@ -18,6 +18,9 @@ import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
 const config = join(dirname(fileURLToPath(import.meta.url)), '../config');
@@ -50,7 +53,7 @@ const IDS = ROWS.filter((r) => r.tenant_id === 'org-a').map((r) => r.id).sort();
 let dir, store, directory, host, base, logs, policy, protections, clock;
 const tokens = {};
 
-const hostWith = (o = {}) => createHost({
+const hostWith = (o = {}) => createHost({ identity: testIdentity(),
   policies: new Map([[policy.tenantId, policy.compiled]]), protections, store, directory, log: (e) => logs.push(e), now: () => clock, ...o,
 });
 
@@ -76,7 +79,7 @@ after(async () => {
 });
 
 const fetchAs = async (url, path, who) => {
-  const res = await fetch(`${url}${path}`, { headers: { authorization: `Bearer ${tokens[who] ?? who}` } });
+  const res = await fetch(`${url}${path}`, { headers: { authorization: `Bearer ${await bearerOf('GET', path, tokens[who] ?? who)}` } });
   const text = await res.text();
   return { status: res.status, text, body: text === '' ? undefined : JSON.parse(text) };
 };

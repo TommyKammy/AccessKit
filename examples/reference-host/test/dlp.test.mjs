@@ -18,6 +18,9 @@ import { createHost } from '../src/host.mjs';
 import { openTicketWriter } from '../src/write.mjs';
 import { dlpScanners, fixedDetectors, loadDlpProfile } from '../src/dlp.mjs';
 import { ticketResource } from '../src/resources.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, '../../../docs/plan/v0.1/fixtures');
@@ -65,7 +68,7 @@ before(async () => {
   logs = [];
   counted = [];
   const metrics = { increment: (name, labels) => { counted.push([name, labels]); } };
-  host = createHost({ policies, protections, store, directory, writer, metrics, log: (e) => logs.push(e), dlp: dlpScanners({ ...PROFILES, metrics }) });
+  host = createHost({ identity: testIdentity(), policies, protections, store, directory, writer, metrics, log: (e) => logs.push(e), dlp: dlpScanners({ ...PROFILES, metrics }) });
   base = await host.listen();
   for (const p of PRINCIPALS) tokens[p.id] = directory.createSession(p.id);
 });
@@ -79,7 +82,7 @@ after(async () => {
 });
 
 async function call(url, path_, who, { method = 'GET', body } = {}) {
-  const init = { method, headers: { authorization: `Bearer ${tokens[who]}` } };
+  const init = { method, headers: { authorization: `Bearer ${await bearerOf(method, path_, tokens[who])}` } };
   if (body !== undefined) {
     init.body = JSON.stringify({ operationId: `op-${randomUUID()}`, ...body });
     init.headers['content-type'] = 'application/json';
@@ -111,7 +114,7 @@ const changeRow = (id, restricted) => {
 
 /** Another host on the same store with these detectors (each one registered under its own ID and version). */
 async function withDetectors(detectors, run, o = {}) {
-  const h = createHost({ policies, protections, store, directory, writer, log: (e) => logs.push(e), dlp: dlpScanners({ ...PROFILES, detectors }), ...o });
+  const h = createHost({ identity: testIdentity(), policies, protections, store, directory, writer, log: (e) => logs.push(e), dlp: dlpScanners({ ...PROFILES, detectors }), ...o });
   const url = await h.listen();
   try {
     return await run(url);
@@ -133,7 +136,7 @@ test('the profiles: the output profile redacts contact data and blocks credentia
   assert.deepEqual(effects(inp), ['block', 'block', 'block', undefined]);
   // A scanner of the wrong direction fails when the host is made, never per request.
   const wrong = dlpScanners({ output: PROFILES.output });
-  assert.throws(() => createHost({ policies, protections, store, directory, resources: [ticketResource({ store, protections, dlp: { input: wrong.output } })] }), TypeError);
+  assert.throws(() => createHost({ identity: testIdentity(), policies, protections, store, directory, resources: [ticketResource({ store, protections, dlp: { input: wrong.output } })] }), TypeError);
   assert.throws(() => dlpScanners({ output: PROFILES.input }), /not an output profile/);
 });
 
@@ -268,14 +271,16 @@ test('with the host\'s own authorization, a DLP answer other than 404 is given o
   for (const id of ['d-refused', 'd-fail']) assert.deepEqual([stored(id).version, stored(id).title], [1, `title ${id}`]);
 
   // That extra lookup is bounded by the request's deadline (PR #36 review): one that never answers
-  // (each request's second lookup here) ends in the indistinguishable 404 once the deadline passes.
+  // (each request's second lookup here) confirms nothing. G1-02d: on the Gateway's route (the GET) the
+  // deadline itself is the answer, 503 (ADR-059 §4), as for any request that outlives it; on the
+  // node:http routes (the PATCH) the indistinguishable 404.
   let calls = 0;
   const stalling = { ...typed(replacing('phone', failing)), find: (t, i) => (++calls % 2 === 0 ? new Promise(() => {}) : store.find(t, i)) };
   await withDetectors(undefined, async (url) => {
     const started = Date.now();
     const r = await get('d-contact', 'u-agent', url);
     const w = await patch('d-refused', { expectedVersion: '1', patch: { title: 'never' } }, url);
-    assert.deepEqual([r.status, w.status, calls], [404, 404, 4]);
+    assert.deepEqual([r.status, w.status, calls], [503, 404, 4]);
     assert.ok(Date.now() - started < 5000);
   }, { resources: [stalling], deadlineMs: 300 });
   assert.deepEqual([stored('d-refused').version, stored('d-refused').title], [1, 'title d-refused']);
@@ -380,7 +385,7 @@ test('with the host\'s authorization, the principal\'s epoch and the policy are 
 });
 
 test('a host without DLP is unchanged: no scan, no DLP record (the ADR-008 path "不要")', async () => {
-  const h = createHost({ policies, protections, store, directory, log: (e) => logs.push(e) });
+  const h = createHost({ identity: testIdentity(), policies, protections, store, directory, log: (e) => logs.push(e) });
   const url = await h.listen();
   try {
     const r = await get('d-contact', 'u-agent', url);

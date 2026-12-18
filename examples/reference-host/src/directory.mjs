@@ -11,6 +11,11 @@
 //   (triggers in db.mjs), so a snapshot taken before a change never matches the epoch after it.
 // - A session is bound to one principal and one tenant at login; the tenant never changes for the
 //   session. Every read of the host uses that tenant.
+// - G1-02d (ADR-058 §3, ADR-059 §8): an identity an IdP vouched for (the token profile, the issuer and
+//   the subject of a verified access token) is bound to one principal in one tenant, the way a session
+//   is bound at login. Bindings are synthetic administration, in memory like sessions. The token says
+//   nothing more (no role, tenant or flag is taken from it): each request reads the bound principal's
+//   snapshot in the bound tenant now.
 // - Nothing is resolved across tenants: no membership in the tenant, an unknown principal or an
 //   unknown tenant gives no snapshot and no epoch (the host then refuses).
 import { randomBytes } from 'node:crypto';
@@ -47,6 +52,8 @@ export function openDirectory(path) {
   const snapshotStmt = db.prepare(PRINCIPAL_SNAPSHOT_SQL);
   const tenantsOf = db.prepare('SELECT tenant_id FROM memberships WHERE principal_id = ? ORDER BY tenant_id');
   const sessions = new Map();
+  const identities = new Map(); // JSON [profileId, issuer, subject] -> { principalId, tenantId }
+  const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileId, issuer, subject]);
 
   /** The current PrincipalSnapshot of `id` in `tenantId`, or undefined (not a member there, unknown). */
   const snapshotOf = (id, tenantId) => {
@@ -141,6 +148,19 @@ export function openDirectory(path) {
       return token;
     },
     session: (token) => sessions.get(token),
+    /**
+     * G1-02d: binds a verified identity ({ profileId, issuer, subject }: all three must match) to `id`
+     * in `tenantId` (the only membership if omitted). Refused without a membership there, or if the
+     * identity is already bound.
+     */
+    bindIdentity(identity, id, tenantId = onlyTenantOf(id)) {
+      const key = identityKey(identity);
+      if (identities.has(key)) throw new Error('the identity is already bound');
+      if (snapshotOf(id, tenantId) === undefined) throw new Error('no membership in this tenant');
+      identities.set(key, Object.freeze({ principalId: id, tenantId }));
+    },
+    /** G1-02d: the principal and tenant a verified identity is bound to, or undefined (not bound). */
+    identity: (identity) => identities.get(identityKey(identity)),
     /** Replaces the cached snapshot of a session with the current one (undefined: no snapshot, the session is then unauthenticated). */
     refreshSession(token) {
       const s = sessions.get(token);

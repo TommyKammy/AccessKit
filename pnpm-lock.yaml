@@ -248,12 +248,21 @@ importers:
       '@accesskit/enforcement':
         specifier: workspace:*
         version: link:../../packages/enforcement
+      '@accesskit/gateway':
+        specifier: workspace:*
+        version: link:../../packages/gateway
+      '@accesskit/identity-jose':
+        specifier: workspace:*
+        version: link:../../packages/identity-jose
       '@accesskit/protector-json':
         specifier: workspace:*
         version: link:../../packages/protector-json
       '@accesskit/provider-casl':
         specifier: workspace:*
         version: link:../../packages/provider-casl
+      '@hono/node-server':
+        specifier: 2.1.11
+        version: 2.1.11(hono@4.13.23)
 
   packages/audit: {}
 
