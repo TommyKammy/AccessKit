@@ -1,0 +1,164 @@
+# ADR-060 | 段を合成する層（`@accesskit/facade`）と、許可した送り先だけへのupstreamの呼出し
+
+- Status: proposed（G1-03a、2026-12-18。採否はPO）
+- Date: 2026-12-18
+- Owner: PO（G0-05 D9。体制ができたら見直す）
+- 関係:
+  - 05 §1（Gatewayは限定APIのFacade。各routeの必須の段、HTTP / transport）
+  - ADR-059（Gateway）と、その改め案DOC-10の(a)（段の合成はG1-03の層で必ず行う）・(b)（`etag`は証跡のversionから）
+  - 06 S05・S13・S15・S23
+  - 受入G04・G05（G05の「許可した送り先だけ」）
+  - ADR-018（MetricsPort）、ADR-050（出力のDLP）、ADR-056（I2の回答バックエンドのport。proposed）、ADR-058（identity）、DOC-11（一覧の行のpresenter）
+  - 12 INV-01・INV-09・INV-10・INV-11・INV-14・INV-17
+  - DOC-09 §5（M-2(3) 観測の口、G1-03を分ける案）、DOC-12（v0.1はG1のGateまで）
+
+## Context
+
+05 §1は、Gatewayの各routeに次の段を必須とする: 認証、resource・actionの認可、入力のSchemaとDLP、upstreamの呼出し、出力のSchema・投影・DLP、最終のepochの検査。
+
+G1-02までに、Gateway（`@accesskit/gateway`、ADR-059）は、HTTPと認証の境界になった。routeは`{ method, path, body?, query?, handle }`で、`handle`は任意の関数である。DOC-10 (a)で、POは「Gatewayは境界に限り、段の合成はG1-03の層で必ず行う。Gatewayはその層が作ったroute（印で確かめる）だけを受ける」と決めた。印のないhandlerを残すかと、層の置き場所は、このADRで決めることになっている。
+
+G1-03aの調査（[記録](../measurements/G1-03a-upstream-survey.md)）の要点:
+
+- **段の合成の今:** 参照ホストのGatewayのhandlerが、`enforceRead`（読込み・認可・投影・出力のDLP・封印・最終の検査）を呼ぶ。答えのstatusと`etag`は、handlerが選ぶ。
+- **upstream:** まだない。G04（古い応答を返さない、abortを無視する相手の結果も捨てる）と、G05の「許可した送り先だけ」が残っている。
+- **Node 26のfetch:**
+  - `redirect: 'manual'`で3xxを閉じた結果にできる。Hostヘッダーは呼出し側が変えられない。signalで本文の読取りを止められる（理由も残る）。
+  - `Content-Encoding: gzip`は、requestで`identity`を求めても、相手が返せば自動で展開する（142 Bが100,008 B）。ヘッダーは残るので、読む前に拒否できる。
+  - Content-Lengthより長い本文は、黙って切る。proxyは、運用者が`NODE_USE_ENV_PROXY`を設定したときだけ使う。
+- **既存の部品:** JWKSの取得（G1-01c）とaudit（I1-07）は、fetchをホストから受け、パッケージはネットワークをimportしない。coreの`planAccess`は、行に依らない検査と候補のgrantから、候補がなければ`deny NO_GRANT`を返す。
+- **観測:** Gatewayの401・404・413・415・503などを、ホストの指標に出す口がない（DOC-09 M-2(3)）。
+
+## Decision（提案）
+
+### 1. 層の置き場所は、新しい製品パッケージ`@accesskit/facade`
+
+- `@accesskit/facade`は、Gatewayのrouteを、`@accesskit/enforcement`の段で組んで作る。依存はpeerで`@accesskit/gateway`・`@accesskit/enforcement`・`@accesskit/core`・`@accesskit/protector-json`（型）だけ。Honoには直接依存しない。
+- `@accesskit/gateway`の`.`は今のまま、認可の部品に依存しない（DOC-10 (a)）。
+- 名前は05 §1の「限定APIのFacade」から取る。
+
+### 2. Gatewayは、層の印のあるrouteだけを受ける。印のないhandlerは残さない
+
+- Gatewayに新しいsubpath `@accesskit/gateway/route`を足し、`markRoute(route)`だけを出す。`markRoute`は、routeを凍結した複製にし、Gatewayのmodule内のWeakSetに入れる。
+- `createGateway`は、印のないrouteが1つでもあれば`TypeError`で作らない（起動時に分かる）。
+- `@accesskit/gateway/route`をimportしてよいのは、`@accesskit/facade`とGatewayの試験だけにする。`scripts/check-boundaries.mjs`に規則を足して、他のパッケージと参照ホストからのimportを違反にする。
+- 印は「段を忘れたroute」を防ぐためのもので、同じprocessのホストのコードに対する防御ではない（ホストのコードは信頼の内側）。
+- resourceの本文を返さない答え（稼働の確認など）は、facadeの`fixedRoute`で作る。登録のときに決めた一定の答えだけを返し、要求ごとのデータを入れられない。
+
+### 3. facadeのroute
+
+- **`readRoute`（単一のGET）:**
+  - 受けるもの: path（`/…/:id`）、`compiled`・`protection`・出力のDLP（ホストの関数で要求ごとに選ぶ）、`load`、`finalCheck`、`refreshPrincipal`、`metrics`、主体からsnapshotを読むホストの関数。
+  - 手順: Gatewayの認証 → `enforceRead` → 答え。`enforceRead`のplanは、facadeが要求ごとに作る。
+  - 答えはfacadeの閉じた表で決める。ホストはstatusも`etag`も選べない。
+    - `deliver`は200、本文は封印したbytes、`etag`は`evidence.decision.resourceVersion`（DOC-10 (b)）。
+    - `load`の`HOST_ERROR`は500（Gatewayの`internal_error`）。
+    - `load`の`DEADLINE_EXCEEDED`と、出力のDLPが使えない場合（参照ホストのG1-02dの規則と同じ）は503。
+    - 他の拒否はすべて404。行の有無と拒否を区別しない。
+- **`writeRoute`（PATCH）:** `enforceWrite`で組む。答えの表は参照ホストの今の規則（409・412・422・428・503）に合わせ、200の`etag`は応答の再認可の証跡のversionから作る。
+- **一覧:** G1-03では作らない（§7）。
+
+### 4. upstreamの呼出しは`@accesskit/gateway/upstream`
+
+HTTPの部品なので、Gatewayのsubpathに置く。Honoにも認可の部品にも依存しない。
+
+- **API:** `createUpstream({ endpoints, fetch, credentials?, limits?, observe? })`が`call(name, params, signal)`を返す。
+- **endpointの登録:** 名前ごとに、固定の`origin`（`https:`。`http:`は登録で`internal: true`と明示したものだけ）、methodは`GET`だけ、pathの型（`/api/articles/:id`のような固定の型）、受けるContent-Type、statusの表（例: 200は`ok`、404は`not_found`）。
+- **送るもの:**
+  - URLはendpointから作る。呼出し側が渡せるのは、pathの引数だけ。引数はunreservedの文字だけ（Gatewayのpathと同じ規則）で、外れれば呼ばない。queryは送らない。
+  - ヘッダーは`Accept`・`Accept-Encoding: identity`・固定の`User-Agent`と、ホストの`credentials(name)`が返す`Authorization`だけ。入口の要求のヘッダーは転送しない。
+  - `redirect: 'manual'`。
+- **受けるもの:**
+  - statusは表にあるものだけ。表にないstatus（3xxを含む）は`unavailable`。
+  - `Content-Encoding`がidentity以外なら、本文を読まずに`unavailable`。
+  - Content-Typeは登録した値（UTF-8のcharsetだけ許す）。
+  - 宣言のContent-Lengthが上限を超えれば読まない。読んだbytes（fetchが展開した後）とchunkの数を数え、上限で`cancel`する。
+  - fatalなUTF-8と`parseStrictJson`（`@accesskit/gateway/json`）。
+- **締切:** 要求のsignalと、endpointの締切（`limits.deadlineMs`）の早いほう。本文は、読み終えるか`cancel`する。
+- **結果:** 閉じた形で、投げない。
+  - `{ status: 'ok', value }`、`{ status: 'not_found' }`、`{ status: 'unavailable', reason }`、`{ status: 'deadline' }`、`{ status: 'aborted' }`
+  - `reason`は閉じた値: `bad_status`・`encoding`・`bad_type`・`too_large`・`bad_json`・`network`。
+- **observe:** endpointの名前と結果の種類だけ。URL・本文・エラーの文は出さない。
+- **v0.1では読取りだけ:** upstreamへの書込み（入力のSchemaとDLPを通した本文を送る）は作らない（06 S15の「初期はread-only」）。入力のDLPの段は、upstreamへの書込みを作るときに足す。
+- **配置の要件のまま:** 名前解決の結果の検査（loopback・metadata・private宛の誤接続の防止）と、ネットワークの出口のallow-listは、配置の要件である（05 §1）。
+
+### 5. upstreamを読込みにする`readRoute`（G04）
+
+- facadeの`upstreamLoad(upstream, endpoint, toLoaded)`が、`enforceRead`の`load`を作る。`toLoaded`は、upstreamの値から`LoadedResource`（認可に使うsnapshotとfieldの値）を作るホストの関数である。
+- **呼ぶ前の拒否:** facadeは、upstreamを呼ぶ前に`planAccess`を呼ぶ。`deny`（候補のgrantがない、主体がactiveでない、tenantが違うなど）なら、upstreamを呼ばずに404にする。行に依る拒否と同じ答えにする。
+- **答え:**
+  - upstreamの`not_found`は、`load`が`undefined`を返し、404になる。
+  - `unavailable`と`deadline`は503（ホストの誤りの500と分ける）。
+- **G04:**
+  - 要求のsignalがabortすれば、fetchも止まる。相手がabortを無視して後で答えても、`enforceRead`がその結果を捨てる（E1-02）。
+  - upstreamを呼んでいる間に、epoch・policy・versionが変われば、最終の検査が`'stale'`を返す。`enforceRead`は1回だけ読み直し（upstreamを再び呼ぶ）、それでも変われば拒否する。
+- 参照ホストの試験では、loopbackのmockのupstreamを使う。I2の回答バックエンド（ADR-056）は、この部品の上に作る候補だが、このADRでは決めない。
+
+### 6. 観測の口（DOC-09 M-2(3)）
+
+- `createGateway`に省略できる`metrics`を足す。形はADR-018の`MetricsPort`と同じ`increment(name, labels)`で、Gatewayは`@accesskit/enforcement`の型をimportしない（同じ形を自分で宣言する）。
+- 名前は`gateway_answer`で、labelsは`{ route, status }`だけ。routeは登録したpathの型（例: `GET /v1/tickets/:id`）、statusは数字の文字列。IDと値は出さない。
+- 送るのは答えを作った後で、portの例外は答えを変えない。
+- upstreamは§4の`observe`で出す。
+
+### 7. 参照ホストで移すrouteと、deltaの分け方
+
+v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gatewayに登録したrouteの閉鎖性（G03〜G06）であり、参照ホストの全routeをGatewayに移すことではない。
+
+- **G1-03で移すもの:**
+  - チケットのGET: facadeの`readRoute`に置き換える。
+  - upstreamを読込みにする型を1つ足す（mockのupstream）。
+  - PATCH: `writeRoute`。
+- **残すもの:** 一覧・receipt（`/v1/operations/:id`）・PAPは、旧入口とセッションのtokenに残す。v0.1のrelease noteに書く。
+
+| delta | 中身 | 受入 |
+|---|---|---|
+| G1-03a | このADRの起案と調査（コードは変えない） | - |
+| DOC-13 | ADR-060のPO決定 | - |
+| G1-03b | `@accesskit/gateway/upstream`（§4）。loopbackのmockで、許可した送り先だけ、redirect・encoding・型・上限・締切、abortを無視する相手を試験 | G05（許可先）、G04の一部 |
+| G1-03c | `@accesskit/facade`の`readRoute`・`upstreamLoad`・`fixedRoute`、Gatewayの印（§2）と観測の口（§6）、参照ホストのチケットのGETとupstreamの型 | G04、DOC-10 (a)・(b)、M-2(3) |
+| G1-03d | `writeRoute`と参照ホストのPATCH | DOC-10 (a)（write） |
+| G1-03e | G1のGateの報告（G01〜G06）とSBOMの作り直し | G1のGate |
+
+## Alternatives
+
+- **層をGatewayのsubpath（`@accesskit/gateway/facade`）に置く:** パッケージは増えない。ただし、Gatewayのpackage.jsonに認可の部品のpeerが入り、`.`だけを使う利用者にも見える。DOC-10 (a)の「Gatewayは認可の部品に依存しない」と紛らわしい。
+- **層を`@accesskit/enforcement`のsubpathに置く:** enforcementがGatewayの型に依存し、依存の向き（enforcement→core/port、01 §5）に反する。
+- **印のないhandlerも残す（例: `unsafeRoute`）:** Gatewayの試験と稼働の確認には便利だが、段を忘れたrouteが登録できる。試験は`@accesskit/gateway/route`で印を付け、稼働の確認は`fixedRoute`で足りる。
+- **印をGatewayのoptionで切り替える（`requireComposed: false`）:** 既定を安全にしても、切った設定が残りうる。提案しない。
+- **upstreamを`node:http`の`request`で呼ぶ:** 展開を自分で選べるが、Node専用の型と実装が要り、境界の検査（DOMとNodeの型を出さない）に合わない。fetchでも、ヘッダーで拒否すれば読む前に止められる。
+- **upstreamのbodyを`fetch`の`arrayBuffer()`で読む:** 上限の前に全体を読む。JWKSと同じstreamの読み方にする。
+- **upstreamの前に拒否しない（`enforceRead`の認可だけ）:** 候補のgrantのない主体の要求でも、upstreamを呼ぶ。相手の負荷と、応答時間の差による推測（S24）が増える。
+- **G1-03で一覧も移す:** 一覧のcursor・query・presenter（DOC-11）の答えの形をfacadeで決めることになり、G1のGateには要らない。v0.1の後にする。
+
+## Security invariants
+
+- INV-01・INV-17: Gatewayは印のあるrouteだけを受け、印はfacadeだけが付ける（境界の検査）。認証のないrouteは今までどおり作れない。
+- INV-09・INV-10: 答えの本文は、`enforceRead`・`enforceWrite`が配送とした封印したbytesだけ。statusと`etag`はfacadeの表が決める。
+- INV-11: 最終の検査はfacadeが必ず渡す。upstreamを呼んでいる間の失効は`'stale'`で、late resultは捨てる。
+- INV-14: upstreamの結果・observe・指標に、URL・本文・エラーの文・IDを入れない。
+- S13: upstreamの送り先は登録した名前だけ。URL・redirect・Host・proxyを呼出し側に委ねない。
+
+## Compatibility
+
+- `createGateway`は、印のないrouteを受けなくなる。Gatewayの試験は`@accesskit/gateway/route`で印を付ける。参照ホストのrouteはfacadeで作る。
+- 新しいパッケージ`@accesskit/facade`と、Gatewayのsubpath 2つ（`./route`・`./upstream`）。外部の依存は増えない（fetchはホストが渡す）。
+- contracts/11は変えない。参照ホストのチケットのGETの答えは、G1-02dと同じにする（試験で確かめる）。
+- 一覧・receipt・PAPは、v0.1では旧入口のまま。
+
+## Verification evidence
+
+- G1-03a: Node 26のfetchの振る舞いの調査と、今のコードの事実（[記録](../measurements/G1-03a-upstream-survey.md)）。コードはまだない。
+
+## Rollback
+
+- facadeとGatewayの印・upstreamのsubpathを外し、参照ホストのhandlerが`enforceRead`を呼ぶG1-02dの形に戻す。データ・契約の変更はない。
+
+## POに決めてほしいこと
+
+1. **層の置き場所:** 新しい製品パッケージ`@accesskit/facade`にするか（§1。他の案はGatewayのsubpath）。
+2. **印:** Gatewayは印のあるrouteだけを受け、印のないhandlerは残さないか。印を付ける`@accesskit/gateway/route`のimportを、facadeとGatewayの試験だけに限るか（§2）。
+3. **upstreamの呼出し:** `@accesskit/gateway/upstream`に置き、v0.1では読取り（GET）だけにするか。名前解決の結果の検査は配置の要件のままにするか（§4）。
+4. **upstreamの前の拒否:** `planAccess`が`deny`なら、upstreamを呼ばずに404にするか（§5）。
+5. **移すroute:** G1-03で、チケットのGET・upstreamの型・PATCHを移し、一覧・receipt・PAPはv0.1では旧入口に残すか（§7）。
+6. **deltaの分け方:** G1-03b〜eの分け方でよいか（§7）。
