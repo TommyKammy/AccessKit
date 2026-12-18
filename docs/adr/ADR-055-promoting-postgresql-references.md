@@ -1,6 +1,6 @@
 # ADR-055 | PostgreSQLの参照実装を製品APIに上げる範囲と順（段階3）
 
-- Status: accepted（DOC-03、2026-12-16 PO決定。提案どおり: 置き場所は`@accesskit/plan-kysely`のsubpath、`per_row`は試験側に残す、P3の候補はP1・P2の後に決める）。起案: DOC-03、2026-12-16。P2の`listPage`の形の改め案（DOC-11、外部レビューH-3）はproposed（「改め案（DOC-11、proposed）」）
+- Status: accepted（DOC-03、2026-12-16 PO決定。提案どおり: 置き場所は`@accesskit/plan-kysely`のsubpath、`per_row`は試験側に残す、P3の候補はP1・P2の後に決める）。起案: DOC-03、2026-12-16。P2の`listPage`の形の改め案（DOC-11、外部レビューH-3）は、2026-12-18にPOが提案どおりに決めた（「改め案（DOC-11、2026-12-18 PO決定）」）。実装はI3-04d
 - Date: 2026-12-16
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: ADR-037（PostgreSQL・Kysely adapter。I3-01c・I3-01dの置き場所）、ADR-039（cursor）、ADR-054（Shadow Evaluation・Dual Enforcement。置き場所）、ADR-016（epoch）、ADR-041（receipt・outbox）、DOC-02（段階3の前の棚卸し）、12 INV-11・INV-12・INV-14
@@ -80,6 +80,7 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
 - `listPage`は`batched`だけにする。
   - `per_row`は、I3-01dで測った比較の相手（SQLiteのホストの形）として、試験側に残す。
   - 1ページの文の数は、ページの大きさによらず一定のまま（ADR-037 I3-01d: 最初のページ10、次のページ11）。
+- DOC-11の決定（2026-12-18）: 項目は、ホストが渡すpresenterを必ず通す。presenterは判定の直後、判定の後の確認の前に呼ぶ。保護で隠した項目でのfilterは`filter_not_shown`で拒否し、`filterKey`は参照ホストと同じ形にする。presenterを作る部品は`@accesskit/enforcement`が出し、出力のDLPの予算は1ページで1つにする（「改め案（DOC-11、2026-12-18 PO決定）」）。実装はI3-04dで行う。
 
 ### 4. 上げないもの（今は試験側のまま）
 
@@ -112,9 +113,9 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
   - proposedの間は、両ADRを変えない。
 - I3-01cのPO決定（2026-12-07）も、同じ範囲で改める。
 
-## 改め案（DOC-11、proposed）
+## 改め案（DOC-11、2026-12-18 PO決定）
 
-外部レビューの指摘H-3に対する、このADRの改め案である（[DOC-11の記録](../measurements/DOC-11-list-protection.md)）。§3のP2で上げた`listPage`（I3-04b）の形を改める。PO決定1〜4は変えない。POが決めたら、実装はI3-04dで行う（`@accesskit/plan-kysely/list`。(b)が案1なら`@accesskit/enforcement`も）。
+外部レビューの指摘H-3に対する、このADRの改め案である（[DOC-11の記録](../measurements/DOC-11-list-protection.md)）。§3のP2で上げた`listPage`（I3-04b）の形を改める。2026-12-18、POは(a)〜(e)をすべて提案どおりに決めた（「POに決めてほしいこと」5〜9）。§3のP2とCompatibilityの文は、決定に合わせて改めた。PO決定1〜4は変えていない。実装はI3-04dで行う（`@accesskit/plan-kysely/list`と`@accesskit/enforcement`）。以下は、決める前の案を、比べた記録として残す。
 
 関係するINV: INV-09（投影）、INV-10（sealed bytesだけを配送）、INV-11（判定の後の確認）、INV-12（一覧と単一の判定の一致）、INV-14（拒否はコードだけ）、INV-16（DLPのblock）。
 
@@ -137,14 +138,14 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
 - cursorの束縛
 - 1ページの文の数（最初のページ10、次のページ11）
 
-### (a) 行を、保護と出力のDLPへどうつなぐか
+### (a) 行を、保護と出力のDLPへどうつなぐか（決定: 提案どおり）
 
 - **案1: 行ごとに決定を返す。**
   - `ok`のページは、`items`の代わりに、行ごとの`{ decision, source }`を返す。`source`は`protectRead`に渡す`FieldSource`である。ホストは、`listPage`の後に`protectRead`と出力のDLPを呼ぶ。
   - `listPage`の変更は小さい。
   - ただし、保護とDLPは、判定の後の確認（INV-11）の後に、transactionの外で行うことになる。単一の読取りは、保護・DLPの後に最終の検査をする（03 §2、`enforceRead`）。DLPの間に取り消しがあっても、そのページは返る。
   - 値の入った`source`を返すので、保護を呼ばずに値を出す道が残る。H-3の穴は、名前が変わるだけで閉じない。
-- **案2（提案）: 行を項目に変えるホストの部品（presenter）を必須にする。**
+- **案2（提案、採用）: 行を項目に変えるホストの部品（presenter）を必須にする。**
   - `ListRequest`に`presenter: { shownFields, present }`を必須で足す。`items`には、`present`が返したものだけが入る。列の値をそのまま返す道はなくなる。
   - `present({ decision, source, row })`は、各行の判定の直後、判定の後の確認の前に呼ぶ。`row`は行の位置である。
     - 返すのは`{ status: 'deliver', item }`か`{ status: 'refuse', reasonCode }`。
@@ -157,9 +158,9 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
   - ホストの書き忘れはなくなる。
   - ただし、`@accesskit/plan-kysely`が`@accesskit/protector-json`・`@accesskit/dlp`・`@accesskit/enforcement`に依存する。§2で置き場所の理由にした「peerはKyselyと`@accesskit/core`」が崩れる。plan adapterだけを使うホストの束にも、保護のコードが入りうる。
 
-### (b) presenterを作る部品の置き場所（(a)が案2のとき）
+### (b) presenterを作る部品の置き場所（(a)が案2のとき）（決定: 提案どおり）
 
-- **案1（提案）: `@accesskit/enforcement`が、presenterを作る関数を出す。**
+- **案1（提案、採用）: `@accesskit/enforcement`が、presenterを作る関数を出す。**
   - 名前は、例えば`listPresenterOf({ protection, dlp, signal })`。ホストは要求ごとに作る。
   - 中身は、`enforceRead`の手順3〜3aと同じ（`draftRead`、出力のDLPの`sealWithDlp`、`sealDraft`）。`item`は`ProtectedResponse`（sealed bytes、INV-10）である。
   - `shownFields`は、`protectedSchemaOf(protection)`の項目のうち、固定値でないものである。参照ホストのfilterの規則と同じにする。
@@ -169,28 +170,28 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
   - `@accesskit/enforcement`は変えない。
   - ただし、`sealWithDlp`の中身（予算、scannerの答えの検査、redactionの受渡し）を、ホストが写すことになる。このADRのContextが退けた「写して直す」が、ここで起こる。
 
-### (c) 保護で隠した項目でのfilter
+### (c) 保護で隠した項目でのfilter（決定: 提案どおり）
 
-- **案1（提案）: `listPage`が、filterの項目を`presenter.shownFields`と照らす。**
+- **案1（提案、採用）: `listPage`が、filterの項目を`presenter.shownFields`と照らす。**
   - ない項目でのfilterは`unsupported`（`filter_not_shown`）にする。
   - 参照ホスト（ADR-039）と同じ規則である。profileだけで決まり、行に依らない。
   - planの`disclosedFields`の検査（`filter_not_disclosed`）は、今までどおり行う。この検査は、それに加えて行う。
 - **案2: ホストの責任にする（文書だけ）。** 忘れると、返る行の有無から、隠した値が分かる。
 
-### (d) 出力のDLPの予算の単位
+### (d) 出力のDLPの予算の単位（決定: 提案どおり）
 
 04 §5は、DLPのtextの合計を「64 KiB UTF-8/request」、findingsを「512/request」とする。
 
-- **案1（提案）: 1ページ（1つの要求）で1つの予算にする。**
+- **案1（提案、採用）: 1ページ（1つの要求）で1つの予算にする。**
   - 100行のページで文字列の合計が64 KiBを超えれば、そのページはblockになる（切り捨てない）。
   - 参照ホストの一覧は、今は案2の形である。揃えるのは別のdeltaにする（G1-02dでは一覧を移さない）。
 - **案2: 行ごとに1つの予算にする（今の参照ホストの一覧）。**
   - 参照ホストは行ごとに`enforceRead`を呼ぶので、予算も行ごとに新しくなる。
   - 1ページで、1つの要求の上限の最大100倍までを検出器に送りうる。04 §5の「/request」から外れる。
 
-### (e) `filterKey`
+### (e) `filterKey`（決定: 提案どおり）
 
-- **案1（提案）: 参照ホストのqueryの解釈（`parseListQuery`）と同じにする。**
+- **案1（提案、採用）: 参照ホストのqueryの解釈（`parseListQuery`）と同じにする。**
   - 同じ名前のfilterを2度渡したら、`unsupported`（`filter`）にする。
   - `filterKey`は、名前で並べ替えてから作る。
   - 今のcursorとは`filterKey`の形が変わる。cursorは5分で切れ、パッケージは0.0.0でprivateである。
@@ -219,6 +220,7 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
 - `@accesskit/plan-kysely`は0.0.0でprivateである。rootの公開APIは変えず、subpathを足す。
 - 試験側の参照実装は、移した部分を製品APIのimportに置き換える。
 - SQLiteの参照ホスト（`examples/reference-host`）は変えない。
+- DOC-11の決定で、`listPage`の`ListRequest`にpresenterが必須で加わり、`items`はpresenterの結果になる（I3-04d）。`filterKey`の形が変わるので、それ以前に作ったcursorは`invalid_cursor`（`filter`）になる。0.0.0でprivate、外部の利用者はない。
 
 ## Verification evidence
 
@@ -243,7 +245,7 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
 3. `per_row`を試験側に残すこと
 4. P3の候補（receiptとoutbox、観測の集計）を、P1・P2の後に改めて決めること
 
-DOC-11の改め案（proposed、外部レビューH-3）:
+2026-12-18のPO決定（DOC-11、外部レビューH-3）: 5〜9はすべて提案どおり。
 
 5. (a) 行と保護・出力のDLPのつなぎ方: 案1（行ごとに決定を返す）、案2（presenterを必須にする。提案）、案3（`listPage`が保護とDLPを直接呼ぶ）のどれにするか
 6. (b) presenterを作る部品を`@accesskit/enforcement`が出すか（提案）、ホストが組むか
