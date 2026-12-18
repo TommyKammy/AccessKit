@@ -59,3 +59,30 @@ const most: number = GATEWAY_LIMITS.maxConcurrent;
 // @ts-expect-error resolve sees the verified identity only: no claims, no token
 const claims = (identity: VerifiedIdentity): unknown => identity.claims;
 void withBearer; void most; void claims;
+
+// G1-03b: ./upstream (ADR-060 §4). The host's fetch is globalThis.fetch; the result is a closed union.
+import {
+  createUpstream, UPSTREAM_LIMITS, UNAVAILABLE_REASONS, USER_AGENT,
+  type Upstream, type UpstreamEndpoint, type UpstreamEvent, type UpstreamResult, type UnavailableReason,
+} from '@accesskit/gateway/upstream';
+const article: UpstreamEndpoint = { origin: 'https://articles.example', path: '/api/articles/:id', contentType: 'application/json', statuses: { 200: 'ok', 404: 'not_found' } };
+const upstream: Upstream = createUpstream({
+  endpoints: { article },
+  fetch: (url, init) => fetch(url, init),
+  credentials: async () => 'Bearer synthetic',
+  limits: { deadlineMs: 2000 },
+  observe: (e: UpstreamEvent) => void e.outcome,
+});
+async function readArticle(signal: AbortSignal): Promise<string> {
+  const r: UpstreamResult = await upstream.call('article', { id: 'a-1' }, signal);
+  switch (r.status) {
+    case 'ok': return JSON.stringify(r.value);
+    case 'unavailable': { const why: UnavailableReason = r.reason; return why; }
+    case 'not_found': case 'deadline': case 'aborted': return r.status;
+  }
+}
+// @ts-expect-error v0.1 is read-only: GET is the only method
+const posting: UpstreamEndpoint = { ...article, method: 'POST' };
+// @ts-expect-error a status is taken as ok or not_found only
+const redirecting: UpstreamEndpoint = { ...article, statuses: { 302: 'follow' } };
+void readArticle; void posting; void redirecting; void UPSTREAM_LIMITS.deadlineMs; void UNAVAILABLE_REASONS; void USER_AGENT;
