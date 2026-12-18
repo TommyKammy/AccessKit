@@ -1,6 +1,6 @@
 # ADR-059 | Honoによる限定APIのGateway（固定のroute、上限つきのHTTP、Honoの型は外に出さない）
 
-- Status: accepted（DOC-08、2026-12-17 PO決定。提案どおり: 置き場所は新しいパッケージ`@accesskit/gateway`でHonoの型は出さない、製品パッケージは`@hono/node-server`に依存しない、hono 4.13.23で始め5.xは後で見直す、重複キーは参照ホストの検査をパッケージに上げる）。起案: G1-02a、2026-12-17
+- Status: accepted（DOC-08、2026-12-17 PO決定。提案どおり: 置き場所は新しいパッケージ`@accesskit/gateway`でHonoの型は出さない、製品パッケージは`@hono/node-server`に依存しない、hono 4.13.23で始め5.xは後で見直す、重複キーは参照ホストの検査をパッケージに上げる）。起案: G1-02a、2026-12-17。DOC-10の改め案は2026-12-18 PO決定（提案どおり: (a) 段の合成はG1-03の層で必ず行いGatewayは境界に限る、(b) 200・201の答えに閉じた`etag`、(c) `@accesskit/gateway/json`でJSONの検査を出す、(d) エラーの`code`を参照ホストに揃える）。実装はG1-02e（(a)はG1-03）
 - Date: 2026-12-17
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係:
@@ -79,13 +79,15 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 ### 3. route・path・methodは既定でdeny
 
 - routeは、起動時に管理者が登録する。登録する値は次のとおり。
-  - method、path、本文の型（なし、またはJSONのDTOの制限）、認可・DLPの段、handler。
+  - method、path、本文の型（なし、またはJSONのDTOの制限）、handler。
+  - 認可・投影・DLP・最終の検査の段は、G1-03の層が合成したrouteとして通す（DOC-10 (a)で改めた。それまでは、参照ホストのhandlerが`enforceRead`を呼ぶ）。
   - 登録が誤っていれば、`TypeError`で起動しない。
 - **pathは、decodeせずに検査する。** 正規の形でないpathは、routeを探す前に404にする（Honoのdecodeに頼らない）。
   - 正規の形とは、`/`で始まり、空でない段が`/`で区切られたものである。
-  - 段の文字は`[A-Za-z0-9._~-]`だけで、`.`・`..`の段は認めない。
+  - 段の文字は`[A-Za-z0-9._~-]`だけで、`.`・`..`の段は認めない（`fetch(Request)`以外の入口に備える検査。下の注を見る）。
   - したがって、`%`・`\`・空白・非ASCII・`//`は認めない。
   - URLの長さの上限は2,048。超えれば414。
+  - **注（DOC-10 (e)の訂正）:** Gatewayは、受けた`Request.url`のpathを、decodeせずに検査する。dot segment（`%2e`の形を含む）の解決と`\`の扱いは、`Request`を作るadapter（またはホストの入口）が先に行う。生のrequest targetでの拒否が要るときは、adapterか前段の要件とする。前段（Ingressなど）は、Gatewayと違うpathで許可を判定しない。
 - 登録したpathに、登録していないmethodで来たときは、`Allow`つきの405にする。`HEAD`・`OPTIONS`も、登録していなければ同じ405にする。method・pathの検査はHonoへ渡す前に行うので、Honoの`HEAD`の扱い（`GET`のhandlerの実行）は起こらない。
 - queryは、routeが宣言したキーだけを受ける。キーごとに1回、値は上限つき。それ以外は400。Honoのquery解析は使わない。
 - `Host`・`Forwarded`・`X-Forwarded-*`で、送り先・URL・schemeを決めない。
@@ -119,6 +121,7 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 - これを`@accesskit/gateway`に上げ、深さとnode数の検査と合わせて1回の走査にする。
 - 性質試験で確かめる。比較の相手は、重複を数える独立の実装で、ランダムなJSONと、エスケープの違うキーを使う。
 - 上げた後、参照ホストはパッケージの関数を使う（G1-02d）。
+- 参照ホストへは、subpath `@accesskit/gateway/json`で`parseStrictJson`と`withinJsonLimits`を出す（DOC-10 (c)）。このentryはHonoをimportしない。参照ホストは、HTTPの本文と保存したpolicy文書の両方でこれを使い、`hasDuplicateKeys`は消す。
 
 ### 6. 応答はbufferし、閉じた形で返す（G06の出力側）
 
@@ -128,8 +131,10 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 - 応答のヘッダーは、Gatewayが付けるものだけにする。
   - `content-type: application/json; charset=utf-8`、`content-length`、`cache-control: no-store`、`x-content-type-options: nosniff`。
   - 405の`Allow`。401の`WWW-Authenticate: Bearer`。
+  - 200・201の答えが`etag`を持つときの`ETag: "<値>"`（DOC-10 (b)）。値は`%x21 / %x23-7E`の1〜256文字だけで、外れれば500（`answer_invalid`）。`If-Match`・`If-None-Match`は読まない。
 - **エラーは閉じた形にする:**
   - 本文は`{ "code": ..., "correlationId": ... }`。
+  - `code`は参照ホストに揃える（DOC-10 (d)）。401は`unauthenticated`、500は`internal_error`。
   - `onError`は例外の内容を出さず、閉じた`code`と`correlationId`の500を返す。
   - 例外は、ホストが渡したログ関数に、閉じた種類だけを渡す（INV-14）。
 
@@ -198,6 +203,75 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
   6. **G1-02d:** §8のとおり。旧`node:http`の入口に同じ経路が残らないことも試験する。
 - `G1-02e`はG1-02dより先に行う。`G1-02d`の名前は、既存の記録が参照しているので変えない。
 
+## 改め案（DOC-10、2026-12-18 PO決定）
+
+外部レビューの指摘H-1とM-2(2)に対する、このADRの改め案である（[DOC-10の記録](../measurements/DOC-10-gateway-amendment.md)）。2026-12-18、POは(a)〜(d)をすべて提案どおりに決めた（「POに決めてほしいこと」5〜8）。§3・§5・§6・Compatibilityの文は、決定に合わせて改めた。PO決定1〜4は変えていない。実装はG1-02eで行う（(a)の層はG1-03）。以下は、決める前の案を、比べた記録として残す。
+
+### (a) 認可・投影・DLP・最終のepochの段の置き場所（決定: 提案どおり）
+
+今のGatewayの`GatewayRoute`は、method・path・本文の型・query・handlerだけを持つ。§3の「認可・DLPの段」は登録にない。参照ホストは、handlerの中で`enforceRead`（`@accesskit/enforcement`）を呼び、読込み・認可・投影・出力のDLP・最終の検査（epochとversion）を1つの呼出しで行っている。
+
+- **案1: Gatewayが段を持つ。**
+  - routeの登録に、read・writeの段（`enforceRead`・`enforceWrite`の計画を作るホストの関数）を必須にする。Gatewayが自分で呼び、`deliver`の`ProtectedResponse`だけを200の本文にする。
+  - Gatewayは`@accesskit/enforcement`・`@accesskit/core`・`@accesskit/protector-json`に依存する（peer）。HTTPの部品が認可の部品と結び付き、Honoの見直しと認可の見直しが重なる。
+  - 一覧（DOC-11）・writeの答え（receiptと再認可した項目の組）・upstreamの呼出し（G1-03）の形も、Gatewayの中で決めることになる。G1-02dの前に大きなdeltaが要る。
+- **案2（提案、採用）: Gatewayは、HTTPと認証の境界に限る。段の合成は、その上の層（G1-03）で必ず行う。**
+  - `@accesskit/gateway`の`.`は、今のまま（routing・上限・本文・応答・Bearer）にする。認可の部品には依存しない。
+  - G1-03で、段を合成する層を作る。read・write・一覧・upstreamの呼出しを、`enforceRead`・`enforceWrite`（とDOC-11の一覧）で組み、Gatewayに登録するrouteを作る。
+  - 段を省けない形は、その層で作る。Gatewayは、その層が作ったroute（印で確かめる）だけを、resourceの本文を返すrouteとして受ける。印のないhandlerを残すか（試験・稼働の確認のため）と、層の置き場所（`@accesskit/gateway`のsubpathか、別のパッケージか）は、G1-03のADRで決める。
+  - G1-02dの1つのroute（チケットのGET）は、それまで参照ホストのhandlerが`enforceRead`を呼ぶ（今の参照ホストと同じ経路）。G1-02dの試験で、直接の経路との答えの一致を確かめる。
+  - §3の文を「routeの登録は、G1-03の層が段を合成したものを通す」に改める。
+- **案3: Gatewayは境界に限り、段の合成はホストの責任にする（文書だけ）。**
+  - 最も軽い。ただし、05 §1の「各routeは…必須」を、型でも登録でも守れない。段を忘れたrouteは、そのまま答えを返す。
+
+### (b) 答えの`ETag`（決定: 提案どおり）
+
+参照ホストの単一のGETの200は、認可した時点のversionを`ETag`で返す（ADR-040、I1-04）。クライアントはそれをPATCHの`expectedVersion`に使う。Gatewayの答えは`{ status, body }`か`{ status, bytes }`だけで、他のキーは500である。
+
+- **案（提案、採用）:** 答えに省略できる`etag`を足す。
+  - 許すのはstatusが200・201の答えだけ。値は、`@accesskit/core`がresourceのversionに求める形（`isOpaqueToken`: 見えるASCII、1〜256文字）から`"`を除いたもの（`%x21 / %x23-7E`、RFC 9110の`etagc`の範囲）だけ。外れれば500（`answer_invalid`）。
+  - Gatewayが`ETag: "<値>"`（強いETag）を付ける。他のヘッダーは今までどおり付けさせない（§6）。
+  - `If-Match`・`If-None-Match`はGatewayでは読まない（304・412をGatewayは作らない）。versionの照合は、今までどおり本文の`expectedVersion`で行う。
+  - (a)が案2なら、G1-03の層では、値を`enforceRead`の証跡のversionから作り、handlerに選ばせない。
+- **他の案:** versionを本文に入れ、`ETag`をやめる。contracts/11 §4のPATCHの流れと参照ホストの答えが変わるので、提案しない。
+
+### (c) 重複キーの検査を参照ホストへ渡す形（決定: 提案どおり）
+
+§5とPO決定4は「参照ホストの検査をパッケージに上げ、上げた後は参照ホストがパッケージの関数を使う」とした。ところが、`parseStrictJson`は`@accesskit/gateway`の中でしか使えない。参照ホストは、HTTPの本文のほかに、保存したpolicy文書の読込み（`policy.mjs`）でも`hasDuplicateKeys`を使う。
+
+- **案1（提案、採用）:** subpath `@accesskit/gateway/json`で、`parseStrictJson`と`withinJsonLimits`を出す。
+  - このentryはHonoをimportしない（今の`json.ts`のまま、pureな関数だけ）。上限（深さ・値の数）は呼び手が渡す。
+  - 参照ホストは、HTTPの本文とpolicy文書の両方で、これを使う。`hasDuplicateKeys`は消す。同じ検査が1つになる。
+- **案2:** 出さない。参照ホストは、Gateway経由のrouteではGatewayの検査を、残りの経路（`node:http`の入口、policy文書）では自分の`hasDuplicateKeys`を使う。全部の経路がGatewayに移るまで、検査が2つ残る。§5の「上げた後、参照ホストはパッケージの関数を使う」とCompatibilityの文を改める。
+
+### (d) エラーの`code`（決定: 提案どおり）
+
+閉じた`code`は、9つのstatusのうち7つで同じで、2つで違う。
+
+| status | 参照ホスト | Gateway |
+|---|---|---|
+| 401 | `unauthenticated` | `unauthorized` |
+| 500 | `internal_error` | `internal` |
+
+400・404・405・413・414・415・503は、どちらも同じ（`bad_request`・`not_found`・`method_not_allowed`・`payload_too_large`・`uri_too_long`・`unsupported_media_type`・`unavailable`）。route固有の`code`（`invalid_cursor`・`version_conflict`・`operation_conflict`など）は、handlerの答えの本文なので、この表に入らない。
+
+- **案1（提案、採用）:** Gatewayを参照ホストに揃える（`unauthenticated`・`internal_error`）。
+  - 参照ホストの`code`はI1から使っている。Gatewayはまだ公開していない（`private`、`0.0.0`）。
+  - contracts/11 §4は「HTTP 401は認証不成立」とする。`unauthenticated`の方が意味に合う。
+  - G1-02dで1つのrouteを移しても、クライアントから見た`code`は変わらない。
+  - Gatewayの401の`WWW-Authenticate: Bearer`は残す（参照ホストの401にはない。参照ホストの入口はBearerでないため）。
+- **案2:** 参照ホストをGatewayに揃える。参照ホストの経路と試験を変える。
+
+### (e) §3のdot segmentの文（訂正。決定ではない。§3に反映した）
+
+§3は「`.`・`..`の段は認めない」と書いた。`fetch(Request)`では、この検査は働かない。`Request`を作るときに、URLの解析（WHATWG URL）が先にpathを正規化するためである（Node v26.13.0で確かめた。DOC-10の記録§3）。
+
+- `/v1/a/../b`は`/v1/b`に、`/v1/./a`は`/v1/a`になる。`%2e%2e`・`.%2e`・`%2E`も`..`・`.`として解決される（`/v1/%2e%2e/a`は`/a`）。
+- `\`は`/`になる（@hono/node-server 2.1.11は、その前に400にする。G1-02bの記録）。
+- 非ASCIIと空白は`%`でencodeされるので、Gatewayの検査で404になる。`//`は残るので、Gatewayの検査で404になる。
+
+訂正の文: 「Gatewayは、受けた`Request.url`のpathを、decodeせずに検査する。dot segment（`%2e`の形を含む）の解決と`\`の扱いは、`Request`を作るadapter（またはホストの入口）が先に行う。生のrequest targetでの拒否が要るときは、adapterか前段の要件とする。前段（Ingressなど）は、Gatewayと違うpathで許可を判定しない。」Gatewayの`.`・`..`の検査は、`fetch(Request)`以外の入口に備えて残す。
+
 ## Alternatives
 
 - **Honoのmiddleware（`bodyLimit`・`jwt`・`validator`）を使う:** コードは少ない。ただし、`bodyLimit`はchunkedで迂回された（2件）。`jwt`はschemeを問わなかった。`parseBody`・`validator`にもadvisoryがある。重複キーも拒否しない。05 §1の要求を満たすには、結局自前の検査が要る。
@@ -222,6 +296,7 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 - 新しいパッケージで、既存のパッケージ・契約は変えない。
 - 参照ホストの既存の入口（`node:http`）は、G1-02dで1つのrouteを置き換えるまで、そのまま残す。
 - 重複キーの検査を上げた後、参照ホストはパッケージの関数を使う。振る舞いは変えない。
+- DOC-10の決定で、Gatewayの401と500の`code`が変わる（`unauthorized`→`unauthenticated`、`internal`→`internal_error`）。Gatewayはまだ公開していない（`private`、`0.0.0`）ので、外の利用者はいない。答えに省略できる`etag`が足される。既存のhandlerの答えは、そのまま通る。
 
 ## Verification evidence
 
@@ -246,3 +321,10 @@ G1-02aで、hono 4.13.23と@hono/node-server 2.1.11（14日ルールを満たす
 2. **Node用adapter:** 製品パッケージは`@hono/node-server`に依存しないか（§1）。参照ホストと試験は2.1.11を使う。
 3. **Honoの版:** 4.13.23で始め、5.xは14日を満たした後に別のdeltaで見直すか（Alternatives）。
 4. **JSONの重複キー:** 外部のparserでなく、参照ホストの検査をパッケージに上げて、05 §1の「採用・固定するparser」とするか（§5）。
+
+2026-12-18のPO決定（DOC-10）: 5〜8はすべて提案どおり。
+
+5. **段の置き場所:** Gatewayは、HTTPと認証の境界に限り、認可・投影・DLP・最終の検査の段の合成は、G1-03の層で必ず行うか（改め案(a)の案2）。
+6. **`ETag`:** 200・201の答えに、省略できる閉じた`etag`を許すか（改め案(b)）。
+7. **JSONの検査の渡し方:** subpath `@accesskit/gateway/json`で出し、参照ホストの`hasDuplicateKeys`を消すか（改め案(c)の案1）。
+8. **エラーの`code`:** Gatewayを参照ホストに揃え、401を`unauthenticated`、500を`internal_error`にするか（改め案(d)の案1）。
