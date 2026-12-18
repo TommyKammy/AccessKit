@@ -327,7 +327,7 @@ test('answers are buffered and closed: no stream, header, unknown status or valu
     subarray: () => ({ status: 200, body: new (class extends Array {})() }),
     throws: () => { throw new Error('secret-detail'); },
     rejects: async () => { throw new Error('secret-detail'); },
-    slow: async (i) => { await sleep(1000); late.aborted = i.signal.aborted; return { status: 200, body: { late: true } }; },
+    slow: async (i) => { await sleep(1000); late.aborted = i.signal.aborted; late.reason = i.signal.reason?.name; return { status: 200, body: { late: true } }; },
   };
   const { gateway, calls } = fixture({ answers, limits: { deadlineMs: 300 } });
   const { base } = await start(gateway);
@@ -357,6 +357,7 @@ test('answers are buffered and closed: no stream, header, unknown status or valu
   errorBody('unavailable')(await slow.text());
   await sleep(900);
   assert.equal(late.aborted, true); // the handler saw its signal abort; its answer was discarded
+  assert.equal(late.reason, 'TimeoutError'); // G1-02d: the deadline, told apart from the client going away
   assert.deepEqual(calls.events.map((e) => e.kind), [...invalid.map(() => 'answer_invalid'), 'handler_error', 'handler_error']);
   assert.ok(calls.events.every((e) => e.route === 'GET /v1/answer/:kind' && Object.keys(e).length === 2));
 });

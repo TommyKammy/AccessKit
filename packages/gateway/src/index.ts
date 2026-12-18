@@ -439,7 +439,9 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
    */
   async function run(route: Compiled<P>, request: Request, p: Pending): Promise<Response> {
     const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), limits.deadlineMs);
+    // G1-02d: the deadline's reason is a TimeoutError, so a handler can tell it from the client going
+    // away (an AbortError): @accesskit/enforcement reports it as DEADLINE_EXCEEDED, not ABORTED.
+    const timer = setTimeout(() => deadline.abort(new DOMException('The request deadline passed', 'TimeoutError')), limits.deadlineMs);
     try {
       return await steps(route, request, p, AbortSignal.any([request.signal, deadline.signal]));
     } finally {

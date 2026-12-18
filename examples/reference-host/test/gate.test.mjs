@@ -28,6 +28,9 @@ import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
 import { fieldSourceOf, resourceOf } from '../src/snapshot.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
 
@@ -106,7 +109,7 @@ const FAULTS = {
   // The row changes on every lookup: refused after the one retry (E02).
   changing: { find: (n, r) => (r === undefined ? r : { ...r, version: n }), expect: (want) => (want.status === 200 ? { status: 404 } : want) },
   // The load outlives the deadline: 503, the late row is not used (E04).
-  'deadline': { find: async (n, r) => { if (n === 1) await new Promise((resolve) => setTimeout(resolve, 60)); return r; }, host: { deadlineMs: 15 }, expect: () => ({ status: 503 }) },
+  'deadline': { find: async (n, r) => { if (n === 1) await new Promise((resolve) => setTimeout(resolve, 300)); return r; }, host: { deadlineMs: 100 }, expect: () => ({ status: 503 }) },
   // No active policy for the tenant: the same 404.
   'no policy': { host: { policies: new Map() }, expect: () => ({ status: 404 }) },
 };
@@ -153,7 +156,7 @@ function model(p, r, profileName) {
 
 async function withHost(options, run) {
   const logs = [];
-  const h = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections: new Map(), store, directory, log: (e) => logs.push(e), ...options });
+  const h = createHost({ identity: testIdentity(), policies: new Map([[policy.tenantId, policy.compiled]]), protections: new Map(), store, directory, log: (e) => logs.push(e), ...options });
   const url = await h.listen();
   try {
     return await run(url, logs);
@@ -184,7 +187,7 @@ test('D1/E1 Gate: every session, row, profile and fault: only the sealed bytes o
             const body = modelledBody === BLOCKED ? undefined : modelledBody;
             const modelled = p.tenantId !== 'org-a' ? 404 : fault.expect === undefined ? (body === undefined ? 404 : 200) : fault.expect(body === undefined ? { status: 404 } : { status: 200 }).status;
             n = 0;
-            const res = await fetch(`${url}/v1/tickets/${id}`, { headers: { authorization: `Bearer ${tokens[p.id]}` } });
+            const res = await fetch(`${url}/v1/tickets/${id}`, { headers: { authorization: `Bearer ${await bearerOf('GET', '/v1/tickets/', tokens[p.id])}` } });
             const bytes = Buffer.from(await res.arrayBuffer());
             const text = bytes.toString('utf8');
             const where = `${profileName} / ${faultName} / ${p.id} / ${id}`;
@@ -240,7 +243,7 @@ test('D1/E1 Gate: a client that goes away while the row loads gets nothing; the 
   const slow = { find: async (t, id) => { await new Promise((resolve) => { release = resolve; }); return store.find(t, id); } };
   await withHost({ protections: new Map([[policy.tenantId, PROFILES.plain]]), store: slow }, async (url, logs) => {
     const ctl = new AbortController();
-    const pending = fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-agent']}` }, signal: ctl.signal }).catch((e) => e.name);
+    const pending = fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${await bearerOf('GET', '/v1/tickets/', tokens['u-agent'])}` }, signal: ctl.signal }).catch((e) => e.name);
     for (let i = 0; i < 200 && release === undefined; i++) await new Promise((resolve) => setTimeout(resolve, 5));
     ctl.abort();
     assert.equal(await pending, 'AbortError');
@@ -249,7 +252,7 @@ test('D1/E1 Gate: a client that goes away while the row loads gets nothing; the 
     assert.deepEqual([evidence.outcome, evidence.stage, evidence.reasonCode], ['refused', 'load', 'ABORTED']);
     release();
     // The late row reaches nothing; the next request is answered.
-    const next = fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${tokens['u-agent']}` } });
+    const next = fetch(`${url}/v1/tickets/t-1`, { headers: { authorization: `Bearer ${await bearerOf('GET', '/v1/tickets/', tokens['u-agent'])}` } });
     for (let i = 0; i < 200 && logs.length < 2; i++) { await new Promise((resolve) => setTimeout(resolve, 5)); release?.(); }
     assert.equal((await next).status, 200);
     assert.equal(logs.length, 2);

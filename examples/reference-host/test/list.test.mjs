@@ -13,6 +13,9 @@ import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
 const config = join(dirname(fileURLToPath(import.meta.url)), '../config');
@@ -64,7 +67,7 @@ before(async () => {
   policy = activatePolicy(join(fixtures, 'policy.example.json'), join(fixtures, 'catalog.example.json'));
   logs = [];
   protections = new Map([[policy.tenantId, activateProtection(policy.compiled, join(config, 'ticket-read.profile.json'))]]);
-  host = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections, store, directory, log: (e) => logs.push(e) });
+  host = createHost({ identity: testIdentity(), policies: new Map([[policy.tenantId, policy.compiled]]), protections, store, directory, log: (e) => logs.push(e) });
   base = await host.listen();
   for (const p of PRINCIPALS) tokens[p.id] = directory.createSession(p.id);
 });
@@ -77,7 +80,7 @@ after(async () => {
 });
 
 const fetchAs = async (url, path, who, init = {}) => {
-  const headers = who === undefined ? {} : { authorization: `Bearer ${tokens[who] ?? who}` };
+  const headers = who === undefined ? {} : { authorization: `Bearer ${await bearerOf(init.method, path, tokens[who] ?? who)}` };
   const res = await fetch(`${url}${path}`, { ...init, headers: { ...headers, ...(init.headers ?? {}) } });
   const text = await res.text();
   return { status: res.status, headers: res.headers, text, body: text === '' ? undefined : JSON.parse(text) };
@@ -85,7 +88,7 @@ const fetchAs = async (url, path, who, init = {}) => {
 const get = (path, who, init) => fetchAs(base, path, who, init);
 
 async function withHost(storeOf, run, o = {}) {
-  const h = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections, store: storeOf(store), directory, log: (e) => logs.push(e), ...o });
+  const h = createHost({ identity: testIdentity(), policies: new Map([[policy.tenantId, policy.compiled]]), protections, store: storeOf(store), directory, log: (e) => logs.push(e), ...o });
   const url = await h.listen();
   try {
     await run((path, who) => fetchAs(url, path, who));
@@ -363,7 +366,7 @@ test('the page is at most maxPageBytes (1 MiB by default): a larger one is refus
 
 test('the deadline passes while the rows are read: 503, no page', async () => {
   const late = [];
-  await withHost((s) => ({ ...s, find: (tenant, id) => { const p = new Promise((resolve) => setTimeout(() => resolve(s.find(tenant, id)), 40)); late.push(p); return p; } }), async (get2) => {
+  await withHost((s) => ({ ...s, find: (tenant, id) => { const p = new Promise((resolve) => setTimeout(() => resolve(s.find(tenant, id)), 200)); late.push(p); return p; } }), async (get2) => {
     logs.length = 0;
     const r = await get2('/v1/tickets?limit=5', 'u-agent');
     assert.equal(r.status, 503);
@@ -372,5 +375,5 @@ test('the deadline passes while the rows are read: 503, no page', async () => {
     const logged = logs.length;
     await Promise.all(late); // the late lookups end; nothing of them is answered or logged
     assert.equal(logs.length, logged);
-  }, { deadlineMs: 20 });
+  }, { deadlineMs: 100 }); // G1-02d: the host's deadline is also the Gateway's (100 ms at least)
 });

@@ -1,6 +1,12 @@
 // I0 reference host: GET /v1/tickets/:id (and, since I1-02, the list GET /v1/tickets) on a loopback-only Node HTTP server
 // (contracts/11 §4: "Hono導入前のI0/I1ではNodeの最小loopback hostでも可").
 //
+// G1-02d (ADR-059 §8; G05): GET /v1/tickets/:id is served by @accesskit/gateway only, with Bearer (JWT)
+// verified by the host's `identity` (ADR-058) and bound to a principal in a tenant (directory.mjs). Every
+// GET under /v1/tickets/ goes there; the steps below are the same function (answerRead) for both entries,
+// on a caller that holds the request's snapshot instead of a session's. The other routes stay here, with
+// sessions, until G1-03.
+//
 // Request flow:
 //   1. Bearer session -> cached PrincipalSnapshot of the session's tenant (401 if none). I1-01:
 //      principals, memberships, roles and epochs come from the host's SQLite database
@@ -110,6 +116,8 @@
 //     principal was already allowed to read or write: a retry may succeed). The log and the metrics
 //     get the run's DLP record (outcome and reason code; no text, field or range).
 import { createServer } from 'node:http';
+import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
+import { getRequestListener } from '@hono/node-server';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { authorize, planAccess } from '@accesskit/core';
 import { enforceRead, enforceWrite } from '@accesskit/enforcement';
@@ -126,7 +134,8 @@ import { protectedSchemaOf } from '@accesskit/protector-json';
 // A difference between the two decisions is logged (`shadow_diff`: type, resource and principal
 // IDs, action, AccessKit's outcome or reason code, the host's outcome; never a value) for review.
 import { ACTIVATE_PURPOSE, PAP_ACTIVATE, PAP_PUBLISH, PUBLISH_PURPOSE, sameRef } from './pap.mjs';
-import { hasDuplicateKeys, sha256 } from './policy.mjs';
+import { parseStrictJson } from '@accesskit/gateway/json';
+import { sha256 } from './policy.mjs';
 import { countingLog } from './metrics.mjs';
 import { checkResource, ticketResource } from './resources.mjs';
 
@@ -231,16 +240,8 @@ const receiptBody = (receipt, item) => Buffer.concat([
 ]);
 
 /** True if the parsed JSON value is within the DTO limits (04 §5: depth 16, 10,000 nodes). */
-function withinLimits(value) {
-  const stack = [[value, 1]];
-  let nodes = 0;
-  while (stack.length > 0) {
-    const [v, depth] = stack.pop();
-    if (++nodes > MAX_BODY_NODES || depth > MAX_BODY_DEPTH) return false;
-    if (typeof v === 'object' && v !== null) for (const c of Object.values(v)) stack.push([c, depth + 1]);
-  }
-  return true;
-}
+// G1-02d (ADR-059 §5, DOC-10 (c)): the request bodies' JSON check is the Gateway's, @accesskit/gateway/json.
+const BODY_LIMITS = Object.freeze({ maxDepth: MAX_BODY_DEPTH, maxNodes: MAX_BODY_NODES });
 
 // D2-02c: DLP refusals that are not about the content (a detector failed, or the run was halted).
 const DLP_UNAVAILABLE = new Set(['DETECTOR_FAILED', 'DEADLINE_EXCEEDED', 'ABORTED']);
@@ -295,19 +296,22 @@ async function readJsonObject(req, signal, keys) {
   if (declared !== undefined && !(Number(declared) <= MAX_BODY_BYTES)) return { status: 413, code: 'payload_too_large' };
   const read = await readBodyBytes(req, signal);
   if (read.status !== 'ok') return read;
-  let value;
-  try {
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(read.bytes);
-    value = JSON.parse(text);
-    if (hasDuplicateKeys(text)) return { status: 400, code: 'bad_request' };
-  } catch {
-    return { status: 400, code: 'bad_request' };
-  }
-  if (!withinLimits(value) || !plainObject(value)) return { status: 400, code: 'bad_request' };
+  // Fatal UTF-8 (a BOM is refused), no duplicate key, depth and values within the DTO limits, JSON.parse.
+  const parsed = parseStrictJson(read.bytes, BODY_LIMITS);
+  if (parsed.status !== 'ok') return { status: 400, code: 'bad_request' };
+  const value = parsed.value;
+  if (!plainObject(value)) return { status: 400, code: 'bad_request' };
   if (!exactKeys(value, keys)) return { status: 400, code: 'bad_request' };
   if (typeof value.operationId !== 'string' || !OPAQUE.test(value.operationId)) return { status: 400, code: 'bad_request' };
   return { status: 'ok', value };
 }
+
+// G1-02d: the route the Gateway serves (its single GET), and the prefix sent to it.
+const GATEWAY_PATH = 'tickets';
+const GATEWAY_PREFIX = `/v1/${GATEWAY_PATH}/`;
+const UNAUTHENTICATED = Object.freeze({ status: 'rejected' }); // the authenticator's 401
+const HOST_ERROR_ANSWER = Symbol('host error answer');
+const ANSWER_CODES = Object.freeze({ 404: 'not_found', 500: 'internal_error', 503: 'unavailable' });
 
 const exactKeys = (value, keys) => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
 const BAD_BODY = Object.freeze({ status: 400, code: 'bad_request' });
@@ -381,7 +385,7 @@ async function readActivateBody(req, signal) {
  */
 export function createHost({
   policies, protections, store, directory, log: hostLog = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES,
-  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer, pap, resources, hostMetrics, dlp,
+  now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer, pap, resources, hostMetrics, dlp, identity,
 }) {
   // I1-08d: every outcome the host logs is also one counter of the host port (metrics.mjs).
   const log = countingLog(hostLog, hostMetrics);
@@ -395,7 +399,13 @@ export function createHost({
     list: new RegExp(`^/v1/${resource.path}(?:\\?(.*))?$`),
   }));
   const updatable = served.some((r) => r.update !== undefined);
+  // G1-02d (ADR-059 §8): the tickets' single GET is served by the Gateway only, with Bearer (JWT).
+  const gatewayResource = served.find((r) => r.path === GATEWAY_PATH);
+  const gatewayListener = gatewayResource === undefined ? undefined : getRequestListener(gatewayOf(gatewayResource).fetch);
   const server = createServer(async (req, res) => {
+    // Every GET under /v1/tickets/ goes to the Gateway, whatever follows: it alone decides what the
+    // path means (canonical, a registered route) and answers. The node:http entry below never sees one.
+    if (gatewayListener !== undefined && req.method === 'GET' && req.url?.startsWith(GATEWAY_PREFIX)) return gatewayListener(req, res);
     const correlationId = randomUUID();
     // The request's signal: the client went away before the response was sent, or the deadline
     // (a TimeoutError reason). The deadline's timer is cleared when the response ends, so a finished
@@ -481,27 +491,106 @@ export function createHost({
       }
 
       route = `GET /v1/${resource.path}/:id`;
-      const tenantId = session.snapshot.tenantId;
-      const compiled = policies.get(tenantId);
-      const protection = resource.protections.get(tenantId);
-      if (compiled === undefined || protection === undefined) {
-        log({ correlationId, route, result: 'no_policy' });
-        return notFound();
-      }
-      const r = await readItem(resource, { id, token, tenantId, compiled, protection, principal: session.snapshot, signal, shadow: { correlationId, route } });
-      log({ correlationId, route, result: r.status, evidence: r.evidence });
+      // G1-02d: no direct path to what the Gateway serves (the dispatch above sends it there first).
+      if (resource === gatewayResource) return notFound();
+      const a = await answerRead(resource, { id, caller: sessionCaller(token), tenantId: session.snapshot.tenantId, correlationId, route, signal });
       // The ETag is the version the bytes were authorized and confirmed at: a client sends it back as
       // a PATCH's expectedVersion (I1-04).
-      if (r.status === 'deliver') return sendBytes(200, r.response.copyBytes(), { etag: `"${r.evidence.decision.resourceVersion}"` });
-      if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return send(500, { code: 'internal_error', correlationId });
-      if (r.stage === 'load' && r.reasonCode === 'DEADLINE_EXCEEDED') return send(503, { code: 'unavailable', correlationId });
-      if (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode) && await disclosableNow(resource, token, tenantId, id, 'read', r.evidence?.decision, signal)) return send(503, { code: 'unavailable', correlationId });
-      return notFound();
+      if (a.status === 200) return sendBytes(200, a.bytes, { etag: `"${a.etag}"` });
+      return send(a.status, { code: ANSWER_CODES[a.status], correlationId });
     } catch (e) {
       log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
       return send(500, { code: 'internal_error', correlationId });
     }
   });
+
+  // GET /v1/<path>/:id, steps 2-7 above, for a caller in its tenant: { status: 200, bytes, etag } or
+  // { status: 404 | 500 | 503 }. Shared by the Gateway route (tickets, G1-02d) and the node:http entry
+  // (the other types), so both answer alike.
+  const answerRead = async (resource, { id, caller, tenantId, correlationId, route, signal }) => {
+    const compiled = policies.get(tenantId);
+    const protection = resource.protections.get(tenantId);
+    if (compiled === undefined || protection === undefined) {
+      log({ correlationId, route, result: 'no_policy' });
+      return { status: 404 };
+    }
+    const r = await readItem(resource, { id, caller, tenantId, compiled, protection, principal: caller.snapshot, signal, shadow: { correlationId, route } });
+    log({ correlationId, route, result: r.status, evidence: r.evidence });
+    if (r.status === 'deliver') return { status: 200, bytes: r.response.copyBytes(), etag: r.evidence.decision.resourceVersion };
+    if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') return { status: 500 };
+    if (r.stage === 'load' && r.reasonCode === 'DEADLINE_EXCEEDED') return { status: 503 };
+    if (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode) && await disclosableNow(resource, caller, tenantId, id, 'read', r.evidence?.decision, signal)) return { status: 503 };
+    return { status: 404 };
+  };
+
+  // G1-02d (ADR-059 §8, ADR-058 §3): the Gateway of the tickets' single GET.
+  //   - authenticate: exactly one Authorization: Bearer <JWS> header, verified by `identity.verify`
+  //     (createJwksVerifier(...).verify) at `identity.now()`; a token is never a session token. The
+  //     verified identity must be bound to a principal in a tenant (directory.bindIdentity) that has a
+  //     snapshot there now; else 401, as a session without a snapshot. Without `identity`, every
+  //     request is 401.
+  //   - the route: the same answer as the node:http entry gives for the other types (answerRead), on a
+  //     caller that holds the request's snapshot; the ETag is the decision's version.
+  //   - limits: the Gateway's (ADR-059 §4), with the host's deadline.
+  //   - log: the host log gets the route's outcomes as before; the Gateway's own events, as their kind.
+  function gatewayOf(resource) {
+    const route = `GET /v1/${resource.path}/:id`;
+    const authenticate = identity === undefined ? async () => UNAUTHENTICATED : createBearerAuthenticator({
+      verify: (token, at, signal) => identity.verify(token, at, signal),
+      now: () => identity.now(),
+      async resolve(verified) {
+        const bound = directory.identity(verified);
+        const snapshot = bound === undefined ? undefined : directory.snapshotOf(bound.principalId, bound.tenantId);
+        if (snapshot === undefined) return UNAUTHENTICATED;
+        return { status: 'authenticated', principal: { tenantId: bound.tenantId, caller: requestCaller({ ...bound, snapshot }) } };
+      },
+    });
+    return createGateway({
+      routes: [{
+        method: 'GET',
+        path: `/v1/${resource.path}/:id`,
+        async handle({ principal, params, signal, correlationId }) {
+          try {
+            const a = !OPAQUE.test(params.id) ? { status: 404 }
+              : await answerRead(resource, { id: params.id, caller: principal.caller, tenantId: principal.tenantId, correlationId, route, signal });
+            if (a.status === 200) return { status: 200, bytes: a.bytes, etag: a.etag };
+            if (a.status === 500) throw HOST_ERROR_ANSWER; // the Gateway's 500 (already logged as the read's outcome)
+            return { status: a.status, body: { code: ANSWER_CODES[a.status], correlationId } };
+          } catch (e) {
+            if (e !== HOST_ERROR_ANSWER) log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
+            throw e;
+          }
+        },
+      }],
+      authenticate,
+      // handler_error: the handler logged it above, with its correlation ID.
+      log: (event) => { if (event.kind !== 'handler_error') log({ route: event.route, result: event.kind }); },
+      limits: { deadlineMs },
+    });
+  }
+
+  // G1-02d: whom a read is for. `snapshot` is the one the run decides on (refreshed by `refresh` after a
+  // stale decision); `current` is the principal's snapshot as the directory has it now.
+  //   - A session's caller (the node:http routes): the session's cached snapshot, as before; a refresh
+  //     replaces it for the session's later requests too.
+  //   - A bearer request's caller (the Gateway route): the snapshot read when the request was
+  //     authenticated, held for that request only.
+  const sessionCaller = (token) => ({
+    get snapshot() { return directory.session(token)?.snapshot; },
+    refresh: () => directory.refreshSession(token),
+    current: () => {
+      const s = directory.session(token);
+      return s === undefined ? undefined : directory.snapshotOf(s.principalId, s.tenantId);
+    },
+  });
+  const requestCaller = ({ principalId, tenantId, snapshot }) => {
+    let held = snapshot;
+    return {
+      get snapshot() { return held; },
+      refresh: () => (held = directory.snapshotOf(principalId, tenantId)),
+      current: () => directory.snapshotOf(principalId, tenantId),
+    };
+  };
 
   // The epoch of the principal in the session's tenant, from the directory now (undefined: no
   // membership there any more; '' never matches, so the run refreshes and then refuses).
@@ -536,12 +625,11 @@ export function createHost({
   // The row lookup is bounded by the request's signal: a lookup that has not answered when the signal
   // aborts, or that fails, confirms nothing. A synchronous store answers at once, also past the
   // deadline (a DLP deadline then stays 503). Anything not confirmed is the indistinguishable 404.
-  const disclosableNow = async (resource, token, tenantId, id, action, decision, signal) => {
+  const disclosableNow = async (resource, caller, tenantId, id, action, decision, signal) => {
     if (decision?.policyRef === undefined || decision.accessEpoch === undefined || decision.resourceVersion === undefined) return false;
     const row = await rowWithin(resource, tenantId, id, signal);
     if (row === UNCONFIRMED || row === undefined) return false;
-    const s = directory.session(token);
-    const current = s === undefined ? undefined : directory.snapshotOf(s.principalId, s.tenantId);
+    const current = caller.current();
     if (current === undefined || !current.active || !current.membershipActive || current.accessEpoch !== decision.accessEpoch
       || !samePolicy(tenantId, decision.policyRef) || resource.resourceOf(row).version !== decision.resourceVersion) return false;
     return resource.hostAuthorization === undefined || hostOutcome(resource, current, action, row) === 'allow';
@@ -579,7 +667,7 @@ export function createHost({
    * I1-08c: with the type's host authorization, composed by AND in the final check; `shadow` (the
    * request's correlation ID and route) logs a difference of the two decisions.
    */
-  async function readItem(resource, { id, token, tenantId, compiled, protection, principal, signal, shadow }) {
+  async function readItem(resource, { id, caller, tenantId, compiled, protection, principal, signal, shadow }) {
     const composed = resource.hostAuthorization !== undefined;
     let loaded; // the row the decision was made on
     let atFinal; // the host's outcome in the last final check
@@ -600,13 +688,13 @@ export function createHost({
         return row === undefined ? undefined : { resource: resource.resourceOf(row), values: resource.valuesOf(row) };
       },
       refreshPrincipal: () => {
-        const fresh = directory.refreshSession(token);
+        const fresh = caller.refresh();
         return fresh === undefined ? undefined : { principal: fresh, expectedAccessEpoch: epochOf(fresh) };
       },
-      finalCheck: finalCheckOf(resource, token, tenantId, id, (outcome) => { atFinal = outcome; }),
+      finalCheck: finalCheckOf(resource, caller, tenantId, id, (outcome) => { atFinal = outcome; }),
     });
     if (composed && shadow !== undefined && r.status !== 'deliver') {
-      const current = directory.session(token)?.snapshot ?? principal;
+      const current = caller.snapshot ?? principal;
       if (r.stage === 'final_check' && r.reasonCode === 'FINAL_CHECK_FAILED' && atFinal !== undefined && atFinal !== 'allow') {
         shadowDiff(resource, shadow, { id, principal: current, action: 'read', accesskit: 'allow', host: atFinal });
       } else if (r.stage === 'authorize' && loaded !== undefined && decided(r.reasonCode)) {
@@ -623,15 +711,15 @@ export function createHost({
   // them and the verdict (a revocation during the lookup is seen).
   // I1-08c: then, with the type's host authorization, the host's decision on that row and the current
   // snapshot (whose epoch was just confirmed): anything but allow withholds the answer (AND).
-  const finalCheckOf = (resource, token, tenantId, id, onHost) => async ({ policyRef, accessEpoch, resourceVersion }) => {
+  const finalCheckOf = (resource, caller, tenantId, id, onHost) => async ({ policyRef, accessEpoch, resourceVersion }) => {
     const row = await resource.find(tenantId, id);
-    const current = directory.session(token);
-    if (current === undefined || current.snapshot === undefined) return false;
+    const current = caller.snapshot;
+    if (current === undefined) return false;
     if (!samePolicy(tenantId, policyRef)) return 'stale';
-    if (epochOf(current.snapshot) !== accessEpoch) return 'stale';
+    if (epochOf(current) !== accessEpoch) return 'stale';
     if (row === undefined || resource.resourceOf(row).version !== resourceVersion) return 'stale';
     if (resource.hostAuthorization === undefined) return true;
-    const outcome = hostOutcome(resource, current.snapshot, 'read', row);
+    const outcome = hostOutcome(resource, current, 'read', row);
     onHost?.(outcome);
     return outcome === 'allow';
   };
@@ -690,7 +778,7 @@ export function createHost({
       let txShadow; // I1-08c: both decisions in the transaction's re-check, with the host authorization
       let loaded; // the row the decision was made on
       let respHost; // I1-08c: the host's outcome in the response's final check (the item read)
-      const respCheck = finalCheckOf(resource, token, tenantId, id, (outcome) => { respHost = outcome; });
+      const respCheck = finalCheckOf(resource, sessionCaller(token), tenantId, id, (outcome) => { respHost = outcome; });
       const r = await enforceWrite({
         compiled,
         resourceType: protection.resourceType,
@@ -796,7 +884,7 @@ export function createHost({
       // Either only when the host also allows the update on the row now (PR #36 review); else 404.
       const refused = r.stage === 'validate' ? 400
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
-          : isDlpStage(r.stage) && !(await disclosableNow(resource, token, tenantId, id, resource.writeAction, r.evidence?.decision, signal)) ? 404
+          : isDlpStage(r.stage) && !(await disclosableNow(resource, sessionCaller(token), tenantId, id, resource.writeAction, r.evidence?.decision, signal)) ? 404
             : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) ? 503
               : r.stage === 'dlp_input' ? 400
                 : 404;
@@ -848,7 +936,7 @@ export function createHost({
     }
     const compiled = policies.get(tenantId);
     const protection = resource.protections.get(tenantId);
-    const read = compiled === undefined || protection === undefined ? undefined : await readItem(resource, { id, token, tenantId, compiled, protection, principal, signal, shadow: { correlationId, route } });
+    const read = compiled === undefined || protection === undefined ? undefined : await readItem(resource, { id, caller: sessionCaller(token), tenantId, compiled, protection, principal, signal, shadow: { correlationId, route } });
     // Again, now: the read awaited its load and final check.
     if (!receiptVisible(principal.id, tenantId)) {
       log({ correlationId, route, result: 'replay_refused' });
@@ -1118,7 +1206,7 @@ export function createHost({
       const versions = []; // the resource version each delivered row was authorized and sealed at
       let bytes = PAGE_OPEN.length + PAGE_CLOSE.length + (more ? PAGE_NEXT_OPEN.length + CURSOR_LENGTH + PAGE_NEXT_CLOSE.length : 0);
       for (const [index, id] of pageIds.entries()) {
-        const r = await readItem(resource, { id, token, tenantId, compiled, protection, principal, signal, shadow: { correlationId, route } });
+        const r = await readItem(resource, { id, caller: sessionCaller(token), tenantId, compiled, protection, principal, signal, shadow: { correlationId, route } });
         if (r.status !== 'deliver') {
           // Positions only, never IDs (INV-14).
           log({ correlationId, route, result: 'page_refused', row: index, rows: pageIds.length, evidence: r.evidence });

@@ -32,6 +32,9 @@ import { openTicketWriter } from '../src/write.mjs';
 import { dlpScanners, fixedDetectors } from '../src/dlp.mjs';
 import { ticketResource } from '../src/resources.mjs';
 import { openProjectStore, openProjectWriter, projectResource } from '../src/projects.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, '../../../docs/plan/v0.1/fixtures');
@@ -129,7 +132,7 @@ async function withHost({ stopped = {}, output = OUTPUT, input = INPUT } = {}, f
   const counted = [];
   const metrics = { increment: (name, labels) => { counted.push([name, labels]); } };
   const { detectors, calls } = detectorsWith(stopped);
-  const host = createHost({
+  const host = createHost({ identity: testIdentity(),
     policies, directory, store: tickets, log: (e) => logs.push(e), metrics, deadlineMs: DEADLINE_MS,
     resources: [
       ticketResource({ store: tickets, writer: ticketWriter, protections: ticketProtections, dlp: dlpScanners({ output, input, metrics, detectors }) }),
@@ -145,7 +148,7 @@ async function withHost({ stopped = {}, output = OUTPUT, input = INPUT } = {}, f
 }
 
 async function call(base, p, who, { method = 'GET', body, raw } = {}) {
-  const headers = who === undefined ? {} : { authorization: `Bearer ${tokens[who]}` };
+  const headers = who === undefined ? {} : { authorization: `Bearer ${await bearerOf(method, p, tokens[who])}` };
   if (body !== undefined || raw !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(`${base}${p}`, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify({ operationId: `op-${randomUUID()}`, ...body })) });
   const text = await res.text();

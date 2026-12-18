@@ -1,6 +1,6 @@
 # ADR-059 | Honoによる限定APIのGateway（固定のroute、上限つきのHTTP、Honoの型は外に出さない）
 
-- Status: accepted（DOC-08、2026-12-17 PO決定。提案どおり: 置き場所は新しいパッケージ`@accesskit/gateway`でHonoの型は出さない、製品パッケージは`@hono/node-server`に依存しない、hono 4.13.23で始め5.xは後で見直す、重複キーは参照ホストの検査をパッケージに上げる）。起案: G1-02a、2026-12-17。DOC-10の改め案は2026-12-18 PO決定（提案どおり: (a) 段の合成はG1-03の層で必ず行いGatewayは境界に限る、(b) 200・201の答えに閉じた`etag`、(c) `@accesskit/gateway/json`でJSONの検査を出す、(d) エラーの`code`を参照ホストに揃える）。実装はG1-02e（(a)はG1-03）
+- Status: accepted（DOC-08、2026-12-17 PO決定。提案どおり: 置き場所は新しいパッケージ`@accesskit/gateway`でHonoの型は出さない、製品パッケージは`@hono/node-server`に依存しない、hono 4.13.23で始め5.xは後で見直す、重複キーは参照ホストの検査をパッケージに上げる）。起案: G1-02a、2026-12-17。DOC-10の改め案は2026-12-18 PO決定（提案どおり: (a) 段の合成はG1-03の層で必ず行いGatewayは境界に限る、(b) 200・201の答えに閉じた`etag`、(c) `@accesskit/gateway/json`でJSONの検査を出す、(d) エラーの`code`を参照ホストに揃える）。実装はG1-02e（(a)はG1-03）。G1-02dで、参照ホストのチケットのGETをGateway経由にした
 - Date: 2026-12-17
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係:
@@ -208,6 +208,17 @@ DOC-09のH-2(2)・M-2(1)と、DOC-10の決定(b)〜(d)を実装した（[G1-02e�
   - 公開の関数なので、型の違う引数は`TypeError`にする。上限は、整数の`maxDepth`（1〜64）と`maxNodes`（1〜1,000,000）で、1回だけ読む。
   - 参照ホストの`hasDuplicateKeys`の置換えは、G1-02dで行う。
 
+### G1-02dで実装したこと
+
+§8のG1-02dを実装した（[G1-02dの記録](../measurements/G1-02d-gateway-ticket-get.md)）。決定（PO決定1〜4、DOC-10）は変えていない。
+
+- **振り分け:** 参照ホストの`node:http`のserverは、`GET`で`/v1/tickets/`で始まる要求を、すべて`@hono/node-server`（`getRequestListener`）でGatewayへ渡す。pathの意味はGatewayだけが決める。旧入口のチケットの単一のGETは404だけを返す（届かない。防御の二重化）。他のrouteは、G1-03まで旧入口とセッションのtokenに残す。
+- **主体の解決（ADR-058 §3）:** 検証した`{ profileId, issuer, subject }`を、ホストの束縛で1つのtenantの1つの主体に結び付ける。束縛がない、またはそのtenantで今snapshotがない主体は401。tokenからは何も取らず、要求ごとに今のsnapshotを読む。要求の中で古くなれば、その要求の中だけで読み直す。
+- **段:** DOC-10 (a)のとおり、G1-03の層ができるまで、handlerが参照ホストの単一のGETの手順（`enforceRead`）を呼ぶ。旧入口の他の型と同じ関数で答えを作り、直接の経路との答えの一致を試験した。
+- **締切の理由（§4の具体化）:** Gatewayの締切のabortの理由を`TimeoutError`にした。handlerが、締切をクライアントの中止と区別できる（`@accesskit/enforcement`は`DEADLINE_EXCEEDED`にする）。
+- **JSON（§5）:** 参照ホストは、HTTPの本文と保存したpolicy文書の両方で`@accesskit/gateway/json`の`parseStrictJson`を使い、`hasDuplicateKeys`は消した。
+- **変わった振る舞い:** queryのある要求は400（前は404）。pathの段はunreservedの文字だけ。ホストの締切は100〜60,000 ms。締切を過ぎればhandlerに関わらず503（DLPの後の確かめが間に合わないときも。前は404）。
+
 ### DOC-09で足したdelta（G1-02dの前）
 
 外部レビューの指摘を受け、POの指示（2026-12-17）で、G1-02dの前に次を行う（[DOC-09の記録§4](../measurements/DOC-09-external-review.md)）。決定（PO決定1〜4）は、まだ変えていない。
@@ -313,7 +324,7 @@ DOC-09のH-2(2)・M-2(1)と、DOC-10の決定(b)〜(d)を実装した（[G1-02e�
 ## Compatibility
 
 - 新しいパッケージで、既存のパッケージ・契約は変えない。
-- 参照ホストの既存の入口（`node:http`）は、G1-02dで1つのrouteを置き換えるまで、そのまま残す。
+- 参照ホストの既存の入口（`node:http`）は、G1-02dでチケットの単一のGETだけをGatewayに移した。他のrouteは、G1-03以降に移すまで旧入口に残る。
 - 重複キーの検査を上げた後、参照ホストはパッケージの関数を使う。振る舞いは変えない。
 - DOC-10の決定で、Gatewayの401と500の`code`が変わる（`unauthorized`→`unauthenticated`、`internal`→`internal_error`）。Gatewayはまだ公開していない（`private`、`0.0.0`）ので、外の利用者はいない。答えに省略できる`etag`が足される。既存のhandlerの答えは、そのまま通る。
 
@@ -329,6 +340,10 @@ DOC-09のH-2(2)・M-2(1)と、DOC-10の決定(b)〜(d)を実装した（[G1-02e�
   - 欠陥注入は22/22を検出した。G1-02bの35件も、この変更の上で検出した（[記録](../measurements/G1-02c-bearer.md)）。
 
 - G1-02e（§4・§5・§6、DOC-10 (b)〜(d)）: 締切のtimer、答えの大きさの検査の順、`etag`、エラーの`code`、`./json`。試験は答え9件と`./json`の1件を足し、既存の試験の`code`を改めた。欠陥注入とその他の検証は、[記録](../measurements/G1-02e-gateway-decisions.md)に書いた。
+
+- G1-02d（§8、G05）: 参照ホストのチケットのGETをGateway経由にした。Bearer（JWT）は本物の`createJwksVerifier`と合成の鍵で検証する。
+  - 新しい試験8件（直接の経路との答えの一致、Bearerだけが入れること、生のrequest target 128要求で直接の経路がないこと、要求の中で古くなったsnapshot、ログ、締切の範囲、束縛）。参照ホストの既存の試験は、チケットの単一のGETだけJWTを送るように改めた。
+  - 欠陥注入は15/15を検出した（同値1）。D2-03c・G1-02b・G1-02c・G1-02eの一覧も、この変更の上で検出した（[記録](../measurements/G1-02d-gateway-ticket-get.md)）。
 
 ## Rollback
 

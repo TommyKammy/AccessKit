@@ -22,6 +22,9 @@ import { createHost } from '../src/host.mjs';
 import { openPolicySource } from '../src/pap.mjs';
 import { openProjectStore, openProjectWriter, projectResource } from '../src/projects.mjs';
 import { openProjectMembershipAuthorization } from '../src/host-authz.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
+// G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (directory, method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, '../../../docs/plan/v0.1/fixtures');
@@ -50,11 +53,11 @@ function recorders() {
  * (a single read or the next page of its list). After each change the changed principal pages on with
  * its old cursor and reads once. Returns the counts.
  */
-async function churn({ base, tokens, readers, changed, change, ids, path, rec }) {
+async function churn({ base, tokens, directory, readers, changed, change, ids, path, rec }) {
   const cursors = new Map();
   const counts = { reads: 0, pages: 0, staleRetries: 0, refusedCursors: 0, notDelivered: 0, changes: 0, changedStaleCursor: 0, changedRetried: 0 };
   const get = async (who, url) => {
-    const res = await fetch(`${base}${url}`, { headers: { authorization: `Bearer ${tokens[who]}` } });
+    const res = await fetch(`${base}${url}`, { headers: { authorization: `Bearer ${await bearerOf(directory, 'GET', url, tokens[who])}` } });
     return { status: res.status, body: await res.json() };
   };
   const page = async (who) => {
@@ -120,12 +123,12 @@ test('I10 rate (Ticket): a principal\'s roles change every third operation; the 
   const policy = activatePolicy(join(fixtures, 'policy.example.json'), join(fixtures, 'catalog.example.json'));
   const protections = new Map([[policy.tenantId, activateProtection(policy.compiled, join(config, 'ticket-read.profile.json'))]]);
   const rec = recorders();
-  const host = createHost({ policies: new Map([[policy.tenantId, policy.compiled]]), protections, store, directory, metrics: rec.metrics, log: rec.log });
+  const host = createHost({ identity: testIdentity(), policies: new Map([[policy.tenantId, policy.compiled]]), protections, store, directory, metrics: rec.metrics, log: rec.log });
   const base = await host.listen();
   try {
     const tokens = Object.fromEntries(PRINCIPALS.map((p) => [p.id, directory.createSession(p.id)]));
     const counts = await churn({
-      base, tokens, rec, path: 'tickets', ids: rows.map((r) => r.id),
+      base, tokens, directory, rec, path: 'tickets', ids: rows.map((r) => r.id),
       readers: ['u-agent', 'u-emp-a', 'u-auditor', 'svc-l1'], changed: 'u-churn',
       change: (i) => directory.update('u-churn', { roles: (i / 3) % 2 === 0 ? ['employee'] : ['agent'] }),
     });
@@ -136,7 +139,9 @@ test('I10 rate (Ticket): a principal\'s roles change every third operation; the 
     assert.equal(counts.reads + counts.pages, OPS - OPS / 3);
     assert.equal(counts.changes, OPS / 3);
     assert.equal(counts.changedStaleCursor, counts.changes); // its cursor is refused after every change
-    assert.equal(counts.changedRetried, counts.changes); // its next read is decided again on the new snapshot
+    // G1-02d: its next single read is the Gateway's, with a bearer token: the request reads the
+    // principal's snapshot when it is authenticated, so it is decided on the new one with no retry.
+    assert.equal(counts.changedRetried, 0);
   } finally {
     await host.close();
     store.close();
@@ -168,7 +173,7 @@ test('I10 rate (Project, with the existing host\'s authorization): a per-project
   const authz = openProjectMembershipAuthorization(path);
   const admin = openReadWrite(path);
   const rec = recorders();
-  const host = createHost({
+  const host = createHost({ identity: testIdentity(),
     policies: source.policies, store, directory, metrics: rec.metrics, log: rec.log,
     resources: [projectResource({ store, writer, protections: source.protectionsOf('Project'), hostAuthorization: authz })],
   });
@@ -178,7 +183,7 @@ test('I10 rate (Project, with the existing host\'s authorization): a per-project
     const insert = admin.prepare("INSERT INTO project_members (tenant_id, project_id, principal_id, role) VALUES ('ws-a', 'p-000', 'u-churn', 'viewer')");
     const remove = admin.prepare("DELETE FROM project_members WHERE tenant_id = 'ws-a' AND project_id = 'p-000' AND principal_id = 'u-churn'");
     const counts = await churn({
-      base, tokens, rec, path: 'projects', ids: rows.map((r) => r.id),
+      base, tokens, directory, rec, path: 'projects', ids: rows.map((r) => r.id),
       readers: ['u-maint', 'u-mem', 'u-lead'], changed: 'u-churn',
       change: (i) => ((i / 3) % 2 === 0 ? insert.run() : remove.run()),
     });
