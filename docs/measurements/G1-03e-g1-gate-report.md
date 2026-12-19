@@ -5,12 +5,13 @@
 - 受入: 08 §4のG1/D2のうちG1（「G/L系、隔離loopback、実byte/timeout、Detector契約。未対応route・形式の素通しなし」）。09のG1（「G01〜06、mock upstreamで閉鎖性確認」）。D2（L01〜L05）は[D2-03c](D2-03c-dlp-stop-gate.md) §4で報告した
 - 関係: [DOC-12](DOC-12-v0-1-release-scope.md) §4の2（G1のGate報告とSBOMの作り直し）、[DOC-09](DOC-09-external-review.md) §5 M-3（SBOM）、ADR-058・ADR-059・ADR-060
 - 環境: Node v26.13.0 / darwin-arm64、pnpm 12.23.0、TypeScript 6.0.3、Docker Engine 28.4.0（PostgreSQLの試験だけ）
+- PO決定（2026-12-19）: POがG1のGateを**Go**と確定した（§1の提案どおり）
 
-## 1. 判定（提案）: Go
+## 1. 判定: Go（2026-12-19 PO決定）
 
 G01〜G06を、実loopback HTTP（`node:http`）の合成のIdP・合成のupstream・参照ホストで満たす。どの受入も、試験と欠陥注入（コードを1か所ずつ壊して試験が落ちること）で確かめた。未対応のroute・方式・形式は、どれも素通しせずに閉じた答え（404・405・415・400・413・503）になる。
 
-- 判定はPOが確定する（AGENTS.md）。これは、参照ホストでGatewayを使えるという判断である。**実際のIdP・upstreamへの接続、既存業務ホストの認可の置き換えの許可ではない**（§7、08 §4、05 §2）。
+- 判定は提案のGoで、2026-12-19にPOが確定した。これは、参照ホストでGatewayを使えるという判断である。**実際のIdP・upstreamへの接続、既存業務ホストの認可の置き換えの許可ではない**（§7、08 §4、05 §2）。
 - 一覧・receipt（`/v1/operations/:id`）・PAPは、v0.1では旧入口とセッションのtokenのままである（ADR-060 §7）。Gatewayを通るのは、参照ホストのチケットのGETとPATCHである。
 
 | 受入 | 判定 | 主な証拠 |
@@ -140,9 +141,7 @@ GitHubのIssueは作成していない（外部サービスへの書込みは、
 - **参照ホストの範囲:** Gatewayを通るのは2つのrouteだけ。他のrouteは旧入口のままで、Gatewayの検査（Bearer・上限・形式）を受けない。
 - **SQLiteの参照ホスト:** Gatewayの経路の試験は、SQLiteの参照ホストで行った。PostgreSQLのadapterは、それぞれの試験（§5の`test:postgres`）で確かめた。
 - **1台の開発機:** 試験と欠陥注入は1台で行い、CIでは欠陥注入を流していない（§7の3）。
-- **判定はPOが確定する。**
 
 ## 10. 次
 
-- POのG1のGateの確定。
 - リリースの準備（DOC-12 §4の3）: 独立レビュー、release note、NOTICE、公開するパッケージの範囲。
