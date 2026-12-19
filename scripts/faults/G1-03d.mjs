@@ -52,7 +52,7 @@ export default {
     { name: "commit_unknownを404にする", edits: [{ file: WRITE, find: "      if (r.status === 'commit_unknown') return finish(s, 503, error(503, 'unavailable'));", replace: "      if (r.status === 'commit_unknown') return finish(s, 404, error(404, 'not_found'));" }] },
     { name: "入力DLPの拒否を確かめずに400にする", edits: [{ file: WRITE, find: "          : dlpStage && !(await stillStands(s, r.evidence, signal)) ? 404\n", replace: "" }] },
     { name: "confirmのtrue以外の値を認める", edits: [{ file: WRITE, find: "signal }))) === true;\n  } catch {\n    return false;", replace: "signal }))) !== false;\n  } catch {\n    return false;" }] },
-    { name: "validateの拒否を404にする", edits: [{ file: WRITE, find: "r.stage === 'validate' ? ((await stillStands(s, r.evidence, signal)) ? 400 : 404)", replace: "r.stage === 'validate' ? 404" }] },
+    { name: "validateの拒否を404にする", edits: [{ file: WRITE, find: "const status: 400 | 404 | 500 | 503 = validated !== undefined ? (validated ? 400 : 404)", replace: "const status: 400 | 404 | 500 | 503 = validated !== undefined ? 404" }] },
     // The Gateway: a body it did not read closes the connection
     { name: "本文の期限切れで接続を閉じない", edits: [{ file: GW, find: "      if (read.status === 'aborted') return failure(503, id, CLOSE);\n      if (read.status === 'too_large')", replace: "      if (read.status === 'aborted') return failure(503, id);\n      if (read.status === 'too_large')" }] },
     // The reference host (§7)
@@ -71,7 +71,7 @@ export default {
     { name: "取引の再確認で方針の版を確かめない", edits: [{ file: HOST, find: "              if (!samePolicy(tenantId, base.compiled.policyRef)) return { allow: false };\n              const d = authorize(base.compiled", replace: "              const d = authorize(base.compiled" }] },
     {
       name: "取引の再確認で項目を確かめない",
-      equivalent: "取引の再確認は、同じepoch（違えばstale）・同じ行のversion（違えばconflict）・同じpolicy（samePolicy）のときだけ認可に届くので、決定は最初の決定と同じで、その項目でvalidateを通った変更である（防御の二重化。ADR-040）",
+      equivalent: "取引の再確認は、同じepoch（違えばstale）・同じpolicy（samePolicy）のときだけ認可に届く。RV-01から認可はversionの比較より先だが、行が変わればversionが進み（DBのtrigger）、手順4のconflictになる（facadeと旧入口はconfirm・disclosableNowで確かめ、決め直す）。したがって確定するのは、最初の決定と同じ行での、その項目でvalidateを通った変更だけで、答えは変わらない（防御の二重化。ADR-040）。ただし、versionが変わった行では、取引のshadowの記録（txShadowのaccesskit）が変わり得る",
       edits: [{ file: HOST, find: "              const allow = d.outcome === 'allow' && Object.keys(command.changes).every((f) => d.fields.includes(f));\n              if (resource.hostAuthorization !== undefined) {\n                const host = hostOutcome(resource, p, command.target.action, row);\n                txShadow", replace: "              const allow = d.outcome === 'allow';\n              if (resource.hostAuthorization !== undefined) {\n                const host = hostOutcome(resource, p, command.target.action, row);\n                txShadow" }],
     },
     { name: "受領の可視性を確かめない", edits: [{ file: HOST, find: "        visible: () => receiptVisible(principalId, tenantId),\n        confirm:", replace: "        visible: () => true,\n        confirm:" }] },

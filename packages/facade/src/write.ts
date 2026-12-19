@@ -17,7 +17,9 @@
 //   4. enforceWrite composes the stages (load, authorize, validate, input DLP, commit, the response
 //      authorized again, sealed and finally checked) with the request's signal. The commit gets only the
 //      validated changes and reports one of a closed set of outcomes. A transaction that found the
-//      decision stale or denied is decided once more, once, on a setup prepared again (attempt 2).
+//      decision stale or denied is decided once more, once, on a setup prepared again (attempt 2); so is
+//      a validation refusal, a version_conflict or an invalid change that confirm did not confirm.
+//      Only once: a second such run (the row changed again) is 404 (fail closed).
 //   5. The answer comes from this closed table; the host chooses neither the status nor the ETag:
 //        committed, the receipt visible now           200 {"receipt", "item"?}, ETag = the response
 //                                                     decision's resourceVersion (DOC-10 (b))
@@ -27,10 +29,13 @@
 //        rejected version_conflict, confirmed         409 version_conflict
 //        rejected invalid (the host's rules), confirmed  400
 //        rejected version_conflict or invalid, not confirmed  decided once more; the second time 404
+//        rejected version_conflict or invalid, no confirm     404
 //        rejected denied                              404
 //        rejected stale (twice) or busy               503
 //        commit_unknown                               503 (the client sends the operation again)
-//        refused at validate, confirmed               400 (else 404)
+//        refused at validate, confirmed               400
+//        refused at validate, not confirmed           decided once more; the second time 404
+//        refused at validate, no confirm              404
 //        refused at load with HOST_ERROR              500
 //        refused at input DLP, unless the host's confirm says the decision stands now    404
 //        refused at the commit step, at the deadline, aborted, or DLP that could not run 503
@@ -41,9 +46,12 @@
 //      "Confirmed" is the host's confirm answering exactly true for the write decision (RV-01; DOC-17
 //      R-01, R-02): a 400 or 409 tells the caller that the resource exists, so it is given only while
 //      the decision still stands for the principal now, the host's own authorization included. Without
-//      confirm, those answers are 404. The host's transaction checks the epoch, the row and the
+//      confirm, those answers are 404 at once. The host's transaction checks the epoch, the row and the
 //      permission before it compares the versions or applies its rules (ADR-040); confirm is the
-//      check for a host whose transaction does not, and for a row changed since the decision.
+//      check for a host whose transaction does not, and for a row changed since the decision. Such a
+//      change is why an unconfirmed answer is decided once more: the second decision is made on the row
+//      as it is. A row changed again before that second answer, or a stale first run followed by such
+//      a change, is 404 rather than 400 or 409 (the price of failing closed; RV-01, N-01).
 //   6. settled(outcome), if the setup has it: the answer's status, every run's evidence and what the
 //      replay did (no body, value or ID). It cannot change the answer.
 //
@@ -91,7 +99,7 @@ export interface WriteRequest<P> {
   readonly patch: JsonObject;
   readonly signal: AbortSignal;
   readonly correlationId: string;
-  /** 2 when the write is decided once more after its transaction found the decision stale or denied. */
+  /** 2 when the write is decided once more: its transaction found the decision stale or denied, or a 400 or 409 was not confirmed. */
   readonly attempt: 1 | 2;
 }
 
@@ -149,7 +157,7 @@ export interface WriteSetup {
   settled?(outcome: WriteOutcome): void;
 }
 
-/** One enforceWrite run of a request (a second one after a stale or denied transaction). */
+/** One enforceWrite run of a request (a second one after a stale or denied transaction, or an unconfirmed 400 or 409). */
 export interface WriteRun {
   readonly status: WriteEnforcement['status'];
   readonly retried: boolean;
@@ -455,11 +463,12 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
         if (why.reason === 'version_conflict' || why.reason === 'invalid') {
           // 409 and 400 tell the resource exists: only while the decision still stands now (RV-01). Not
           // confirmed (the row changed since the decision, or the host does not allow it): decided once
-          // more, as a denied transaction; the second time, 404.
+          // more, as a denied transaction; the second time, 404. Without confirm nothing can confirm
+          // it: 404 at once.
           if (await stillStands(s, r.evidence, signal)) {
             return why.reason === 'version_conflict' ? finish(s, 409, error(409, 'version_conflict')) : finish(s, 400, error(400, 'bad_request'));
           }
-          if (attempt === 1) continue;
+          if (attempt === 1 && s.confirm !== undefined) continue;
           return finish(s, 404, error(404, 'not_found'));
         }
         if (why.reason === 'denied') return finish(s, 404, error(404, 'not_found'));
@@ -470,8 +479,11 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       // Refused: nothing was committed by this run.
       const dlpStage = r.stage === 'dlp_input';
       // A validation refusal tells the resource exists, as a DLP one does: 400 only while the decision
-      // still stands now (RV-01; DOC-17 R-01).
-      const status: 400 | 404 | 500 | 503 = r.stage === 'validate' ? ((await stillStands(s, r.evidence, signal)) ? 400 : 404)
+      // still stands now (RV-01; DOC-17 R-01). Not confirmed (the row may have changed since the
+      // decision): decided once more, as a conflict is; without confirm, 404 at once.
+      const validated = r.stage === 'validate' ? await stillStands(s, r.evidence, signal) : undefined;
+      if (validated === false && attempt === 1 && s.confirm !== undefined) continue;
+      const status: 400 | 404 | 500 | 503 = validated !== undefined ? (validated ? 400 : 404)
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
           : dlpStage && !(await stillStands(s, r.evidence, signal)) ? 404
             : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (dlpStage && DLP_UNAVAILABLE.includes(r.reasonCode)) ? 503

@@ -118,7 +118,8 @@ const composed: Gateway = createGateway({ routes: [read, health], authenticate, 
 void unchecked; void composed; void MAX_FIXED_BYTES; void UPSTREAM_USES; void UNMATCHED_ROUTE;
 
 // G1-03d: writeRoute (ADR-060 §3; contracts/11 §4): the host's transaction answers from a closed set of
-// outcomes; the final check, the operation lookup and the receipt's visibility are required.
+// outcomes; the final check, the operation lookup and the receipt's visibility are required. RV-01:
+// confirm is optional, but without it a 400 or 409 is never answered (404).
 import {
   writeRoute, COMMIT_REJECTIONS,
   type CommitRejection, type PriorOperation, type WriteCommit, type WriteOutcome, type WriteRequest, type WriteSetup,
@@ -134,6 +135,7 @@ const write: GatewayRoute<Principal> = writeRoute<Principal>({
     finalCheck: () => true,
     prior: (): PriorOperation | undefined => undefined,
     visible: () => true,
+    confirm: (c): boolean => c.resourceVersion !== '' && c.accessEpoch === snapshot.accessEpoch && c.signal?.aborted !== true,
     settled: (o: WriteOutcome) => { const status: 200 | 400 | 404 | 409 | 500 | 503 = o.status; const why: CommitRejection | undefined = o.runs[0]?.rejection; void status; void why; },
   }),
 });

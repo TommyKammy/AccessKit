@@ -1121,8 +1121,11 @@ export function createHost({
       // Refused: nothing was committed by this run.
       // D2-02c: input content refused by DLP is a bad request; a DLP failure is 503.
       // Either only when the host also allows the update on the row now (PR #36 review); else 404.
-      // RV-01 (DOC-17 R-01): a validation refusal (400) likewise.
-      const refused = r.stage === 'validate' ? ((await disclosableNow(resource, sessionCaller(token), tenantId, id, resource.writeAction, r.evidence?.decision, signal)) ? 400 : 404)
+      // RV-01 (DOC-17 R-01): a validation refusal (400) likewise; not confirmed (the row may have
+      // changed since the decision), decided once more, then 404 (N-01).
+      const validated = r.stage === 'validate' ? await disclosableNow(resource, sessionCaller(token), tenantId, id, resource.writeAction, r.evidence?.decision, signal) : undefined;
+      if (validated === false && attempt === 0) continue;
+      const refused = validated !== undefined ? (validated ? 400 : 404)
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
           : isDlpStage(r.stage) && !(await disclosableNow(resource, sessionCaller(token), tenantId, id, resource.writeAction, r.evidence?.decision, signal)) ? 404
             : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) ? 503

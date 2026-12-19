@@ -168,8 +168,8 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 
 独立レビューのP1、R-01・R-02の直し（[RV-01の記録](../measurements/RV-01-write-oracles.md)）。決定（DOC-13の1〜6、DOC-15の案A）とstatusの集合は変えていない。答えの表の条件だけを改めた。
 
-- **400と409も`confirm`で決める:** validateの拒否（400）、取引の`version_conflict`（409）と`invalid`（400）は、資源があることを告げる。入力のDLPと同じく、`confirm`がちょうど`true`を返したときだけ答え、他は404にする。`confirm`のないsetupでは、この3つはいつも404になる。
-- **確かめられない衝突は決め直す:** `version_conflict`と`invalid`が確かめられないとき（決定の後に行が変わった、ホストが許さない）、1回目は`denied`と同じく`prepare`から決め直す。2回目も確かめられなければ404。
+- **400と409も`confirm`で決める:** validateの拒否（400）、取引の`version_conflict`（409）と`invalid`（400）は、資源があることを告げる。入力のDLPと同じく、`confirm`がちょうど`true`を返したときだけ答え、他は404にする。`confirm`のないsetupでは、この3つはいつも404になる（決め直さない）。
+- **確かめられない400・409は決め直す:** validateの拒否・`version_conflict`・`invalid`が確かめられないとき（決定の後に行が変わった、ホストが許さない）、1回目は`denied`と同じく`prepare`から決め直す。2回目も確かめられなければ404。したがって、2回目の答えの前にも行が変わったとき（同時更新が重なった、1回目が`stale`で2回目に行が変わった）は、正当な要求でも404になる（fail closedの代償。再確認のN-01）。
 - **取引の順:** 参照ホスト（SQLite・PostgreSQLの参照）の取引は、epoch・行・権限を確かめてから、versionを比べ、業務の規則を当てる。行がなければ`denied`。
 
 ## 改め案（DOC-15、2026-12-19 PO決定）

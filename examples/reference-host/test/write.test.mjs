@@ -45,7 +45,7 @@ const row = (tenant_id, id, o = {}) => ({
 // One row per test, so that no test depends on another's versions.
 const ROWS = [
   ...['w-ok', 'w-conflict', 'w-refuse', 'w-fields', 'w-rules', 'w-body', 'w-revoke', 'w-after', 'w-worker', 'w-busy',
-    'w-i10', 'w-race', 'w-policy', 'w-host', 'w-verify', 'w-db', 'w-order'].map((id) => row('org-a', id)),
+    'w-i10', 'w-race', 'w-policy', 'w-host', 'w-verify', 'w-db', 'w-order', 'w-race-direct', 'w-vrace'].map((id) => row('org-a', id)),
   row('org-a', 'w-restricted', { restricted: 1 }),
   row('org-b', 'w-ok', { owner_id: 'u-other' }), // the same ID in another tenant
 ];
@@ -652,6 +652,39 @@ test('a change of the row between the decision and the transaction is a conflict
     rw.close();
   }
   assert.deepEqual({ title: stored('w-race').title, version: stored('w-race').version }, { title: 'theirs', version: 2 });
+});
+
+test('RV-01 (N-01, N-03): on the node:http entry, a row changed after the decision is decided once more: still 409, and 400 for a validation refusal', async () => {
+  const rw = new Database(path);
+  const bump = (id) => rw.exec(`UPDATE tickets SET title = 'theirs', version = version + 1 WHERE tenant_id = 'org-a' AND id = '${id}'`);
+  try {
+    // A conflict: another update commits between the decision and the transaction (once).
+    const sneak = writerWith(() => bump('w-race-direct'));
+    // A validation refusal: another update commits between the load and the confirmation (once).
+    let bumped = false;
+    const racing = { ...store, find: (tenantId, id) => {
+      const r = store.find(tenantId, id);
+      if (id === 'w-vrace' && !bumped) {
+        bumped = true;
+        bump('w-vrace');
+      }
+      return r;
+    } };
+    await withHost({ resources: [{ ...ticketResource({ store: racing, writer: sneak, protections }), path: 'direct-tickets' }] }, async (_patch, url) => {
+      const patch = (id, body) => send(url, `/v1/direct-tickets/${id}`, 'u-agent', { body });
+      logs.length = 0;
+      const c = await patch('w-race-direct', { expectedVersion: '1', patch: { title: 'mine' } });
+      assert.deepEqual([c.status, c.body.code], [409, 'version_conflict']);
+      assert.deepEqual(logs.filter((e) => e.result === 'rejected').map((e) => [e.reason, e.retried]), [['conflict', false], ['conflict', true]]);
+      logs.length = 0;
+      const v = await patch('w-vrace', { expectedVersion: '1', patch: { internalNote: 'x' } });
+      assert.deepEqual([v.status, v.body.code], [400, 'bad_request']);
+      assert.deepEqual(logs.filter((e) => e.result === 'refused').map((e) => [e.evidence.stage, e.retried]), [['validate', false], ['validate', true]]);
+    });
+  } finally {
+    rw.close();
+  }
+  assert.deepEqual([stored('w-race-direct').version, stored('w-vrace').version], [2, 2]);
 });
 
 test('a policy revision activated between the decision and the transaction: the update is decided again under it (here: refused)', async () => {

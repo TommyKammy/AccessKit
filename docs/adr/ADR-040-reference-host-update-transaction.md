@@ -66,6 +66,8 @@ transactionの中で、次の順に確かめる（03 §4「transaction内で現�
 
 I1-05で、operation receiptと監査outboxを同じtransactionに加える。
 
+- **RV-01で改めた順（2026-12-19。DOC-17 R-02、[RV-01の記録](../measurements/RV-01-write-oracles.md)）:** 上の手順2（versionの比較）が手順3（権限）より先だったため、ホストが許さない行でも`conflict`（409）が返り、行があることとversionが分かった。参照ホストの取引（SQLiteの`write.mjs`、PostgreSQLの参照`pg-host.mjs`）は、受領 → 手順1（epoch）→ 行を読む（なければ`denied`）→ 手順3（権限。今の行で）→ versionの比較（行のversionと`expectedVersion`が、どちらも認可したversionであること。違えば`conflict`）→ 手順4（業務規則）の順にした。facadeの`writeRoute`と旧入口は、`conflict`・`invalid`も、決定が今も立つと確かめてから409・400にする（ADR-060「RV-01で改めたこと」）。
+
 ### 4. DBの規則（ticket）
 
 ADR-032のdirectoryの表と同じく、ticketの表にtriggerを置く。どの接続にも効く。
