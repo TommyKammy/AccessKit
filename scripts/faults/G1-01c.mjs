@@ -15,7 +15,7 @@ export default {
   ],
   after: [build],
   faults: [
-    { name: "redirectに従う", edits: [{ file: JWKS, find: "{ method: 'GET', redirect: 'manual', headers: { accept: ACCEPT }, signal }", replace: "{ method: 'GET', redirect: 'follow' as 'manual', headers: { accept: ACCEPT }, signal }" }] },
+    { name: "redirectに従う", edits: [{ file: JWKS, find: "{ method: 'GET', redirect: 'manual', headers: { accept: ACCEPT, 'accept-encoding': 'identity' }, signal }", replace: "{ method: 'GET', redirect: 'follow' as 'manual', headers: { accept: ACCEPT, 'accept-encoding': 'identity' }, signal }" }] },
     { name: "200以外も受け付ける（400未満）", edits: [{ file: JWKS, find: "if (res.status !== 200) throw new Failed('bad_status');", replace: "if (res.status >= 400) throw new Failed('bad_status');" }] },
     { name: "Content-Typeを検査しない", edits: [{ file: JWKS, find: "if (!acceptableType(res.headers.get('content-type'))) throw new Failed('bad_type');", replace: "" }] },
     { name: "charsetを検査しない", edits: [{ file: JWKS, find: "return params.every((p) => p === 'charset=utf-8' || p === 'charset=\"utf-8\"');", replace: "return params.length >= 0;" }] },

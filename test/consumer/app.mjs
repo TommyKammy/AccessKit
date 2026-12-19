@@ -318,13 +318,15 @@ assert.deepEqual(Object.keys(identityJwks).sort(), ['JWKS_DEFAULTS', 'JWKS_OUTCO
 const asked = [];
 const jwksVerifier = identityJwks.createJwksVerifier({
   profiles: tokenProfiles.profiles,
-  fetch: async (url, init) => { asked.push([url, init.redirect]); return new Response(JSON.stringify({ keys: [{ kty, crv, x, y, kid: 'k-1' }] }), { headers: { 'content-type': 'application/jwk-set+json' } }); },
+  fetch: async (url, init) => { asked.push([url, init.redirect, init.headers['accept-encoding']]); return new Response(JSON.stringify({ keys: [{ kty, crv, x, y, kid: 'k-1' }] }), { headers: { 'content-type': 'application/jwk-set+json' } }); },
 });
 assert.deepEqual(await jwksVerifier.verify(`${input}.${sig}`, new Date(1900000000000)), verified);
 assert.deepEqual(await jwksVerifier.verify(`${input}.${sig}`, new Date(1900000001000)), verified);
 // G1-01d: a signal ends only a wait for keys; with the keys cached, an aborted one changes nothing.
 assert.deepEqual(await jwksVerifier.verify(`${input}.${sig}`, new Date(1900000001500), AbortSignal.abort()), verified);
-assert.deepEqual(asked, [[`${idp}/jwks`, 'manual']]);
+// G1-01e: the fetch asks for identity (DOC-14 option A); the closed outcomes include `encoding`.
+assert.deepEqual(asked, [[`${idp}/jwks`, 'manual', 'identity']]);
+assert.deepEqual([...identityJwks.JWKS_OUTCOMES], ['ok', 'timeout', 'too_large', 'bad_status', 'encoding', 'bad_type', 'bad_json', 'bad_key', 'network']);
 
 // G1-02b: the gateway with Hono from its own dependency, through fetch(Request) only (no server).
 // G1-03c: its routes are built by the installed @accesskit/facade (ADR-060 §2); an unmarked one is refused.
