@@ -684,8 +684,9 @@ export function createHost({
   /**
    * G1-03d (ADR-060 §3, contracts/11 §4): the type's PATCH on the Gateway (writeRoute's prepare), for a
    * principal of the Gateway: the steps of updateItem and answerFromReceipt, the answers from the
-   * facade's table. The second attempt (after a transaction that found the decision stale or denied)
-   * starts from the principal's snapshot read from the directory now and the active policy.
+   * facade's table. The second attempt (after a transaction that found the decision stale or denied,
+   * or an unconfirmed validation refusal, version_conflict or invalid change: RV-01) starts from the
+   * principal's snapshot read from the directory now and the active policy.
    */
   const prepareWrite = (resource, request) => {
     const route = `PATCH /v1/${resource.path}/:id`;
@@ -965,7 +966,8 @@ export function createHost({
    *
    * Answers: load or authorize refused -> 404 (as GET); the patch refused by validation or the
    * ticket rules -> 400; expectedVersion not the loaded version, or the row changed before the
-   * transaction -> 409; the epoch or the policy changed before the transaction -> the write is
+   * transaction -> 409 (RV-01: the 400 and the 409 only while the host also allows the update on the
+   * row now, else 404); the epoch or the policy changed before the transaction -> the write is
    * decided once more on a refreshed session, then 503; no write lock, or the commit's outcome
    * unknown -> 503; committed -> 200 {"receipt": ..., "item": <sealed>} with the item's version as
    * ETag, or {"receipt": ...} alone when the item is withheld (the commit stands; 04 §4).
@@ -1098,8 +1100,15 @@ export function createHost({
         // The epoch, the policy or the permission changed between the decision and the
         // transaction: decided once more from the start, never committed on the old decision.
         if ((tx === 'stale' || tx === 'denied') && attempt === 0) continue;
-        if (tx === 'conflict') return send(409, { code: 'version_conflict', correlationId });
-        if (tx === 'invalid') return send(400, { code: 'bad_request', correlationId });
+        // RV-01 (DOC-17 R-02): 409 and 400 tell the row exists, so only while the host also allows the
+        // update on the row now, at the decision's version; else decided once more, then 404.
+        if (tx === 'conflict' || tx === 'invalid') {
+          if (await disclosableNow(resource, sessionCaller(token), tenantId, id, resource.writeAction, r.evidence?.decision, signal)) {
+            return tx === 'conflict' ? send(409, { code: 'version_conflict', correlationId }) : send(400, { code: 'bad_request', correlationId });
+          }
+          if (attempt === 0) continue;
+          return notFound();
+        }
         if (tx === 'denied') {
           if (txShadow !== undefined && txShadow.accesskit === 'allow' && txShadow.host !== 'allow') {
             shadowDiff(resource, { correlationId, route }, { id, principal: txShadow.principal, action: resource.writeAction, accesskit: 'allow', host: txShadow.host });
@@ -1113,7 +1122,11 @@ export function createHost({
       // Refused: nothing was committed by this run.
       // D2-02c: input content refused by DLP is a bad request; a DLP failure is 503.
       // Either only when the host also allows the update on the row now (PR #36 review); else 404.
-      const refused = r.stage === 'validate' ? 400
+      // RV-01 (DOC-17 R-01): a validation refusal (400) likewise; not confirmed (the row may have
+      // changed since the decision), decided once more, then 404 (N-01).
+      const validated = r.stage === 'validate' ? await disclosableNow(resource, sessionCaller(token), tenantId, id, resource.writeAction, r.evidence?.decision, signal) : undefined;
+      if (validated === false && attempt === 0) continue;
+      const refused = validated !== undefined ? (validated ? 400 : 404)
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
           : isDlpStage(r.stage) && !(await disclosableNow(resource, sessionCaller(token), tenantId, id, resource.writeAction, r.evidence?.decision, signal)) ? 404
             : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (isDlpStage(r.stage) && DLP_UNAVAILABLE.has(r.reasonCode)) ? 503

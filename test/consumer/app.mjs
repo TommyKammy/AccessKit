@@ -347,7 +347,8 @@ const gw = gateway.createGateway({
     }),
   }), facade.fixedRoute({ path: '/v1/health', body: { ok: true } }),
   // G1-03d: a PATCH by writeRoute (ADR-060 §3): the commit gets only the validated changes; the answer
-  // is the receipt and the item authorized again.
+  // is the receipt and the item authorized again. RV-01: confirm (the decision still stands now, the
+  // host's own authorization included) is what lets a 400 or 409 be answered; without it they are 404.
   facade.writeRoute({
     path: '/v1/tickets/:id',
     prepare: ({ id }) => (id !== allowedUpdate.resource.id ? undefined : {
@@ -358,6 +359,7 @@ const gw = gateway.createGateway({
         return { status: 'committed', after: { resource: { ...allowedUpdate.resource, version: 'v-next' }, values: { id: allowedUpdate.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }, receipt: { operationId: 'op-consumer' } };
       },
       finalCheck: () => true, prior: () => undefined, visible: () => true,
+      confirm: ({ resourceVersion, accessEpoch }) => resourceVersion === allowedUpdate.resource.version && accessEpoch === allowedUpdate.expectedAccessEpoch,
     }),
   })],
   authenticate: okAuth,

@@ -38,17 +38,19 @@
 // Inside the transaction (03 §4, as ADR-040 §3 and ADR-041):
 //   1. lock the principal and tenant rows, then the ticket FOR UPDATE (in the tenant);
 //   2. the principal's receipt of this operation ID: the same content committed already
-//      (`duplicate`, with the receipt) or other content (`operation_conflict`); then the client's
-//      expected version against the authorized one (else `conflict`; after the receipt, so a run that
-//      loaded the version its own operation committed is answered from the receipt);
+//      (`duplicate`, with the receipt) or other content (`operation_conflict`); first, so a run that
+//      loaded the version its own operation committed is answered from the receipt;
 //   3. the principal's snapshot (a statement after the lock); its composed access epoch must be the
-//      decision's (else `stale`); the ticket's version must be the authorized one (else `conflict`);
+//      decision's (else `stale`); the ticket must exist in the tenant (else `denied`);
 //   4. the host's authorization on that snapshot and row (it may await: the locks hold) (else
 //      `denied`); on an allow, the decision's evidence for the audit event;
-//   5. the ticket rules on the state after the change (else `invalid`);
-//   6. one UPDATE of only the writable columns and the version, guarded by the version; the row as
+//   5. only now the versions: the ticket's must be the authorized one, and the client's expected
+//      version that one too (else `conflict`). RV-01 (DOC-17 R-02): before the permission, a
+//      `conflict` told a caller the host does not allow that the row exists, and its version;
+//   6. the ticket rules on the state after the change (else `invalid`; after the permission too);
+//   7. one UPDATE of only the writable columns and the version, guarded by the version; the row as
 //      returned: only the changed columns differ and the version moved by one;
-//   7. the audit event into the outbox (enqueueAuditEvent: validated first) and the receipt; then COMMIT.
+//   8. the audit event into the outbox (enqueueAuditEvent: validated first) and the receipt; then COMMIT.
 // A lock not granted within lock_timeout, or a deadlock PostgreSQL broke, is `busy` (rolled back:
 // nothing changed).
 //
@@ -287,19 +289,20 @@ export async function updateTicket(db, { tenantId, id, principalId, accessEpoch,
       // 2. The same operation, committed already? (After the ticket's lock: see the header.)
       const prior = await receiptOf(t, tenantId, principalId, operation.operationId);
       if (prior !== undefined) return answerOf(prior, operation.fingerprint);
-      if (expectedVersion !== version) return { status: 'conflict' };
-      // 3. The epoch (a statement after the lock), and the row at the authorized version.
+      // 3. The epoch (a statement after the lock), and the row.
       const principal = await snapshotOf(t, principalId, tenantId);
       if (principal === undefined || principal.accessEpoch !== accessEpoch) return { status: 'stale' };
-      if (before === undefined || before.version !== version) return { status: 'conflict' };
+      if (before === undefined) return { status: 'denied' };
       // 4. The permission, on this snapshot and this row.
       const decision = await authorize(principal, before);
       if (decision?.allow !== true || typeof decision.evidence !== 'object' || decision.evidence === null) return { status: 'denied' };
-      // 5. The rules on the state after the change.
+      // 5. Only now the versions (RV-01): the row at the authorized version, and the client's at it too.
+      if (before.version !== version || expectedVersion !== version) return { status: 'conflict' };
+      // 6. The rules on the state after the change.
       const intended = { ...before };
       for (const f of fields) intended[TICKET_WRITABLE[f]] = changes[f];
       if (!rulesHold(intended)) return { status: 'invalid' };
-      // 6. Only the writable columns and the version, guarded by the version read in step 1.
+      // 7. Only the writable columns and the version, guarded by the version read in step 1.
       const set = sql.join(fields.map((f) => sql`${sql.ref(TICKET_WRITABLE[f])} = ${changes[f]}`));
       const r = await sql`update tickets set ${set}, version = version + 1
         where tenant_id = ${tenantId} and id = ${id} and version = ${before.version} returning ${TICKET_COLUMNS}`.execute(t);
@@ -310,7 +313,7 @@ export async function updateTicket(db, { tenantId, id, principalId, accessEpoch,
       if (BigInt(after.version) !== BigInt(before.version) + 1n || [...changed].some((c) => after[c] !== intended[c]) || !same) {
         throw new Error('the update changed more than it was asked to');
       }
-      // 7. The audit event and the receipt, in the same transaction as the change.
+      // 8. The audit event and the receipt, in the same transaction as the change.
       const event = auditEventOf({
         eventId: record.eventId, occurredAt: record.at, decisionId: record.decisionId, evidence: decision.evidence,
         operationId: operation.operationId, purpose: operation.purpose, resourceVersion: after.version, changedFields: fields,

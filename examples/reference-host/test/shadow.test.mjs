@@ -86,11 +86,11 @@ after(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function withHost(fn, { authz = hostAuthz } = {}) {
+async function withHost(fn, { authz = hostAuthz, txWriter = writer } = {}) {
   const logs = [];
   const host = createHost({
     policies: source.policies, store, directory, log: (e) => logs.push(e),
-    resources: [projectResource({ store, writer, protections: source.protectionsOf('Project'), hostAuthorization: authz })],
+    resources: [projectResource({ store, writer: txWriter, protections: source.protectionsOf('Project'), hostAuthorization: authz })],
   });
   const base = await host.listen();
   try {
@@ -215,6 +215,52 @@ test('updates: committed only when both allow, re-checked in the transaction; di
     assert.equal(row('p-01').version, 2);
     assert.equal(eventCount(), events + 1);
   });
+});
+
+test('RV-01 (DOC-17 R-01, R-02): on a row AccessKit allows and the host does not, a bad patch and a wrong expectedVersion are 404, as on no row', async () => {
+  await withHost(async (base, logs) => {
+    const patch = (who, id, body) => call(base, `/v1/projects/${id}`, who, { method: 'PATCH', body: { operationId: `op-${randomUUID()}`, ...body } });
+    const events = eventCount();
+    const versions = [row('p-01').version, row('p-04').version];
+    // p-04: AccessKit allows u-lead (the lead), the host does not (not a project member). GET is 404.
+    assert.equal((await call(base, '/v1/projects/p-04', 'u-lead')).status, 404);
+    // R-01: a field the decision does not allow (validate), and an unknown one: 404, as on a missing row.
+    for (const bad of [{ unknown: 'x' }, { visibility: 'workspace' }]) {
+      const hidden = await patch('u-lead', 'p-04', { expectedVersion: '1', patch: bad });
+      const none = await patch('u-lead', 'p-none', { expectedVersion: '1', patch: bad });
+      assert.deepEqual([hidden.status, hidden.body.code], [404, 'not_found'], JSON.stringify(bad));
+      assert.deepEqual([none.status, none.body.code], [404, 'not_found'], JSON.stringify(bad));
+    }
+    // R-02: every expectedVersion is 404, the row's own (1) included: its version is not told.
+    for (const v of ['0', '1', '2', '99']) {
+      const r = await patch('u-lead', 'p-04', { expectedVersion: v, patch: { name: 'probe' } });
+      assert.deepEqual([r.status, r.body.code], [404, 'not_found'], v);
+    }
+    assert.equal((await patch('u-lead', 'p-none', { expectedVersion: '1', patch: { name: 'probe' } })).status, 404);
+    // On a row both allow (p-01), the same requests keep their answers: 400 and 409.
+    assert.deepEqual((await patch('u-lead', 'p-01', { expectedVersion: '1', patch: { unknown: 'x' } })).body.code, 'bad_request');
+    const conflict = await patch('u-lead', 'p-01', { expectedVersion: '99', patch: { name: 'probe' } });
+    assert.deepEqual([conflict.status, conflict.body.code], [409, 'version_conflict']);
+    assert.deepEqual([row('p-01').version, row('p-04').version], versions);
+    assert.equal(eventCount(), events);
+  });
+});
+
+test('RV-01: a transaction that compares versions before the permission still tells nothing: the entry asks disclosableNow before 409 or 400', async () => {
+  // Another host's transaction might answer conflict or invalid before it checks its own permission.
+  for (const status of ['conflict', 'invalid']) {
+    const calls = [];
+    const early = { update: (args) => { calls.push(args.id); return { status }; } };
+    await withHost(async (base, logs) => {
+      const patch = (id) => call(base, `/v1/projects/${id}`, 'u-lead', { method: 'PATCH', body: { operationId: `op-${randomUUID()}`, expectedVersion: '1', patch: { name: 'probe' } } });
+      const hidden = await patch('p-04'); // AccessKit allows, the host does not
+      assert.deepEqual([hidden.status, hidden.body.code], [404, 'not_found'], status);
+      assert.deepEqual(calls, ['p-04', 'p-04'], `${status}: decided once more, then 404`);
+      const shown = await patch('p-01'); // both allow
+      assert.deepEqual([shown.status, shown.body.code], status === 'conflict' ? [409, 'version_conflict'] : [400, 'bad_request'], status);
+      assert.equal(logs.filter((e) => e.result === 'rejected').length, 3, status);
+    }, { txWriter: early });
+  }
 });
 
 test('the update response and a receipt replay read the item through the same AND, and log its difference (PR #28 review)', async () => {

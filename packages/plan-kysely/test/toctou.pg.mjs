@@ -244,6 +244,26 @@ test('denied and invalid: the re-check on the transaction\'s snapshot and row, a
   assert.deepEqual(await update(db, { ...d, id: 't-1', tenantId: 'org-b' }, { status: 'closed' }), { status: 'stale' });
 });
 
+test('RV-01 (DOC-17 R-02): the epoch, the row and the permission before the versions and the rules', T, async () => {
+  const db = app();
+  const d = await decide(db, AGENTS[14], 't-9');
+  const v = await ticket('t-9');
+  const deny = () => ({ allow: false });
+  for (const [what, o, authz, want] of [
+    ['denied, wrong expectedVersion', { ...d, expectedVersion: '7' }, deny, 'denied'],
+    ['denied, the row moved since the decision', { ...d, version: '999', expectedVersion: '999' }, deny, 'denied'],
+    ['no row', { ...d, id: 't-missing' }, allows, 'denied'],
+    ['no row, wrong expectedVersion', { ...d, id: 't-missing', expectedVersion: '7' }, allows, 'denied'],
+    ['stale, wrong expectedVersion', { ...d, accessEpoch: 'old', expectedVersion: '7' }, allows, 'stale'],
+    ['allowed, wrong expectedVersion', { ...d, expectedVersion: '7' }, allows, 'conflict'],
+    ['allowed, the row moved since the decision', { ...d, version: '999', expectedVersion: '999' }, allows, 'conflict'],
+  ]) {
+    assert.deepEqual(await update(db, o, { status: 'closed' }, authz), { status: want }, what);
+  }
+  assert.deepEqual(await update(db, d, { status: 'archived' }, deny), { status: 'denied' }, 'denied before the rules');
+  assert.deepEqual(await ticket('t-9'), v);
+});
+
 test('the database rules hold for the application role: only title/status/version, versions forward, epochs only grow, other tenants invisible', T, async () => {
   const db = app();
   const code = async (q) => { try { await q; return 'ok'; } catch (e) { return e.code ?? e.message; } };
