@@ -1,6 +1,6 @@
 # ADR-060 | 段を合成する層（`@accesskit/facade`）と、許可した送り先だけへのupstreamの呼出し
 
-- Status: accepted（DOC-13、2026-12-18 PO決定。提案どおり: 層は新しい製品パッケージ`@accesskit/facade`、Gatewayは印のあるrouteだけを受け印のないhandlerは残さない、upstreamは`@accesskit/gateway/upstream`でv0.1は読取りだけ、`planAccess`が`deny`ならupstreamを呼ばずに404、移すのはチケットのGET・upstreamの型・PATCH、deltaはG1-03b〜e）。起案: G1-03a、2026-12-18。DOC-15の改め案（2026-12-19、PATCHの答えのstatus）はproposedで、POの決定を待つ
+- Status: accepted（DOC-13、2026-12-18 PO決定。提案どおり: 層は新しい製品パッケージ`@accesskit/facade`、Gatewayは印のあるrouteだけを受け印のないhandlerは残さない、upstreamは`@accesskit/gateway/upstream`でv0.1は読取りだけ、`planAccess`が`deny`ならupstreamを呼ばずに404、移すのはチケットのGET・upstreamの型・PATCH、deltaはG1-03b〜e）。起案: G1-03a、2026-12-18。DOC-15の改め案（PATCHの答えのstatus）は2026-12-19 PO決定で案A（§3の文を参照ホストの規則200・400・404・409・500・503に改めた）
 - Date: 2026-12-18
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係:
@@ -55,7 +55,7 @@ G1-03aの調査（[記録](../measurements/G1-03a-upstream-survey.md)）の要�
     - `load`の`HOST_ERROR`は500（Gatewayの`internal_error`）。
     - `load`の`DEADLINE_EXCEEDED`と、出力のDLPが使えない場合（参照ホストのG1-02dの規則と同じ）は503。
     - 他の拒否はすべて404。行の有無と拒否を区別しない。
-- **`writeRoute`（PATCH）:** `enforceWrite`で組む。答えの表は参照ホストの今の規則（409・412・422・428・503）に合わせ、200の`etag`は応答の再認可の証跡のversionから作る。
+- **`writeRoute`（PATCH）:** `enforceWrite`で組む。答えの表は参照ホストの今の規則（200・400・404・409・500・503）に合わせ、200の`etag`は応答の再認可の証跡のversionから作る。versionの照合は本文の`expectedVersion`で、`If-Match`の前提条件（412・428）と422は使わない（DOC-15、案A。起案の文は「409・412・422・428・503」で、Gatewayの`ANSWER_STATUSES`から写した誤りだった）。
 - **一覧:** G1-03では作らない（§7）。
 
 ### 4. upstreamの呼出しは`@accesskit/gateway/upstream`
@@ -154,7 +154,7 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 
 §3の`writeRoute`と§7のPATCHを実装した（[G1-03dの記録](../measurements/G1-03d-write-route.md)）。決定（DOC-13の1〜6）は変えていない。§3に書いていなかった細部は、次のように決めた。
 
-- **答えの表は参照ホストの今の規則（200・400・404・409・500・503）:** §3は「409・412・422・428・503」と書いたが、この5つはGatewayの`ANSWER_STATUSES`から写したもので、参照ホストの今の規則ではない（`If-Match`を持たず、期待するversionは本文の`expectedVersion`）。contracts/11 §4は変えないと決めているので、412・422・428は使わない。表は記録の§3.4。
+- **答えの表は参照ホストの今の規則（200・400・404・409・500・503）:** §3の起案の文は「409・412・422・428・503」だったが、この5つはGatewayの`ANSWER_STATUSES`から写したもので、参照ホストの今の規則ではない（`If-Match`を持たず、期待するversionは本文の`expectedVersion`）。contracts/11 §4は変えないと決めているので、412・422・428は使わない。表は記録の§3.4。§3の文はDOC-15（案A）で改めた。
 - **本文はcontracts/11 §4のとおり:** `operationId`・`expectedVersion`・`patch`のちょうど3つ。2つのIDは見えるASCIIの1〜256文字、`patch`はplainなobject。外れればホストを呼ばずに400。
 - **setupは要求ごと:** `writeRoute({ path, prepare, metrics? })`。`prepare`は`readRoute`の引数に`operationId`・`expectedVersion`・`patch`・`attempt`を足した値を受け、`compiled`・`action`・`protection`・主体・`load`・`commit`・`finalCheck`・`prior`・`visible`を必須とするsetupを返す（`inputDlp`・`dlp`・`refreshPrincipal`・`confirm`・`settled`は省略できる）。
 - **受領と再生はfacadeが組む（ADR-041）:** `prior()`で決定の前に同じ操作を探し、同じ内容なら受領と、`enforceRead`で読み直した今の項目を返す。違う内容は409（`operation_conflict`）。`visible()`が`true`でなければ404。`visible()`は項目と応答の最終の検査の中で、ホストの`finalCheck`の前に尋ね、最終の検査を最後に保つ（INV-11、PR #90のレビュー）。項目を渡さず受領だけを返すときは、その後にもう1度尋ねる。決定（404）とvalidate（400）の拒否の後は、もう1度だけ探す。
@@ -164,19 +164,19 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - **Gatewayは読み終えない本文の答えで接続を閉じる:** ヘッダーでの415・400・413と、本文の413・400・締切の503に`Connection: close`（旧入口の規則。PR #22のレビュー）。
 - **参照ホストの振り分け:** Gatewayの接頭辞の下は、すべての方式をGatewayへ送る（他の方式はGatewayの405）。旧入口は、チケットのPATCHにも答えない。本文の誤りはGatewayが答えるので、ホストのログに`bad_body`・`body_deadline`は残らない。
 
-## 改め案（DOC-15、proposed）
+## 改め案（DOC-15、2026-12-19 PO決定）
 
-§3の`writeRoute`の答えの表についての、このADRの改め案である（[DOC-15の記録](../measurements/DOC-15-patch-statuses.md)）。POが決めるまで、上の決定（DOC-13の1〜6）と§1〜§7の文は変えない。どの案でも、決定（DOC-13）自体は変わらない。
+§3の`writeRoute`の答えの表についての、このADRの改め案である（[DOC-15の記録](../measurements/DOC-15-patch-statuses.md)）。2026-12-19、POは(a)を案A（§3の文を改める）に決めた（「POに決めてほしいこと」7）。§3の文は、決定に合わせて改めた。決定（DOC-13の1〜6）とコード・契約・試験は変えていない。
 
-### (a) PATCHの答えのstatus
+### (a) PATCHの答えのstatus（決定: 案A）
 
-§3は「答えの表は参照ホストの今の規則（409・412・422・428・503）に合わせ」と書いた。この文には次の食い違いがある。
+§3は起案のとき「答えの表は参照ホストの今の規則（409・412・422・428・503）に合わせ」と書いた。この文には次の食い違いがあった。
 
 - 5つのstatusは、Gatewayがhandlerに許す閉じた一覧（`ANSWER_STATUSES`: 200・201・400・403・404・409・412・422・428・503。ADR-059「G1-02bで具体化したこと」）から写したもので、参照ホストの今の規則ではない。参照ホストの旧入口のPATCHは、200・400・404・409・500・503で答え、412・422・428を使ったことがない。
 - 412・428は`If-Match`の前提条件のstatusだが、ADR-059の改め（DOC-10 (b)）は「`If-Match`・`If-None-Match`はGatewayでは読まない（304・412をGatewayは作らない）。versionの照合は、今までどおり本文の`expectedVersion`で行う」と決めている。contracts/11 §4のPATCHも、本文の`operationId`・`expectedVersion`・`patch`で、誤りは409・403・404と重複キーの違う内容の拒否である。ADR-060は、contracts/11を変えないと決めた（Compatibility）。
 - G1-03dの`writeRoute`は、参照ホストの今の規則（200・400・404・409・500・503）で実装した。旧入口のPATCHとの同値を試験で確かめた（G1-03dの記録§4.2）。
 
-- **案A（提案）: §3の文を、実装と参照ホストの規則に合わせて改める。**
+- **案A（提案、採用）: §3の文を、実装と参照ホストの規則に合わせて改める。**
   - §3の`writeRoute`の文を「答えの表は参照ホストの今の規則（200・400・404・409・500・503）に合わせる。versionの照合は本文の`expectedVersion`で、`If-Match`の前提条件（412・428）と422は使わない」とする。表は「G1-03dで実装したこと」とG1-03dの記録§3.4のとおり。
   - コード・契約・試験は変えない。
   - Gatewayの`ANSWER_STATUSES`は変えない（412・422・428はhandlerに許す一覧に残る。facadeが選ばないだけ）。
@@ -225,7 +225,8 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 
 ## POに決めてほしいこと
 
-2026-12-18のPO決定（DOC-13）: 提案どおりacceptedにした。1〜6はすべて提案どおり。7はDOC-15の改め案で、POの決定を待つ。
+2026-12-18のPO決定（DOC-13）: 提案どおりacceptedにした。1〜6はすべて提案どおり。
+2026-12-19のPO決定（DOC-15）: 7は案A（§3の文を参照ホストの規則に改める）にした。
 
 1. **層の置き場所:** 新しい製品パッケージ`@accesskit/facade`にするか（§1。他の案はGatewayのsubpath）。
 2. **印:** Gatewayは印のあるrouteだけを受け、印のないhandlerは残さないか。印を付ける`@accesskit/gateway/route`のimportを、facadeとGatewayの試験だけに限るか（§2）。
@@ -233,4 +234,4 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 4. **upstreamの前の拒否:** `planAccess`が`deny`なら、upstreamを呼ばずに404にするか（§5）。
 5. **移すroute:** G1-03で、チケットのGET・upstreamの型・PATCHを移し、一覧・receipt・PAPはv0.1では旧入口に残すか（§7）。
 6. **deltaの分け方:** G1-03b〜eの分け方でよいか（§7）。
-7. **PATCHの答えのstatus（DOC-15、改め案(a)）:** 案A（§3の文を参照ホストの規則200・400・404・409・500・503に改める。提案）・案B（`If-Match`の前提条件をv0.2で入れる。v0.1は案Aの文）・案C（文を改めず残余に書く）のどれにするか。
+7. **PATCHの答えのstatus（DOC-15、改め案(a)）:** 案A（§3の文を参照ホストの規則200・400・404・409・500・503に改める。提案）・案B（`If-Match`の前提条件をv0.2で入れる。v0.1は案Aの文）・案C（文を改めず残余に書く）のどれにするか。PO決定: 案A。
