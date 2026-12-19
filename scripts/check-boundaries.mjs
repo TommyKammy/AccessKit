@@ -20,6 +20,10 @@
 // - a rule may list dependencies in `rootOnly`: only their root entry may be imported, no subpath
 //   (G1-02b: Hono's middleware and helpers stay out of the gateway, ADR-059 §2);
 // - emitted .d.ts files reference no external type packages.
+// G1-03c (ADR-060 §2): repository-wide, the Gateway's route mark (@accesskit/gateway/route, or its module
+// dist/mark.js or src/mark.ts by path) may be imported only by @accesskit/facade's sources and the
+// Gateway's own tests (MARK_IMPORTERS). Every other package, the reference host, the shared tests and the
+// scripts are checked (checkMarkImports).
 // Usage: node scripts/check-boundaries.mjs   (exit 1 and one line per violation on failure)
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +73,25 @@ export const BOUNDARIES = Object.freeze({
   // G1-03b: ./upstream (ADR-060 §4) makes the endpoint's deadline with a setTimeout it clears when the
   // call ends, so upstream.ts is a clearedTimerIn file too. fetch is injected: no network import.
   gateway: { pure: true, allowedDependencies: ['hono', '@accesskit/identity-jose'], rootOnly: ['hono'], allowedLibs: ['dom'], clearedTimerIn: ['index.ts', 'upstream.ts'], secureRandomIn: ['index.ts'] },
+  // G1-03c: the stage-composing layer (ADR-060 §1). Peers only: the Gateway (its types, ./route and
+  // ./upstream's types), enforcement, the core (planAccess) and protector-json (types). lib "dom" for the
+  // Gateway's Request, Response and AbortSignal types. No Hono: it never imports the Gateway's root entry
+  // at run time.
+  facade: { pure: true, allowedDependencies: ['@accesskit/gateway', '@accesskit/enforcement', '@accesskit/core', '@accesskit/protector-json'], allowedLibs: ['dom'] },
 });
+
+/**
+ * G1-03c: the only places that may import the Gateway's route mark (paths relative to the repository root):
+ * the facade, the Gateway's own tests, and package-check, which bundles the published ./route to size it.
+ */
+export const MARK_IMPORTERS = Object.freeze(['packages/facade/src/', 'packages/gateway/test/', 'scripts/package-check.mjs']);
+/** The mark's module files (repository-relative): reached by a relative path, they are the mark too. */
+const MARK_FILES = Object.freeze(['packages/gateway/dist/mark.js', 'packages/gateway/src/mark.ts', 'packages/gateway/src/mark.js']);
+/** True if `spec`, imported by `file`, reaches the mark: the subpath, a deep path into the Gateway, or its module file. */
+const reachesMark = (base, file, spec) => spec === '@accesskit/gateway/route' || /^@accesskit\/gateway\/(?:dist|src)\//.test(spec)
+  || (spec.startsWith('.') && MARK_FILES.includes(relative(base, resolve(dirname(file), spec)).split(sep).join('/')));
+const MARK_ROOTS = ['packages', 'examples', 'test', 'scripts'];
+const SKIP_DIRS = new Set(['node_modules', 'dist', '.git']);
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
 const DOM_LIBS = /^(dom|dom\..*|webworker.*|scripthost)$/i;
@@ -145,8 +167,43 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
   return v;
 }
 
+/** Source files under `dir` (.ts, .mjs, .js, .cjs), outside node_modules and dist. */
+function sources(dir) {
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP_DIRS.has(entry.name)) continue;
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...sources(p));
+    else if (/\.(?:ts|mts|mjs|js|cjs)$/.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * G1-03c: violations of the mark's importers under `base` (the repository root by default): a file outside
+ * MARK_IMPORTERS that imports @accesskit/gateway/route, a deep path into the Gateway's dist/ or src/, or the
+ * mark's module file by a relative path. The Gateway's own src/ (index.ts imports ./mark.js) is exempt.
+ */
+export function checkMarkImports(base = root, roots = MARK_ROOTS) {
+  const v = [];
+  for (const r of roots) {
+    for (const file of sources(join(base, r))) {
+      const rel = relative(base, file).split(sep).join('/');
+      if (rel.startsWith('packages/gateway/src/')) continue;
+      if (MARK_IMPORTERS.some((d) => rel.startsWith(d))) continue;
+      const text = readFileSync(file, 'utf8');
+      for (const [, , spec] of text.matchAll(SPECIFIER)) {
+        if (reachesMark(base, file, spec)) v.push(`${rel}: import "${spec}" reaches the Gateway's route mark (only ${MARK_IMPORTERS.join(', ')} may)`);
+      }
+    }
+  }
+  return v;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const violations = Object.entries(BOUNDARIES).flatMap(([name, rule]) => checkPackage(join(root, 'packages', name), rule));
+  violations.push(...checkMarkImports());
   const unknown = readdirSync(join(root, 'packages')).filter((d) => !(d in BOUNDARIES) && !d.startsWith('.'));
   for (const d of unknown) violations.push(`packages/${d}: no boundary rule (add it to BOUNDARIES)`);
   if (violations.length) {

@@ -24,6 +24,7 @@ import * as identityJose from '@accesskit/identity-jose';
 import * as identityJwks from '@accesskit/identity-jose/jwks';
 import * as gateway from '@accesskit/gateway';
 import * as gatewayJson from '@accesskit/gateway/json';
+import * as facade from '@accesskit/facade';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
@@ -38,7 +39,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', 'kysely']) {
+for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/route', '@accesskit/gateway/upstream', '@accesskit/facade', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -59,7 +60,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/facade/dist/read.js', '@accesskit/facade/dist/fixed.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -326,33 +327,44 @@ assert.deepEqual(await jwksVerifier.verify(`${input}.${sig}`, new Date(190000000
 assert.deepEqual(asked, [[`${idp}/jwks`, 'manual']]);
 
 // G1-02b: the gateway with Hono from its own dependency, through fetch(Request) only (no server).
-assert.deepEqual(Object.keys(gateway).sort(), ['ANSWER_STATUSES', 'ERROR_CODES', 'GATEWAY_EVENT_KINDS', 'GATEWAY_LIMITS', 'METHODS', 'bearerToken', 'createBearerAuthenticator', 'createGateway']);
+// G1-03c: its routes are built by the installed @accesskit/facade (ADR-060 §2); an unmarked one is refused.
+assert.deepEqual(Object.keys(gateway).sort(), ['ANSWER_STATUSES', 'ERROR_CODES', 'GATEWAY_EVENT_KINDS', 'GATEWAY_LIMITS', 'METHODS', 'UNMATCHED_ROUTE', 'bearerToken', 'createBearerAuthenticator', 'createGateway']);
+assert.deepEqual(Object.keys(facade).sort(), ['MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'readRoute', 'upstreamLoad']);
+const okAuth = async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' });
+assert.throws(() => gateway.createGateway({ routes: [{ method: 'GET', path: '/v1/raw', handle: async () => ({ status: 200, body: {} }) }], authenticate: okAuth }), TypeError);
+const answers = [];
 const gw = gateway.createGateway({
-  routes: [{ method: 'GET', path: '/v1/tickets/:id', handle: async ({ params, principal }) => ({ status: 200, body: { id: params.id, principal } }) }],
-  authenticate: async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' }),
+  routes: [facade.readRoute({
+    path: '/v1/tickets/:id',
+    prepare: ({ id }) => (id !== allowedRead.resource.id ? undefined : {
+      compiled: r.compiled, protection: profile.protection, principal: allowedRead.principal, expectedAccessEpoch: allowedRead.expectedAccessEpoch,
+      load: () => ({ resource: allowedRead.resource, values: { id: allowedRead.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }),
+      finalCheck: () => true,
+    }),
+  }), facade.fixedRoute({ path: '/v1/health', body: { ok: true } })],
+  authenticate: okAuth,
+  metrics: { increment: (name, labels) => answers.push([name, labels.route, labels.status]) },
 });
 const at = (method, path, headers = { authorization: 'Bearer ok' }) => gw.fetch(new Request(`http://consumer.test${path}`, { method, headers }));
-// G1-02e: a 200 may carry a closed etag (DOC-10 (b)); 401 is unauthenticated (DOC-10 (d)).
-const tagged = gateway.createGateway({
-  routes: [{ method: 'GET', path: '/v1/tickets/:id', handle: async ({ params }) => ({ status: 200, body: { id: params.id }, etag: 'v-7' }) }],
-  authenticate: async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' }),
-});
-const tag = await tagged.fetch(new Request('http://consumer.test/v1/tickets/t-1', { headers: { authorization: 'Bearer ok' } }));
-assert.equal(tag.headers.get('etag'), '"v-7"');
-assert.equal((await (await tagged.fetch(new Request('http://consumer.test/v1/tickets/t-1'))).json()).code, 'unauthenticated');
+// G1-02e: a 200 carries the decision's version as its etag (DOC-10 (b)); 401 is unauthenticated (DOC-10 (d)).
+const tag = await at('GET', `/v1/tickets/${allowedRead.resource.id}`);
+assert.equal(tag.status, 200);
+assert.equal(tag.headers.get('etag'), `"${allowedRead.resource.version}"`);
+assert.equal((await tag.json()).id, allowedRead.resource.id);
+assert.equal((await (await at('GET', `/v1/tickets/${allowedRead.resource.id}`, {})).json()).code, 'unauthenticated');
+assert.deepEqual(await (await at('GET', '/v1/health')).json(), { ok: true });
+assert.deepEqual(answers.slice(0, 3), [['gateway_answer', 'GET /v1/tickets/:id', '200'], ['gateway_answer', 'GET /v1/tickets/:id', '401'], ['gateway_answer', 'GET /v1/health', '200']]);
 // G1-02e: the strict JSON check on its own (DOC-10 (c)).
 assert.deepEqual(Object.keys(gatewayJson).sort(), ['parseStrictJson', 'withinJsonLimits']);
 assert.equal(gatewayJson.parseStrictJson(new TextEncoder().encode('{"a":1,"a":2}'), { maxDepth: 16, maxNodes: 10000 }).status, 'invalid');
 assert.equal(gatewayJson.withinJsonLimits('{"a":{"b":1}}', { maxDepth: 2, maxNodes: 10 }), false);
-const served = await at('GET', '/v1/tickets/t-1');
-assert.equal(served.status, 200);
-assert.deepEqual(await served.json(), { id: 't-1', principal: 'svc-1' });
+assert.equal((await at('GET', '/v1/tickets/t-none')).status, 404);
 assert.equal((await at('HEAD', '/v1/tickets/t-1')).headers.get('allow'), 'GET');
 assert.equal((await at('GET', '/v1/tickets/%74-1')).status, 404);
 assert.equal((await at('GET', '/v1/tickets/t-1', {})).status, 401);
 // G1-02c: Bearer authentication with the JWKS verifier above (its keys are cached: no new fetch).
 const bearerGw = gateway.createGateway({
-  routes: [{ method: 'GET', path: '/v1/me', handle: async ({ principal }) => ({ status: 200, body: principal }) }],
+  routes: [facade.fixedRoute({ path: '/v1/me', body: { authenticated: true } })],
   authenticate: gateway.createBearerAuthenticator({
     verify: (token, time, signal) => jwksVerifier.verify(token, time, signal),
     now: () => new Date(1900000002000),
@@ -363,7 +375,7 @@ const bearerGw = gateway.createGateway({
 const me = (authorization) => bearerGw.fetch(new Request('http://consumer.test/v1/me', { headers: authorization === undefined ? {} : { authorization } }));
 const meOk = await me(`Bearer ${input}.${sig}`);
 assert.equal(meOk.status, 200);
-assert.deepEqual(await meOk.json(), { id: `idp:${verified.subject}` });
+assert.deepEqual(await meOk.json(), { authenticated: true });
 assert.equal((await me(`Basic ${input}.${sig}`)).status, 401);
 assert.equal((await me(`Bearer ${input}.${sig}x`)).status, 401);
 assert.equal(asked.length, 1);

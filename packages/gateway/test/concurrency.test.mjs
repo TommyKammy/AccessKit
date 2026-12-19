@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
-import { createGateway } from '../dist/index.js';
-import { errorBody, start } from './http.mjs';
+import { createGateway, errorBody, start } from './http.mjs';
 
 const AUTH = { authorization: 'Bearer good' };
 

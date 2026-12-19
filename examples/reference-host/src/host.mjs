@@ -3,9 +3,16 @@
 //
 // G1-02d (ADR-059 §8; G05): GET /v1/tickets/:id is served by @accesskit/gateway only, with Bearer (JWT)
 // verified by the host's `identity` (ADR-058) and bound to a principal in a tenant (directory.mjs). Every
-// GET under /v1/tickets/ goes there; the steps below are the same function (answerRead) for both entries,
-// on a caller that holds the request's snapshot instead of a session's. The other routes stay here, with
-// sessions, until G1-03.
+// GET under /v1/tickets/ goes there. The other routes stay here, with sessions (ADR-060 §7: the list,
+// receipts and the PAP stay on this entry in v0.1).
+//
+// G1-03c (ADR-060 §2, §3, §5, §6): the Gateway's routes are built by @accesskit/facade (readRoute), the
+// only routes the Gateway accepts. The host prepares each request (the tenant's policy and read profile,
+// the type's output DLP, the request's snapshot, the row's load, the final check below, and for DLP that
+// could not run the same confirmation as before); enforceRead and the answer's status and ETag are the
+// facade's. The answers are those of G1-02d. With `upstreamResources`, a type read from a registered
+// upstream endpoint (upstreamLoad, @accesskit/gateway/upstream) is served at GET /v1/<path>/:id on the
+// Gateway too (G04, G05). The Gateway's answers are counted on the host port as gateway_answer.
 //
 // Request flow:
 //   1. Bearer session -> cached PrincipalSnapshot of the session's tenant (401 if none). I1-01:
@@ -117,6 +124,7 @@
 //     get the run's DLP record (outcome and reason code; no text, field or range).
 import { createServer } from 'node:http';
 import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
+import { readRoute } from '@accesskit/facade';
 import { getRequestListener } from '@hono/node-server';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { authorize, planAccess } from '@accesskit/core';
@@ -138,10 +146,14 @@ import { parseStrictJson } from '@accesskit/gateway/json';
 import { sha256 } from './policy.mjs';
 import { countingLog } from './metrics.mjs';
 import { checkResource, ticketResource } from './resources.mjs';
+import { checkUpstreamResource } from './upstream.mjs';
 
 const OPERATION = /^\/v1\/operations\/([^/?#]+)$/;
 // I1-06: the PAP routes (only with a PAP).
 const PAP_ROUTES = Object.freeze({ '/v1/policies': Object.freeze(['POST']), '/v1/policies/active': Object.freeze(['GET', 'PUT']) });
+// G1-03c (PR #89 review): the first segments of the host's own routes. An upstream type's GETs go to the
+// Gateway before any other route, so its path must be none of these (with or without a writer or a PAP).
+const BUILT_IN_PATHS = Object.freeze(['operations', 'policies']);
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const REF_KEYS = ['policyId', 'revision', 'digest'];
 const LIMIT = /^([1-9][0-9]?|100)$/;
@@ -306,11 +318,9 @@ async function readJsonObject(req, signal, keys) {
   return { status: 'ok', value };
 }
 
-// G1-02d: the route the Gateway serves (its single GET), and the prefix sent to it.
+// G1-02d: the type whose single GET the Gateway serves; G1-03c: and every upstream type's.
 const GATEWAY_PATH = 'tickets';
-const GATEWAY_PREFIX = `/v1/${GATEWAY_PATH}/`;
 const UNAUTHENTICATED = Object.freeze({ status: 'rejected' }); // the authenticator's 401
-const HOST_ERROR_ANSWER = Symbol('host error answer');
 const ANSWER_CODES = Object.freeze({ 404: 'not_found', 500: 'internal_error', 503: 'unavailable' });
 
 const exactKeys = (value, keys) => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
@@ -382,10 +392,15 @@ async function readActivateBody(req, signal) {
  *   Default: the Ticket type from `store`, `writer`, `protections` and `dlp`. `store` also gives receipts.
  * @param {{ output?: object, input?: object }} [deps.dlp] D2-02c: the default Ticket type's DLP scanners
  *   (dlp.mjs dlpScanners); ignored with `resources` (each descriptor carries its own)
+ * @param {object[]} [deps.upstreamResources] G1-03c: types read from an upstream endpoint, served at
+ *   GET /v1/<path>/:id by the Gateway only (upstream.mjs descriptors: path, type, protections, load from
+ *   upstreamLoad, dlp?). A path is none of the resources' and none of the host's own routes
+ *   (operations, policies).
  */
 export function createHost({
   policies, protections, store, directory, log: hostLog = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES,
   now = Date.now, cursorTtlMs = 5 * 60 * 1000, maxCursors = 10000, writer, pap, resources, hostMetrics, dlp, identity,
+  upstreamResources,
 }) {
   // I1-08d: every outcome the host logs is also one counter of the host port (metrics.mjs).
   const log = countingLog(hostLog, hostMetrics);
@@ -400,12 +415,20 @@ export function createHost({
   }));
   const updatable = served.some((r) => r.update !== undefined);
   // G1-02d (ADR-059 §8): the tickets' single GET is served by the Gateway only, with Bearer (JWT).
+  // G1-03c: and the single GET of each upstream type (their paths are not the served types' paths).
   const gatewayResource = served.find((r) => r.path === GATEWAY_PATH);
-  const gatewayListener = gatewayResource === undefined ? undefined : getRequestListener(gatewayOf(gatewayResource).fetch);
+  const remote = (upstreamResources ?? []).map(checkUpstreamResource);
+  const paths = [...served, ...remote].map((r) => r.path);
+  if (new Set(paths).size !== paths.length) throw new TypeError('upstreamResources: paths distinct from each other and from the resources');
+  for (const r of remote) {
+    if (BUILT_IN_PATHS.includes(r.path)) throw new TypeError(`upstreamResources: ${r.path} is the path of the host's own routes`);
+  }
+  const gatewayPrefixes = [...(gatewayResource === undefined ? [] : [gatewayResource]), ...remote].map((r) => `/v1/${r.path}/`);
+  const gatewayListener = gatewayPrefixes.length === 0 ? undefined : getRequestListener(gatewayOf(gatewayResource, remote).fetch);
   const server = createServer(async (req, res) => {
-    // Every GET under /v1/tickets/ goes to the Gateway, whatever follows: it alone decides what the
-    // path means (canonical, a registered route) and answers. The node:http entry below never sees one.
-    if (gatewayListener !== undefined && req.method === 'GET' && req.url?.startsWith(GATEWAY_PREFIX)) return gatewayListener(req, res);
+    // Every GET under a Gateway type's /v1/<path>/ goes to the Gateway, whatever follows: it alone decides
+    // what the path means (canonical, a registered route) and answers. The node:http entry never sees one.
+    if (gatewayListener !== undefined && req.method === 'GET' && gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);
     const correlationId = randomUUID();
     // The request's signal: the client went away before the response was sent, or the deadline
     // (a TimeoutError reason). The deadline's timer is cleared when the response ends, so a finished
@@ -523,18 +546,23 @@ export function createHost({
     return { status: 404 };
   };
 
-  // G1-02d (ADR-059 §8, ADR-058 §3): the Gateway of the tickets' single GET.
+  // G1-02d (ADR-059 §8, ADR-058 §3): the Gateway of the tickets' single GET; G1-03c: its routes are
+  // @accesskit/facade's (ADR-060 §2, §3), and each upstream type's single GET is one more route (§5).
   //   - authenticate: exactly one Authorization: Bearer <JWS> header, verified by `identity.verify`
   //     (createJwksVerifier(...).verify) at `identity.now()`; a token is never a session token. The
   //     verified identity must be bound to a principal in a tenant (directory.bindIdentity) that has a
   //     snapshot there now; else 401, as a session without a snapshot. Without `identity`, every
   //     request is 401.
-  //   - the route: the same answer as the node:http entry gives for the other types (answerRead), on a
-  //     caller that holds the request's snapshot; the ETag is the decision's version.
+  //   - each route: readRoute with the host's per-request setup (prepareRead, prepareUpstream). The
+  //     answers are those of answerRead (the node:http entry's, for the other types): 200 with the ETag
+  //     of the decision's version, 404, 500 for a host error while loading, 503 for the deadline while
+  //     loading or DLP that could not run on a decision that still stands; for an upstream type also 503
+  //     when the upstream is unavailable.
   //   - limits: the Gateway's (ADR-059 §4), with the host's deadline.
-  //   - log: the host log gets the route's outcomes as before; the Gateway's own events, as their kind.
-  function gatewayOf(resource) {
-    const route = `GET /v1/${resource.path}/:id`;
+  //   - log: the host log gets each route's outcome as before (settled); the Gateway's own events as
+  //     their kind (a facade 500 is already logged as the read's outcome, so handler_error is not).
+  //   - metrics: gateway_answer { route, status } on the host port (ADR-060 §6, DOC-09 M-2(3)).
+  function gatewayOf(resource, remote) {
     const authenticate = identity === undefined ? async () => UNAUTHENTICATED : createBearerAuthenticator({
       verify: (token, at, signal) => identity.verify(token, at, signal),
       now: () => identity.now(),
@@ -545,29 +573,109 @@ export function createHost({
         return { status: 'authenticated', principal: { tenantId: bound.tenantId, caller: requestCaller({ ...bound, snapshot }) } };
       },
     });
+    const routes = [
+      ...(resource === undefined ? [] : [readRoute({ path: `/v1/${resource.path}/:id`, prepare: (request) => prepareRead(resource, request), ...(metrics === undefined ? {} : { metrics }) })]),
+      ...remote.map((r) => readRoute({ path: `/v1/${r.path}/:id`, prepare: (request) => prepareUpstream(r, request), ...(metrics === undefined ? {} : { metrics }) })),
+    ];
     return createGateway({
-      routes: [{
-        method: 'GET',
-        path: `/v1/${resource.path}/:id`,
-        async handle({ principal, params, signal, correlationId }) {
-          try {
-            const a = !OPAQUE.test(params.id) ? { status: 404 }
-              : await answerRead(resource, { id: params.id, caller: principal.caller, tenantId: principal.tenantId, correlationId, route, signal });
-            if (a.status === 200) return { status: 200, bytes: a.bytes, etag: a.etag };
-            if (a.status === 500) throw HOST_ERROR_ANSWER; // the Gateway's 500 (already logged as the read's outcome)
-            return { status: a.status, body: { code: ANSWER_CODES[a.status], correlationId } };
-          } catch (e) {
-            if (e !== HOST_ERROR_ANSWER) log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
-            throw e;
-          }
-        },
-      }],
+      routes,
       authenticate,
-      // handler_error: the handler logged it above, with its correlation ID.
       log: (event) => { if (event.kind !== 'handler_error') log({ route: event.route, result: event.kind }); },
       limits: { deadlineMs },
+      ...(hostMetrics === undefined ? {} : { metrics: { increment: (name, labels) => hostMetrics.increment(name, labels) } }),
     });
   }
+
+  // G1-03c: the host's part of one Gateway read (readRoute's prepare), for a principal of the Gateway:
+  // the same steps as answerRead and readItem. A throw here is logged (host_error) and is the Gateway's 500.
+  const guarded = (route, correlationId, f) => {
+    try {
+      return f();
+    } catch (e) {
+      log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });
+      throw e;
+    }
+  };
+  const setupBase = (resource, { principal: { tenantId, caller }, correlationId }, route) => {
+    const compiled = policies.get(tenantId);
+    const protection = resource.protections.get(tenantId);
+    if (compiled === undefined || protection === undefined) {
+      log({ correlationId, route, result: 'no_policy' });
+      return undefined;
+    }
+    const principal = caller.snapshot;
+    return {
+      compiled, protection, principal, expectedAccessEpoch: epochOf(principal),
+      ...(resource.dlp?.output === undefined ? {} : { dlp: resource.dlp.output }),
+      refreshPrincipal: () => {
+        const fresh = caller.refresh();
+        return fresh === undefined ? undefined : { principal: fresh, expectedAccessEpoch: epochOf(fresh) };
+      },
+    };
+  };
+
+  /** A row of the host's store (the tickets): load, final check and DLP confirmation as answerRead's. */
+  const prepareRead = (resource, request) => {
+    const route = `GET /v1/${resource.path}/:id`;
+    const { id, correlationId, principal: { tenantId, caller } } = request;
+    return guarded(route, correlationId, () => {
+      const base = setupBase(resource, request, route);
+      if (base === undefined) return undefined;
+      let loaded; // the row the decision was made on
+      let atFinal; // the host's outcome in the last final check
+      return {
+        ...base,
+        // The SQL lookup is tenant-scoped; the snapshot and the field values come from this one row.
+        load: async () => {
+          const row = await resource.find(tenantId, id);
+          loaded = row;
+          return row === undefined ? undefined : { resource: resource.resourceOf(row), values: resource.valuesOf(row) };
+        },
+        finalCheck: finalCheckOf(resource, caller, tenantId, id, (outcome) => { atFinal = outcome; }),
+        confirm: (decision) => disclosableNow(resource, caller, tenantId, id, 'read', decision, decision.signal),
+        settled: ({ evidence }) => {
+          if (resource.hostAuthorization !== undefined && evidence.outcome !== 'deliver') {
+            shadowOfRead(resource, { correlationId, route }, { id, current: caller.snapshot ?? base.principal, stage: evidence.stage, reasonCode: evidence.reasonCode, loaded, atFinal });
+          }
+          log({ correlationId, route, result: evidence.outcome, evidence });
+        },
+      };
+    });
+  };
+
+  /**
+   * G1-03c (ADR-060 §5): an upstream type's read. The load is the descriptor's upstreamLoad (planAccess
+   * first, then the registered endpoint). The final check confirms the policy and the epoch the bytes
+   * were decided on; the upstream's answer is the read itself, so its version is not read again here (a
+   * 'stale' verdict reads once more, calling the upstream again). DLP that could not run is 503 only if
+   * the principal is still active at the decision's epoch under the decision's policy.
+   */
+  const prepareUpstream = (resource, request) => {
+    const route = `GET /v1/${resource.path}/:id`;
+    const { correlationId, principal: { tenantId, caller } } = request;
+    return guarded(route, correlationId, () => {
+      const base = setupBase(resource, request, route);
+      if (base === undefined) return undefined;
+      return {
+        ...base,
+        load: resource.load,
+        finalCheck: async ({ policyRef, accessEpoch }) => {
+          const current = caller.snapshot;
+          if (current === undefined) return false;
+          if (!samePolicy(tenantId, policyRef)) return 'stale';
+          return epochOf(current) === accessEpoch ? true : 'stale';
+        },
+        confirm: ({ policyRef, accessEpoch }) => {
+          const current = caller.current();
+          return current !== undefined && current.active && current.membershipActive && current.accessEpoch === accessEpoch && samePolicy(tenantId, policyRef);
+        },
+        settled: ({ evidence, upstream, planReasonCode }) => log({
+          correlationId, route, result: evidence.outcome, evidence,
+          ...(upstream === undefined ? {} : { upstream }), ...(planReasonCode === undefined ? {} : { reason: planReasonCode }),
+        }),
+      };
+    });
+  };
 
   // G1-02d: whom a read is for. `snapshot` is the one the run decides on (refreshed by `refresh` after a
   // stale decision); `current` is the principal's snapshot as the directory has it now.
@@ -694,16 +802,21 @@ export function createHost({
       finalCheck: finalCheckOf(resource, caller, tenantId, id, (outcome) => { atFinal = outcome; }),
     });
     if (composed && shadow !== undefined && r.status !== 'deliver') {
-      const current = caller.snapshot ?? principal;
-      if (r.stage === 'final_check' && r.reasonCode === 'FINAL_CHECK_FAILED' && atFinal !== undefined && atFinal !== 'allow') {
-        shadowDiff(resource, shadow, { id, principal: current, action: 'read', accesskit: 'allow', host: atFinal });
-      } else if (r.stage === 'authorize' && loaded !== undefined && decided(r.reasonCode)) {
-        // AccessKit refused: what would the host have said? (Only logged; the answer is the refusal.)
-        const host = hostOutcome(resource, current, 'read', loaded);
-        if (host === 'allow') shadowDiff(resource, shadow, { id, principal: current, action: 'read', accesskit: r.reasonCode, host });
-      }
+      shadowOfRead(resource, shadow, { id, current: caller.snapshot ?? principal, stage: r.stage, reasonCode: r.reasonCode, loaded, atFinal });
     }
     return r;
+  }
+
+  // I1-08c: a refused read of a type with host authorization: was it a difference of the two decisions?
+  // (Only logged; the answer is the refusal.) Shared by readItem and the Gateway's reads (G1-03c).
+  function shadowOfRead(resource, shadow, { id, current, stage, reasonCode, loaded, atFinal }) {
+    if (stage === 'final_check' && reasonCode === 'FINAL_CHECK_FAILED' && atFinal !== undefined && atFinal !== 'allow') {
+      shadowDiff(resource, shadow, { id, principal: current, action: 'read', accesskit: 'allow', host: atFinal });
+    } else if (stage === 'authorize' && loaded !== undefined && decided(reasonCode)) {
+      // AccessKit refused: what would the host have said?
+      const host = hostOutcome(resource, current, 'read', loaded);
+      if (host === 'allow') shadowDiff(resource, shadow, { id, principal: current, action: 'read', accesskit: reasonCode, host });
+    }
   }
 
   // 03 §2: just before the answer, the decision's epoch and version against the current ones.

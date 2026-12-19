@@ -133,6 +133,23 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - **本文の読取り:** Gatewayの`readBody`（G1-02b）を使う。宣言のContent-Lengthが数字でないときも`too_large`（JWKSと同じ）。
 - **JWKSの`Content-Encoding`（G1-03a §6）:** このdeltaでは直していない。ADR-058の改めとして分け、DOC-14で案A（`Accept-Encoding: identity`を送り、identityだけを受ける。upstreamと同じ規則）に決まった（[ADR-058](ADR-058-jose-identity-adapter.md)の「改め案（DOC-14）」）。実装はG1-01eで行う。
 
+### G1-03cで実装したこと
+
+§1〜§3・§5〜§7のうち、G1-03cの範囲（`readRoute`・`upstreamLoad`・`fixedRoute`、印、観測の口、参照ホストのチケットのGETとupstreamの型）を実装した（[G1-03cの記録](../measurements/G1-03c-facade.md)）。決定（DOC-13の1〜6）は変えていない。§2・§3・§5・§6に書いていなかった細部は、次のように決めた。
+
+- **`readRoute`のsetupは要求ごと:** `readRoute({ path, prepare, metrics? })`。§3の「受けるもの」は、ホストの`prepare({ principal, id, signal, correlationId })`が要求ごとに返す（`compiled`・`protection`・出力のDLP・主体のsnapshotとepoch・`load`・`finalCheck`は必須、`refreshPrincipal`・`confirm`・`settled`は省略できる）。`undefined`は404、投げる・必須の関数がないsetupは500。pathの引数はちょうど1つで、それがIDである。256文字を超えるIDは、ホストを呼ばずに404。
+- **出力のDLPの503は`confirm`で決める:** DLPが動かなかった（`DETECTOR_FAILED`・`DEADLINE_EXCEEDED`・`ABORTED`）とき、ホストの`confirm({ policyRef, accessEpoch, resourceVersion, signal })`がちょうど`true`を返したときだけ503、他は404（G1-02dの規則を、facadeの表に移した）。
+- **`settled`:** 答えのstatus・証跡・upstreamの使い方（`UPSTREAM_USES`）・呼ぶ前の拒否の`planReasonCode`を、答えの後にホストへ渡す（本文・値・IDなし）。ホストのログとshadowの比較はここで行う。投げても答えは変わらない。
+- **`etag`がない`deliver`は500:** `evidence.decision.resourceVersion`がなければ答えない。
+- **`upstreamLoad`の`params`:** 呼出しの引数は`{ id }`か、ホストの`params({ id, principal })`（参照ホストはtenantとID）。
+- **呼ぶ前の拒否と`STALE_CONTEXT`:** `planAccess`は読取りのたびに、その時の主体とepochで呼ぶ。`ok`以外は呼ばずに404だが、`deny`の`STALE_CONTEXT`は拒否せず、`enforceRead`の更新ともう1度の決定に任せる（普通の読取りと同じ）。読み直しの2回目は、更新した主体で計画する。
+- **upstreamの`unavailable`は503、ホストの誤りは500:** `toLoaded`が投げれば500、`undefined`なら404。
+- **参照ホストのupstreamの型:** `createHost`の`upstreamResources`（pathは他の型とも、ホスト自身のrouteの`operations`・`policies`とも重ならない。PR #89のレビュー）。最終の検査はpolicyとepochだけ（ホストはupstreamの行のversionを持たない）。upstreamの値は、要求したIDと主体のtenantを持つときだけチケットにする。
+- **`fixedRoute`:** GETの200だけ。登録のときのJSONの値（plainなobjectと配列、深さ64・node 10,000）を1度だけbytesにし、64 KiB（`MAX_FIXED_BYTES`）まで。pathに引数を持てない。
+- **印:** `markRoute`は、plainなobjectで項目が`method`・`path`・`body`・`query`・`handle`だけのrouteの、凍結した複製に印を付ける。印のあるrouteの展開には印がない。
+- **`gateway_answer`の`route`:** routeが決まる前の答え（414・URLの400・pathの404・405）は`unmatched`（`UNMATCHED_ROUTE`）。同時実行の上限の503は、そのroute。
+- **印のimport元の規則:** `check-boundaries`は、`packages`・`examples`・`test`・`scripts`の下で、`@accesskit/gateway/route`・Gatewayの`dist/`・`src/`への深いpath・相対pathで`mark`に届くimportを、facadeの`src/`・Gatewayの試験・`scripts/package-check.mjs`（公開する`./route`の束の大きさを測る）の外では違反にする。
+
 ## Alternatives
 
 - **層をGatewayのsubpath（`@accesskit/gateway/facade`）に置く:** パッケージは増えない。ただし、Gatewayのpackage.jsonに認可の部品のpeerが入り、`.`だけを使う利用者にも見える。DOC-10 (a)の「Gatewayは認可の部品に依存しない」と紛らわしい。
@@ -163,6 +180,7 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 
 - G1-03a: Node 26のfetchの振る舞いの調査と、今のコードの事実（[記録](../measurements/G1-03a-upstream-survey.md)）。
 - G1-03b: `@accesskit/gateway/upstream`（§4）。loopbackのHTTPとNode 26のfetchで試験19件、欠陥注入32/32（[記録](../measurements/G1-03b-upstream.md)）。
+- G1-03c: `@accesskit/facade`（§3・§5）、Gatewayの印（§2）と`gateway_answer`（§6）、参照ホストのチケットのGETとupstreamの型（§7）。試験はGateway 6件・facade 20件・参照ホスト8件、欠陥注入36/36（[記録](../measurements/G1-03c-facade.md)）。
 
 ## Rollback
 

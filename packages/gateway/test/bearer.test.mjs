@@ -8,8 +8,8 @@ import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
 import { compileTokenProfiles } from '@accesskit/identity-jose';
 import { createJwksVerifier } from '@accesskit/identity-jose/jwks';
-import { bearerToken, createBearerAuthenticator, createGateway } from '../dist/index.js';
-import { errorBody, raw, start } from './http.mjs';
+import { bearerToken, createBearerAuthenticator } from '../dist/index.js';
+import { createGateway, errorBody, raw, start } from './http.mjs';
 
 const T0 = Date.parse('2026-12-17T00:00:00Z');
 const S = Math.floor(T0 / 1000);

@@ -32,10 +32,19 @@
  * route's registered pattern only.
  *
  * The strict JSON check is also exported on its own, as @accesskit/gateway/json (DOC-10 (c)).
+ *
+ * G1-03c (ADR-060 §2, §6):
+ *   - Every route must carry the mark of @accesskit/gateway/route (markRoute), which only the
+ *     stage-composing layer (@accesskit/facade) applies; an unmarked route is a TypeError at construction.
+ *   - The optional `metrics` port gets one counter per answer, after the answer is made:
+ *     gateway_answer { route, status }, the route's registered pattern (or "unmatched" before a route
+ *     is known) and the status as a string. No ID, path or value; a port that throws or rejects changes
+ *     nothing.
  */
 import { Hono } from 'hono';
 import { readBody } from './body.js';
 import { parseStrictJson, type JsonValue } from './json.js';
+import { isMarked } from './mark.js';
 import {
   METHODS,
   QUERY_KEY,
@@ -175,12 +184,31 @@ export interface GatewayRoute<P> {
   handle(input: RouteInput<P>): Promise<RouteAnswer>;
 }
 
+/** The route label of an answer made before any route matched (bad URL, 404, 405, 414). */
+export const UNMATCHED_ROUTE = 'unmatched';
+
+/** The labels of gateway_answer: the registered pattern ("METHOD /path/:param") or UNMATCHED_ROUTE, and the status. */
+export interface GatewayAnswerLabels {
+  readonly route: string;
+  readonly status: string;
+}
+
+/**
+ * The metrics hook (ADR-060 §6, DOC-09 M-2(3)): the shape of ADR-018's MetricsPort, declared here so the
+ * gateway imports no authorization package. Called once per answer, after it is made.
+ */
+export interface GatewayMetricsPort {
+  increment(name: 'gateway_answer', labels: GatewayAnswerLabels): unknown;
+}
+
 export interface GatewayOptions<P> {
+  /** Routes built by @accesskit/facade (marked by @accesskit/gateway/route); any other is a TypeError. */
   readonly routes: readonly GatewayRoute<P>[];
   /** Every route authenticates first; it sees the request's headers only. */
   authenticate(headers: Headers, signal: AbortSignal): Promise<AuthResult<P>>;
   log?(event: GatewayEvent): void;
   readonly limits?: Partial<GatewayLimits>;
+  readonly metrics?: GatewayMetricsPort;
 }
 
 export interface Gateway {
@@ -264,6 +292,8 @@ function compileRoutes<P>(given: unknown): readonly Compiled<P>[] {
   if (!Array.isArray(given) || given.length < 1 || given.length > 256) throw new TypeError('routes must be an array of 1 to 256 routes');
   const routes = given.map((r: unknown): Compiled<P> => {
     if (!isPlain(r)) throw new TypeError('a route must be a plain object');
+    // ADR-060 §2: only a route the stage-composing layer built (and marked) is registered.
+    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit/facade (it carries no mark of @accesskit/gateway/route)');
     const method = r.method;
     if (typeof method !== 'string' || !(METHODS as readonly string[]).includes(method)) throw new TypeError(`a route's method must be one of ${METHODS.join(', ')}`);
     const parts = compilePath(r.path);
@@ -420,6 +450,24 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
   const log = options.log;
   if (log !== undefined && !isFn(log)) throw new TypeError('log must be a function');
   const limits = compileLimits(options.limits);
+  const metrics = options.metrics;
+  if (metrics !== undefined && (typeof metrics !== 'object' || metrics === null || !isFn(metrics.increment))) {
+    throw new TypeError('metrics must be { increment(name, labels) }');
+  }
+
+  /** One gateway_answer per answer; the port never changes it (a throw or a rejection is ignored). */
+  const count = (route: string, response: Response): Response => {
+    if (metrics === undefined) return response;
+    try {
+      const r: unknown = metrics.increment('gateway_answer', Object.freeze({ route, status: String(response.status) }));
+      if (typeof r === 'object' && r !== null && isFn((r as { then?: unknown }).then)) {
+        (r as PromiseLike<unknown>).then(undefined, () => {});
+      }
+    } catch {
+      // the port never changes an answer
+    }
+    return response;
+  };
 
   const note = (kind: GatewayEventKind, route: string): void => {
     if (log === undefined) return;
@@ -537,8 +585,9 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
   });
   app.onError(() => failure(500, newCorrelationId()));
 
-  return Object.freeze({
-    async fetch(request: Request): Promise<Response> {
+  /** The answer to one request; `matched` names its route once one is known (the gateway_answer label). */
+  const answering = Object.freeze({
+    async answer(request: Request, matched: (route: string) => void): Promise<Response> {
       const correlationId = newCorrelationId();
       let url: URL;
       try {
@@ -565,6 +614,7 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
       }
       if (allowed.length === 0) return failure(404, correlationId);
       if (index < 0 || params === null) return failure(405, correlationId, { allow: allowed.join(', ') });
+      matched(routes[index]!.name);
       if (active >= limits.maxConcurrent) return failure(503, correlationId);
       active++;
       let left = false;
@@ -589,6 +639,14 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
         place.answered = true;
         place.leave();
       }
+    },
+  });
+
+  return Object.freeze({
+    async fetch(request: Request): Promise<Response> {
+      let name = UNMATCHED_ROUTE;
+      const response = await answering.answer(request, (route) => { name = route; });
+      return count(name, response);
     },
   });
 }

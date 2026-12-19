@@ -76,7 +76,15 @@ export const PACKAGES = Object.freeze({
   // G1-02c: @accesskit/identity-jose is a peer for the verification result's type only (ADR-059 §1, §7).
   // G1-02e: ./json, the strict JSON check on its own (DOC-10 (c)).
   // G1-03b: ./upstream, the calls to registered upstream endpoints (the host's fetch, ADR-060 §4).
-  gateway: { name: '@accesskit/gateway', dependencies: { hono: '4.13.23' }, peerDependencies: { '@accesskit/identity-jose': '0.0.0' }, runtimePeers: [], entries: ['index', 'json', 'upstream'] },
+  // G1-03c: ./route, the mark of the routes the facade builds (ADR-060 §2; its module is dist/mark.js).
+  gateway: { name: '@accesskit/gateway', dependencies: { hono: '4.13.23' }, peerDependencies: { '@accesskit/identity-jose': '0.0.0' }, runtimePeers: [], entries: ['index', 'json', 'mark', 'upstream'] },
+  // G1-03c: the stage-composing layer (ADR-060 §1). Peers only: enforceRead and planAccess run on the
+  // host's instances (the core's registry is one per application); the Gateway for its mark (./route).
+  facade: {
+    name: '@accesskit/facade', dependencies: {},
+    peerDependencies: { '@accesskit/core': '0.0.0', '@accesskit/enforcement': '0.0.0', '@accesskit/gateway': '0.0.0', '@accesskit/protector-json': '0.0.0' },
+    runtimePeers: ['@accesskit/core', '@accesskit/enforcement', '@accesskit/gateway'],
+  },
 });
 
 /** Third-party peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
@@ -201,6 +209,18 @@ export const BUNDLES = Object.freeze({
   'gateway-upstream': {
     source: "export { createUpstream } from '@accesskit/gateway/upstream';",
     modules: (p) => ['upstream', 'json', 'body', 'route'].some((m) => p === `@accesskit/gateway/dist/${m}.js`),
+  },
+  // G1-03c: ./route is the mark's module alone: it loads nothing (ADR-060 §2).
+  'gateway-route': {
+    source: "export { markRoute } from '@accesskit/gateway/route';",
+    modules: (p) => p === '@accesskit/gateway/dist/mark.js',
+  },
+  // G1-03c: the facade pulls in itself, the Gateway's mark (never its root entry, so no Hono),
+  // enforcement, protector-json and the core (ADR-060 §1; neutral platform).
+  facade: {
+    source: "export { readRoute, upstreamLoad, fixedRoute } from '@accesskit/facade';",
+    modules: (p) => p.startsWith('@accesskit/facade/') || p === '@accesskit/gateway/dist/mark.js'
+      || p.startsWith('@accesskit/enforcement/') || p.startsWith('@accesskit/protector-json/') || p.startsWith('@accesskit/core/'),
   },
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",

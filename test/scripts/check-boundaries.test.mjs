@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BOUNDARIES, checkPackage } from '../../scripts/check-boundaries.mjs';
+import { BOUNDARIES, MARK_IMPORTERS, checkMarkImports, checkPackage } from '../../scripts/check-boundaries.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -106,4 +106,34 @@ test('rootOnly: an allowed dependency may be imported by its root entry only, ne
 
 test('emitted declarations must not reference external types', () => {
   assert.match(violations({ dist: { 'index.d.ts': '/// <reference types="node" />\nexport {};' } })[0], /emitted declaration/);
+});
+
+test('G1-03c: only the facade\'s sources and the Gateway\'s tests may import the route mark (ADR-060 §2)', () => {
+  assert.deepEqual([...MARK_IMPORTERS], ['packages/facade/src/', 'packages/gateway/test/', 'scripts/package-check.mjs']);
+  assert.deepEqual(checkMarkImports(), [], 'the repository');
+  // The fixtures' import lines are built here, so this file itself holds no such import.
+  const from = (names, spec) => `import { ${names} } from '${spec}';\n`;
+  const dyn = (spec) => `const m = await import('${spec}');\n`;
+  const again = (spec) => `export * from '${spec}';\n`;
+  const MARK = ['@accesskit', 'gateway', 'route'].join('/');
+  const base = mkdtempSync(join(tmpdir(), 'ak-mark-'));
+  try {
+    const put = (rel, text) => { mkdirSync(dirname(join(base, rel)), { recursive: true }); writeFileSync(join(base, rel), text); };
+    put('packages/facade/src/read.ts', from('markRoute', MARK));
+    put('packages/gateway/test/mark.test.mjs', from('markRoute', '../dist/mark.js'));
+    put('packages/gateway/src/index.ts', from('isMarked', './mark.js'));
+    put('packages/other/src/a.ts', `${from('createGateway', '@accesskit/gateway')}${from('createUpstream', '@accesskit/gateway/upstream')}// ${MARK} in a comment\n`);
+    put('examples/host/src/mark.mjs', 'export const local = 1;\n');
+    put('examples/host/src/b.mjs', from('local', './mark.mjs'));
+    assert.deepEqual(checkMarkImports(base, ['packages', 'examples']), []);
+    put('examples/host/src/c.mjs', from('markRoute', MARK));
+    put('examples/host/test/d.mjs', dyn('../../../packages/gateway/dist/mark.js'));
+    put('packages/enforcement/src/e.ts', again('@accesskit/gateway/dist/mark.js'));
+    put('test/f.mjs', from('markRoute', '../packages/gateway/src/mark.ts'));
+    put('packages/facade/test/g.mjs', from('markRoute', MARK));
+    const v = checkMarkImports(base, ['packages', 'examples', 'test']);
+    assert.deepEqual(v.map((l) => l.split(':')[0]).sort(), ['examples/host/src/c.mjs', 'examples/host/test/d.mjs', 'packages/enforcement/src/e.ts', 'packages/facade/test/g.mjs', 'test/f.mjs']);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });

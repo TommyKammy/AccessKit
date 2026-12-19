@@ -86,3 +86,33 @@ const posting: UpstreamEndpoint = { ...article, method: 'POST' };
 // @ts-expect-error a status is taken as ok or not_found only
 const redirecting: UpstreamEndpoint = { ...article, statuses: { 302: 'follow' } };
 void readArticle; void posting; void redirecting; void UPSTREAM_LIMITS.deadlineMs; void UNAVAILABLE_REASONS; void USER_AGENT;
+
+// G1-03c: @accesskit/facade (ADR-060 §1-§3, §5) builds the routes createGateway takes; the gateway's
+// metrics hook (§6) has the MetricsPort shape.
+import {
+  fixedRoute, readRoute, upstreamLoad, MAX_FIXED_BYTES, UPSTREAM_USES,
+  type ReadOutcome, type ReadRequest, type ReadSetup, type UpstreamLoad, type UpstreamUse,
+} from '@accesskit/facade';
+import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
+import type { CompiledProtection } from '@accesskit/protector-json';
+import { UNMATCHED_ROUTE, type GatewayAnswerLabels, type GatewayMetricsPort } from '@accesskit/gateway';
+declare const compiled: CompiledPolicy;
+declare const protection: CompiledProtection;
+declare const snapshot: PrincipalSnapshot;
+const fromUpstream: UpstreamLoad = upstreamLoad(upstream, 'article', (value, { id, principal }) =>
+  (value === null ? undefined : { resource: { type: 'Article', id, tenantId: principal.tenantId, version: '1', attributes: {} }, values: { id, body: JSON.stringify(value) } }),
+{ params: ({ id }) => ({ id }) });
+const read: GatewayRoute<Principal> = readRoute<Principal>({
+  path: '/v1/articles/:id',
+  prepare: (request: ReadRequest<Principal>): ReadSetup | undefined => (request.id === '' ? undefined : {
+    compiled, protection, principal: snapshot, expectedAccessEpoch: snapshot.accessEpoch, load: fromUpstream,
+    finalCheck: ({ accessEpoch }) => (accessEpoch === snapshot.accessEpoch ? true : 'stale'),
+    settled: (o: ReadOutcome) => { const use: UpstreamUse | undefined = o.upstream; const status: 200 | 404 | 500 | 503 = o.status; void use; void status; },
+  }),
+});
+// @ts-expect-error the final check is required (INV-11)
+const unchecked: ReadSetup = { compiled, protection, principal: snapshot, expectedAccessEpoch: 'e', load: () => undefined };
+const health: GatewayRoute<Principal> = fixedRoute<Principal>({ path: '/v1/health', body: { ok: true } });
+const counted: GatewayMetricsPort = { increment: (name: 'gateway_answer', labels: GatewayAnswerLabels) => void [name, labels.route, labels.status] };
+const composed: Gateway = createGateway({ routes: [read, health], authenticate, metrics: counted });
+void unchecked; void composed; void MAX_FIXED_BYTES; void UPSTREAM_USES; void UNMATCHED_ROUTE;

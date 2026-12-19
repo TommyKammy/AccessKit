@@ -9,7 +9,8 @@ const HOST = "examples/reference-host/src/host.mjs";
 const DIRECTORY = "examples/reference-host/src/directory.mjs";
 const POLICY = "examples/reference-host/src/policy.mjs";
 const GATEWAY = "packages/gateway/src/index.ts";
-const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway"] };
+// G1-03c: the facade composes the Gateway route now (ADR-060 §2, §3): it is built with the gateway.
+const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway", "packages/facade"] };
 const host = (file) => ({ name: file.replace(/\.test\.mjs$/, ""), argv: ["node", "--test", `examples/reference-host/test/${file}`] });
 
 export default {
@@ -27,12 +28,12 @@ export default {
   after: [build],
   faults: [
     // The dispatch: every GET under /v1/tickets/ goes to the Gateway, and the node:http entry has no path to it.
-    { name: "GatewayへのGETを振り分けない", edits: [{ file: HOST, find: "    if (gatewayListener !== undefined && req.method === 'GET' && req.url?.startsWith(GATEWAY_PREFIX)) return gatewayListener(req, res);\n", replace: "" }] },
-    { name: "正規のpathだけをGatewayへ送る", edits: [{ file: HOST, find: "req.url?.startsWith(GATEWAY_PREFIX)) return gatewayListener(req, res);", replace: "/^\\/v1\\/tickets\\/[A-Za-z0-9._~-]+$/.test(req.url ?? '')) return gatewayListener(req, res);" }] },
+    { name: "GatewayへのGETを振り分けない", edits: [{ file: HOST, find: "    if (gatewayListener !== undefined && req.method === 'GET' && gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);\n", replace: "" }] },
+    { name: "正規のpathだけをGatewayへ送る", edits: [{ file: HOST, find: "gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);", replace: "/^\\/v1\\/tickets\\/[A-Za-z0-9._~-]+$/.test(req.url ?? '')) return gatewayListener(req, res);" }] },
     {
       name: "振り分けず、旧入口もチケットのGETに答える",
       edits: [
-        { file: HOST, find: "    if (gatewayListener !== undefined && req.method === 'GET' && req.url?.startsWith(GATEWAY_PREFIX)) return gatewayListener(req, res);\n", replace: "" },
+        { file: HOST, find: "    if (gatewayListener !== undefined && req.method === 'GET' && gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);\n", replace: "" },
         { file: HOST, find: "      if (resource === gatewayResource) return notFound();\n", replace: "" },
       ],
     },
@@ -48,8 +49,10 @@ export default {
     { name: "要求のsnapshotを更新で置き換えない", edits: [{ file: HOST, find: "refresh: () => (held = directory.snapshotOf(principalId, tenantId)),", replace: "refresh: () => directory.snapshotOf(principalId, tenantId)," }] },
     { name: "今の主体の代わりに要求のsnapshotで確かめる", edits: [{ file: HOST, find: "      current: () => directory.snapshotOf(principalId, tenantId),", replace: "      current: () => held," }] },
     // The answer and the log.
-    { name: "ETagを返さない", edits: [{ file: HOST, find: "return { status: 200, bytes: a.bytes, etag: a.etag };", replace: "return { status: 200, bytes: a.bytes };" }] },
-    { name: "handlerの例外をホストのログに残さない", edits: [{ file: HOST, find: "if (e !== HOST_ERROR_ANSWER) log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });", replace: "" }] },
+    // G1-03c: the Gateway route's answer and its ETag are @accesskit/facade's (ADR-060 §3), so this fault is
+    // made there; the build stage builds the facade too.
+    { name: "ETagを返さない", edits: [{ file: "packages/facade/src/read.ts", find: "{ status: 200, bytes: r.response.copyBytes(), etag };", replace: "{ status: 200, bytes: r.response.copyBytes() };" }] },
+    { name: "handlerの例外をホストのログに残さない", edits: [{ file: HOST, find: "      log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });\n      throw e;", replace: "      throw e;" }] },
     { name: "handlerの例外を二重に記録する", edits: [{ file: HOST, find: "if (event.kind !== 'handler_error') log(", replace: "if (event.kind !== '') log(" }] },
     { name: "ホストの締切をGatewayに渡さない", edits: [{ file: HOST, find: "      limits: { deadlineMs },\n", replace: "" }] },
     // @accesskit/gateway/json for request bodies and stored policy documents (DOC-10 (c)).

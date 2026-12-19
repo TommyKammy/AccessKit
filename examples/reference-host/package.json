@@ -15,6 +15,7 @@
     "@accesskit/dlp-detectors": "workspace:*",
     "@accesskit/dlp-secretlint": "workspace:*",
     "@accesskit/enforcement": "workspace:*",
+    "@accesskit/facade": "workspace:*",
     "@accesskit/gateway": "workspace:*",
     "@accesskit/identity-jose": "workspace:*",
     "@accesskit/protector-json": "workspace:*",
