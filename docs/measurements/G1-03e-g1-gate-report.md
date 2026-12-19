@@ -29,8 +29,9 @@ G01〜G06を、実loopback HTTP（`node:http`）の合成のIdP・合成のupstr
 |---|---|
 | `docs/measurements/G1-03e-g1-gate-report.md`（新規） | この報告 |
 | `docs/measurements/G1-03e-sbom.cdx.json`（新規） | 製品workspaceのSBOM（CycloneDX 1.7、56 components。§4） |
+| `scripts/sbom.mjs`（新規）、ルートの`package.json`の`sbom:workspace`、`test/scripts/sbom.test.mjs`（新規、3件） | `pnpm sbom`に、各製品パッケージの依存の辺を足す（§4。PR #93のレビュー） |
 
-製品パッケージ・試験・CIは変えていない。`docs/plan/v0.1/`と`acceptance-matrix.csv`は変えていない（凍結。DOC-12 §5）。
+製品パッケージ・CIは変えていない。`docs/plan/v0.1/`と`acceptance-matrix.csv`は変えていない（凍結。DOC-12 §5）。
 
 ## 3. 欠陥注入（コミットした25の一覧をすべて、今のコードで実行）
 
@@ -72,7 +73,10 @@ G01〜G06を、実loopback HTTP（`node:http`）の合成のIdP・合成のupstr
 
 ## 4. SBOM（DOC-09 M-3）
 
-`pnpm sbom --sbom-format cyclonedx`で`G1-03e-sbom.cdx.json`を作った（E1-04の後、初めての作り直し）。
+`pnpm run sbom:workspace -- docs/measurements/G1-03e-sbom.cdx.json`で作った（E1-04の後、初めての作り直し）。
+
+- **作り方:** `scripts/sbom.mjs`は`pnpm sbom --sbom-format cyclonedx`を実行し、各`@accesskit/*`のcomponentの`dependsOn`を、そのpackage.jsonの`dependencies`と`peerDependencies`から作る。`pnpm sbom`は、workspaceのパッケージの依存をすべてworkspaceのrootに付け、パッケージ自身の`dependsOn`を空にするため（PR #93のレビュー。E1-04のSBOMも同じで、`provider-casl`から`@casl/ability`への辺がない）。辺の先は、宣言した版のcomponentがちょうど1つあることを確かめ、なければ失敗する。componentと依存の項目はbom-refの順に並べる（`pnpm sbom`のcomponentの順は実行ごとに変わる）。2回作り、`serialNumber`と時刻のほかは同じだった。
+- **辺の例:** `identity-jose`→`jose`、`gateway`→`hono`・`identity-jose`、`dlp-secretlint`→`@secretlint/core`・`dlp-detectors`・`dlp`、`provider-casl`→`@casl/ability`・`core`、`plan-kysely`→`kysely`・`core`。`test/scripts/sbom.test.mjs`は、コミットしたSBOMの辺が各package.jsonと一致することも確かめる。
 
 | | E1-04（2026-12-04） | G1-03e |
 |---|---:|---:|
@@ -97,7 +101,7 @@ G01〜G06を、実loopback HTTP（`node:http`）の合成のIdP・合成のupstr
 | `node --test packages/gateway/test/*.test.mjs` | 66/66 pass |
 | `node --test packages/facade/test/*.test.mjs` | 32/32 pass |
 | `node --test examples/reference-host/test/{gateway,gateway-write,upstream}.test.mjs` | 18/18 pass |
-| `pnpm test`（typecheck、check:generated、check:boundaries、欠陥注入の一覧の試験を含む） | 732 tests / pass 732 / fail 0（G1-01eの後と同じ） |
+| `pnpm test`（typecheck、check:generated、check:boundaries、欠陥注入の一覧の試験を含む） | 735 tests / pass 735 / fail 0（G1-01eの後の732件と、`sbom.test`の3件） |
 | `pnpm run package:check` | exit 0、failuresなし（製品パッケージは変えていない） |
 | `pnpm audit` | No known vulnerabilities found |
 | `git diff --check` | 問題なし |
