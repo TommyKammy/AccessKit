@@ -684,8 +684,9 @@ export function createHost({
   /**
    * G1-03d (ADR-060 §3, contracts/11 §4): the type's PATCH on the Gateway (writeRoute's prepare), for a
    * principal of the Gateway: the steps of updateItem and answerFromReceipt, the answers from the
-   * facade's table. The second attempt (after a transaction that found the decision stale or denied)
-   * starts from the principal's snapshot read from the directory now and the active policy.
+   * facade's table. The second attempt (after a transaction that found the decision stale or denied,
+   * or an unconfirmed validation refusal, version_conflict or invalid change: RV-01) starts from the
+   * principal's snapshot read from the directory now and the active policy.
    */
   const prepareWrite = (resource, request) => {
     const route = `PATCH /v1/${resource.path}/:id`;
