@@ -24,12 +24,13 @@
 //        committed, the receipt not visible now       404 (the commit stands; ADR-041 §4)
 //        rejected duplicate (committed meanwhile)     its replay
 //        rejected operation_conflict                  409 operation_conflict (404 if not visible)
-//        rejected version_conflict                    409 version_conflict
-//        rejected invalid (the host's rules)          400
+//        rejected version_conflict, confirmed         409 version_conflict
+//        rejected invalid (the host's rules), confirmed  400
+//        rejected version_conflict or invalid, not confirmed  decided once more; the second time 404
 //        rejected denied                              404
 //        rejected stale (twice) or busy               503
 //        commit_unknown                               503 (the client sends the operation again)
-//        refused at validate                          400
+//        refused at validate, confirmed               400 (else 404)
 //        refused at load with HOST_ERROR              500
 //        refused at input DLP, unless the host's confirm says the decision stands now    404
 //        refused at the commit step, at the deadline, aborted, or DLP that could not run 503
@@ -37,6 +38,12 @@
 //        any other refusal                            404 (existence and permission are not told apart)
 //      A 400 or 404 refusal looks the operation up once more (prior()): committed meanwhile by another
 //      request of it, its replay is the answer.
+//      "Confirmed" is the host's confirm answering exactly true for the write decision (RV-01; DOC-17
+//      R-01, R-02): a 400 or 409 tells the caller that the resource exists, so it is given only while
+//      the decision still stands for the principal now, the host's own authorization included. Without
+//      confirm, those answers are 404. The host's transaction checks the epoch, the row and the
+//      permission before it compares the versions or applies its rules (ADR-040); confirm is the
+//      check for a host whose transaction does not, and for a row changed since the decision.
 //   6. settled(outcome), if the setup has it: the answer's status, every run's evidence and what the
 //      replay did (no body, value or ID). It cannot change the answer.
 //
@@ -132,7 +139,12 @@ export interface WriteSetup {
   /** Required (ADR-041 §4): whether the principal's receipts may be shown now. */
   visible(): Awaitable<boolean>;
   refreshPrincipal?(context: CallContext): Awaitable<Subject | undefined>;
-  /** Only for an input DLP refusal: `true` if the write decision still stands for the principal now. Else 404. */
+  /**
+   * `true` if the write decision still stands for the principal now (the host's own authorization
+   * included). Asked before an answer that tells the resource exists: a validation or input DLP
+   * refusal (400, 503), a version_conflict (409) or an invalid change (400). Without it, or with any
+   * other answer, those are 404.
+   */
   confirm?(context: FinalCheckContext): Awaitable<boolean>;
   settled?(outcome: WriteOutcome): void;
 }
@@ -440,8 +452,16 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
         // The epoch, the policy or the permission changed between the decision and the transaction:
         // decided once more from the start, never committed on the old decision.
         if ((why.reason === 'stale' || why.reason === 'denied') && attempt === 1) continue;
-        if (why.reason === 'version_conflict') return finish(s, 409, error(409, 'version_conflict'));
-        if (why.reason === 'invalid') return finish(s, 400, error(400, 'bad_request'));
+        if (why.reason === 'version_conflict' || why.reason === 'invalid') {
+          // 409 and 400 tell the resource exists: only while the decision still stands now (RV-01). Not
+          // confirmed (the row changed since the decision, or the host does not allow it): decided once
+          // more, as a denied transaction; the second time, 404.
+          if (await stillStands(s, r.evidence, signal)) {
+            return why.reason === 'version_conflict' ? finish(s, 409, error(409, 'version_conflict')) : finish(s, 400, error(400, 'bad_request'));
+          }
+          if (attempt === 1) continue;
+          return finish(s, 404, error(404, 'not_found'));
+        }
         if (why.reason === 'denied') return finish(s, 404, error(404, 'not_found'));
         return finish(s, 503, error(503, 'unavailable')); // stale twice, busy
       }
@@ -449,7 +469,9 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
 
       // Refused: nothing was committed by this run.
       const dlpStage = r.stage === 'dlp_input';
-      const status: 400 | 404 | 500 | 503 = r.stage === 'validate' ? 400
+      // A validation refusal tells the resource exists, as a DLP one does: 400 only while the decision
+      // still stands now (RV-01; DOC-17 R-01).
+      const status: 400 | 404 | 500 | 503 = r.stage === 'validate' ? ((await stillStands(s, r.evidence, signal)) ? 400 : 404)
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
           : dlpStage && !(await stillStands(s, r.evidence, signal)) ? 404
             : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (dlpStage && DLP_UNAVAILABLE.includes(r.reasonCode)) ? 503
@@ -470,7 +492,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
   return markRoute<P>({ method: 'PATCH', path, body: 'json', handle });
 }
 
-/** The host's confirm, for an input DLP refusal: true only if it answers exactly true for the write decision. */
+/** The host's confirm, before a 400, 409 or 503 that tells the resource exists: true only if it answers exactly true for the write decision. */
 async function stillStands(setup: WriteSetup, evidence: WriteEvidence, signal: AbortSignal): Promise<boolean> {
   const d = evidence.decision;
   if (setup.confirm === undefined || d?.policyRef === undefined || d.accessEpoch === undefined || d.resourceVersion === undefined) return false;

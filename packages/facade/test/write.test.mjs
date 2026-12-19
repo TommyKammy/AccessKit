@@ -246,7 +246,8 @@ test('the commit\'s rejections answer from the closed table; a stale or denied t
     ['stale', 503, 'unavailable', 2],
     ['busy', 503, 'unavailable', 1],
   ]) {
-    const { gateway, calls, outcomes, requests } = gatewayOf(() => ({ commit: async (command) => { calls.push(['commit', command]); return { status: 'rejected', reason }; } }));
+    // confirm says the decision stands (RV-01: 409 and 400 only then; see below).
+    const { gateway, calls, outcomes, requests } = gatewayOf(() => ({ commit: async (command) => { calls.push(['commit', command]); return { status: 'rejected', reason }; }, confirm: async () => true }));
     const res = await patchOf(gateway);
     assert.deepEqual([res.status, (await json(res)).code], [want, code], reason);
     assert.equal(commits(calls).length, runs, reason);
@@ -289,8 +290,8 @@ test('committed but the receipt not visible now: 404, the commit stands (ADR-041
 });
 
 test('refusals: validate 400, authorize 404, a load host error 500; a 400 or 404 looks the operation up once more', async () => {
-  // A field the decision does not allow refuses the whole patch: 400, no commit.
-  const field = gatewayOf();
+  // A field the decision does not allow refuses the whole patch: 400 (confirmed: RV-01, below), no commit.
+  const field = gatewayOf(() => ({ confirm: async () => true }));
   const f = await patchOf(field.gateway, { ...BODY, patch: { status: 'closed', internalNote: 'x' } });
   assert.deepEqual([f.status, commits(field.calls).length, field.outcomes[0].runs[0].evidence.stage], [400, 0, 'validate']);
   // No update grant: 404, as a missing ticket.
@@ -307,6 +308,60 @@ test('refusals: validate 400, authorize 404, a load host error 500; a 400 or 404
     const late = gatewayOf(() => ({ prior: async () => (++n === 1 ? undefined : { status: 'replay', receipt: RECEIPT }) }));
     const l = await patchOf(late.gateway, body, { who });
     assert.deepEqual([l.status, (await json(l)).receipt, late.outcomes[0].replay.from], [200, RECEIPT, 'late'], who);
+  }
+});
+
+test('RV-01 (DOC-17 R-01): a validation refusal is 400 only when confirm says the write decision stands now; else 404', async () => {
+  const body = { ...BODY, patch: { status: 'closed', internalNote: 'x' } }; // a field the decision does not allow
+  const seen = [];
+  for (const [what, confirm, want] of [
+    ['confirmed', async (c) => { seen.push([c.resourceVersion, c.accessEpoch, c.policyRef.id !== undefined, c.signal instanceof AbortSignal]); return true; }, 400],
+    ['not confirmed (the host does not allow the row)', async () => false, 404],
+    ['no confirm', undefined, 404],
+    ['confirm odd', async () => 'true', 404],
+    ['confirm throws', async () => { throw new Error('secret-detail'); }, 404],
+  ]) {
+    const { gateway, calls, outcomes } = gatewayOf(() => (confirm === undefined ? {} : { confirm }));
+    const res = await patchOf(gateway, body);
+    const text = await res.text();
+    assert.deepEqual([res.status, JSON.parse(text).code], [want, want === 400 ? 'bad_request' : 'not_found'], what);
+    assert.ok(!text.includes('secret-detail'), what);
+    assert.deepEqual([commits(calls).length, outcomes[0].status, outcomes[0].runs[0].evidence.stage], [0, want, 'validate'], what);
+  }
+  // confirm was asked for the write decision: its version and epoch, and the request's signal.
+  assert.deepEqual(seen, [['7', 'e1', true, true]]);
+  // Not confirmed, the operation committed meanwhile by another request of it: still its replay.
+  let n = 0;
+  const late = gatewayOf(() => ({ confirm: async () => false, prior: async () => (++n === 1 ? undefined : { status: 'replay', receipt: RECEIPT }) }));
+  const l = await patchOf(late.gateway, body);
+  assert.deepEqual([l.status, (await json(l)).receipt, late.outcomes[0].replay.from], [200, RECEIPT, 'late']);
+});
+
+test('RV-01 (DOC-17 R-02): version_conflict (409) and invalid (400) only when confirmed; not confirmed, decided once more, then 404', async () => {
+  for (const [reason, want, code] of [['version_conflict', 409, 'version_conflict'], ['invalid', 400, 'bad_request']]) {
+    // Never confirmed (the host does not allow the row, or the transaction compared before it checked): 404 after two runs.
+    for (const [what, confirm] of [['false', async () => false], ['none', undefined], ['odd', async () => 1]]) {
+      const { gateway, calls, outcomes, requests } = gatewayOf(() => ({ commit: async (command) => { calls.push(['commit', command]); return { status: 'rejected', reason }; }, ...(confirm === undefined ? {} : { confirm }) }));
+      const res = await patchOf(gateway);
+      assert.deepEqual([res.status, (await json(res)).code], [404, 'not_found'], `${reason} ${what}`);
+      assert.equal(commits(calls).length, 2, `${reason} ${what}`);
+      assert.deepEqual(requests.map((r) => r.attempt), [1, 2], `${reason} ${what}`);
+      assert.deepEqual(outcomes[0].runs.map((r) => [r.status, r.retried, r.rejection]), [['rejected', false, reason], ['rejected', true, reason]], `${reason} ${what}`);
+      assert.equal(outcomes[0].status, 404, `${reason} ${what}`);
+    }
+    // The row changed between the decision and the transaction (confirm finds another version): decided
+    // once more on the row as it is, and the conflict confirmed then is the answer.
+    const versions = [];
+    let loads = 0;
+    const raced = gatewayOf(() => ({
+      load: async () => rowOf(++loads === 1 ? '7' : '9'),
+      commit: async () => ({ status: 'rejected', reason }),
+      confirm: async (c) => { versions.push(c.resourceVersion); return c.resourceVersion === '9'; },
+    }));
+    const r = await patchOf(raced.gateway);
+    assert.deepEqual([r.status, (await json(r)).code], [want, code], reason);
+    assert.deepEqual(versions, ['7', '9'], reason);
+    assert.deepEqual(raced.requests.map((x) => x.attempt), [1, 2], reason);
   }
 });
 

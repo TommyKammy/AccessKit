@@ -72,7 +72,7 @@ export default {
     {
       name: "更新のversionの比較を外す",
       edits: [
-        { file: "packages/plan-kysely/test/pg-host.mjs", find: "if (before === undefined || before.version !== version) return { status: 'conflict' };", replace: "if (before === undefined) return { status: 'conflict' };" },
+        { file: "packages/plan-kysely/test/pg-host.mjs", find: "if (before.version !== version || expectedVersion !== version) return { status: 'conflict' };", replace: "if (expectedVersion !== version) return { status: 'conflict' };" },
       ],
     },
     {

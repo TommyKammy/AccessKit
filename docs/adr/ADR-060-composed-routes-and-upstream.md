@@ -164,6 +164,14 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - **Gatewayは読み終えない本文の答えで接続を閉じる:** ヘッダーでの415・400・413と、本文の413・400・締切の503に`Connection: close`（旧入口の規則。PR #22のレビュー）。
 - **参照ホストの振り分け:** Gatewayの接頭辞の下は、すべての方式をGatewayへ送る（他の方式はGatewayの405）。旧入口は、チケットのPATCHにも答えない。本文の誤りはGatewayが答えるので、ホストのログに`bad_body`・`body_deadline`は残らない。
 
+### RV-01で改めたこと（DOC-17 R-01・R-02、2026-12-19）
+
+独立レビューのP1、R-01・R-02の直し（[RV-01の記録](../measurements/RV-01-write-oracles.md)）。決定（DOC-13の1〜6、DOC-15の案A）とstatusの集合は変えていない。答えの表の条件だけを改めた。
+
+- **400と409も`confirm`で決める:** validateの拒否（400）、取引の`version_conflict`（409）と`invalid`（400）は、資源があることを告げる。入力のDLPと同じく、`confirm`がちょうど`true`を返したときだけ答え、他は404にする。`confirm`のないsetupでは、この3つはいつも404になる。
+- **確かめられない衝突は決め直す:** `version_conflict`と`invalid`が確かめられないとき（決定の後に行が変わった、ホストが許さない）、1回目は`denied`と同じく`prepare`から決め直す。2回目も確かめられなければ404。
+- **取引の順:** 参照ホスト（SQLite・PostgreSQLの参照）の取引は、epoch・行・権限を確かめてから、versionを比べ、業務の規則を当てる。行がなければ`denied`。
+
 ## 改め案（DOC-15、2026-12-19 PO決定）
 
 §3の`writeRoute`の答えの表についての、このADRの改め案である（[DOC-15の記録](../measurements/DOC-15-patch-statuses.md)）。2026-12-19、POは(a)を案A（§3の文を改める）に決めた（「POに決めてほしいこと」7）。§3の文は、決定に合わせて改めた。決定（DOC-13の1〜6）とコード・契約・試験は変えていない。

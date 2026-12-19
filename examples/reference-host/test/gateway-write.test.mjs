@@ -42,7 +42,7 @@ const ROWS = [
 const NOW = Date.parse('2026-12-19T00:00:00.000Z');
 
 /** A host on its own copy of the database: the tickets on the Gateway, or on the node:http entry at direct-tickets. */
-async function hostOf(dir, name, viaGateway) {
+async function hostOf(dir, name, viaGateway, { hostAuthorization } = {}) {
   const path = join(dir, `${name}.sqlite`);
   createDatabase(path, { tickets: ROWS, tenants: { 'org-a': 1, 'org-b': 1 }, principals: principalRecords(PRINCIPALS) });
   const store = openTicketStore(path);
@@ -53,7 +53,9 @@ async function hostOf(dir, name, viaGateway) {
   const protections = new Map([[policy.tenantId, activateProtection(policy.compiled, join(config, 'ticket-read.profile.json'))]]);
   const host = createHost({
     policies, protections, store, directory, writer, now: () => NOW, identity: testIdentity(),
-    ...(viaGateway ? {} : { resources: [{ ...ticketResource({ store, writer, protections }), path: 'direct-tickets' }] }),
+    ...(viaGateway
+      ? (hostAuthorization === undefined ? {} : { resources: [{ ...ticketResource({ store, writer, protections }), hostAuthorization }] })
+      : { resources: [{ ...ticketResource({ store, writer, protections }), path: 'direct-tickets', ...(hostAuthorization === undefined ? {} : { hostAuthorization }) }] }),
   });
   const url = await host.listen();
   const sessions = {};
@@ -68,7 +70,7 @@ async function hostOf(dir, name, viaGateway) {
     writer.close();
     directory.close();
   };
-  return { url, sessions, bearers, close, prefix: viaGateway ? '/v1/tickets' : '/v1/direct-tickets' };
+  return { url, sessions, bearers, close, store, prefix: viaGateway ? '/v1/tickets' : '/v1/direct-tickets' };
 }
 
 let dir, gateway, direct;
@@ -158,4 +160,38 @@ test('the PATCH on /v1/tickets/ is the Gateway\'s only: a session token is 401; 
   }
   // The list stays on the node:http entry, with a session.
   assert.equal((await call(gateway, 'GET', '/v1/tickets', gateway.sessions['u-agent'])).status, 200);
+});
+
+test('RV-01 (DOC-17 R-01, R-02): on a ticket AccessKit allows and the host does not, a bad patch and a wrong expectedVersion are 404, on both entries', async () => {
+  // The host does not let u-agent touch t-2 (AccessKit does: an agent may update any ticket of the tenant).
+  const hostAuthorization = Object.freeze({
+    check: ({ principal, row }) => (principal.id === 'u-agent' && row.id === 't-2' ? 'deny' : 'allow'),
+    listClause: () => undefined,
+  });
+  const hosts = [await hostOf(dir, 'rv01-gateway', true, { hostAuthorization }), await hostOf(dir, 'rv01-direct', false, { hostAuthorization })];
+  try {
+    for (const h of hosts) {
+      let n = 0;
+      const op = () => `op-rv01-${++n}`;
+      const what = h.prefix;
+      assert.equal((await call(h, 'GET', `${h.prefix}/t-2`, h.bearers['u-agent'])).status, 404, what);
+      // R-01: a field the decision does not allow (validate): 404 on t-2, as on a missing ticket.
+      for (const id of ['t-2', 't-404']) {
+        const r = await patch(h, 'u-agent', id, { operationId: op(), expectedVersion: '1', patch: { internalNote: 'x' } });
+        assert.deepEqual([r.status, r.body.code], [404, 'not_found'], `${what} ${id}`);
+      }
+      // R-02: every expectedVersion is 404 on t-2, its own (1) included.
+      for (const v of ['0', '1', '2', '99']) {
+        const r = await patch(h, 'u-agent', 't-2', { operationId: op(), expectedVersion: v, patch: { status: 'closed' } });
+        assert.deepEqual([r.status, r.body.code], [404, 'not_found'], `${what} ${v}`);
+      }
+      // A ticket both allow keeps its answers: 400 and 409.
+      assert.equal((await patch(h, 'u-agent', 't-1', { operationId: op(), expectedVersion: '1', patch: { internalNote: 'x' } })).status, 400, what);
+      const c = await patch(h, 'u-agent', 't-1', { operationId: op(), expectedVersion: '99', patch: { status: 'closed' } });
+      assert.deepEqual([c.status, c.body.code], [409, 'version_conflict'], what);
+      assert.deepEqual([h.store.find('org-a', 't-1').version, h.store.find('org-a', 't-2').version], [1n, 1n], what);
+    }
+  } finally {
+    for (const h of hosts) await h.close();
+  }
 });

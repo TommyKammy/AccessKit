@@ -21,19 +21,22 @@
 //   0. I1-05: the principal's receipt of the same operation ID: the same content was committed
 //      already (`duplicate`, with the receipt: nothing is changed again), or other content
 //      (`operation_conflict`). Checked first, under the lock, so that two runs of one operation
-//      commit at most once whichever reaches the lock first. Only then the client's expected
-//      version against the authorized one (else `conflict`): a run that loaded the version its
-//      own operation committed (in another run, after this run's lookup outside the transaction)
-//      is answered from the receipt, never refused as a conflict (PR #23 review);
+//      commit at most once whichever reaches the lock first: a run that loaded the version its own
+//      operation committed (in another run, after this run's lookup outside the transaction) is
+//      answered from the receipt, never refused as a conflict (PR #23 review);
 //   1. the principal's snapshot in the tenant, with the same SQL as the directory; its composed
 //      access epoch must be the one the write decision was made on (else `stale`);
-//   2. the ticket, in the tenant; its version must be the authorized one (else `conflict`);
+//   2. the ticket, in the tenant (gone: `denied`, decided again and then 404);
 //   3. the host's authorization callback, on that snapshot and that row (else `denied`);
-//   4. the ticket rules on the state after the change (else `invalid`);
-//   5. one UPDATE of only the writable columns and the version, guarded by the version;
-//   6. the row read again: only the changed columns differ and the version moved by one (変更後検証,
+//   4. only now the versions: the row's must be the authorized one, and the client's expected
+//      version that one too (else `conflict`, 409). RV-01 (DOC-17 R-02): a `conflict` before the
+//      permission told a caller the host does not allow that the row exists, and its version;
+//   5. the ticket rules on the state after the change (else `invalid`, 400; after the permission,
+//      for the same reason);
+//   6. one UPDATE of only the writable columns and the version, guarded by the version;
+//   7. the row read again: only the changed columns differ and the version moved by one (変更後検証,
 //      S08); anything else rolls the transaction back and throws;
-//   7. I1-05: the audit event into the outbox and the operation receipt, then COMMIT. The event
+//   8. I1-05: the audit event into the outbox and the operation receipt, then COMMIT. The event
 //      holds the decision made in step 3 and the operation, never a value: no patch, no field value,
 //      only the names of the changed fields (05 §3 "body原文…は送らない"). Its scope (tenant,
 //      resource type and ID) is fixed when it is written (db.mjs triggers). If either insert fails,
@@ -116,7 +119,7 @@ export function openRowWriter(path, { rowType, writable, rulesHold, busyTimeoutM
    * @param {string} u.principalId the session's principal
    * @param {string} u.accessEpoch the access epoch of the write decision
    * @param {string} u.version the authorized resource version (opaque string)
-   * @param {string} u.expectedVersion the client's expected version (I1-05: compared after step 0)
+   * @param {string} u.expectedVersion the client's expected version (compared in step 4, after the permission)
    * @param {Readonly<Record<string, string>>} u.changes validated changes: catalog write field -> value
    * @param {(principal: object, row: object) => { allow: boolean, evidence?: object }} u.authorize the
    *   host's re-check, on the transaction's snapshot and row (synchronous; it must not await); on an
@@ -145,34 +148,35 @@ export function openRowWriter(path, { rowType, writable, rulesHold, busyTimeoutM
       // 0. The same operation, committed already?
       const prior = receiptStmt.get(tenantId, principalId, operation.operationId);
       if (prior !== undefined) return prior.fingerprint === operation.fingerprint ? { status: 'duplicate', receipt: prior } : { status: 'operation_conflict' };
-      if (expectedVersion !== version) return { status: 'conflict' };
       // 1. The epoch, now that no other writer can commit.
       const p = snapshotStmt.get(principalId, tenantId);
       const principal = p === undefined ? undefined : snapshotOfRow(p);
       if (principal === undefined || principal.accessEpoch !== accessEpoch) return { status: 'stale' };
-      // 2. The row at the authorized version.
+      // 2. The row as it is now.
       const before = rowStmt.get(tenantId, id);
-      if (before === undefined || String(before.version) !== version) return { status: 'conflict' };
+      if (before === undefined) return { status: 'denied' };
       // 3. The permission, on this snapshot and this row.
       const decision = authorize(principal, before);
       if (decision?.allow !== true || typeof decision.evidence !== 'object' || decision.evidence === null) return { status: 'denied' };
-      // 4. The rules on the state after the change.
+      // 4. Only now the versions (RV-01): the row at the authorized version, and the client's at it too.
+      if (String(before.version) !== version || expectedVersion !== version) return { status: 'conflict' };
+      // 5. The rules on the state after the change.
       const columns = fields.map((f) => writable[f]);
       const intended = { ...before };
       for (const f of fields) intended[writable[f]] = changes[f];
       if (!rulesHold(intended)) return { status: 'invalid' };
-      // 5. Only the writable columns, and the version, guarded by the version read in step 2.
+      // 6. Only the writable columns, and the version, guarded by the version read in step 2.
       const set = columns.map((c) => `${c} = ?`).join(', ');
       const r = db.prepare(`UPDATE ${rowType.table} SET ${set}, version = version + 1 WHERE tenant_id = ? AND id = ? AND version = ?`)
         .run(...fields.map((f) => changes[f]), tenantId, id, before.version);
       if (Number(r.changes) !== 1) throw new Error('the guarded update did not change exactly one row');
-      // 6. The change as intended, and nothing else.
+      // 7. The change as intended, and nothing else.
       const after = rowStmt.get(tenantId, id);
       const changed = new Set(columns.flatMap((c) => [c, `nul_${c}`]));
       if (after === undefined || after.version !== before.version + 1n || columns.some((c) => after[c] !== intended[c]) || !unchangedExcept(before, after, changed)) {
         throw new Error('the update changed more than it was asked to');
       }
-      // 7. The audit event and the receipt, in the same transaction as the change.
+      // 8. The audit event and the receipt, in the same transaction as the change.
       const resourceVersion = String(after.version);
       const event = auditEventOf({
         eventId: record.eventId, occurredAt: record.at, decisionId: record.decisionId, evidence: decision.evidence,
