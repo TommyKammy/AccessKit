@@ -355,8 +355,9 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
           return shown ? s.finalCheck(c) : false;
         },
       });
-      // Again, now: the read awaited its load (asked here only when the read did not reach its final check).
-      if (shown === undefined) shown = (await call(() => s.visible())) === true;
+      // No item delivered (the read refused, or its final check withheld it, e.g. the principal left
+      // during the host's check): asked again now, after the run, for the receipt alone (PR #90 review).
+      if (read.status !== 'deliver' || shown === undefined) shown = (await call(() => s.visible())) === true;
       if (!shown) return hidden(read.evidence);
       const done = { replay: { from, result: 'replayed' as const, evidence: read.evidence } };
       const etag = read.status === 'deliver' ? read.evidence.decision?.resourceVersion : undefined;
@@ -419,8 +420,9 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       runs.push(run);
 
       if (r.status === 'committed' && outcome?.status === 'committed') {
-        // Asked here only when the response did not reach its final check (no item is delivered then).
-        if (shown === undefined) shown = (await call(() => s.visible())) === true;
+        // No item delivered (the response was withheld, e.g. the principal left during the host's final
+        // check): asked again now, after the run, for the receipt alone (PR #90 review).
+        if (r.response === undefined || shown === undefined) shown = (await call(() => s.visible())) === true;
         if (!shown) return finish(s, 404, error(404, 'not_found'), { withheld: true });
         if (r.response === undefined) return finish(s, 200, { status: 200, bytes: receiptBytes(outcome.receipt) });
         const etag = r.evidence.response?.decision?.resourceVersion;

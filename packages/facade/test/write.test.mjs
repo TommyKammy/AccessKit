@@ -128,8 +128,26 @@ test('INV-11: the final check is the last await before the item is delivered, af
     }));
     const res = await patchOf(gateway);
     assert.deepEqual([res.status, res.headers.get('etag'), Object.keys(await json(res))], [200, null, ['receipt']], what);
-    const last = calls.filter((c) => c === 'visible' || (Array.isArray(c) && c[0] === 'finalCheck')).at(-1);
-    assert.equal(last[0], 'finalCheck', what);
+    // The host's final check came after the visibility lookup (and found the change); with no item, the
+    // visibility is asked once more for the receipt alone.
+    const order = calls.filter((c) => c === 'visible' || (Array.isArray(c) && c[0] === 'finalCheck')).map((c) => (c === 'visible' ? 'visible' : 'finalCheck'));
+    assert.deepEqual(order.slice(-3), ['visible', 'finalCheck', 'visible'], what);
+  }
+  // The principal leaves during the host's final check, which withholds the item: the receipt's
+  // visibility is asked again after it, and the receipt alone is not shown either (PR #90 review).
+  for (const [what, o] of [
+    ['committed', {}],
+    ['replayed', { prior: async () => ({ status: 'replay', receipt: RECEIPT }) }],
+  ]) {
+    let left = false;
+    const { gateway, calls, outcomes } = gatewayOf(() => ({
+      ...o,
+      visible: async () => { calls.push('visible'); return !left; },
+      finalCheck: async () => { left = true; return false; },
+    }));
+    const res = await patchOf(gateway);
+    assert.deepEqual([res.status, (await json(res)).code], [404, 'not_found'], what);
+    assert.equal(what === 'committed' ? outcomes[0].withheld : outcomes[0].replay.result, what === 'committed' ? true : 'hidden', what);
   }
   // Not visible: the host's final check is not asked, and the answer is 404 (the commit stands).
   for (const [what, o] of [
