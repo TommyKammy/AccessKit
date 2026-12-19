@@ -4,8 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { errorBody } from './http.mjs';
-import { createGateway } from '../dist/index.js';
+import { createGateway, errorBody } from './http.mjs';
 
 const AUTH = { authorization: 'Bearer good' };
 const BASE_HEADERS = ['cache-control', 'content-length', 'content-type', 'x-content-type-options'];

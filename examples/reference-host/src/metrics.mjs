@@ -25,6 +25,7 @@ export const HOST_METRIC_NAMES = Object.freeze([
   'policy_refused', // a stored active policy not used: { reason }
   'audit_delivery', // one per settled outbox claim: { result, reason? }
   'audit_delivery_loop', // a delivery run that failed: { result }
+  'gateway_answer', // G1-03c (ADR-060 §6): one per answer of the Gateway, { route, status }; sent by the Gateway itself
 ]);
 export const HOST_GAUGE_NAMES = Object.freeze([
   'audit_outbox_pending', // events neither delivered nor dead-lettered

@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
-import { chunked, errorBody, raw, start } from './http.mjs';
-import { ANSWER_STATUSES, ERROR_CODES, GATEWAY_EVENT_KINDS, GATEWAY_LIMITS, METHODS, createGateway } from '../dist/index.js';
+import { chunked, createGateway, errorBody, raw, start } from './http.mjs';
+import { ANSWER_STATUSES, ERROR_CODES, GATEWAY_EVENT_KINDS, GATEWAY_LIMITS, METHODS } from '../dist/index.js';
 
 const enc = (s) => new TextEncoder().encode(s);
 const MiB = 1024 * 1024;
@@ -451,6 +451,6 @@ test('the public surface: closed constants, and no Hono type in the declarations
   assert.deepEqual(Object.values(ERROR_CODES), ['bad_request', 'unauthenticated', 'not_found', 'method_not_allowed', 'payload_too_large', 'uri_too_long', 'unsupported_media_type', 'internal_error', 'unavailable']);
   assert.deepEqual({ ...GATEWAY_LIMITS }, { maxUrlBytes: 2048, maxBodyBytes: MiB, maxBodyChunks: 4096, maxResponseBytes: MiB, deadlineMs: 5000, maxDepth: 16, maxNodes: 10000, maxConcurrent: 64 });
   for (const c of [METHODS, ANSWER_STATUSES, GATEWAY_EVENT_KINDS, ERROR_CODES, GATEWAY_LIMITS]) assert.equal(Object.isFrozen(c), true);
-  const dts = ['index', 'route', 'json', 'body', 'bearer'].map((f) => readFileSync(new URL(`../dist/${f}.d.ts`, import.meta.url), 'utf8')).join('\n');
+  const dts = ['index', 'route', 'mark', 'json', 'body', 'bearer', 'upstream'].map((f) => readFileSync(new URL(`../dist/${f}.d.ts`, import.meta.url), 'utf8')).join('\n');
   assert.equal(/hono/i.test(dts), false);
 });

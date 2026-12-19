@@ -248,6 +248,9 @@ importers:
       '@accesskit/enforcement':
         specifier: workspace:*
         version: link:../../packages/enforcement
+      '@accesskit/facade':
+        specifier: workspace:*
+        version: link:../../packages/facade
       '@accesskit/gateway':
         specifier: workspace:*
         version: link:../../packages/gateway
@@ -310,6 +313,27 @@ importers:
       '@accesskit/dlp':
         specifier: workspace:*
         version: link:../dlp
+      '@accesskit/protector-json':
+        specifier: workspace:*
+        version: link:../protector-json
+
+  packages/facade:
+    devDependencies:
+      '@accesskit/core':
+        specifier: workspace:*
+        version: link:../core
+      '@accesskit/dlp':
+        specifier: workspace:*
+        version: link:../dlp
+      '@accesskit/enforcement':
+        specifier: workspace:*
+        version: link:../enforcement
+      '@accesskit/gateway':
+        specifier: workspace:*
+        version: link:../gateway
+      '@accesskit/identity-jose':
+        specifier: workspace:*
+        version: link:../identity-jose
       '@accesskit/protector-json':
         specifier: workspace:*
         version: link:../protector-json
