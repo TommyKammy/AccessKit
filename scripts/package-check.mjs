@@ -75,7 +75,8 @@ export const PACKAGES = Object.freeze({
   // the host's (a devDependency for the package's tests only, ADR-059 decision 2).
   // G1-02c: @accesskit/identity-jose is a peer for the verification result's type only (ADR-059 §1, §7).
   // G1-02e: ./json, the strict JSON check on its own (DOC-10 (c)).
-  gateway: { name: '@accesskit/gateway', dependencies: { hono: '4.13.23' }, peerDependencies: { '@accesskit/identity-jose': '0.0.0' }, runtimePeers: [], entries: ['index', 'json'] },
+  // G1-03b: ./upstream, the calls to registered upstream endpoints (the host's fetch, ADR-060 §4).
+  gateway: { name: '@accesskit/gateway', dependencies: { hono: '4.13.23' }, peerDependencies: { '@accesskit/identity-jose': '0.0.0' }, runtimePeers: [], entries: ['index', 'json', 'upstream'] },
 });
 
 /** Third-party peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
@@ -194,6 +195,12 @@ export const BUNDLES = Object.freeze({
   'gateway-json': {
     source: "export { parseStrictJson, withinJsonLimits } from '@accesskit/gateway/json';",
     modules: (p) => p === '@accesskit/gateway/dist/json.js',
+  },
+  // G1-03b: ./upstream pulls in its own module, the JSON check, the body reader and the path rules: no
+  // Hono, no network module (fetch is the host's), nothing else of the gateway (ADR-060 §4).
+  'gateway-upstream': {
+    source: "export { createUpstream } from '@accesskit/gateway/upstream';",
+    modules: (p) => ['upstream', 'json', 'body', 'route'].some((m) => p === `@accesskit/gateway/dist/${m}.js`),
   },
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",

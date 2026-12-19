@@ -66,7 +66,9 @@ export const BOUNDARIES = Object.freeze({
   // G1-02c: @accesskit/identity-jose for the verification result's type only (createBearerAuthenticator).
   // G1-02e: src/index.ts makes the request's deadline with setTimeout and clears it once the answer is
   // made (DOC-09 H-2(2)), so it is a clearedTimerIn file, no longer a deadlineIn one.
-  gateway: { pure: true, allowedDependencies: ['hono', '@accesskit/identity-jose'], rootOnly: ['hono'], allowedLibs: ['dom'], clearedTimerIn: ['index.ts'], secureRandomIn: ['index.ts'] },
+  // G1-03b: ./upstream (ADR-060 §4) makes the endpoint's deadline with a setTimeout it clears when the
+  // call ends, so upstream.ts is a clearedTimerIn file too. fetch is injected: no network import.
+  gateway: { pure: true, allowedDependencies: ['hono', '@accesskit/identity-jose'], rootOnly: ['hono'], allowedLibs: ['dom'], clearedTimerIn: ['index.ts', 'upstream.ts'], secureRandomIn: ['index.ts'] },
 });
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];

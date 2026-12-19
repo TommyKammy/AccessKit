@@ -120,6 +120,19 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 | G1-03d | `writeRoute`と参照ホストのPATCH | DOC-10 (a)（write） |
 | G1-03e | G1のGateの報告（G01〜G06）とSBOMの作り直し | G1のGate |
 
+### G1-03bで実装したこと
+
+§4を実装した（[G1-03bの記録](../measurements/G1-03b-upstream.md)）。決定（DOC-13の1〜6）は変えていない。§4に書いていなかった細部は、次のように決めた。
+
+- **登録:** endpointの名前は`^[a-z][A-Za-z0-9_-]{0,63}$`。`origin`は`new URL(origin).origin`と同じ文字列だけ（path・userinfo・末尾の`/`は不可）。`contentType`は小文字の`application/json`か`…+json`。`statuses`の`ok`は200〜299（204・205を除く）、`not_found`は404・410だけで、3xxは登録できない。知らない項目は`TypeError`。
+- **上限（`UPSTREAM_LIMITS`）:** `deadlineMs` 5,000、`maxBytes` 1 MiB、`maxChunks` 4,096、`maxDepth` 32、`maxNodes` 100,000。`createUpstream`の`limits`と、endpointの`limits`で上書きできる。
+- **引数:** 1つの正規のsegment（Gatewayのpathの規則、256文字まで）に外れる値は、呼ばずに`not_found`にする（observeは`bad_param`）。503にすると、利用者の入力で503を起こせる。登録にない名前と、パターンの引数と同じでない`params`は、ホストのコードの誤りとして`TypeError`。
+- **`reason`に`credentials`を足した:** `credentials(name)`が投げるか、ヘッダーの値（CR・LF・前後の空白なし）でない値を返せば、呼ばずに`unavailable`（`credentials`）。秘密の保管庫の障害を、ネットワークの障害と分けて観測できる。
+- **`User-Agent`:** `AccessKit-upstream`（`USER_AGENT`）。
+- **締切:** Gatewayと同じく、`setTimeout`を呼出しの終わりに`clearTimeout`する（`check-boundaries`の`clearedTimerIn`に`upstream.ts`）。`credentials`とfetchはsignalと競争させ、abortの後に来たResponseの本文は`cancel`する。呼出し側のsignalがabortしていれば、理由が`TimeoutError`（Gatewayの締切）でも`aborted`。
+- **本文の読取り:** Gatewayの`readBody`（G1-02b）を使う。宣言のContent-Lengthが数字でないときも`too_large`（JWKSと同じ）。
+- **JWKSの`Content-Encoding`（G1-03a §6）:** このdeltaでは直していない。ADR-058の改めとして分け、DOC-14で案A（`Accept-Encoding: identity`を送り、identityだけを受ける。upstreamと同じ規則）に決まった（[ADR-058](ADR-058-jose-identity-adapter.md)の「改め案（DOC-14）」）。実装はG1-01eで行う。
+
 ## Alternatives
 
 - **層をGatewayのsubpath（`@accesskit/gateway/facade`）に置く:** パッケージは増えない。ただし、Gatewayのpackage.jsonに認可の部品のpeerが入り、`.`だけを使う利用者にも見える。DOC-10 (a)の「Gatewayは認可の部品に依存しない」と紛らわしい。
@@ -148,7 +161,8 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 
 ## Verification evidence
 
-- G1-03a: Node 26のfetchの振る舞いの調査と、今のコードの事実（[記録](../measurements/G1-03a-upstream-survey.md)）。コードはまだない。
+- G1-03a: Node 26のfetchの振る舞いの調査と、今のコードの事実（[記録](../measurements/G1-03a-upstream-survey.md)）。
+- G1-03b: `@accesskit/gateway/upstream`（§4）。loopbackのHTTPとNode 26のfetchで試験19件、欠陥注入32/32（[記録](../measurements/G1-03b-upstream.md)）。
 
 ## Rollback
 
