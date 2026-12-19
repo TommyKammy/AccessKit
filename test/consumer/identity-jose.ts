@@ -33,6 +33,9 @@ void hs;
 declare const profilesForJwks: Parameters<typeof verifyAccessToken>[1]['profiles'];
 const viaGlobal: JwksFetch = fetch;
 const jwksVerifier: JwksVerifier = createJwksVerifier({ profiles: profilesForJwks, fetch: viaGlobal, observe: (e) => { const o: JwksOutcome = e.outcome; void o; } });
+// G1-01e (DOC-14 option A): `encoding` is one of the closed outcomes.
+const refusedEncoding: JwksOutcome = 'encoding';
+void refusedEncoding;
 const later: Promise<VerifyResult> = jwksVerifier.verify('a.b.c', new Date(0));
 void later;
 // @ts-expect-error the time is required

@@ -1,9 +1,11 @@
 // G1-01c (ADR-058 §5, acceptance G02): fetching and caching the JWKS over real loopback HTTP
 // (node:http on 127.0.0.1), with synthetic keys and tokens made here and the host's time passed in.
 // G1-01d: the caller's signal, and giving up a body (an injected fetch, to see the stream).
+// G1-01e (DOC-14 option A): Accept-Encoding: identity, and no Content-Encoding but identity.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { getEventListeners } from 'node:events';
 import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 import { compileTokenProfiles } from '../dist/index.js';
@@ -274,6 +276,65 @@ test('a body given up is cancelled and its reader released (G1-01d)', async () =
     assert.equal(res.body.locked, false, `${outcome}: the reader is released`);
     if (cancels) assert.equal(cancelled, 1, `${outcome}: the stream is cancelled`);
   }
+});
+
+test('G1-01e: the request asks for identity; an answer in any other Content-Encoding is refused before its body is read (DOC-14 option A)', async () => {
+  const body = JSON.stringify({ keys: [k1.jwk] });
+  const t = await sign(k1);
+  const coded = (encoding, bytes) => (req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': encoding, 'content-length': bytes.length });
+    res.end(bytes);
+  };
+  // Encodings fetch decodes by itself (gzip, x-gzip, deflate, br, two of them) and ones it passes on
+  // as they are (compress, an unknown name): each is refused, whatever the bytes.
+  for (const [what, handler] of [
+    ['gzip', coded('gzip', gzipSync(body))],
+    ['x-gzip', coded('x-gzip', gzipSync(body))],
+    ['deflate', coded('deflate', deflateSync(body))],
+    ['br', coded('br', brotliCompressSync(body))],
+    ['gzip twice', coded('gzip, gzip', gzipSync(gzipSync(body)))],
+    ['identity, gzip', coded('identity, gzip', gzipSync(body))],
+    ['compress (the plain JSON)', coded('compress', Buffer.from(body))],
+    ['an unknown name (the plain JSON)', coded('foo', Buffer.from(body))],
+    ['empty', coded('', Buffer.from(body))],
+  ]) {
+    const s = await server(handler);
+    const { v, events } = verifier(s);
+    assert.deepEqual(await v.verify(t, at(0)), { status: 'unavailable', profileId: 'idp-a' }, what);
+    assert.deepEqual(events, [{ profileId: 'idp-a', outcome: 'encoding' }], what);
+    assert.equal(s.requests[0].headers['accept-encoding'], 'identity', what);
+    await s.close();
+  }
+  // No Content-Encoding, or identity (any case, padded): the keys are used.
+  for (const encoding of [undefined, 'identity', ' Identity ']) {
+    const s = await server((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json', ...(encoding === undefined ? {} : { 'content-encoding': encoding }) });
+      res.end(body);
+    });
+    assert.deepEqual(await verifier(s).v.verify(t, at(0)), OK, String(encoding));
+    await s.close();
+  }
+  // A server that compresses only when asked: asked for identity, it answers identity.
+  const polite = await server((req, res) => {
+    if (/gzip/.test(req.headers['accept-encoding'] ?? '')) return coded('gzip', gzipSync(body))(req, res);
+    return json(body)(req, res);
+  });
+  assert.deepEqual(await verifier(polite).v.verify(t, at(0)), OK);
+  assert.deepEqual(polite.requests.map((r) => r.headers['accept-encoding']), ['identity']);
+  // The body is not read: it is cancelled before the first chunk is pulled (an injected fetch).
+  let pulled = 0;
+  let cancelled = 0;
+  let res;
+  const fetch = async (url, init) => {
+    assert.deepEqual({ ...init.headers }, { accept: 'application/jwk-set+json, application/json', 'accept-encoding': 'identity' });
+    res = new Response(new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(16_384)); }, cancel() { cancelled++; } }, { highWaterMark: 0 }), { headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' } });
+    return res;
+  };
+  const events = [];
+  const v = createJwksVerifier({ profiles: profilesFor(['idp-a', ISSUER, 'http://127.0.0.1:9/jwks']), fetch, observe: (e) => events.push(e) });
+  assert.deepEqual(await v.verify(t, at(0)), { status: 'unavailable', profileId: 'idp-a' });
+  assert.deepEqual(events, [{ profileId: 'idp-a', outcome: 'encoding' }]);
+  assert.deepEqual([pulled, cancelled, res.body.locked], [0, 1, false]);
 });
 
 test('a refused connection is a network failure', async () => {

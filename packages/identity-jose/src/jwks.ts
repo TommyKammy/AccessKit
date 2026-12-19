@@ -7,9 +7,12 @@
 //   first, so a malformed token, an unknown issuer, a forbidden header, a disallowed alg or a missing
 //   kid never makes a request (only a verification that asked for the profile's keys may refetch).
 // - The request: GET, `redirect: 'manual'` (a redirect is a non-200 answer: `bad_status`), a deadline
-//   (AbortSignal.timeout, the only timer of the package), an Accept header and nothing else (no
-//   credentials). The host injects fetch (globalThis.fetch is one).
-// - The answer: status 200; Content-Type `application/json` or `application/jwk-set+json` (with at
+//   (AbortSignal.timeout, the only timer of the package), Accept and `Accept-Encoding: identity`
+//   (G1-01e, DOC-14 option A) and nothing else (no credentials). The host injects fetch
+//   (globalThis.fetch is one).
+// - The answer: status 200; no Content-Encoding but identity (G1-01e: refused before the body is
+//   read, as fetch decodes gzip, deflate, br and zstd by itself and passes an unknown encoding's bytes
+//   on as they are; the rule of the upstream client, ADR-060 §4; `encoding`); Content-Type `application/json` or `application/jwk-set+json` (with at
 //   most a UTF-8 charset); a declared Content-Length over the limit is refused before reading; the
 //   body is read as a stream and given up (cancelled) past the limit; fatal UTF-8; JSON.parse; then
 //   createKeySet (the key checks of §5). A body is always read to the end or cancelled.
@@ -29,8 +32,8 @@
 import { createKeySet, isTokenProfiles, verifyAccessToken } from './index.js';
 import type { KeySet, TokenProfile, TokenProfiles, VerifyResult } from './index.js';
 
-export type JwksOutcome = 'ok' | 'timeout' | 'too_large' | 'bad_status' | 'bad_type' | 'bad_json' | 'bad_key' | 'network';
-export const JWKS_OUTCOMES: readonly JwksOutcome[] = Object.freeze(['ok', 'timeout', 'too_large', 'bad_status', 'bad_type', 'bad_json', 'bad_key', 'network']);
+export type JwksOutcome = 'ok' | 'timeout' | 'too_large' | 'bad_status' | 'encoding' | 'bad_type' | 'bad_json' | 'bad_key' | 'network';
+export const JWKS_OUTCOMES: readonly JwksOutcome[] = Object.freeze(['ok', 'timeout', 'too_large', 'bad_status', 'encoding', 'bad_type', 'bad_json', 'bad_key', 'network']);
 
 /** The request this module makes. */
 export interface JwksRequestInit {
@@ -78,6 +81,11 @@ const LIMITS: Readonly<Record<keyof typeof JWKS_DEFAULTS, readonly [number, numb
 
 const ACCEPT = 'application/jwk-set+json, application/json';
 const MEDIA_TYPES = new Set(['application/json', 'application/jwk-set+json']);
+
+/** No Content-Encoding, or identity only (G1-01e, DOC-14 option A). */
+function identityEncoding(value: string | null): boolean {
+  return value === null || value.trim().toLowerCase() === 'identity';
+}
 
 /** True for `application/json` or `application/jwk-set+json`, with no parameter or a UTF-8 charset only. */
 function acceptableType(value: string | null): boolean {
@@ -131,12 +139,13 @@ async function fetchKeySet(profile: TokenProfile, fetch: JwksFetch, timeoutMs: n
   const signal = AbortSignal.timeout(timeoutMs);
   let res: Response;
   try {
-    res = await fetch(profile.jwks.url, { method: 'GET', redirect: 'manual', headers: { accept: ACCEPT }, signal });
+    res = await fetch(profile.jwks.url, { method: 'GET', redirect: 'manual', headers: { accept: ACCEPT, 'accept-encoding': 'identity' }, signal });
   } catch {
     return { outcome: signal.aborted ? 'timeout' : 'network' };
   }
   try {
     if (res.status !== 200) throw new Failed('bad_status');
+    if (!identityEncoding(res.headers.get('content-encoding'))) throw new Failed('encoding');
     if (!acceptableType(res.headers.get('content-type'))) throw new Failed('bad_type');
     const declared = res.headers.get('content-length');
     if (declared !== null && (!/^[0-9]{1,16}$/.test(declared.trim()) || Number(declared.trim()) > maxBytes)) throw new Failed('too_large');
