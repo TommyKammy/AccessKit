@@ -17,7 +17,7 @@ export interface FixedRouteOptions {
 export const MAX_FIXED_BYTES: number = 64 * 1024;
 
 /** True for a JSON value of plain objects and arrays without toJSON, at most 64 deep and 10,000 values. */
-function isJsonValue(value: unknown): boolean {
+export function isJsonValue(value: unknown): boolean {
   const stack: [unknown, number][] = [[value, 1]];
   let nodes = 0;
   while (stack.length > 0) {

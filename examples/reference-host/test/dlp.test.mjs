@@ -271,16 +271,16 @@ test('with the host\'s own authorization, a DLP answer other than 404 is given o
   for (const id of ['d-refused', 'd-fail']) assert.deepEqual([stored(id).version, stored(id).title], [1, `title ${id}`]);
 
   // That extra lookup is bounded by the request's deadline (PR #36 review): one that never answers
-  // (each request's second lookup here) confirms nothing. G1-02d: on the Gateway's route (the GET) the
-  // deadline itself is the answer, 503 (ADR-059 §4), as for any request that outlives it; on the
-  // node:http routes (the PATCH) the indistinguishable 404.
+  // (each request's second lookup here) confirms nothing. G1-02d: on the Gateway's routes the deadline
+  // itself is the answer, 503 (ADR-059 §4), as for any request that outlives it; G1-03d: the PATCH is
+  // the Gateway's too (on the node:http routes it was the indistinguishable 404).
   let calls = 0;
   const stalling = { ...typed(replacing('phone', failing)), find: (t, i) => (++calls % 2 === 0 ? new Promise(() => {}) : store.find(t, i)) };
   await withDetectors(undefined, async (url) => {
     const started = Date.now();
     const r = await get('d-contact', 'u-agent', url);
     const w = await patch('d-refused', { expectedVersion: '1', patch: { title: 'never' } }, url);
-    assert.deepEqual([r.status, w.status, calls], [503, 404, 4]);
+    assert.deepEqual([r.status, w.status, calls], [503, 503, 4]);
     assert.ok(Date.now() - started < 5000);
   }, { resources: [stalling], deadlineMs: 300 });
   assert.deepEqual([stored('d-refused').version, stored('d-refused').title], [1, 'title d-refused']);

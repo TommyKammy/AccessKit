@@ -150,6 +150,20 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - **`gateway_answer`の`route`:** routeが決まる前の答え（414・URLの400・pathの404・405）は`unmatched`（`UNMATCHED_ROUTE`）。同時実行の上限の503は、そのroute。
 - **印のimport元の規則:** `check-boundaries`は、`packages`・`examples`・`test`・`scripts`の下で、`@accesskit/gateway/route`・Gatewayの`dist/`・`src/`への深いpath・相対pathで`mark`に届くimportを、facadeの`src/`・Gatewayの試験・`scripts/package-check.mjs`（公開する`./route`の束の大きさを測る）の外では違反にする。
 
+### G1-03dで実装したこと
+
+§3の`writeRoute`と§7のPATCHを実装した（[G1-03dの記録](../measurements/G1-03d-write-route.md)）。決定（DOC-13の1〜6）は変えていない。§3に書いていなかった細部は、次のように決めた。
+
+- **答えの表は参照ホストの今の規則（200・400・404・409・500・503）:** §3は「409・412・422・428・503」と書いたが、この5つはGatewayの`ANSWER_STATUSES`から写したもので、参照ホストの今の規則ではない（`If-Match`を持たず、期待するversionは本文の`expectedVersion`）。contracts/11 §4は変えないと決めているので、412・422・428は使わない。表は記録の§3.4。
+- **本文はcontracts/11 §4のとおり:** `operationId`・`expectedVersion`・`patch`のちょうど3つ。2つのIDは見えるASCIIの1〜256文字、`patch`はplainなobject。外れればホストを呼ばずに400。
+- **setupは要求ごと:** `writeRoute({ path, prepare, metrics? })`。`prepare`は`readRoute`の引数に`operationId`・`expectedVersion`・`patch`・`attempt`を足した値を受け、`compiled`・`action`・`protection`・主体・`load`・`commit`・`finalCheck`・`prior`・`visible`を必須とするsetupを返す（`inputDlp`・`dlp`・`refreshPrincipal`・`confirm`・`settled`は省略できる）。
+- **受領と再生はfacadeが組む（ADR-041）:** `prior()`で決定の前に同じ操作を探し、同じ内容なら受領と、`enforceRead`で読み直した今の項目を返す。違う内容は409（`operation_conflict`）。`visible()`が`true`でなければ404。決定（404）とvalidate（400）の拒否の後は、もう1度だけ探す。
+- **commitの結果は閉じた形:** `committed`（受領付き）か、`COMMIT_REJECTIONS`の理由の`rejected`（`duplicate`は受領付き）。他の形と例外は`commit_unknown`（503）。
+- **決め直しは`prepare`から:** 取引が`stale`か`denied`を返せば、1回目に限り`prepare`を`attempt: 2`で呼び直し、新しいsetupで初めから決める。2回目の`prepare`が`undefined`なら404（旧入口は401だった。認証はGatewayが済ませている）。
+- **入力のDLPの400・503は`confirm`で決める:** `readRoute`の出力のDLPと同じく、`confirm`がちょうど`true`を返したときだけ。他は404。
+- **Gatewayは読み終えない本文の答えで接続を閉じる:** ヘッダーでの415・400・413と、本文の413・400・締切の503に`Connection: close`（旧入口の規則。PR #22のレビュー）。
+- **参照ホストの振り分け:** Gatewayの接頭辞の下は、すべての方式をGatewayへ送る（他の方式はGatewayの405）。旧入口は、チケットのPATCHにも答えない。本文の誤りはGatewayが答えるので、ホストのログに`bad_body`・`body_deadline`は残らない。
+
 ## Alternatives
 
 - **層をGatewayのsubpath（`@accesskit/gateway/facade`）に置く:** パッケージは増えない。ただし、Gatewayのpackage.jsonに認可の部品のpeerが入り、`.`だけを使う利用者にも見える。DOC-10 (a)の「Gatewayは認可の部品に依存しない」と紛らわしい。
@@ -181,6 +195,7 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - G1-03a: Node 26のfetchの振る舞いの調査と、今のコードの事実（[記録](../measurements/G1-03a-upstream-survey.md)）。
 - G1-03b: `@accesskit/gateway/upstream`（§4）。loopbackのHTTPとNode 26のfetchで試験19件、欠陥注入32/32（[記録](../measurements/G1-03b-upstream.md)）。
 - G1-03c: `@accesskit/facade`（§3・§5）、Gatewayの印（§2）と`gateway_answer`（§6）、参照ホストのチケットのGETとupstreamの型（§7）。試験はGateway 6件・facade 20件・参照ホスト8件、欠陥注入36/36（[記録](../measurements/G1-03c-facade.md)）。
+- G1-03d: `writeRoute`（§3）と参照ホストのチケットのPATCH（§7）。試験はfacade 11件・参照ホスト2件（旧入口のPATCHとの同値）、欠陥注入30/30（同値3件）（[記録](../measurements/G1-03d-write-route.md)）。
 
 ## Rollback
 

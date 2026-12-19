@@ -216,9 +216,9 @@ export const BUNDLES = Object.freeze({
     modules: (p) => p === '@accesskit/gateway/dist/mark.js',
   },
   // G1-03c: the facade pulls in itself, the Gateway's mark (never its root entry, so no Hono),
-  // enforcement, protector-json and the core (ADR-060 §1; neutral platform).
+  // enforcement, protector-json and the core (ADR-060 §1; neutral platform). G1-03d: writeRoute too.
   facade: {
-    source: "export { readRoute, upstreamLoad, fixedRoute } from '@accesskit/facade';",
+    source: "export { readRoute, writeRoute, upstreamLoad, fixedRoute } from '@accesskit/facade';",
     modules: (p) => p.startsWith('@accesskit/facade/') || p === '@accesskit/gateway/dist/mark.js'
       || p.startsWith('@accesskit/enforcement/') || p.startsWith('@accesskit/protector-json/') || p.startsWith('@accesskit/core/'),
   },

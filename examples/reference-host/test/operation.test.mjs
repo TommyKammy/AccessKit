@@ -16,6 +16,7 @@ import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
 import { openTicketWriter } from '../src/write.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
 const config = join(dirname(fileURLToPath(import.meta.url)), '../config');
@@ -49,7 +50,7 @@ before(async () => {
   policies = new Map([[policy.tenantId, policy.compiled]]);
   protections = new Map([[policy.tenantId, activateProtection(policy.compiled, join(config, 'ticket-read.profile.json'))]]);
   logs = [];
-  host = createHost({ policies, protections, store, directory, writer, log: (e) => logs.push(e) });
+  host = createHost({ identity: testIdentity(), policies, protections, store, directory, writer, log: (e) => logs.push(e) });
   base = await host.listen();
   for (const p of PRINCIPALS) tokens[p.id] = directory.createSession(p.id);
 });
@@ -62,8 +63,10 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+// G1-03d: a GET or PATCH under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
+const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
 async function send(url, path_, who, { method = 'GET', body } = {}) {
-  const headers = who === undefined ? {} : { authorization: `Bearer ${tokens[who] ?? who}` };
+  const headers = who === undefined ? {} : { authorization: `Bearer ${await bearerOf(method, path_, tokens[who] ?? who)}` };
   const init = { method, headers };
   if (body !== undefined) {
     init.body = typeof body === 'string' ? body : JSON.stringify(body);
@@ -92,7 +95,7 @@ const receiptsOf = (id) => query("SELECT * FROM operation_receipts WHERE tenant_
 const eventsOf = (id) => query("SELECT * FROM audit_outbox WHERE json_extract(event, '$.scope.resourceId') = ? ORDER BY created_at, json_extract(event, '$.operation.resourceVersion')", id);
 
 async function withHost(deps, fn) {
-  const h = createHost({ policies, protections, store, directory, writer, log: (e) => logs.push(e), ...deps });
+  const h = createHost({ identity: testIdentity(), policies, protections, store, directory, writer, log: (e) => logs.push(e), ...deps });
   const url = await h.listen();
   try {
     return await fn(patchAt(url), url);

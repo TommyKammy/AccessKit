@@ -116,3 +116,29 @@ const health: GatewayRoute<Principal> = fixedRoute<Principal>({ path: '/v1/healt
 const counted: GatewayMetricsPort = { increment: (name: 'gateway_answer', labels: GatewayAnswerLabels) => void [name, labels.route, labels.status] };
 const composed: Gateway = createGateway({ routes: [read, health], authenticate, metrics: counted });
 void unchecked; void composed; void MAX_FIXED_BYTES; void UPSTREAM_USES; void UNMATCHED_ROUTE;
+
+// G1-03d: writeRoute (ADR-060 §3; contracts/11 §4): the host's transaction answers from a closed set of
+// outcomes; the final check, the operation lookup and the receipt's visibility are required.
+import {
+  writeRoute, COMMIT_REJECTIONS,
+  type CommitRejection, type PriorOperation, type WriteCommit, type WriteOutcome, type WriteRequest, type WriteSetup,
+} from '@accesskit/facade';
+const write: GatewayRoute<Principal> = writeRoute<Principal>({
+  path: '/v1/articles/:id',
+  prepare: (request: WriteRequest<Principal>): WriteSetup | undefined => (request.attempt === 2 && request.patch['title'] === undefined ? undefined : {
+    compiled, action: 'update', protection, principal: snapshot, expectedAccessEpoch: snapshot.accessEpoch,
+    load: () => undefined,
+    commit: (command): WriteCommit => (command.changes['title'] === undefined
+      ? { status: 'rejected', reason: 'invalid' }
+      : { status: 'committed', after: undefined, receipt: { operationId: request.operationId } }),
+    finalCheck: () => true,
+    prior: (): PriorOperation | undefined => undefined,
+    visible: () => true,
+    settled: (o: WriteOutcome) => { const status: 200 | 400 | 404 | 409 | 500 | 503 = o.status; const why: CommitRejection | undefined = o.runs[0]?.rejection; void status; void why; },
+  }),
+});
+// @ts-expect-error a duplicate carries the receipt of the operation committed meanwhile
+const dupWithout: WriteCommit = { status: 'rejected', reason: 'duplicate' };
+// @ts-expect-error the receipt's visibility is required (ADR-041 §4)
+const unseen: WriteSetup = { compiled, action: 'update', protection, principal: snapshot, expectedAccessEpoch: 'e', load: () => undefined, commit: () => ({ status: 'rejected', reason: 'busy' }), finalCheck: () => true, prior: () => undefined };
+void createGateway({ routes: [read, write, health], authenticate }); void dupWithout; void unseen; void COMMIT_REJECTIONS;

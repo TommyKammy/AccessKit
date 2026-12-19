@@ -329,10 +329,12 @@ assert.deepEqual(asked, [[`${idp}/jwks`, 'manual']]);
 // G1-02b: the gateway with Hono from its own dependency, through fetch(Request) only (no server).
 // G1-03c: its routes are built by the installed @accesskit/facade (ADR-060 §2); an unmarked one is refused.
 assert.deepEqual(Object.keys(gateway).sort(), ['ANSWER_STATUSES', 'ERROR_CODES', 'GATEWAY_EVENT_KINDS', 'GATEWAY_LIMITS', 'METHODS', 'UNMATCHED_ROUTE', 'bearerToken', 'createBearerAuthenticator', 'createGateway']);
-assert.deepEqual(Object.keys(facade).sort(), ['MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'readRoute', 'upstreamLoad']);
+assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
 const okAuth = async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' });
 assert.throws(() => gateway.createGateway({ routes: [{ method: 'GET', path: '/v1/raw', handle: async () => ({ status: 200, body: {} }) }], authenticate: okAuth }), TypeError);
 const answers = [];
+const committedChanges = [];
+const allowedUpdate = load('authorization-cases.json').cases.find((c) => c.action === 'update' && c.expected.outcome === 'allow' && c.resource.id === allowedRead.resource.id);
 const gw = gateway.createGateway({
   routes: [facade.readRoute({
     path: '/v1/tickets/:id',
@@ -341,7 +343,21 @@ const gw = gateway.createGateway({
       load: () => ({ resource: allowedRead.resource, values: { id: allowedRead.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }),
       finalCheck: () => true,
     }),
-  }), facade.fixedRoute({ path: '/v1/health', body: { ok: true } })],
+  }), facade.fixedRoute({ path: '/v1/health', body: { ok: true } }),
+  // G1-03d: a PATCH by writeRoute (ADR-060 §3): the commit gets only the validated changes; the answer
+  // is the receipt and the item authorized again.
+  facade.writeRoute({
+    path: '/v1/tickets/:id',
+    prepare: ({ id }) => (id !== allowedUpdate.resource.id ? undefined : {
+      compiled: r.compiled, action: 'update', protection: profile.protection, principal: allowedUpdate.principal, expectedAccessEpoch: allowedUpdate.expectedAccessEpoch,
+      load: () => ({ resource: allowedUpdate.resource, values: { id: allowedUpdate.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }),
+      commit: (command) => {
+        committedChanges.push({ ...command.changes });
+        return { status: 'committed', after: { resource: { ...allowedUpdate.resource, version: 'v-next' }, values: { id: allowedUpdate.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }, receipt: { operationId: 'op-consumer' } };
+      },
+      finalCheck: () => true, prior: () => undefined, visible: () => true,
+    }),
+  })],
   authenticate: okAuth,
   metrics: { increment: (name, labels) => answers.push([name, labels.route, labels.status]) },
 });
@@ -359,7 +375,15 @@ assert.deepEqual(Object.keys(gatewayJson).sort(), ['parseStrictJson', 'withinJso
 assert.equal(gatewayJson.parseStrictJson(new TextEncoder().encode('{"a":1,"a":2}'), { maxDepth: 16, maxNodes: 10000 }).status, 'invalid');
 assert.equal(gatewayJson.withinJsonLimits('{"a":{"b":1}}', { maxDepth: 2, maxNodes: 10 }), false);
 assert.equal((await at('GET', '/v1/tickets/t-none')).status, 404);
-assert.equal((await at('HEAD', '/v1/tickets/t-1')).headers.get('allow'), 'GET');
+assert.equal((await at('HEAD', '/v1/tickets/t-1')).headers.get('allow'), 'GET, PATCH');
+const patched = await gw.fetch(new Request(`http://consumer.test/v1/tickets/${allowedUpdate.resource.id}`, {
+  method: 'PATCH', headers: { authorization: 'Bearer ok', 'content-type': 'application/json' },
+  body: JSON.stringify({ operationId: 'op-consumer', expectedVersion: allowedUpdate.resource.version, patch: { title: 'renamed' } }),
+}));
+assert.equal(patched.status, 200, await patched.clone().text());
+assert.equal(patched.headers.get('etag'), '"v-next"');
+assert.deepEqual((await patched.json()).receipt, { operationId: 'op-consumer' });
+assert.equal(committedChanges.length, 1);
 assert.equal((await at('GET', '/v1/tickets/%74-1')).status, 404);
 assert.equal((await at('GET', '/v1/tickets/t-1', {})).status, 401);
 // G1-02c: Bearer authentication with the JWKS verifier above (its keys are cached: no new fetch).
