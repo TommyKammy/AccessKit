@@ -72,7 +72,7 @@ G1-03cで、チケットのGETはfacadeの`readRoute`がGatewayに組むよう�
 | refused `dlp_input`（内容の拒否） | 400（後からの受領を探す） |
 | 他のrefused | 404（後からの受領を探す） |
 
-**ADR-060 §3との違い:** §3は答えの表を「参照ホストの今の規則（409・412・422・428・503）に合わせ」と書いた。この5つはGatewayの`ANSWER_STATUSES`から写したもので、参照ホストの今の規則は200・400・404・409・500・503であり、`If-Match`を持たない（期待するversionは本文の`expectedVersion`）。contracts/11 §4（PATCHは`operationId`・`expectedVersion`・`patch`を受け、受領と再認可したDTOを返す。誤りは409・403・404、重複キーの違う内容の拒否）は、ADR-060で変えないと決めている。そこで`writeRoute`は参照ホストの今の規則に合わせ、412・422・428を使わない。
+**ADR-060 §3との違い:** §3は答えの表を「参照ホストの今の規則（409・412・422・428・503）に合わせ」と書いた。この5つはGatewayの`ANSWER_STATUSES`から写したもので、参照ホストの今の規則は200・400・404・409・500・503であり、`If-Match`を持たない（期待するversionは本文の`expectedVersion`）。contracts/11 §4（PATCHは`operationId`・`expectedVersion`・`patch`を受け、受領と再認可したDTOを返す。誤りは409・403・404、重複キーの違う内容の拒否）は、ADR-060で変えないと決めている。そこで`writeRoute`は参照ホストの今の規則に合わせ、412・422・428を使わない。（追記: DOC-15で、POは§3の文をこの規則に改める案Aに決めた。2026-12-19）
 
 `settled`は、答えのstatus・各回の結果と証跡（`runs`）・再生の結果・受領を見せなかったこと（`withheld`）を、答えの後にホストへ渡す（本文・値・IDなし）。投げても答えは変わらない。
 
