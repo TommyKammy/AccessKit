@@ -7,8 +7,8 @@
  *   readRoute     a single GET: the host's per-request setup, enforceRead, a closed answer table (read.ts)
  *   upstreamLoad  a readRoute load that calls a registered upstream endpoint after planAccess (read.ts)
  *   fixedRoute    a GET answering bytes fixed at registration (fixed.ts)
- *
- * writeRoute (PATCH, enforceWrite) is G1-03d's.
+ *   writeRoute    a PATCH (G1-03d): contracts/11 §4's body, the host's per-request setup, enforceWrite,
+ *                 the operation's receipt and its replay, a closed answer table (write.ts)
  */
 export type {
   ReadLoad,
@@ -24,3 +24,16 @@ export type {
 export { UPSTREAM_USES, readRoute, upstreamLoad } from './read.js';
 export type { FixedRouteOptions } from './fixed.js';
 export { MAX_FIXED_BYTES, fixedRoute } from './fixed.js';
+export type {
+  CommitRejection,
+  JsonObject,
+  PriorOperation,
+  WriteCommit,
+  WriteOutcome,
+  WriteReplay,
+  WriteRequest,
+  WriteRouteOptions,
+  WriteRun,
+  WriteSetup,
+} from './write.js';
+export { COMMIT_REJECTIONS, writeRoute } from './write.js';

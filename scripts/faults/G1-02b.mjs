@@ -35,10 +35,10 @@ export default {
     { name: "認証の結果の形を検査しない（principalなしで通す）", edits: [{ file: INDEX, find: "if (result.status === 'authenticated' && exactKeys(result, ['status', 'principal']) && result.principal !== undefined) {", replace: "if (result.status === 'authenticated') {" }] },
     { name: "認証の例外を503にする", edits: [{ file: INDEX, find: "      if (e === ABORTED) return failure(503, id);\n      auth = null;", replace: "      return failure(503, id);" }] },
     // §4: headers and the body
-    { name: "Content-Encodingを検査しない", edits: [{ file: INDEX, find: "    if (headers.get('content-encoding') !== null) return failure(415, id);\n", replace: "" }] },
+    { name: "Content-Encodingを検査しない", edits: [{ file: INDEX, find: "    if (headers.get('content-encoding') !== null) return failure(415, id, CLOSE);\n", replace: "" }] },
     { name: "Content-Typeのcharsetを問わない", edits: [{ file: INDEX, find: "const JSON_TYPE = /^application\\/json(?:\\s*;\\s*charset=utf-8)?$/i;", replace: "const JSON_TYPE = /^application\\/json(?:\\s*;.*)?$/i;" }] },
-    { name: "本文のないrouteで本文を拒否しない", edits: [{ file: INDEX, find: "      if (headers.get('transfer-encoding') !== null || (declared !== null && declared !== '0')) return failure(400, id);\n", replace: "" }] },
-    { name: "宣言されたContent-Lengthを検査しない", edits: [{ file: INDEX, find: "        if (Number(declared) > limits.maxBodyBytes) return failure(413, id);", replace: "        void 0;" }] },
+    { name: "本文のないrouteで本文を拒否しない", edits: [{ file: INDEX, find: "      if (headers.get('transfer-encoding') !== null || (declared !== null && declared !== '0')) return failure(400, id, CLOSE);\n", replace: "" }] },
+    { name: "宣言されたContent-Lengthを検査しない", edits: [{ file: INDEX, find: "        if (Number(declared) > limits.maxBodyBytes) return failure(413, id, CLOSE);", replace: "        void 0;" }] },
     { name: "読んだbytesの上限を外す", edits: [{ file: BODY, find: "if (bytes > limits.maxBodyBytes || count > limits.maxBodyChunks) {", replace: "if (count > limits.maxBodyChunks) {" }] },
     { name: "chunkの数を数えない", edits: [{ file: BODY, find: "if (bytes > limits.maxBodyBytes || count > limits.maxBodyChunks) {", replace: "if (bytes > limits.maxBodyBytes) {" }] },
     { name: "締切で本文の読取りを止めない", edits: [{ file: BODY, find: "  signal.addEventListener('abort', stop, { once: true });\n", replace: "" }] },

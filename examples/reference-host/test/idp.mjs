@@ -69,7 +69,8 @@ export async function tokenFor(directory, id, tenantId) {
 }
 
 /** G1-02d: whether a request goes to the Gateway (every GET under /v1/tickets/). */
-export const forGateway = (method, path) => (method ?? 'GET').toUpperCase() === 'GET' && path.startsWith('/v1/tickets/');
+// G1-03d: and the tickets' PATCH (any method under /v1/tickets/ is the Gateway's).
+export const forGateway = (method, path) => ['GET', 'PATCH'].includes((method ?? 'GET').toUpperCase()) && path.startsWith('/v1/tickets/');
 
 /**
  * The bearer token for the Gateway of the principal and tenant of a session token (the tests' way to

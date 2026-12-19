@@ -20,6 +20,7 @@ import { openTicketWriter } from '../src/write.mjs';
 import { openPolicyAdmin, openPolicySource } from '../src/pap.mjs';
 import { readDocument } from '../src/policy.mjs';
 import { openOutboxDelivery, PENDING_EVENT_SQL } from '../src/audit.mjs';
+import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
 import { startRetracedMock } from '../../../test/support/retraced-mock.mjs';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');
@@ -113,13 +114,16 @@ test('end to end: a ticket update, a publish and an activation are each delivere
   const writer = openTicketWriter(path);
   const source = openPolicySource(path, { catalogPath, profiles: { 'org-a': profilePath } });
   const admin = openPolicyAdmin(path);
-  const host = createHost({ policies: source.policies, protections: source.protections, store, directory, writer, pap: { source, admin } });
+  const host = createHost({ identity: testIdentity(), policies: source.policies, protections: source.protections, store, directory, writer, pap: { source, admin } });
   const base = await host.listen();
   const logs = [];
   const delivery = openOutboxDelivery(path, { sink: sinkTo(), log: (e) => logs.push(e) });
   try {
     const call = async (method, p, who, body) => {
-      const res = await fetch(`${base}${p}`, { method, headers: { authorization: `Bearer ${directory.createSession(who)}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      // G1-03d: a ticket's PATCH is the Gateway's, with a bearer token (JWT); the PAP keeps the session.
+      const session = directory.createSession(who);
+      const bearer = forGateway(method, p) ? await gatewayToken(directory, session) : session;
+      const res = await fetch(`${base}${p}`, { method, headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
       return { status: res.status, body: await res.json() };
     };
     const opIds = [`op-${randomUUID()}`, `op-${randomUUID()}`, `op-${randomUUID()}`];
@@ -183,7 +187,7 @@ test('a delivery failure never touches the committed change: the ticket, its rec
   const writer = openTicketWriter(path);
   const store = openTicketStore(path);
   const source = openPolicySource(path, { catalogPath, profiles: { 'org-a': profilePath } });
-  const host = createHost({ policies: source.policies, protections: source.protections, store, directory, writer });
+  const host = createHost({ identity: testIdentity(), policies: source.policies, protections: source.protections, store, directory, writer });
   const base = await host.listen();
   const down = await startRetracedMock();
   const downUrl = down.url;
@@ -193,7 +197,7 @@ test('a delivery failure never touches the committed change: the ticket, its rec
   try {
     const session = directory.createSession('u-agent');
     const operationId = `op-${randomUUID()}`;
-    const res = await fetch(`${base}/v1/tickets/t-1`, { method: 'PATCH', headers: { authorization: `Bearer ${session}`, 'content-type': 'application/json' }, body: JSON.stringify({ operationId, expectedVersion: '1', patch: { status: 'resolved' } }) });
+    const res = await fetch(`${base}/v1/tickets/t-1`, { method: 'PATCH', headers: { authorization: `Bearer ${await gatewayToken(directory, session)}`, 'content-type': 'application/json' }, body: JSON.stringify({ operationId, expectedVersion: '1', patch: { status: 'resolved' } }) });
     assert.equal(res.status, 200);
     await res.text();
     assert.deepEqual(await delivery.runOnce(), { claimed: 1, delivered: 0, retry: 1, dead_letter: 0, released: 0, claim_lost: 0, busy: false });

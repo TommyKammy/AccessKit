@@ -80,8 +80,8 @@ const handleOf = (route, { who = 'agent', id = 't-1', signal = new AbortControll
   route.handle(Object.freeze({ principal: who, params: { id }, query: {}, body: undefined, signal, correlationId: 'c-test' }));
 const json = async (r) => JSON.parse(await r.text());
 
-test('the public surface: three builders and closed constants', () => {
-  assert.deepEqual(Object.keys(facade).sort(), ['MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'readRoute', 'upstreamLoad']);
+test('the public surface: the builders and closed constants (G1-03d: writeRoute, COMMIT_REJECTIONS)', () => {
+  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
   assert.deepEqual([...UPSTREAM_USES], ['refused_before_call', 'ok', 'not_found', 'unavailable', 'deadline', 'aborted']);
   assert.equal(Object.isFrozen(UPSTREAM_USES), true);
   assert.equal(MAX_FIXED_BYTES, 64 * 1024);

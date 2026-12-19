@@ -124,7 +124,7 @@
 //     get the run's DLP record (outcome and reason code; no text, field or range).
 import { createServer } from 'node:http';
 import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
-import { readRoute } from '@accesskit/facade';
+import { readRoute, writeRoute } from '@accesskit/facade';
 import { getRequestListener } from '@hono/node-server';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { authorize, planAccess } from '@accesskit/core';
@@ -426,9 +426,10 @@ export function createHost({
   const gatewayPrefixes = [...(gatewayResource === undefined ? [] : [gatewayResource]), ...remote].map((r) => `/v1/${r.path}/`);
   const gatewayListener = gatewayPrefixes.length === 0 ? undefined : getRequestListener(gatewayOf(gatewayResource, remote).fetch);
   const server = createServer(async (req, res) => {
-    // Every GET under a Gateway type's /v1/<path>/ goes to the Gateway, whatever follows: it alone decides
-    // what the path means (canonical, a registered route) and answers. The node:http entry never sees one.
-    if (gatewayListener !== undefined && req.method === 'GET' && gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);
+    // Every request under a Gateway type's /v1/<path>/ goes to the Gateway, whatever follows: it alone
+    // decides what the path means (canonical, a registered route, the method) and answers. The node:http
+    // entry never sees one. G1-03d: the tickets' PATCH too (any method: 405 is the Gateway's).
+    if (gatewayListener !== undefined && gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);
     const correlationId = randomUUID();
     // The request's signal: the client went away before the response was sent, or the deadline
     // (a TimeoutError reason). The deadline's timer is cleared when the response ends, so a finished
@@ -510,6 +511,7 @@ export function createHost({
 
       if (req.method === 'PATCH') {
         route = `PATCH /v1/${resource.path}/:id`;
+        if (resource === gatewayResource) return notFound(); // G1-03d: nor to the Gateway's PATCH
         return await updateItem(resource, { id, token, session, req, signal, correlationId, send, sendBytes, notFound });
       }
 
@@ -575,6 +577,8 @@ export function createHost({
     });
     const routes = [
       ...(resource === undefined ? [] : [readRoute({ path: `/v1/${resource.path}/:id`, prepare: (request) => prepareRead(resource, request), ...(metrics === undefined ? {} : { metrics }) })]),
+      // G1-03d: the type's PATCH, when the host has a writer.
+      ...(resource?.update === undefined ? [] : [writeRoute({ path: `/v1/${resource.path}/:id`, prepare: (request) => prepareWrite(resource, request), ...(metrics === undefined ? {} : { metrics }) })]),
       ...remote.map((r) => readRoute({ path: `/v1/${r.path}/:id`, prepare: (request) => prepareUpstream(r, request), ...(metrics === undefined ? {} : { metrics }) })),
     ];
     return createGateway({
@@ -673,6 +677,120 @@ export function createHost({
           correlationId, route, result: evidence.outcome, evidence,
           ...(upstream === undefined ? {} : { upstream }), ...(planReasonCode === undefined ? {} : { reason: planReasonCode }),
         }),
+      };
+    });
+  };
+
+  /**
+   * G1-03d (ADR-060 §3, contracts/11 §4): the type's PATCH on the Gateway (writeRoute's prepare), for a
+   * principal of the Gateway: the steps of updateItem and answerFromReceipt, the answers from the
+   * facade's table. The second attempt (after a transaction that found the decision stale or denied)
+   * starts from the principal's snapshot read from the directory now and the active policy.
+   */
+  const prepareWrite = (resource, request) => {
+    const route = `PATCH /v1/${resource.path}/:id`;
+    const { id, operationId, expectedVersion, patch, correlationId, attempt, principal: { tenantId, caller } } = request;
+    return guarded(route, correlationId, () => {
+      if (attempt === 2 && caller.refresh() === undefined) {
+        log({ correlationId, route, result: 'no_principal' });
+        return undefined;
+      }
+      const base = setupBase(resource, request, route);
+      if (base === undefined) return undefined;
+      const { principal } = base;
+      const principalId = principal.id;
+      const purpose = resource.updatePurpose;
+      const operation = Object.freeze({ operationId, purpose, fingerprint: fingerprintOf(purpose, id, expectedVersion, patch) });
+      let txShadow; // I1-08c: both decisions in the transaction's re-check, with the host authorization
+      let loaded; // the row the decision was made on
+      let atFinal; // I1-08c: the host's outcome in the last final check (the response or the replayed item)
+      const check = finalCheckOf(resource, caller, tenantId, id, (outcome) => { atFinal = outcome; });
+      const { dlp: _output, ...rest } = base;
+      return {
+        ...rest,
+        action: resource.writeAction,
+        ...(resource.dlp?.input === undefined ? {} : { inputDlp: resource.dlp.input }),
+        ...(resource.dlp?.output === undefined ? {} : { dlp: resource.dlp.output }),
+        load: async () => {
+          const row = await resource.find(tenantId, id);
+          loaded = row;
+          return row === undefined ? undefined : { resource: resource.resourceOf(row), values: resource.valuesOf(row) };
+        },
+        // Synchronous from here to the transaction's end: nothing else of this process runs between
+        // the checks and the COMMIT. The expected version is compared in the transaction, after the
+        // receipt lookup (PR #23 review).
+        commit: (command) => {
+          const out = resource.update({
+            tenantId,
+            id: command.target.id,
+            principalId,
+            accessEpoch: command.accessEpoch,
+            version: command.target.version,
+            expectedVersion,
+            changes: command.changes,
+            authorize: (p, row) => {
+              if (!samePolicy(tenantId, base.compiled.policyRef)) return { allow: false };
+              const d = authorize(base.compiled, { principal: p, resource: resource.resourceOf(row), action: command.target.action, expectedAccessEpoch: p.accessEpoch });
+              const allow = d.outcome === 'allow' && Object.keys(command.changes).every((f) => d.fields.includes(f));
+              if (resource.hostAuthorization !== undefined) {
+                const host = hostOutcome(resource, p, command.target.action, row);
+                txShadow = { principal: p, accesskit: allow ? 'allow' : d.reasonCode ?? 'fields', host };
+                if (host !== 'allow') return { allow: false };
+              }
+              return allow ? { allow, evidence: d.evidence } : { allow: false };
+            },
+            operation,
+            record: { decisionId: randomUUID(), eventId: randomUUID(), at: new Date(now()).toISOString() },
+          });
+          if (out.status === 'committed') return { status: 'committed', after: { resource: resource.resourceOf(out.row), values: resource.valuesOf(out.row) }, receipt: receiptOf(out.receipt) };
+          if (out.status === 'duplicate') return { status: 'rejected', reason: 'duplicate', receipt: receiptOf(out.receipt) };
+          return { status: 'rejected', reason: out.status === 'conflict' ? 'version_conflict' : out.status };
+        },
+        finalCheck: (c) => {
+          atFinal = undefined;
+          return check(c);
+        },
+        prior: () => {
+          const p = store.findReceipt(tenantId, principalId, operationId);
+          if (p === undefined) return undefined;
+          return p.fingerprint === operation.fingerprint && p.purpose === operation.purpose ? { status: 'replay', receipt: receiptOf(p) } : { status: 'conflict' };
+        },
+        visible: () => receiptVisible(principalId, tenantId),
+        confirm: (decision) => disclosableNow(resource, caller, tenantId, id, resource.writeAction, decision, decision.signal),
+        settled: ({ status, runs, replay, withheld }) => {
+          for (const run of runs) {
+            const entry = { correlationId, route, result: run.status, retried: run.retried, evidence: run.evidence };
+            if (run.status === 'rejected') log({ ...entry, reason: run.rejection === 'version_conflict' ? 'conflict' : run.rejection });
+            else if (run.status === 'committed' && withheld) log({ ...entry, reason: 'receipt_withheld' });
+            else log(entry);
+          }
+          const last = runs.at(-1);
+          const current = caller.snapshot ?? principal;
+          if (replay !== undefined) {
+            if (replay.result === 'hidden') log({ correlationId, route, result: 'replay_refused' });
+            else if (replay.result === 'conflict') log({ correlationId, route, result: 'operation_conflict' });
+            else {
+              const e = replay.evidence;
+              if (resource.hostAuthorization !== undefined && e !== undefined && e.outcome !== 'deliver') {
+                shadowOfRead(resource, { correlationId, route }, { id, current, stage: e.stage, reasonCode: e.reasonCode, loaded, atFinal });
+              }
+              log({ correlationId, route, result: 'replayed', item: e?.outcome === 'deliver', evidence: e });
+            }
+            return;
+          }
+          if (resource.hostAuthorization === undefined || last === undefined) return;
+          // I1-08c: the differences met (only logged).
+          const rr = last.evidence.response;
+          if (last.status === 'committed' && !withheld && rr?.outcome === 'withheld' && rr.stage === 'final_check' && rr.reasonCode === 'FINAL_CHECK_FAILED' && atFinal !== undefined && atFinal !== 'allow') {
+            shadowDiff(resource, { correlationId, route }, { id, principal: current, action: 'read', accesskit: 'allow', host: atFinal });
+          } else if (last.status === 'rejected' && last.rejection === 'denied' && status === 404 && txShadow !== undefined && txShadow.accesskit === 'allow' && txShadow.host !== 'allow') {
+            shadowDiff(resource, { correlationId, route }, { id, principal: txShadow.principal, action: resource.writeAction, accesskit: 'allow', host: txShadow.host });
+          } else if (last.status === 'refused' && status === 404 && last.evidence.stage === 'authorize' && loaded !== undefined && decided(last.evidence.reasonCode)) {
+            if (hostOutcome(resource, current, resource.writeAction, loaded) === 'allow') {
+              shadowDiff(resource, { correlationId, route }, { id, principal: current, action: resource.writeAction, accesskit: last.evidence.reasonCode, host: 'allow' });
+            }
+          }
+        },
       };
     });
   };

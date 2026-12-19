@@ -341,6 +341,13 @@ function respond(status: number, bytes: Uint8Array<ArrayBuffer>, extra: Readonly
   });
 }
 
+/**
+ * G1-03d: an answer made while the request's body may be unread (refused by its headers, too large,
+ * malformed, or the deadline while reading) closes the connection, so the rest of the body is neither
+ * read nor kept waiting for (the reference host's rule, PR #22 review).
+ */
+const CLOSE: Readonly<Record<string, string>> = Object.freeze({ connection: 'close' });
+
 function failure(status: ErrorStatus, correlationId: string, extra?: Readonly<Record<string, string>>): Response {
   return respond(status, encoder.encode(JSON.stringify({ code: ERROR_CODES[status], correlationId })), extra);
 }
@@ -518,29 +525,29 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
     const query = parseQuery(p.search, route.query);
     if (query === null) return failure(400, id);
 
-    if (headers.get('content-encoding') !== null) return failure(415, id);
+    if (headers.get('content-encoding') !== null) return failure(415, id, CLOSE);
     const declared = headers.get('content-length');
     let body: JsonValue | undefined;
     if (route.body === 'none') {
-      if (headers.get('transfer-encoding') !== null || (declared !== null && declared !== '0')) return failure(400, id);
+      if (headers.get('transfer-encoding') !== null || (declared !== null && declared !== '0')) return failure(400, id, CLOSE);
       // The headers do not prove there is no body: a Request built by the host can carry one without
       // either header. Any byte of it is refused; an empty stream (an adapter's, for POST) is read.
       if (request.body !== null) {
         const read = await readBody(request.body, { maxBodyBytes: 0, maxBodyChunks: limits.maxBodyChunks }, signal);
-        if (read.status === 'aborted') return failure(503, id);
-        if (read.status !== 'ok') return failure(400, id);
+        if (read.status === 'aborted') return failure(503, id, CLOSE);
+        if (read.status !== 'ok') return failure(400, id, CLOSE);
       }
     } else {
       const type = headers.get('content-type');
-      if (type === null || !JSON_TYPE.test(type.trim())) return failure(415, id);
+      if (type === null || !JSON_TYPE.test(type.trim())) return failure(415, id, CLOSE);
       if (declared !== null) {
-        if (!LENGTH.test(declared)) return failure(400, id);
-        if (Number(declared) > limits.maxBodyBytes) return failure(413, id);
+        if (!LENGTH.test(declared)) return failure(400, id, CLOSE);
+        if (Number(declared) > limits.maxBodyBytes) return failure(413, id, CLOSE);
       }
       const read = await readBody(request.body, limits, signal);
-      if (read.status === 'aborted') return failure(503, id);
-      if (read.status === 'too_large') return failure(413, id);
-      if (read.status === 'bad_body') return failure(400, id);
+      if (read.status === 'aborted') return failure(503, id, CLOSE);
+      if (read.status === 'too_large') return failure(413, id, CLOSE);
+      if (read.status === 'bad_body') return failure(400, id, CLOSE);
       const parsed = parseStrictJson(read.bytes, limits);
       if (parsed.status !== 'ok') return failure(400, id);
       body = parsed.value;

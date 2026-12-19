@@ -19,6 +19,7 @@ import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
 import { createHost } from '../src/host.mjs';
 import { openTicketWriter } from '../src/write.mjs';
+import { ticketResource } from '../src/resources.mjs';
 import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
 // G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
 const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);
@@ -349,11 +350,32 @@ test('the body: JSON only, 1 MiB, no duplicate keys, the DTO limits, exactly ope
   assert.equal(stored('w-body').version, 1);
 });
 
+test('G1-03d: the node:http entry\'s own body checks (its other types\' PATCH): strict JSON, depth 16, with a session', async () => {
+  // The tickets' PATCH is the Gateway's; the same type on another path is the node:http entry's, read
+  // by the host's own parser (the Gateway's limits, ADR-059 §3).
+  await withHost({ resources: [{ ...ticketResource({ store, writer, protections }), path: 'direct-tickets' }] }, async (_patch, url) => {
+    const b = (o) => JSON.stringify({ operationId: 'op-direct', ...o });
+    for (const [body, status, stage] of [
+      ['{"operationId":"op-direct","expectedVersion":"1","patch":{"status":"closed","status":"open"}}', 400, undefined],
+      [b({ expectedVersion: '1', patch: { title: nested(14) } }), 400, undefined], // depth 17
+      [b({ expectedVersion: '1', patch: { title: nested(13) } }), 400, 'validate'], // depth 16: refused by validation
+    ]) {
+      logs.length = 0;
+      const r = await send(url, '/v1/direct-tickets/w-body', 'u-agent', { body });
+      assert.equal(r.status, status, body.slice(0, 80));
+      assert.equal(logs.at(-1).result, stage === undefined ? 'bad_body' : 'refused', body.slice(0, 80));
+      if (stage !== undefined) assert.equal(logs.at(-1).evidence.stage, stage);
+    }
+  });
+  assert.equal(stored('w-body').version, 1);
+});
+
 test('the request deadline also bounds the reading of the PATCH body: a partial body gets 503 and the connection is closed (PR #22 review)', async () => {
   const deadlineMs = 150;
   await withHost({ deadlineMs }, async (_p, url) => {
     const { port } = new URL(url);
     const body = JSON.stringify({ expectedVersion: '1', patch: { status: 'closed' } });
+    const jwt = await gatewayToken(directory, tokens['u-agent']); // G1-03d: the PATCH is the Gateway's
     logs.length = 0;
     const started = performance.now();
     const answer = await new Promise((resolve, reject) => {
@@ -364,7 +386,7 @@ test('the request deadline also bounds the reading of the PATCH body: a partial 
       socket.on('error', reject);
       // The headers declare the whole body; only its first half is sent, and the client then waits.
       socket.write([
-        'PATCH /v1/tickets/w-body HTTP/1.1', 'Host: 127.0.0.1', `Authorization: Bearer ${tokens['u-agent']}`,
+        'PATCH /v1/tickets/w-body HTTP/1.1', 'Host: 127.0.0.1', `Authorization: Bearer ${jwt}`,
         'Content-Type: application/json', `Content-Length: ${body.length}`, '', body.slice(0, body.length / 2),
       ].join('\r\n'));
       setTimeout(() => { socket.destroy(); reject(new Error('the host kept the connection past its deadline')); }, deadlineMs * 20);
@@ -373,7 +395,9 @@ test('the request deadline also bounds the reading of the PATCH body: a partial 
     assert.match(answer.received, /\r\nconnection: close\r\n/i);
     assert.match(answer.received, /"code":"unavailable"/);
     assert.ok(answer.ms >= deadlineMs * 0.8 && answer.ms < deadlineMs * 10, `answered and closed after ${answer.ms} ms`);
-    assert.deepEqual(logs.map((e) => e.result), ['body_deadline']);
+    // G1-03d: the Gateway reads the body and answers; the host's handler never runs, so nothing is logged
+    // (the Gateway's answer is counted as gateway_answer on the host's metrics).
+    assert.deepEqual(logs.map((e) => e.result), []);
   });
   assert.equal(stored('w-body').version, 1);
 });

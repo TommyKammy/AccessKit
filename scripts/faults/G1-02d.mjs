@@ -28,12 +28,12 @@ export default {
   after: [build],
   faults: [
     // The dispatch: every GET under /v1/tickets/ goes to the Gateway, and the node:http entry has no path to it.
-    { name: "GatewayへのGETを振り分けない", edits: [{ file: HOST, find: "    if (gatewayListener !== undefined && req.method === 'GET' && gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);\n", replace: "" }] },
+    { name: "GatewayへのGETを振り分けない", edits: [{ file: HOST, find: "    if (gatewayListener !== undefined && gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);\n", replace: "" }] },
     { name: "正規のpathだけをGatewayへ送る", edits: [{ file: HOST, find: "gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);", replace: "/^\\/v1\\/tickets\\/[A-Za-z0-9._~-]+$/.test(req.url ?? '')) return gatewayListener(req, res);" }] },
     {
       name: "振り分けず、旧入口もチケットのGETに答える",
       edits: [
-        { file: HOST, find: "    if (gatewayListener !== undefined && req.method === 'GET' && gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);\n", replace: "" },
+        { file: HOST, find: "    if (gatewayListener !== undefined && gatewayPrefixes.some((p) => req.url?.startsWith(p))) return gatewayListener(req, res);\n", replace: "" },
         { file: HOST, find: "      if (resource === gatewayResource) return notFound();\n", replace: "" },
       ],
     },
