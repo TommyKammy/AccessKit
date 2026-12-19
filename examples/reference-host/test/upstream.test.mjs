@@ -244,6 +244,11 @@ test('upstreamResources are checked when the host is made', () => {
     () => createHost({ policies, protections, store, directory, resources: [ticketResource({ store, protections }), direct], upstreamResources: [{ path: 'archived-tickets', type: 'Ticket', protections, load }] }),
     /upstreamResources: paths distinct/,
   );
+  // The host's own routes (PR #89 review): GET /v1/operations/:id and GET /v1/policies/active stay theirs,
+  // with or without a writer or a PAP.
+  for (const path of ['operations', 'policies']) {
+    assert.throws(() => make({ path, type: 'Ticket', protections, load }), /the path of the host's own routes/, path);
+  }
 });
 
 test('the Gateway\'s ticket GET with a host authorization: an answer only when both allow; each difference is logged (I1-08c)', async () => {

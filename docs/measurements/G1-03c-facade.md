@@ -82,7 +82,7 @@ G1-02dで、参照ホストのチケットのGETはGatewayを通るようにな�
 ### 3.6 参照ホスト
 
 - チケットのGET（`/v1/tickets/:id`）は`readRoute`になった。`prepare`は、要求ごとのsetup（policy・読取りのprofile・出力のDLP・主体・`load`・最終の検査・`confirm`・`settled`）を、G1-02dのhandlerと同じ手順で作る。ログとshadowの比較は`settled`で行う（ログの形はG1-02dと同じ）。
-- `createHost`の`upstreamResources`で、upstreamを読込みにする型を足せる。型は`{ path, type, protections, load: upstreamLoad(...), dlp? }`で、pathは他の型と重ならないこと（`TypeError`）。Gatewayへの振り分けは、チケットとupstreamの型のpathの前置で行う。
+- `createHost`の`upstreamResources`で、upstreamを読込みにする型を足せる。型は`{ path, type, protections, load: upstreamLoad(...), dlp? }`で、pathは他の型と重ならず、ホスト自身のrouteの先頭のsegment（`operations`・`policies`）でもないこと（`TypeError`。PR #89のレビュー: 書込みやPAPがなくても予約する。upstreamの型のGETは他のrouteより先にGatewayへ送るので、重なれば`GET /v1/operations/:id`や`GET /v1/policies/active`に届かなくなる）。Gatewayへの振り分けは、チケットとupstreamの型のpathの前置で行う。
 - upstreamの型の最終の検査は、policyとepochだけを見る（upstreamの行のversionは、ホストが持っていない）。`confirm`は、今の主体がactiveで、所属があり、決定のepochとpolicyのままであることを見る。
 - `upstreamTicketOf(value, { id, principal })`は、upstreamの値が、要求したIDと主体のtenantを持つplainなobjectで、versionが文字列のときだけチケットを作る。属性（ownerId・restricted・status・priority）は、JSONの型が合うものだけを使う。合わない値は`undefined`（404）。
 - Gatewayの`metrics`はホストの指標（`gateway_answer`を足した）に送る。
@@ -145,7 +145,7 @@ mockのupstream（`/api/tenants/:tenant/tickets/:id`）は、参照ホストのs
 | 別のtenantの値 | 別のtenantのチケットを返す誤ったupstreamは、決定の前に404（`upstreamTicketOf`） |
 | G04 | 呼出し中に主体が昇格すれば最終の検査が`stale`になり、upstreamを2回呼び、2回目の答えを返す。変化がなければ1回 |
 | `gateway_answer` | ホストのportに、登録した型（または`unmatched`）とstatusで届く |
-| `upstreamResources`の検査 | 形の誤りと、チケットのpath・旧入口の型のpathとの重なりは`TypeError` |
+| `upstreamResources`の検査 | 形の誤りと、チケットのpath・旧入口の型のpath・ホストのroute（`operations`・`policies`）との重なりは`TypeError` |
 | host authorizationとの合成 | Gatewayのチケットの読取りでも、答えるのは両方が許すときだけ。AccessKitが許しホストが拒否する（最終の検査）、AccessKitが拒否しホストが許す（authorize）の差を`shadow_diff`に記録し、一致は記録しない（I1-08c） |
 
 既存の参照ホストの試験（G1-02dのチケットのGETを含む）は、facadeへの移行の後もすべて通った（§6）。
@@ -154,7 +154,7 @@ mockのupstream（`/api/tenants/:tenant/tickets/:id`）は、参照ホストのs
 
 ### 5.1 G1-03c（`node scripts/fault-injection.mjs G1-03c --allow-dirty --json <file>`）
 
-段は、build（`tsc -b packages/gateway packages/facade`）→ `mark.test` → `facade.test` → `host.test`（参照ホストの`upstream`・`gateway`・`dlp`・`shadow`の試験）→ `boundaries.test`。node の試験はすべて`--test-timeout=30000`。baselineはpassした。35件のすべてを検出した。等価はない。
+段は、build（`tsc -b packages/gateway packages/facade`）→ `mark.test` → `facade.test` → `host.test`（参照ホストの`upstream`・`gateway`・`dlp`・`shadow`の試験）→ `boundaries.test`。node の試験はすべて`--test-timeout=30000`。baselineはpassした。36件のすべてを検出した。等価はない（PR #89のレビューで足した#30を含む）。
 
 | # | 欠陥 | 結果 |
 |---|---|---|
@@ -187,16 +187,17 @@ mockのupstream（`/api/tenants/:tenant/tickets/:id`）は、参照ホストのs
 | 27 | ホストがGatewayの答えを数えない | 検出（host.test） |
 | 28 | upstream型の要求をGatewayへ送らない | 検出（host.test 6件） |
 | 29 | upstream型のpathがstoreの型と重なっても作る | 検出（host.test） |
-| 30 | upstream型の最終の検査がepochを見ない | 検出（host.test） |
-| 31 | upstreamの他のtenantの値を受ける | 検出（host.test） |
-| 32 | チケットのDLPのconfirmを渡さない | 検出（host.test 4件） |
-| 33 | Gatewayの読取りでshadowの差を記録しない | 検出（host.test） |
-| 34 | ./routeのimportを境界で見ない | 検出（boundaries.test） |
-| 35 | packages/の下をすべて境界の外にする | 検出（boundaries.test） |
+| 30 | upstream型のpathがホストのrouteと重なっても作る | 検出（host.test） |
+| 31 | upstream型の最終の検査がepochを見ない | 検出（host.test） |
+| 32 | upstreamの他のtenantの値を受ける | 検出（host.test） |
+| 33 | チケットのDLPのconfirmを渡さない | 検出（host.test 4件） |
+| 34 | Gatewayの読取りでshadowの差を記録しない | 検出（host.test） |
+| 35 | ./routeのimportを境界で見ない | 検出（boundaries.test） |
+| 36 | packages/の下をすべて境界の外にする | 検出（boundaries.test） |
 
 ### 5.2 1回目の実行で分かったこと
 
-1回目は、33/35を検出し、2件を見逃した。どちらも試験の穴で、コードは変えていない。
+1回目（35件）は、33/35を検出し、2件を見逃した。どちらも試験の穴で、コードは変えていない。
 
 - #29「upstream型のpathがstoreの型と重なっても作る」: 試験はチケットのpath（`tickets`）との重なりだけを見ていた。その場合はGateway自身のrouteの重なりの検査が先に`TypeError`を投げるので、ホストの検査を外しても試験は通った。旧入口の型（Gatewayにないpath）との重なりを試験に足した。
 - #33「Gatewayの読取りでshadowの差を記録しない」: host authorizationを持つチケットの型を、Gateway経由で読む試験がなかった（shadowの試験は旧入口の`/v1/projects`だけ）。§4.3の「host authorizationとの合成」を足した。

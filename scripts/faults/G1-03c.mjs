@@ -62,6 +62,7 @@ export default {
     { name: "ホストがGatewayの答えを数えない", edits: [{ file: HOST, find: "      ...(hostMetrics === undefined ? {} : { metrics: { increment: (name, labels) => hostMetrics.increment(name, labels) } }),\n", replace: "" }] },
     { name: "upstream型の要求をGatewayへ送らない", edits: [{ file: HOST, find: "const gatewayPrefixes = [...(gatewayResource === undefined ? [] : [gatewayResource]), ...remote]", replace: "const gatewayPrefixes = [...(gatewayResource === undefined ? [] : [gatewayResource])]" }] },
     { name: "upstream型のpathがstoreの型と重なっても作る", edits: [{ file: HOST, find: "  if (new Set(paths).size !== paths.length) throw new TypeError('upstreamResources: paths distinct from each other and from the resources');\n", replace: "" }] },
+    { name: "upstream型のpathがホストのrouteと重なっても作る", edits: [{ file: HOST, find: "    if (BUILT_IN_PATHS.includes(r.path)) throw new TypeError(`upstreamResources: ${r.path} is the path of the host's own routes`);\n", replace: "" }] },
     { name: "upstream型の最終の検査がepochを見ない", edits: [{ file: HOST, find: "          return epochOf(current) === accessEpoch ? true : 'stale';", replace: "          return true;" }] },
     { name: "upstreamの他のtenantの値を受ける", edits: [{ file: UPSTREAM, find: " || value.tenantId !== principal.tenantId", replace: "" }] },
     { name: "チケットのDLPのconfirmを渡さない", edits: [{ file: HOST, find: "        confirm: (decision) => disclosableNow(resource, caller, tenantId, id, 'read', decision, decision.signal),\n", replace: "" }] },

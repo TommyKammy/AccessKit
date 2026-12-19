@@ -151,6 +151,9 @@ import { checkUpstreamResource } from './upstream.mjs';
 const OPERATION = /^\/v1\/operations\/([^/?#]+)$/;
 // I1-06: the PAP routes (only with a PAP).
 const PAP_ROUTES = Object.freeze({ '/v1/policies': Object.freeze(['POST']), '/v1/policies/active': Object.freeze(['GET', 'PUT']) });
+// G1-03c (PR #89 review): the first segments of the host's own routes. An upstream type's GETs go to the
+// Gateway before any other route, so its path must be none of these (with or without a writer or a PAP).
+const BUILT_IN_PATHS = Object.freeze(['operations', 'policies']);
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const REF_KEYS = ['policyId', 'revision', 'digest'];
 const LIMIT = /^([1-9][0-9]?|100)$/;
@@ -391,7 +394,8 @@ async function readActivateBody(req, signal) {
  *   (dlp.mjs dlpScanners); ignored with `resources` (each descriptor carries its own)
  * @param {object[]} [deps.upstreamResources] G1-03c: types read from an upstream endpoint, served at
  *   GET /v1/<path>/:id by the Gateway only (upstream.mjs descriptors: path, type, protections, load from
- *   upstreamLoad, dlp?)
+ *   upstreamLoad, dlp?). A path is none of the resources' and none of the host's own routes
+ *   (operations, policies).
  */
 export function createHost({
   policies, protections, store, directory, log: hostLog = () => {}, deadlineMs = 5000, metrics, maxPageBytes = MAX_PAGE_BYTES,
@@ -416,6 +420,9 @@ export function createHost({
   const remote = (upstreamResources ?? []).map(checkUpstreamResource);
   const paths = [...served, ...remote].map((r) => r.path);
   if (new Set(paths).size !== paths.length) throw new TypeError('upstreamResources: paths distinct from each other and from the resources');
+  for (const r of remote) {
+    if (BUILT_IN_PATHS.includes(r.path)) throw new TypeError(`upstreamResources: ${r.path} is the path of the host's own routes`);
+  }
   const gatewayPrefixes = [...(gatewayResource === undefined ? [] : [gatewayResource]), ...remote].map((r) => `/v1/${r.path}/`);
   const gatewayListener = gatewayPrefixes.length === 0 ? undefined : getRequestListener(gatewayOf(gatewayResource, remote).fetch);
   const server = createServer(async (req, res) => {

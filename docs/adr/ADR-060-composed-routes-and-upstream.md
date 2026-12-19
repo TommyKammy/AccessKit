@@ -144,7 +144,7 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - **`upstreamLoad`の`params`:** 呼出しの引数は`{ id }`か、ホストの`params({ id, principal })`（参照ホストはtenantとID）。
 - **呼ぶ前の拒否と`STALE_CONTEXT`:** `planAccess`は読取りのたびに、その時の主体とepochで呼ぶ。`ok`以外は呼ばずに404だが、`deny`の`STALE_CONTEXT`は拒否せず、`enforceRead`の更新ともう1度の決定に任せる（普通の読取りと同じ）。読み直しの2回目は、更新した主体で計画する。
 - **upstreamの`unavailable`は503、ホストの誤りは500:** `toLoaded`が投げれば500、`undefined`なら404。
-- **参照ホストのupstreamの型:** `createHost`の`upstreamResources`（pathは他の型と重ならない）。最終の検査はpolicyとepochだけ（ホストはupstreamの行のversionを持たない）。upstreamの値は、要求したIDと主体のtenantを持つときだけチケットにする。
+- **参照ホストのupstreamの型:** `createHost`の`upstreamResources`（pathは他の型とも、ホスト自身のrouteの`operations`・`policies`とも重ならない。PR #89のレビュー）。最終の検査はpolicyとepochだけ（ホストはupstreamの行のversionを持たない）。upstreamの値は、要求したIDと主体のtenantを持つときだけチケットにする。
 - **`fixedRoute`:** GETの200だけ。登録のときのJSONの値（plainなobjectと配列、深さ64・node 10,000）を1度だけbytesにし、64 KiB（`MAX_FIXED_BYTES`）まで。pathに引数を持てない。
 - **印:** `markRoute`は、plainなobjectで項目が`method`・`path`・`body`・`query`・`handle`だけのrouteの、凍結した複製に印を付ける。印のあるrouteの展開には印がない。
 - **`gateway_answer`の`route`:** routeが決まる前の答え（414・URLの400・pathの404・405）は`unmatched`（`UNMATCHED_ROUTE`）。同時実行の上限の503は、そのroute。
@@ -180,7 +180,7 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 
 - G1-03a: Node 26のfetchの振る舞いの調査と、今のコードの事実（[記録](../measurements/G1-03a-upstream-survey.md)）。
 - G1-03b: `@accesskit/gateway/upstream`（§4）。loopbackのHTTPとNode 26のfetchで試験19件、欠陥注入32/32（[記録](../measurements/G1-03b-upstream.md)）。
-- G1-03c: `@accesskit/facade`（§3・§5）、Gatewayの印（§2）と`gateway_answer`（§6）、参照ホストのチケットのGETとupstreamの型（§7）。試験はGateway 6件・facade 20件・参照ホスト8件、欠陥注入35/35（[記録](../measurements/G1-03c-facade.md)）。
+- G1-03c: `@accesskit/facade`（§3・§5）、Gatewayの印（§2）と`gateway_answer`（§6）、参照ホストのチケットのGETとupstreamの型（§7）。試験はGateway 6件・facade 20件・参照ホスト8件、欠陥注入36/36（[記録](../measurements/G1-03c-facade.md)）。
 
 ## Rollback
 
