@@ -336,6 +336,9 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
         ? { principal: s.principal, expectedAccessEpoch: s.expectedAccessEpoch }
         : await call(() => s.refreshPrincipal!({ signal }));
       if (fresh === undefined) return hidden();
+      // Whether the receipt may be shown is asked again inside the item's final check, before the
+      // host's: the final check stays the last await before the item is delivered (INV-11).
+      let shown: boolean | undefined;
       const read = await enforceRead({
         compiled: s.compiled,
         protection: s.protection,
@@ -347,10 +350,14 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
         ...(s.dlp === undefined ? {} : { dlp: s.dlp }),
         load: (c) => s.load(c),
         ...(s.refreshPrincipal === undefined ? {} : { refreshPrincipal: (c: CallContext) => s.refreshPrincipal!(c) }),
-        finalCheck: (c) => s.finalCheck(c),
+        finalCheck: async (c) => {
+          shown = (await s.visible()) === true;
+          return shown ? s.finalCheck(c) : false;
+        },
       });
-      // Again, now: the read awaited its load and final check.
-      if ((await call(() => s.visible())) !== true) return hidden(read.evidence);
+      // Again, now: the read awaited its load (asked here only when the read did not reach its final check).
+      if (shown === undefined) shown = (await call(() => s.visible())) === true;
+      if (!shown) return hidden(read.evidence);
       const done = { replay: { from, result: 'replayed' as const, evidence: read.evidence } };
       const etag = read.status === 'deliver' ? read.evidence.decision?.resourceVersion : undefined;
       if (read.status !== 'deliver' || etag === undefined) return finish(s, 200, { status: 200, bytes: receiptBytes(prior.receipt) }, done);
@@ -370,6 +377,9 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       }
       const s: WriteSetup = setup;
       let outcome: WriteCommit | undefined; // the host's commit outcome of this run
+      // Whether the receipt may be shown, asked inside the response's final check, before the host's:
+      // the final check stays the last await before the item is delivered (INV-11).
+      let shown: boolean | undefined;
       const r: WriteEnforcement = await enforceWrite({
         compiled: s.compiled,
         resourceType: s.protection.resourceType,
@@ -393,7 +403,14 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
           outcome = out;
           return out.status === 'committed' ? { status: 'committed', after: out.after } : { status: 'rejected' };
         },
-        respond: { protection: s.protection, finalCheck: (c) => s.finalCheck(c), ...(s.dlp === undefined ? {} : { dlp: s.dlp }) },
+        respond: {
+          protection: s.protection,
+          finalCheck: async (c) => {
+            shown = (await s.visible()) === true;
+            return shown ? s.finalCheck(c) : false;
+          },
+          ...(s.dlp === undefined ? {} : { dlp: s.dlp }),
+        },
       });
       const run: WriteRun = Object.freeze({
         status: r.status, retried: attempt === 2, evidence: r.evidence,
@@ -402,7 +419,9 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       runs.push(run);
 
       if (r.status === 'committed' && outcome?.status === 'committed') {
-        if ((await call(() => s.visible())) !== true) return finish(s, 404, error(404, 'not_found'), { withheld: true });
+        // Asked here only when the response did not reach its final check (no item is delivered then).
+        if (shown === undefined) shown = (await call(() => s.visible())) === true;
+        if (!shown) return finish(s, 404, error(404, 'not_found'), { withheld: true });
         if (r.response === undefined) return finish(s, 200, { status: 200, bytes: receiptBytes(outcome.receipt) });
         const etag = r.evidence.response?.decision?.resourceVersion;
         if (etag === undefined) return finish(s, 500, undefined);

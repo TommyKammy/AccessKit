@@ -98,7 +98,8 @@ test('committed: 200 with the receipt and the item authorized again, sealed; ETa
   assert.deepEqual(body.item, { id: 't-1', title: 'Printer on fire', status: 'closed', internalNote: SECRET, priority: 2, escalated: false });
   assert.deepEqual(Object.keys(body), ['receipt', 'item']);
   // Only the validated changes reach the commit, with the decision's version and epoch.
-  assert.deepEqual(calls, ['prior', 'load', ['commit', { status: 'closed' }, '7', 'e1'], ['finalCheck', '8'], 'visible']);
+  // The receipt's visibility is asked before the final check, which stays the last call (INV-11).
+  assert.deepEqual(calls, ['prior', 'load', ['commit', { status: 'closed' }, '7', 'e1'], 'visible', ['finalCheck', '8']]);
   assert.deepEqual({ ...requests[0], principal: undefined, signal: undefined }, {
     principal: undefined, id: 't-1', operationId: 'op-1', expectedVersion: '7', patch: { status: 'closed' }, signal: undefined, correlationId: requests[0].correlationId, attempt: 1,
   });
@@ -110,6 +111,37 @@ test('committed: 200 with the receipt and the item authorized again, sealed; ETa
   const withheld = gatewayOf(() => ({ finalCheck: async () => false }));
   const w = await patchOf(withheld.gateway);
   assert.deepEqual([w.status, w.headers.get('etag'), await json(w)], [200, null, { receipt: RECEIPT }]);
+});
+
+test('INV-11: the final check is the last await before the item is delivered, after the receipt\'s visibility (PR #90 review)', async () => {
+  // An asynchronous visibility lookup during which the decision goes stale: the final check after it
+  // sees the change and withholds the item; the receipt alone is answered.
+  for (const [what, o] of [
+    ['committed', {}],
+    ['replayed', { prior: async () => ({ status: 'replay', receipt: RECEIPT }) }],
+  ]) {
+    let stale = false;
+    const { gateway, calls } = gatewayOf(() => ({
+      ...o,
+      visible: async () => { calls.push('visible'); await new Promise((r) => setTimeout(r, 5)); stale = true; return true; },
+      finalCheck: async (c) => { calls.push(['finalCheck', c.resourceVersion]); return stale ? 'stale' : true; },
+    }));
+    const res = await patchOf(gateway);
+    assert.deepEqual([res.status, res.headers.get('etag'), Object.keys(await json(res))], [200, null, ['receipt']], what);
+    const last = calls.filter((c) => c === 'visible' || (Array.isArray(c) && c[0] === 'finalCheck')).at(-1);
+    assert.equal(last[0], 'finalCheck', what);
+  }
+  // Not visible: the host's final check is not asked, and the answer is 404 (the commit stands).
+  for (const [what, o] of [
+    ['committed', {}],
+    ['replayed', { prior: async () => ({ status: 'replay', receipt: RECEIPT }) }],
+  ]) {
+    let n = 0;
+    const { gateway, calls } = gatewayOf(() => ({ ...o, visible: async () => { calls.push('visible'); return what === 'replayed' ? ++n === 1 : false; } }));
+    const res = await patchOf(gateway);
+    assert.equal(res.status, 404, what);
+    assert.equal(calls.some((c) => Array.isArray(c) && c[0] === 'finalCheck'), false, what);
+  }
 });
 
 test('the body is contracts/11 §4\'s, exactly: anything else is 400 with no host call', async () => {

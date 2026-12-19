@@ -17,7 +17,7 @@ G1-03cで、チケットのGETはfacadeの`readRoute`がGatewayに組むよう�
 |---|---|
 | `packages/facade/src/write.ts`（新規） | `writeRoute`・`COMMIT_REJECTIONS`と型（§3.1〜§3.4） |
 | `packages/facade/src/index.ts`、`src/fixed.ts`、`package.json` | `writeRoute`の公開、`isJsonValue`をpackageの中で共有、description |
-| `packages/facade/test/write.test.mjs`（新規） | 試験11件（§4.1） |
+| `packages/facade/test/write.test.mjs`（新規） | 試験12件（§4.1） |
 | `packages/gateway/src/index.ts` | 本文を読み終えずに答えるとき（ヘッダーでの415・400・413、本文の413・400、本文を読む間の締切の503）は`Connection: close`（§3.5） |
 | `examples/reference-host/src/host.mjs` | チケットのPATCHを`writeRoute`に置き換え（`prepareWrite`）、Gatewayの接頭辞の下はすべての方式をGatewayへ振り分け、旧入口ではチケットのPATCHに答えない（§3.6） |
 | `examples/reference-host/test/gateway-write.test.mjs`（新規） | 旧入口のPATCHとの同値の試験2件（§4.2） |
@@ -40,7 +40,8 @@ G1-03cで、チケットのGETはfacadeの`readRoute`がGatewayに組むよう�
 ### 3.2 操作の受領と再生（ADR-041、I07）
 
 - **`prior()`:** 主体の、同じ`operationId`の受領。`{ status: 'replay', receipt }`（同じ内容）か`{ status: 'conflict' }`（違う内容）か`undefined`。他の形はホストの誤りで500。決定の前に探す。
-- **再生:** `visible()`（今、主体に受領を見せてよいか）が`true`でなければ404。違う内容は409（`operation_conflict`）。同じ内容は、項目を`enforceRead`で今の主体（`refreshPrincipal`があればその値）として読み直し、もう1度`visible()`を確かめてから、200の`{"receipt":…,"item":…}`と項目の`etag`。項目を渡せなければ`{"receipt":…}`だけで、`etag`はない。
+- **再生:** `visible()`（今、主体に受領を見せてよいか）が`true`でなければ404。違う内容は409（`operation_conflict`）。同じ内容は、項目を`enforceRead`で今の主体（`refreshPrincipal`があればその値）として読み直し、200の`{"receipt":…,"item":…}`と項目の`etag`。項目を渡せなければ`{"receipt":…}`だけで、`etag`はない。
+- **最終の検査は最後（INV-11、PR #90のレビュー）:** 受領を見せてよいか（`visible()`）は、項目の最終の検査の中で、ホストの`finalCheck`の前に尋ねる。`true`でなければホストの最終の検査を呼ばずに項目を渡さず、答えは404。commitの応答も同じ。最終の検査まで届かなかった（項目を渡さない）ときだけ、その後に尋ねる。こうして、非同期の`visible()`の間に主体・policy・versionが変わっても、その後の最終の検査が見つける。
 - **後からの受領:** 決定（404）とvalidate（400）の拒否は、最初の検索の後に同じ操作の別の要求がcommitした結果かもしれない。`prior()`をもう1度だけ呼び、あれば再生する。
 - **commitの中の重複:** ホストの取引が`duplicate`（受領付き）を返せば、その受領を再生する。
 
@@ -54,7 +55,7 @@ G1-03cで、チケットのGETはfacadeの`readRoute`がGatewayに組むよう�
 
 | 結果 | 答え |
 |---|---|
-| committed、`visible()`が`true`でない | 404（commitは残る。ADR-041 §4） |
+| committed、`visible()`が`true`でない（応答の最終の検査の中で、ホストの`finalCheck`の前に尋ねる） | 404（commitは残る。ADR-041 §4） |
 | committed、応答を渡せた | 200 `{"receipt":…,"item":…}`、`etag`は`evidence.response.decision.resourceVersion`（ないときは500） |
 | committed、応答を渡せない（最終の検査・出力のDLP） | 200 `{"receipt":…}`、`etag`なし |
 | rejected `duplicate` | 受領の再生（§3.2） |
@@ -97,10 +98,11 @@ PATCHの本文・status・`etag`は、旧入口と同じである（§4.2の同�
 
 ## 4. 試験
 
-### 4.1 facade（`packages/facade/test/write.test.mjs`、11件）
+### 4.1 facade（`packages/facade/test/write.test.mjs`、12件）
 
 - 公開の面: `writeRoute`・`COMMIT_REJECTIONS`（凍結）、routeの方式・path・`body: 'json'`・凍結。
 - committed: 200の受領と再認可した項目（`internalNote`はあり、hard-prohibitedの`secretKey`はない）、`etag`は応答のversion（`"8"`）、commitに渡るのはvalidateを通った変更・決定のversion・epochだけ、`prepare`の引数は凍結、`settled`の値に本文の値がない。最終の検査が拒めば受領だけ。
+- INV-11（PR #90のレビュー）: commitと再生の両方で、呼出しの順は`visible` → `finalCheck`で、最終の検査が最後。`visible()`の間に決定が古くなれば、その後の最終の検査が見つけ、項目を渡さず受領だけ。見せられなければ、ホストの最終の検査を呼ばずに404。
 - 本文: 15通りの外れた形はホストを呼ばずに400。Gatewayの415と重複キーの400が先。256文字のIDは通り、257文字のpathのIDは404。認証なしは401。
 - `prepare`: `undefined`は404、投げれば500（理由は出ない）、必須の関数・`action`・`protection`がないsetupと、関数でない省略可能な項目は500で、commitしない。
 - 再生: 同じ内容は受領と今の項目（`etag` `"9"`、commitなし、`visible`は2回）、項目を渡せなければ受領だけ、違う内容は409で読まない、見せられなければ404（どちらも）、読んだ後に見せられなくなれば404、読み直した主体がいなければ404、`prior`の外れた形5通りは500。
@@ -124,7 +126,7 @@ PATCHの本文・status・`etag`は、旧入口と同じである（§4.2の同�
 
 ### 5.1 G1-03d（`node scripts/fault-injection.mjs G1-03d --allow-dirty --json <file>`）
 
-baselineはpassした（build・facade.test・host.test）。33件のうち、同値でない30件すべてを検出し、同値の3件は検出されなかった。
+baselineはpassした（build・facade.test・host.test）。35件のうち、同値でない32件すべてを検出し、同値の3件は検出されなかった（PR #90のレビューの修正の後。§5.4）。
 
 | # | 欠陥 | 結果 |
 |---|---|---|
@@ -137,41 +139,43 @@ baselineはpassした（build・facade.test・host.test）。33件のうち、�
 | 7 | 異なる内容の同じ操作を再生する | 検出（undefined） |
 | 8 | 再生で受領を見せてよいか確かめない | 検出（undefined） |
 | 9 | 再生の項目を読んだ後に見せてよいか確かめ直さない | 検出（undefined） |
-| 10 | 再生の項目を再認可せずに返す | 検出（undefined） |
-| 11 | 拒否の後に操作を探し直さない | 検出（undefined） |
-| 12 | 重複の受領を再生せず200の受領だけにする | 検出（undefined） |
-| 13 | commitの結果の形を確かめない | 検出（undefined） |
-| 14 | 受領のないcommittedを受ける | 検出（undefined） |
-| 15 | commit後に受領を見せてよいか確かめない | 検出（undefined） |
-| 16 | 応答のETagを決定でなく読んだ版にする | 検出（undefined） |
-| 17 | staleで決め直さない | 検出（undefined） |
-| 18 | 決め直しで古い準備を使う | 検出（undefined） |
-| 19 | operation_conflictを見せてよいか確かめない | 検出（undefined） |
-| 20 | version_conflictを404にする | 検出（undefined） |
-| 21 | commit_unknownを404にする | 検出（undefined） |
-| 22 | 入力DLPの拒否を確かめずに400にする | 検出（undefined） |
-| 23 | confirmのtrue以外の値を認める | 検出（undefined） |
-| 24 | validateの拒否を404にする | 検出（undefined） |
-| 25 | 本文の期限切れで接続を閉じない | 検出（undefined） |
-| 26 | チケットのPATCHをGatewayに置かない | 検出（undefined） |
-| 27 | 旧入口もチケットのPATCHに答える | 同値（検出されない） |
-| 28 | 決め直しで主体を読み直さない | 同値（検出されない） |
-| 29 | 操作の指紋で内容を比べない | 検出（undefined） |
-| 30 | 取引の再確認で方針の版を確かめない | 検出（undefined） |
-| 31 | 取引の再確認で項目を確かめない | 同値（検出されない） |
-| 32 | 受領の可視性を確かめない | 検出（undefined） |
-| 33 | 入力DLPを渡さない | 検出（undefined） |
+| 10 | 再生の項目の最終の検査の後に受領の可視性を尋ねる | 検出（undefined） |
+| 11 | 再生の項目を再認可せずに返す | 検出（undefined） |
+| 12 | 拒否の後に操作を探し直さない | 検出（undefined） |
+| 13 | 重複の受領を再生せず200の受領だけにする | 検出（undefined） |
+| 14 | commitの結果の形を確かめない | 検出（undefined） |
+| 15 | 受領のないcommittedを受ける | 検出（undefined） |
+| 16 | commit後に受領を見せてよいか確かめない | 検出（undefined） |
+| 17 | 応答の最終の検査の後に受領の可視性を尋ねる | 検出（undefined） |
+| 18 | 応答のETagを決定でなく読んだ版にする | 検出（undefined） |
+| 19 | staleで決め直さない | 検出（undefined） |
+| 20 | 決め直しで古い準備を使う | 検出（undefined） |
+| 21 | operation_conflictを見せてよいか確かめない | 検出（undefined） |
+| 22 | version_conflictを404にする | 検出（undefined） |
+| 23 | commit_unknownを404にする | 検出（undefined） |
+| 24 | 入力DLPの拒否を確かめずに400にする | 検出（undefined） |
+| 25 | confirmのtrue以外の値を認める | 検出（undefined） |
+| 26 | validateの拒否を404にする | 検出（undefined） |
+| 27 | 本文の期限切れで接続を閉じない | 検出（undefined） |
+| 28 | チケットのPATCHをGatewayに置かない | 検出（undefined） |
+| 29 | 旧入口もチケットのPATCHに答える | 同値（検出されない） |
+| 30 | 決め直しで主体を読み直さない | 同値（検出されない） |
+| 31 | 操作の指紋で内容を比べない | 検出（undefined） |
+| 32 | 取引の再確認で方針の版を確かめない | 検出（undefined） |
+| 33 | 取引の再確認で項目を確かめない | 同値（検出されない） |
+| 34 | 受領の可視性を確かめない | 検出（undefined） |
+| 35 | 入力DLPを渡さない | 検出（undefined） |
 
 同値の3件の理由（一覧の`equivalent`）:
 
-- #27: 振り分けが`/v1/tickets/`で始まる要求をすべての方式でGatewayへ送るので、旧入口のこの行には届かない（防御の二重化。G1-02dのGETと同じ）。
-- #28: 2回目のsetupの期待するepochはディレクトリの今の値（`epochOf`）なので、古いsnapshotは`enforceWrite`の認可で`STALE_CONTEXT`になり、`refreshPrincipal`で読み直される。主体がいなければ、その読み直しで拒否され、答えは同じ404（ログが`no_principal`でなく`refused`になるだけ）。
-- #31: 取引の再確認は、同じepoch（違えば`stale`）・同じ行のversion（違えば`conflict`）・同じpolicy（`samePolicy`）のときだけ認可に届く。決定は最初の決定と同じで、変更はその項目でvalidateを通っている（防御の二重化。ADR-040）。
+- #29: 振り分けが`/v1/tickets/`で始まる要求をすべての方式でGatewayへ送るので、旧入口のこの行には届かない（防御の二重化。G1-02dのGETと同じ）。
+- #30: 2回目のsetupの期待するepochはディレクトリの今の値（`epochOf`）なので、古いsnapshotは`enforceWrite`の認可で`STALE_CONTEXT`になり、`refreshPrincipal`で読み直される。主体がいなければ、その読み直しで拒否され、答えは同じ404（ログが`no_principal`でなく`refused`になるだけ）。
+- #33: 取引の再確認は、同じepoch（違えば`stale`）・同じ行のversion（違えば`conflict`）・同じpolicy（`samePolicy`）のときだけ認可に届く。決定は最初の決定と同じで、変更はその項目でvalidateを通っている（防御の二重化。ADR-040）。
 
 ### 5.2 1回目と2回目の実行で分かったこと
 
 - 1回目: #2「operationIdの形を確かめない」の置換（`typeof`の検査も外した）は、型の絞り込みがなくなってbuildが失敗した（runnerは止まる）。`OPAQUE`の検査だけを外す置換に直した。
-- 2回目: 30/33を検出し、3件（#27・#28・#31）を見逃した。どれも他の検査が先に止めるので届かない行で、コードと試験は変えず、理由を書いて同値にした。そのうえで全件を回し直した（上の表）。
+- 2回目: 30/33を検出し、3件（今の表の#29・#30・#33）を見逃した。どれも他の検査が先に止めるので届かない行で、コードと試験は変えず、理由を書いて同値にした。そのうえで全件を回し直した（上の表）。
 
 ### 5.3 前のdeltaの一覧
 
@@ -182,12 +186,15 @@ baselineはpassした（build・facade.test・host.test）。33件のうち、�
 - **D2-03c:** 8/8を検出。
 - **G1-03c:** 1回目と2回目はbaselineで止まった。1回目は`read.test.mjs`の公開の面の一覧に`writeRoute`・`COMMIT_REJECTIONS`がなかった（一覧を直した）。2回目は`check-boundaries`が、`write.ts`の型`WriteReplay['from']`の`from'`をimportの`from '…'`と読んだ（引数の型を`'prior' | 'commit' | 'late'`と書き直した。`write.ts`の他は変えていない）。3回目は36/36を検出。G1-03dの一覧の置換は、この書き直しの後も一度ずつ当たる（`test/scripts/fault-injection.test.mjs`）。
 
+### 5.4 PR #90のレビュー（INV-11）
+
+Codexのレビュー（P1）: commitと再生で、`visible()`を`enforceWrite`・`enforceRead`の最終の検査の後に待っていた。非同期の`visible()`の間に主体・policy・versionが変わっても、項目は古い決定のまま渡る。`visible()`を最終の検査の中で、ホストの`finalCheck`の前に尋ねるように直した（§3.2）。試験を1件足し（§4.1）、欠陥を2件（「再生の項目の最終の検査の後に受領の可視性を尋ねる」「応答の最終の検査の後に受領の可視性を尋ねる」）足した。`visible`の2件は置換の元の文を新しいコードに合わせた。回し直した結果が上の表である。
 
 ## 6. その他の検証
 
 | コマンド | 結果 |
 |---|---|
-| `pnpm test` | 730/730 pass（typecheck、生成物の検査、`check:boundaries`、欠陥注入の一覧の試験を含む。G1-03cの後は716） |
+| `pnpm test` | 731/731 pass（typecheck、生成物の検査、`check:boundaries`、欠陥注入の一覧の試験を含む。G1-03cの後は716） |
 | `pnpm package:check` | exit 0、failuresなし |
 | tarball | `@accesskit/gateway`: 16ファイル、24,861 B（G1-03cで24,708 B）。`@accesskit/facade`: 10ファイル、11,567 B（G1-03cで8ファイル、6,926 B） |
 | 束（neutral platform） | facadeの束（`readRoute`・`writeRoute`・`upstreamLoad`・`fixedRoute`）は47,625 B、gzip 13,855 B、module 25（G1-03cで34,583 B、module 22）。中身はfacade・Gatewayの`dist/mark.js`・enforcement・protector-json・coreだけで、Honoを含まない。`createGateway`の束は33,475 B（gzip 13,057 B。G1-03cで33,410 B） |
