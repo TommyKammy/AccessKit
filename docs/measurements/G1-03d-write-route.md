@@ -126,47 +126,49 @@ PATCHの本文・status・`etag`は、旧入口と同じである（§4.2の同�
 
 ### 5.1 G1-03d（`node scripts/fault-injection.mjs G1-03d --allow-dirty --json <file>`）
 
+- 追記（DOC-17、2026-12-19）: 結果の欄の検出した段は、最初の版ではすべて`undefined`と書いていた（結果のJSONの項目名を取り違えた。独立レビューのR-14の4）。G1-03eの再実行（同じコード、34/34を検出）の`stage`で書き直した。
+
 baselineはpassした（build・facade.test・host.test）。37件のうち、同値でない34件すべてを検出し、同値の3件は検出されなかった（PR #90のレビューの2つの修正の後。§5.4）。
 
 | # | 欠陥 | 結果 |
 |---|---|---|
-| 1 | 本文の余分な項目を通す | 検出（undefined） |
-| 2 | operationIdの形を確かめない | 検出（undefined） |
-| 3 | patchが物でなくても通す | 検出（undefined） |
-| 4 | prepareの必須の関数を確かめない | 検出（undefined） |
-| 5 | prepareの例外を404にする | 検出（undefined） |
-| 6 | 先に操作を探さない | 検出（undefined） |
-| 7 | 異なる内容の同じ操作を再生する | 検出（undefined） |
-| 8 | 再生で受領を見せてよいか確かめない | 検出（undefined） |
-| 9 | 再生の項目を読んだ後に見せてよいか確かめ直さない | 検出（undefined） |
-| 10 | 再生で項目を渡さないとき受領の可視性を尋ね直さない | 検出（undefined） |
-| 11 | 再生の項目の最終の検査の後に受領の可視性を尋ねる | 検出（undefined） |
-| 12 | 再生の項目を再認可せずに返す | 検出（undefined） |
-| 13 | 拒否の後に操作を探し直さない | 検出（undefined） |
-| 14 | 重複の受領を再生せず200の受領だけにする | 検出（undefined） |
-| 15 | commitの結果の形を確かめない | 検出（undefined） |
-| 16 | 受領のないcommittedを受ける | 検出（undefined） |
-| 17 | commit後に受領を見せてよいか確かめない | 検出（undefined） |
-| 18 | 応答を渡さないとき受領の可視性を尋ね直さない | 検出（undefined） |
-| 19 | 応答の最終の検査の後に受領の可視性を尋ねる | 検出（undefined） |
-| 20 | 応答のETagを決定でなく読んだ版にする | 検出（undefined） |
-| 21 | staleで決め直さない | 検出（undefined） |
-| 22 | 決め直しで古い準備を使う | 検出（undefined） |
-| 23 | operation_conflictを見せてよいか確かめない | 検出（undefined） |
-| 24 | version_conflictを404にする | 検出（undefined） |
-| 25 | commit_unknownを404にする | 検出（undefined） |
-| 26 | 入力DLPの拒否を確かめずに400にする | 検出（undefined） |
-| 27 | confirmのtrue以外の値を認める | 検出（undefined） |
-| 28 | validateの拒否を404にする | 検出（undefined） |
-| 29 | 本文の期限切れで接続を閉じない | 検出（undefined） |
-| 30 | チケットのPATCHをGatewayに置かない | 検出（undefined） |
+| 1 | 本文の余分な項目を通す | 検出（facade.test） |
+| 2 | operationIdの形を確かめない | 検出（facade.test） |
+| 3 | patchが物でなくても通す | 検出（facade.test） |
+| 4 | prepareの必須の関数を確かめない | 検出（facade.test） |
+| 5 | prepareの例外を404にする | 検出（facade.test） |
+| 6 | 先に操作を探さない | 検出（facade.test） |
+| 7 | 異なる内容の同じ操作を再生する | 検出（facade.test） |
+| 8 | 再生で受領を見せてよいか確かめない | 検出（facade.test） |
+| 9 | 再生の項目を読んだ後に見せてよいか確かめ直さない | 検出（facade.test） |
+| 10 | 再生で項目を渡さないとき受領の可視性を尋ね直さない | 検出（facade.test） |
+| 11 | 再生の項目の最終の検査の後に受領の可視性を尋ねる | 検出（facade.test） |
+| 12 | 再生の項目を再認可せずに返す | 検出（facade.test） |
+| 13 | 拒否の後に操作を探し直さない | 検出（facade.test） |
+| 14 | 重複の受領を再生せず200の受領だけにする | 検出（facade.test） |
+| 15 | commitの結果の形を確かめない | 検出（facade.test） |
+| 16 | 受領のないcommittedを受ける | 検出（facade.test） |
+| 17 | commit後に受領を見せてよいか確かめない | 検出（facade.test） |
+| 18 | 応答を渡さないとき受領の可視性を尋ね直さない | 検出（facade.test） |
+| 19 | 応答の最終の検査の後に受領の可視性を尋ねる | 検出（facade.test） |
+| 20 | 応答のETagを決定でなく読んだ版にする | 検出（facade.test） |
+| 21 | staleで決め直さない | 検出（facade.test） |
+| 22 | 決め直しで古い準備を使う | 検出（host.test） |
+| 23 | operation_conflictを見せてよいか確かめない | 検出（facade.test） |
+| 24 | version_conflictを404にする | 検出（facade.test） |
+| 25 | commit_unknownを404にする | 検出（facade.test） |
+| 26 | 入力DLPの拒否を確かめずに400にする | 検出（facade.test） |
+| 27 | confirmのtrue以外の値を認める | 検出（facade.test） |
+| 28 | validateの拒否を404にする | 検出（facade.test） |
+| 29 | 本文の期限切れで接続を閉じない | 検出（host.test） |
+| 30 | チケットのPATCHをGatewayに置かない | 検出（host.test） |
 | 31 | 旧入口もチケットのPATCHに答える | 同値（検出されない） |
 | 32 | 決め直しで主体を読み直さない | 同値（検出されない） |
-| 33 | 操作の指紋で内容を比べない | 検出（undefined） |
-| 34 | 取引の再確認で方針の版を確かめない | 検出（undefined） |
+| 33 | 操作の指紋で内容を比べない | 検出（host.test） |
+| 34 | 取引の再確認で方針の版を確かめない | 検出（host.test） |
 | 35 | 取引の再確認で項目を確かめない | 同値（検出されない） |
-| 36 | 受領の可視性を確かめない | 検出（undefined） |
-| 37 | 入力DLPを渡さない | 検出（undefined） |
+| 36 | 受領の可視性を確かめない | 検出（host.test） |
+| 37 | 入力DLPを渡さない | 検出（host.test） |
 
 同値の3件の理由（一覧の`equivalent`）:
 
