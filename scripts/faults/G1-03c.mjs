@@ -52,7 +52,8 @@ export default {
     { name: "settledの例外が答えを壊す", edits: [{ file: READ, find: "      try {\n        setup.settled(outcome);\n      } catch {\n        // the host's log never changes an answer\n      }", replace: "      setup.settled(outcome);" }] },
     // The facade: upstreamLoad (§5)
     { name: "呼ぶ前にplanAccessで拒否しない", edits: [{ file: READ, find: "        use = 'refused_before_call';\n        planReasonCode = plan.reasonCode;\n        return undefined;\n", replace: "" }] },
-    { name: "STALE_CONTEXTも呼ぶ前に拒否する", edits: [{ file: READ, find: "if (plan.status !== 'ok' && !(plan.status === 'deny' && plan.reasonCode === 'STALE_CONTEXT')) {", replace: "if (plan.status !== 'ok') {" }] },
+    // RV-02 (DOC-17 R-05) refuses a stale context before the call only after a refresh; the fault is the refusal without one.
+    { name: "STALE_CONTEXTも呼ぶ前に拒否する", edits: [{ file: READ, find: "      if (first.status === 'deny' && first.reasonCode === 'STALE_CONTEXT') {", replace: "      if ((first.status as string) === 'never') {" }] },
     { name: "読み直しで古い主体のまま計画する", edits: [{ file: READ, find: "          if (fresh !== undefined) subject = { principal: fresh.principal, expectedAccessEpoch: fresh.expectedAccessEpoch };\n", replace: "" }] },
     { name: "ホストのparamsを使わない", edits: [{ file: READ, find: "    params: params === undefined ? (r: UpstreamReadRequest) => ({ id: r.id }) : (r: UpstreamReadRequest) => params.call(options, r),", replace: "    params: (r: UpstreamReadRequest) => ({ id: r.id })," }] },
     // The facade: fixedRoute (§2)

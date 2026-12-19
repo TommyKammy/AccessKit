@@ -27,9 +27,14 @@
 // upstreamLoad(upstream, endpoint, toLoaded, { params? }) is a setup's `load` that calls a registered
 // upstream endpoint (@accesskit/gateway/upstream, ADR-060 §4) instead of the host's own read:
 //   - before the call, planAccess with the run's principal and epoch, for the read profile's type and
-//     action: a deny (no candidate grant, inactive, another tenant, a mandatory deny) or an error is
-//     404 with no upstream call (ADR-060 §5, S24). STALE_CONTEXT is not refused here: enforceRead
-//     refreshes the principal and decides once more, as for any read;
+//     action: a deny (no candidate grant, inactive, another tenant, a mandatory deny, a stale context)
+//     or an error is 404 with no upstream call (ADR-060 §5, S24). RV-02 (DOC-17 R-05):
+//     STALE_CONTEXT ranks before the tenant, active and grant checks (contracts/11 §1.2), so letting it
+//     through called the upstream for principals those checks would refuse. Instead, readRoute plans
+//     once before enforceRead: on STALE_CONTEXT it asks the setup's refreshPrincipal (if any) for the
+//     principal as it is now, and the run (the plan before each call, and enforceRead) uses that
+//     subject. Still not ok (no refresh, it gave nothing or threw, or the fresh principal is refused):
+//     404 with no call. enforceRead keeps its own one retry (a final check that answers 'stale');
 //   - the call's parameters are `{ id }`, or the host's `params({ id, principal })`;
 //   - ok: toLoaded(value, { id, principal }) gives the LoadedResource (undefined: 404); not_found: 404;
 //     unavailable or the endpoint's deadline: 503; the request's own abort ends the run as enforceRead
@@ -249,6 +254,16 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
 
     // The subject of the current attempt: the setup's, then each refreshed one (an upstream load plans with it).
     let subject: Subject = { principal: setup.principal, expectedAccessEpoch: setup.expectedAccessEpoch };
+    const refresh = setup.refreshPrincipal;
+    // RV-02 (DOC-17 R-05): an upstream read whose context is stale is planned again on the principal
+    // as it is now, before any call; the plan inside the load then refuses whatever is still not ok.
+    if (setup.upstream !== undefined && refresh !== undefined) {
+      const first = planAccess(setup.compiled, subject.principal, setup.protection.resourceType, setup.protection.action, subject.expectedAccessEpoch);
+      if (first.status === 'deny' && first.reasonCode === 'STALE_CONTEXT') {
+        const fresh = await subjectOf(() => refresh(Object.freeze({ signal })));
+        if (fresh !== undefined) subject = fresh;
+      }
+    }
     let use: UpstreamUse | undefined;
     let planReasonCode: ReasonCode | undefined;
     let unavailable = false; // the last load threw UPSTREAM_UNAVAILABLE
@@ -258,7 +273,7 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
       planReasonCode = undefined;
       unavailable = false;
       const plan = planAccess(setup.compiled, subject.principal, setup.protection.resourceType, setup.protection.action, subject.expectedAccessEpoch);
-      if (plan.status !== 'ok' && !(plan.status === 'deny' && plan.reasonCode === 'STALE_CONTEXT')) {
+      if (plan.status !== 'ok') {
         use = 'refused_before_call';
         planReasonCode = plan.reasonCode;
         return undefined;
@@ -271,13 +286,12 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
       unavailable = true;
       throw UPSTREAM_UNAVAILABLE;
     };
-    const refresh = setup.refreshPrincipal;
     const r: ReadEnforcement = await enforceRead({
       compiled: setup.compiled,
       protection: setup.protection,
       resourceId: id,
-      principal: setup.principal,
-      expectedAccessEpoch: setup.expectedAccessEpoch,
+      principal: subject.principal,
+      expectedAccessEpoch: subject.expectedAccessEpoch,
       signal,
       ...(metrics === undefined ? {} : { metrics }),
       ...(setup.dlp === undefined ? {} : { dlp: setup.dlp }),
@@ -326,6 +340,20 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
   }
 
   return markRoute<P>({ method: 'GET', path, handle });
+}
+
+/** A refreshed subject, or undefined: the host gave nothing, something of another shape, or threw (then the plan refuses: 404). */
+async function subjectOf(f: () => Awaitable<Subject | undefined>): Promise<Subject | undefined> {
+  let v: unknown;
+  try {
+    v = await f();
+  } catch {
+    return undefined;
+  }
+  if (typeof v !== 'object' || v === null) return undefined;
+  const { principal, expectedAccessEpoch } = v as Record<string, unknown>;
+  if (typeof principal !== 'object' || principal === null || typeof expectedAccessEpoch !== 'string') return undefined;
+  return { principal: principal as PrincipalSnapshot, expectedAccessEpoch };
 }
 
 /** The host's confirm, for output DLP that could not run: true only if it answers exactly true. */

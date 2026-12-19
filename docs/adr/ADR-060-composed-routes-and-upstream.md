@@ -142,7 +142,7 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - **`settled`:** 答えのstatus・証跡・upstreamの使い方（`UPSTREAM_USES`）・呼ぶ前の拒否の`planReasonCode`を、答えの後にホストへ渡す（本文・値・IDなし）。ホストのログとshadowの比較はここで行う。投げても答えは変わらない。
 - **`etag`がない`deliver`は500:** `evidence.decision.resourceVersion`がなければ答えない。
 - **`upstreamLoad`の`params`:** 呼出しの引数は`{ id }`か、ホストの`params({ id, principal })`（参照ホストはtenantとID）。
-- **呼ぶ前の拒否と`STALE_CONTEXT`:** `planAccess`は読取りのたびに、その時の主体とepochで呼ぶ。`ok`以外は呼ばずに404だが、`deny`の`STALE_CONTEXT`は拒否せず、`enforceRead`の更新ともう1度の決定に任せる（普通の読取りと同じ）。読み直しの2回目は、更新した主体で計画する。
+- **呼ぶ前の拒否と`STALE_CONTEXT`:** `planAccess`は読取りのたびに、その時の主体とepochで呼ぶ。`ok`以外は呼ばずに404だが、`deny`の`STALE_CONTEXT`は拒否せず、`enforceRead`の更新ともう1度の決定に任せる（普通の読取りと同じ）。読み直しの2回目は、更新した主体で計画する。（RV-02で改めた。下の「RV-02で改めたこと」）
 - **upstreamの`unavailable`は503、ホストの誤りは500:** `toLoaded`が投げれば500、`undefined`なら404。
 - **参照ホストのupstreamの型:** `createHost`の`upstreamResources`（pathは他の型とも、ホスト自身のrouteの`operations`・`policies`とも重ならない。PR #89のレビュー）。最終の検査はpolicyとepochだけ（ホストはupstreamの行のversionを持たない）。upstreamの値は、要求したIDと主体のtenantを持つときだけチケットにする。
 - **`fixedRoute`:** GETの200だけ。登録のときのJSONの値（plainなobjectと配列、深さ64・node 10,000）を1度だけbytesにし、64 KiB（`MAX_FIXED_BYTES`）まで。pathに引数を持てない。
@@ -171,6 +171,15 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - **400と409も`confirm`で決める:** validateの拒否（400）、取引の`version_conflict`（409）と`invalid`（400）は、資源があることを告げる。入力のDLPと同じく、`confirm`がちょうど`true`を返したときだけ答え、他は404にする。`confirm`のないsetupでは、この3つはいつも404になる（決め直さない）。
 - **確かめられない400・409は決め直す:** validateの拒否・`version_conflict`・`invalid`が確かめられないとき（決定の後に行が変わった、ホストが許さない）、1回目は`denied`と同じく`prepare`から決め直す。2回目も確かめられなければ404。したがって、2回目の答えの前にも行が変わったとき（同時更新が重なった、1回目が`stale`で2回目に行が変わった）は、正当な要求でも404になる（fail closedの代償。再確認のN-01）。
 - **取引の順:** 参照ホスト（SQLite・PostgreSQLの参照）の取引は、epoch・行・権限を確かめてから、versionを比べ、業務の規則を当てる。行がなければ`denied`。
+
+### RV-02で改めたこと（DOC-17 R-05、2026-12-20）
+
+独立レビューのP1、R-05の直し（[RV-02の記録](../measurements/RV-02-upstream-stale.md)）。§5の「呼ぶ前の拒否」とS24を、G1-03cの実装が守っていなかった。`planAccess`は`STALE_CONTEXT`を、tenant・active・grantの検査より先に返す（contracts/11 §1.2の順）。G1-03cは`STALE_CONTEXT`を素通しにしたので、手元のepochが古いと、失効・別tenant・grantなしの主体でもupstreamを呼んだ（拒否は呼んだ後の`authorize`）。
+
+- **呼ぶ前に主体を更新する:** upstreamを読込みにする`readRoute`は、`enforceRead`の前に1回計画する。`STALE_CONTEXT`なら、setupの`refreshPrincipal`で今の主体を得て、その実行（呼ぶ前の計画と`enforceRead`）はその主体で進める。
+- **それでも`ok`でなければ呼ばない:** 呼ぶ前の計画は`ok`のときだけupstreamを呼ぶ。`refreshPrincipal`がない、`undefined`を返した、投げた、形が違う、更新した主体が拒まれる、のどれも、呼ばずに404（`settled`の`upstream`は`refused_before_call`、`planReasonCode`は計画の理由）。
+- **`enforceRead`の1回の読み直しは変えていない:** 呼んでいる間にepochが動けば、最終の検査の`'stale'`で1回だけ読み直す（G04）。呼ぶ前の更新は、その1回とは別に、多くて1回である。
+- statusの集合、公開の型、`ReadSetup`は変えていない。ホストのupstreamでない読込み（`load`が関数）は変えていない（呼ぶ前の計画がない。`STALE_CONTEXT`は今までどおり`enforceRead`が更新して決め直す）。
 
 ## 改め案（DOC-15、2026-12-19 PO決定）
 
