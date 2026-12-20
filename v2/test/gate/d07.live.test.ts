@@ -146,3 +146,32 @@ test('ticket pagination rejects invalid HTTP and MCP cursors before loading a pa
     assert.equal((await host.invoke(route, auth, 1, undefined, { cursor: encode(fields) })).status, 200);
   }
 });
+
+test('ticket pagination keeps microseconds and the UUID tie-breaker across both transports', async (t) => {
+  const host = await startHost(() => true);
+  const tid = 'cursor-' + crypto.randomUUID();
+  t.after(async () => {
+    try { await host.pool.query('DELETE FROM tickets WHERE tenant_id=$1', [tid]); }
+    finally { await host.close(); }
+  });
+  // The first boundary splits 11 equal timestamps. The final row is 1 µs older.
+  await host.pool.query(`INSERT INTO tickets (tenant_id,status,priority,title,customer_email,created_at)
+    SELECT $1,'open','low','page','sample@example.test',
+           TIMESTAMPTZ '2026-01-01 00:00:00.123456+00' - CASE WHEN n=12 THEN INTERVAL '1 microsecond' ELSE INTERVAL '0' END
+    FROM generate_series(1,12) AS n`, [tid]);
+  const expected = await host.pool.query('SELECT id FROM tickets WHERE tenant_id=$1 ORDER BY created_at DESC,id DESC', [tid]);
+  assert.equal(expected.rowCount, 12);
+  for (const route of ['httpList', 'mcpList'] as const) {
+    const auth = await host.issue({ ...(route === 'mcpList' ? delegate : manager), tid });
+    const first = await host.invoke(route, auth);
+    assert.equal(first.status, 200);
+    const page = JSON.parse(first.text);
+    assert.equal(page.items.length, 10);
+    assert.ok(page.nextCursor);
+    const second = await host.invoke(route, auth, 1, undefined, { cursor: page.nextCursor });
+    assert.equal(second.status, 200);
+    const rest = JSON.parse(second.text);
+    assert.equal(rest.nextCursor, null);
+    assert.deepEqual([...page.items, ...rest.items].map(row => row.id), expected.rows.map(row => row.id));
+  }
+});

@@ -35,13 +35,16 @@ export async function incumbent(tx: PoolClient, ctx: SecurityContext, input: Tic
       predicates.push(`(created_at,id)<($${params.length - 1}::timestamptz,$${params.length}::uuid)`);
     }
     params.push(input.limit + 1);
-    rows = (await tx.query<TicketRow>(`SELECT * FROM tickets WHERE ${predicates.join(' AND ')}
+    const page = (await tx.query<TicketRow & { cursor_time: string }>(`SELECT *,
+      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
+      FROM tickets WHERE ${predicates.join(' AND ')}
       ORDER BY created_at DESC,id DESC LIMIT $${params.length}`, params)).rows;
-    if (rows.length > input.limit) {
-      rows.pop();
-      const last = rows.at(-1)!;
-      nextCursor = encodeCursor(last.created_at, last.id);
+    if (page.length > input.limit) {
+      page.pop();
+      const last = page.at(-1)!;
+      nextCursor = encodeCursor(last.cursor_time, last.id);
     }
+    rows = page.map(({ cursor_time: _, ...row }) => row);
   } else {
     rows = (await tx.query<TicketRow>(`SELECT * FROM tickets WHERE tenant_id=$1 AND id=$2
       ${input.kind === 'patch' ? 'FOR UPDATE' : ''}`, [ctx.tenantId, input.id])).rows;

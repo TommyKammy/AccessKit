@@ -154,7 +154,7 @@ async function main() {
         probes = readJson(join(workspace, 'probes.json'));
       } else checks.probeExecution = missing('Nonstandard run settings');
       if (live) {
-        const output = runTest('admissionAndDlp', 'test/gate/d07.live.test.ts', 5);
+        const output = runTest('admissionAndDlp', 'test/gate/d07.live.test.ts', 6);
         d07 = { admission: records(output, 'admission')[0], outages: records(output, 'outage'),
           routes: records(output, 'routes')[0], language: records(output, 'language')[0] };
         Object.assign(checks, dlpEvidence(d07.routes, d07.outages));

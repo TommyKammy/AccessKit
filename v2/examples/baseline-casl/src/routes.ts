@@ -94,9 +94,10 @@ export function createBaselineTicketRoutes(pool: Pool, dlp: DlpClient): Hono<Env
     }
 
     params.push(limit + 1);
-    const { rows } = await pool.query<TicketRow>(
+    const { rows } = await pool.query<TicketRow & { cursor_time: string }>(
       `SELECT id, tenant_id, assignee_id, status, priority, title,
-              description, customer_email, internal_note, compliance_hold_code, version, created_at, updated_at
+              description, customer_email, internal_note, compliance_hold_code, version, created_at, updated_at,
+              to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
        FROM tickets
        WHERE ${whereParts.join(' AND ')}
        ORDER BY created_at DESC, id DESC
@@ -104,7 +105,8 @@ export function createBaselineTicketRoutes(pool: Pool, dlp: DlpClient): Hono<Env
       params,
     );
     const hasMore = rows.length > limit;
-    const pageRows = rows.slice(0, limit);
+    const last = rows[limit - 1];
+    const pageRows = rows.slice(0, limit).map(({ cursor_time: _, ...row }) => row);
 
     const commentsByTicket = new Map<string, TicketCommentRow[]>();
     if (pageRows.length > 0) {
@@ -149,11 +151,10 @@ export function createBaselineTicketRoutes(pool: Pool, dlp: DlpClient): Hono<Env
       redactedFields: [...redactedSet],
     });
 
-    const last = pageRows.at(-1);
     c.header('cache-control', 'no-store');
     return c.json({
       items,
-      nextCursor: hasMore && last ? encodeCursor(last.created_at, last.id) : null,
+      nextCursor: hasMore && last ? encodeCursor(last.cursor_time, last.id) : null,
     });
   });
 

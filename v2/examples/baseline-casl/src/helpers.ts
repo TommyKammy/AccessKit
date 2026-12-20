@@ -227,8 +227,8 @@ export async function insertAuditOutbox(
   if (result.rowCount !== 1) throw new Error('Audit unavailable');
 }
 
-export function encodeCursor(createdAt: Date, id: string): string {
-  return Buffer.from(JSON.stringify({ t: createdAt.toISOString(), id }), 'utf8').toString('base64url');
+export function encodeCursor(createdAt: string, id: string): string {
+  return Buffer.from(JSON.stringify({ t: createdAt, id }), 'utf8').toString('base64url');
 }
 
 export function decodeCursor(raw: string): { createdAt: string; id: string } | null {

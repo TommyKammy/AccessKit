@@ -89,8 +89,11 @@ export async function loadTicketPage(
   }
 
   params.push(args.limit + 1);
-  const { rows } = await db.query<TicketRow>(
-    `SELECT ${ticketColumns}
+  // pg's Date loses the last three fractional digits. Keep the exact ordering
+  // key separately so the next query uses the same timestamp as ORDER BY.
+  const { rows } = await db.query<TicketRow & { cursor_time: string }>(
+    `SELECT ${ticketColumns},
+            to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
      FROM tickets t
      WHERE ${whereParts.join(' AND ')}
      ORDER BY t.created_at DESC, t.id DESC
@@ -102,7 +105,7 @@ export async function loadTicketPage(
   const pageRows = rows.slice(0, args.limit);
   const commentsMap = await loadCommentsByTicketIds(db, args.tenantId, pageRows.map((r) => r.id));
 
-  const enriched: TicketWithComments[] = pageRows.map((r) => ({
+  const enriched: TicketWithComments[] = pageRows.map(({ cursor_time: _, ...r }) => ({
     ...r,
     comments: commentsMap.get(r.id) ?? [],
   }));
@@ -110,7 +113,7 @@ export async function loadTicketPage(
   const last = pageRows.at(-1);
   const nextCursor =
     hasMore && last
-      ? encodeTicketCursor(last.created_at.toISOString(), last.id)
+      ? encodeTicketCursor(last.cursor_time, last.id)
       : null;
 
   return { rows: enriched, nextCursor };
@@ -279,7 +282,10 @@ export function decodeTicketCursor(raw: string): { createdAt: string; id: string
     const { t, id } = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Record<string, unknown>;
     if (typeof t !== 'string' || typeof id !== 'string') return undefined;
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return undefined;
-    if (new Date(t).toISOString() !== t || encodeTicketCursor(t, id) !== raw) return undefined;
+    // Validate the calendar at JS precision, but bind the original 3- or
+    // 6-digit fractional timestamp to PostgreSQL, including legacy cursors.
+    const millis = t.replace(/(\.\d{3})\d{3}Z$/, '$1Z');
+    if (new Date(millis).toISOString() !== millis || encodeTicketCursor(t, id) !== raw) return undefined;
     return { createdAt: t, id };
   } catch {
     return undefined;
