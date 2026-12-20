@@ -168,6 +168,24 @@ test('listPage: a row the plan selected that authorize does not allow refuses th
   assert.ok(!queries.some(isRecheck));
 });
 
+test('RV-05 (DOC-17 R-07): a row whose version is NULL (or not an opaque token) refuses the page (row_refused), never decided as the version "null"', async () => {
+  const { principals } = principalsOf('agent-1', ['t1.p1']);
+  for (const rev of [null, undefined, '', true]) {
+    const { db, queries } = scripted((q) => (isPage(q) ? [row('c-1'), row('c-2', { rev })] : isRecheck(q) ? [row('c-1'), row('c-2', { rev })] : []));
+    assert.deepEqual(await listPage(db, CASES, principals, REQUEST), { status: 'unavailable', reason: 'row_refused' }, String(rev));
+    assert.ok(!queries.some(isRecheck), 'no confirmation');
+  }
+  // An integer column read as a number is its decimal string; a bigint read as a string is as read.
+  for (const rev of [7, '9007199254740993']) {
+    const page = [row('c-1', { rev })];
+    const seen = [];
+    const presenter = { shownFields: PLAIN.shownFields, present: ({ source }) => { seen.push(source.version); return { status: 'deliver', item: { ...source.values } }; } };
+    const { db } = scripted((q) => (isPage(q) || isRecheck(q) ? page : []));
+    assert.equal((await listPage(db, CASES, principals, { ...REQUEST, presenter })).status, 'ok', String(rev));
+    assert.deepEqual(seen, [String(rev)]);
+  }
+});
+
 test('listPage: a change at the confirmation is tried once more, then stale; a policy epoch moved is never tried again', async () => {
   const page = [row('c-1')];
   const answer = (rows) => (q) => (isPage(q) ? page : isRecheck(q) ? rows : []);

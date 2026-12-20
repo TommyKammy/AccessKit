@@ -112,7 +112,8 @@ function checkRecord(record: CursorRecord): void {
     const v = r[f];
     if (typeof v !== 'string' || v.length === 0 || !roundTrips(v)) throw new TypeError(`issueCursor: record.${f} is a non-empty well-formed string without NUL`);
   }
-  if (!Number.isSafeInteger(r.policyRevision) || (r.policyRevision as number) < 0) throw new TypeError('issueCursor: record.policyRevision is a non-negative integer');
+  // RV-05 (DOC-17 R-12 item 5): a policy's revision is 1 or more (policy.schema.json).
+  if (!Number.isSafeInteger(r.policyRevision) || (r.policyRevision as number) < 1) throw new TypeError('issueCursor: record.policyRevision is a positive integer');
 }
 
 /**

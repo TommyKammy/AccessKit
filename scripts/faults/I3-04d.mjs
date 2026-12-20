@@ -36,7 +36,7 @@ export default {
       ],
     },
     { name: "sourceの値を決定のfieldに限らない", edits: [{ file: PAGE, find: "source: sourceOf(row, fields), row: index", replace: "source: sourceOf(row, Object.keys(fieldColumns)), row: index" }] },
-    { name: "sourceのversionを文字列にしない", edits: [{ file: PAGE, find: "version: String(row[versionColumn]),\n    values:", replace: "version: row[versionColumn] as string,\n    values:" }] },
+    { name: "sourceのversionを文字列にしない", edits: [{ file: PAGE, find: "version: versionOf(row[versionColumn]) as string,\n    values:", replace: "version: row[versionColumn] as string,\n    values:" }] },
     { name: "presentの後にsignalを確かめない", edits: [{ file: PAGE, find: "        if (aborted()) return { status: 'unavailable', reason: 'aborted' };\n        if ('refused' in presented)", replace: "        if ('refused' in presented)" }] },
     { name: "cursorの前にsignalを確かめない", edits: [{ file: PAGE, find: "      if (aborted()) return { status: 'unavailable', reason: 'aborted' };\n      const nextCursor = more", replace: "      const nextCursor = more" }] },
     { name: "cursorを作った後にsignalを確かめない", edits: [{ file: PAGE, find: "      if (aborted()) throw ABORTED_PAGE;\n", replace: "" }] },
