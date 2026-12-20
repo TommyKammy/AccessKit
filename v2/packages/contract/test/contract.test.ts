@@ -196,6 +196,16 @@ describe('ResourceContract union leaves', () => {
     assert.deepEqual(index.freeTextPaths, ['label']);
   });
 
+  it('rejects untraversed intersection and record shapes instead of indexing them as leaves', () => {
+    const combined = Type.Intersect([
+      Type.Object({ label: akField(Type.String(), meta) }),
+      Type.Object({ notes: Type.Array(Type.String()) }),
+    ]);
+    for (const field of [combined, Type.Record(Type.String(), Type.String())]) {
+      assert.throws(() => compile(Type.Object({ value: akField(field, meta) })), /unsupported.*"value"/);
+    }
+  });
+
   it('rejects composite variants at startup, including nested unions and array items', () => {
     const object = Type.Object({ label: akField(Type.String(), meta) });
     for (const variant of [object, Type.Array(akField(Type.String(), meta)),

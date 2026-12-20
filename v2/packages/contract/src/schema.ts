@@ -69,8 +69,9 @@ export interface CompiledSchemaIndex {
 
 const MAX_NESTING_DEPTH = 2;
 
-// A union is projected as a single leaf. Only accept alternatives we know are scalar.
+// Only scalar schemas and unions of scalars may be projected as opaque leaves.
 function isScalarVariant(schema: TSchema): boolean {
+  if (schema.allOf !== undefined || schema.oneOf !== undefined) return false;
   if (schema.anyOf !== undefined) {
     return Array.isArray(schema.anyOf) && schema.anyOf.length > 0 && schema.anyOf.every(isScalarVariant);
   }
@@ -88,8 +89,8 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
       throw new Error(`AccessKit MVP constraint violation: depth > ${MAX_NESTING_DEPTH} at "${prefix}"`);
     }
 
-    if (node.anyOf !== undefined && !isScalarVariant(node)) {
-      throw new Error(`AccessKit contract error: unsupported union at "${prefix}" (scalar variants only)`);
+    if (node.allOf !== undefined || node.oneOf !== undefined || node.patternProperties !== undefined) {
+      throw new Error(`AccessKit contract error: unsupported composite schema at "${prefix}"`);
     }
 
     const nodeMeta = (node as Partial<TWithAkMeta<TSchema>>)[AK_META_KEY];
@@ -114,6 +115,10 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
       return;
     }
 
+    if (!isScalarVariant(node)) {
+      const kind = node.anyOf === undefined ? 'leaf' : 'union';
+      throw new Error(`AccessKit contract error: unsupported ${kind} at "${prefix}" (scalar variants only)`);
+    }
     if (!nodeMeta) {
       throw new Error(`AccessKit contract error: missing x-ak classification on leaf field "${prefix}"`);
     }
