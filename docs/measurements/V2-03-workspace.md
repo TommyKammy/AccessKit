@@ -4,12 +4,12 @@
 
 ## 入力と出所
 
-取込み時のGitHub `main`、ローカル `origin/main` と作業ブランチのHEADは [ab926d798ab0892f7f16d496b88c6391dfbd9f20](https://github.com/TommyKammy/AccessKit/commit/ab926d798ab0892f7f16d496b88c6391dfbd9f20) で一致した。ADR-061の比較基点から追加差分なし。以下はPR #104の独立レビュー指摘R-01〜R-04に対応した候補の内容ハッシュ。統合時にコミット、両lockfile、実効CI、検証対象を再照合する。
+取込み時のGitHub `main`、ローカル `origin/main` と作業ブランチのHEADは [ab926d798ab0892f7f16d496b88c6391dfbd9f20](https://github.com/TommyKammy/AccessKit/commit/ab926d798ab0892f7f16d496b88c6391dfbd9f20) で一致した。ADR-061の比較基点から追加差分なし。以下はPR #104の独立レビュー指摘R-01〜R-04と追加指摘4件に対応した候補の内容ハッシュ。統合時にコミット、両lockfile、実効CI、検証対象を再照合する。
 
 | SHA-256の対象 | 値 |
 |---|---|
 | [V2-02の移設元](V2-02-dependencies.md) | `947e1de37c1145ad74fa8923ac9e82bd835f2bffd5a2c5102cc5cac8260128a8` |
-| [V2-03の候補入力143件](V2-03-inputs.sha256) | `d6b47c45811abdac89457f3011cc942ef1dedbcf21819299ba85d0d2a4404fb6` |
+| [V2-03の候補入力143件](V2-03-inputs.sha256) | `883715dcab1550ee05f6ab6bb990d2ffade773477803f99543d25414e178e943` |
 | [既存lockfile](../../pnpm-lock.yaml) | `30291262f32ed97d012c2c843c22a01fb862a250cf05cbacf4ed9bef621e224a` |
 | [v2 lockfile](../../v2/pnpm-lock.yaml) | `5c8d9b779c58109d21d112cfdeb68fd72d4d9418c4b9cd27cc0fdd2b4d6485ad` |
 | [既存CI](../../.github/workflows/ci.yml) | `c83768c7cf06713f8c049045c0b5fd81dbf380005ea1c740d6273930beb10b02` |
@@ -54,7 +54,7 @@ macOS arm64、Docker 28.4.0、Compose 5.1.1。CIの通常PR相当の条件で実
 
 ## PR #104の独立レビュー対応（2026-12-21 JST）
 
-[レビュー対象](https://github.com/TommyKammy/AccessKit/commit/25b2bb6b4a1fd4c13b3bc555fb597d0d74bb4a39)の入力一覧のSHA-256は `e5b4c34a010453cc9f932cb86d5cba7b9dc177b42e2af3102e1e43b683d8c1d0`。追加指摘への対応を含め、一覧のうち8ファイルを更新した。依存宣言、両workspaceと利用側のlockfile、既存側の製品コード、CIに差分はない。
+[レビュー対象](https://github.com/TommyKammy/AccessKit/commit/25b2bb6b4a1fd4c13b3bc555fb597d0d74bb4a39)の入力一覧のSHA-256は `e5b4c34a010453cc9f932cb86d5cba7b9dc177b42e2af3102e1e43b683d8c1d0`。[e7eea13](https://github.com/TommyKammy/AccessKit/commit/e7eea131da9e570d66df8b601c39b1507e91ea7c)までに、一覧のうち8ファイルを更新した。依存宣言、両workspaceと利用側のlockfile、既存側の製品コード、CIに差分はない。
 
 - R-01・R-03　詳細と一覧はスキーマ索引と同じパスでオブジェクト・配列をたどる。配列要素のマスク、除外、DLP、重複排除を確認した。DLPの結果が揃うまで保護済み出力を作らず、障害時は503で拒否する。
 - R-02　TypeBoxのUnionはスカラーの選択肢だけを許可する。オブジェクトや配列を含むUnionは起動時に拒否する。既存のnullable文字列とリテラルのUnionは受け入れる。
@@ -75,6 +75,21 @@ macOS arm64、Docker 28.4.0、Compose 5.1.1。CIの通常PR相当の条件で実
 同じ候補の使い捨て環境でPostgreSQL 16.16と実Presidioを検証した。readiness試験3件、起動・再起動5条件（全て初回200、各20件一致）、結合21件、Gate 7件が合格した。結合とGateはスキップ0。行集合317件、固定58件、生成2,000件を照合し、専用環境を破棄した。
 
 R-04は空のpnpmメタデータキャッシュと既存のパッケージストアで確認した。DB・Presidioを接続せずに `pnpm run gate:week6` を実行し、固定導入、型、単体、配布物利用側、伝播試験の5段階が合格した。この部分検証の終了値は2（INCOMPLETE）。正式な性能比較、実ホスト観測、修正後の独立レビューを含む総合判定は行っていない。
+
+## PR #104の追加指摘4件（2026-12-21 JST）
+
+`e7eea13` の候補入力SHA-256は `d6b47c45811abdac89457f3011cc942ef1dedbcf21819299ba85d0d2a4404fb6`。今回は候補入力143件のうち13ファイルを更新した。既存製品側、両CI、依存宣言、lockfileは変更していない。
+
+| 指摘 | 変更と確認 |
+|---|---|
+| [P1 親項目の更新](https://github.com/TommyKammy/AccessKit/pull/104#discussion_r4995482753) | 置換で消える可能性がある省略項目を含め、本人・委任先の子項目の更新拒否を検査する。拒否時は `applyPatch` 0回、バージョン不変、拒否監査のみコミット。許可時の更新も確認した。 |
+| [P2 子項目の読取](https://github.com/TommyKammy/AccessKit/pull/104#discussion_r4995482756) | 本人と委任先の許可範囲をパス単位で交差させる。詳細・一覧とも、許可された子に到達するための親をたどり、同階層の他の項目を出力やDLPの対象から除く。 |
+| [P2 SQL予約語](https://github.com/TommyKammy/AccessKit/pull/104#discussion_r4995448275) | 検査済みのテナント列・条件列・テーブル別名を引用する。PostgreSQL 16.16で `group` と `order` を列名に使い、別名なしと別名 `select` の2通りで行集合を検証した。従来の317件とは別に実施した。 |
+| [P2 カーソル](https://github.com/TommyKammy/AccessKit/pull/104#discussion_r4995482762) | HTTPとMCPでサーバーが発行する形式を共通検査する。各経路で不正な5種類を `VALIDATION_FAILED` とし、DLP呼出しと業務監査が0件であること、有効な形式では取得できることを確認した。 |
+
+修正前には追加単体8件のうち7件が失敗し、更新許可の対照試験だけが合格した。実PGでは予約語で構文エラー、MCPでは不正なカーソルで先頭ページが返った。
+
+修正後の同一候補で型・境界、単体114件、配布物（Node・workerd）、readiness 3件、起動・再起動5条件（初回HTTP 200、各20件一致）、結合22件、Gate 7件（固定58件・生成2,000件）が合格した。単体で省いた実PG試験1件は結合で実行し、結合とGateのスキップは0件。Week 6の単体下限は114件、D07の下限は5件に更新した。空のメタデータキャッシュでのWeek 6部分実行は固定導入・型・単体・配布物・伝播の5段階が合格、総合はINCOMPLETE（終了値2）。
 
 ## 受入の境界と次の作業
 

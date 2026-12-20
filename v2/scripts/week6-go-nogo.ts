@@ -119,7 +119,7 @@ async function main() {
   run('frozenInstall', ['install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline']);
   if (checks.frozenInstall?.status === 'PASS') {
     run('boundariesAndTypes', ['run', 'typecheck']);
-    run('unitProperty', ['run', 'test:unit'], { min: 106, skips: 1 });
+    run('unitProperty', ['run', 'test:unit'], { min: 114, skips: 1 });
     // Use the same release metadata policy as the workspace install and CI.
     run('consumer', ['run', 'package:check', '--prefer-offline']);
     runTest('propagationGate', 'test/gate/single-source-propagation.gate.test.ts', 1);
@@ -154,7 +154,7 @@ async function main() {
         probes = readJson(join(workspace, 'probes.json'));
       } else checks.probeExecution = missing('Nonstandard run settings');
       if (live) {
-        const output = runTest('admissionAndDlp', 'test/gate/d07.live.test.ts', 4);
+        const output = runTest('admissionAndDlp', 'test/gate/d07.live.test.ts', 5);
         d07 = { admission: records(output, 'admission')[0], outages: records(output, 'outage'),
           routes: records(output, 'routes')[0], language: records(output, 'language')[0] };
         Object.assign(checks, dlpEvidence(d07.routes, d07.outages));
