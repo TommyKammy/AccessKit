@@ -51,7 +51,9 @@ export class CaslAuthzProvider {
       return deny(ev.delegated ? 'authz.read.delegated_denied' : 'authz.read.denied');
     }
 
-    const topLevelFields = getTopLevelContractFields(contract);
+    // A container can be declared without its own classification. Only its
+    // descendants then appear in the leaf index. Never infer fields from a DB row.
+    const topLevelFields = Object.keys(contract.readSchema.properties);
     const principalFields = new Set(
       permittedFieldsOf(ev.principalAbility, 'read', target, {
         fieldsFrom: (r) => r.fields ?? topLevelFields,
@@ -131,16 +133,6 @@ export class CaslAuthzProvider {
 
     return ok({ permittedWriteFields: Object.freeze([...requestedFields]) });
   }
-}
-
-function getTopLevelContractFields(contract: AnyContract): string[] {
-  const fields: string[] = [];
-  for (const path of contract.index.fields.keys()) {
-    if (!path.includes('.') && !path.includes('[')) {
-      fields.push(path);
-    }
-  }
-  return fields;
 }
 
 function deny(reasonTag: string): Result<never> {

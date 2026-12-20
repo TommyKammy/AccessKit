@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { Type } from '@sinclair/typebox';
+import { akField, defineResourceContract } from '@accesskit/contract';
 import { CaslAuthzProvider, type PolicyRulesRegistrar } from '../src/index.js';
 import { makeCtx, SAMPLE_ROWS, TestTicketContract } from './fixtures.js';
 
@@ -126,4 +128,33 @@ describe('CaslAuthzProvider: 認可・ProtectionDirective・Write原子検証', 
       assert.equal(nonWritable.error.reasonTag, 'authz.write.non_writable_field.tenant_id');
     }
   });
+});
+
+it('whole-resource grants include declared containers while field and delegation limits still apply', () => {
+  const leaf = akField(Type.String(), { sensitivity: 'INTERNAL', freeText: true });
+  const contract = defineResourceContract({
+    ...TestTicketContract,
+    readSchema: Type.Object({ details: Type.Object({ label: leaf }), notes: Type.Array(leaf) }),
+  });
+  const record = { tenant_id: 'tenant-alpha', details: { label: 'a' }, notes: ['b'], extra: true };
+  const provider = new CaslAuthzProvider((auth, { can, cannot }) => {
+    can('read', 'Ticket', undefined, { tenant_id: auth.tenantId });
+    if (auth.delegated) cannot('read', 'Ticket', ['notes'], { tenant_id: auth.tenantId });
+  });
+  const direct = provider.authorizeRead(makeCtx(), contract, record);
+  assert.ok(direct.ok);
+  assert.deepEqual(direct.value.allowedFields, new Set(['details', 'notes']));
+
+  const delegated = provider.authorizeRead(makeCtx({
+    channel: 'mcp', actor: { id: 'agent', kind: 'ai_agent', allowedRoles: ['agent'], allowedScopes: ['tickets:read'] },
+  }), contract, record);
+  assert.ok(delegated.ok);
+  assert.deepEqual(delegated.value.allowedFields, new Set(['details']));
+  assert.equal(delegated.value.runDlpOnFreeText, true);
+
+  const scoped = new CaslAuthzProvider((auth, { can }) => {
+    can('read', 'Ticket', ['notes'], { tenant_id: auth.tenantId });
+  }).authorizeRead(makeCtx(), contract, record);
+  assert.ok(scoped.ok);
+  assert.deepEqual(scoped.value.allowedFields, new Set(['notes']));
 });
