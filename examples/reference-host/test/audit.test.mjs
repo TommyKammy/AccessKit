@@ -53,7 +53,7 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const sinkTo = (url = mock.url) => createRetracedSink({ baseUrl: url, projectId: 'accesskit-test', token: TOKEN, fetch: globalThis.fetch, component: 'reference-host' });
+const sinkTo = (url = mock.url) => createRetracedSink({ baseUrl: url, allowHttp: true, projectId: 'accesskit-test', token: TOKEN, fetch: globalThis.fetch, component: 'reference-host' });
 const clock = (start = '2026-12-05T00:00:00.000Z') => {
   let t = Date.parse(start);
   return { now: () => t, advance: (ms) => { t += ms; } };
