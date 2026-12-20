@@ -104,6 +104,10 @@ ADR-055 §5と同じにする。
 - 参照ホストの更新transaction（`updateTicket`）は、`enqueueAuditEvent`でeventを書く。receiptの挿入は、今のまま試験側に置く。
 - SQLiteの参照ホスト（`examples/reference-host`）は変えない。
 
+### RV-06で改めたこと（DOC-17 R-09、2026-12-20）
+
+独立レビューのP2の直し（[RV-06の記録](../measurements/RV-06-audit-delivery.md)）。`deliverOnce`は、ホストのsignalが既に終わっていれば、claimせず（クエリを送らず）、sinkも呼ばずにundefinedを返す。claimの間に終わったら、sinkを呼ばずにclaimを返す（`released`、理由`aborted`）。前は中止済みでもclaimし（`attempts + 1`）、sinkを呼んでいた。表、文、結果の集合は変えていない。
+
 ## Alternatives
 
 - **P3を行わない（outboxを試験側に残す）:** ホストは写して直すことになる。写しには、割込みの試験も欠陥注入も届かない。

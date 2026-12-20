@@ -60,7 +60,7 @@ after(() => {
 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const sink = (o = {}) => createRetracedSink({ baseUrl: BASE_URL, projectId: PROJECT, token: TOKEN, fetch: globalThis.fetch, component: COMPONENT, ...o });
+const sink = (o = {}) => createRetracedSink({ baseUrl: BASE_URL, allowHttp: true, projectId: PROJECT, token: TOKEN, fetch: globalThis.fetch, component: COMPONENT, ...o });
 /** A clock that can be moved forward (to make a retried event due without waiting). */
 const clock = () => {
   let offset = 0;

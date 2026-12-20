@@ -9,12 +9,16 @@
 //   no idempotency key, so a receiver deduplicates on fields.eventId), the decision and operation
 //   IDs, the outcome and status, the policy revisions by ID, revision and digest, and the names of
 //   changed fields. No description, source IP or free text is sent.
+// - RV-06 (DOC-17 R-08): the base URL is https by default; plain http only with `allowHttp: true`
+//   (a host's explicit choice, e.g. a local test backend). Each event is validated again at
+//   `deliver` (validateAuditEvent), as the outbox does, so a host that calls the sink directly sends
+//   only a well-formed event; anything else is rejected (invalid_event) without a request.
 // - The host injects fetch and owns the deadline (signal). The adapter keeps no timer, clock or state
 //   and never retries; it classifies the answer (AuditDeliveryResult). Redirects are refused. A
 //   response body is read only on success, as a stream up to 64 KiB (the backend's event ID and
 //   hash); no body, header value, error message or the token ever leaves the adapter.
 
-import type { AuditEvent } from './event.js';
+import { validateAuditEvent, type AuditEvent } from './event.js';
 import type { AbortSignalLike, AuditDeliveryResult, AuditRetryReason, AuditSink } from './sink.js';
 
 /** The Retraced API the adapter was written and contract-tested against. */
@@ -68,6 +72,11 @@ export interface RetracedEventOptions {
 export interface RetracedSinkOptions extends RetracedEventOptions {
   /** The Retraced API origin and optional path prefix, e.g. https://audit.example.internal (no query, fragment or credentials). */
   readonly baseUrl: string;
+  /**
+   * Allow a plain `http:` base URL (the token and the events then travel unencrypted). Default false:
+   * only `https:` (RV-06, DOC-17 R-08). Meant for a local test backend.
+   */
+  readonly allowHttp?: boolean;
   readonly projectId: string;
   /** The publisher token. Sent only in the Authorization header. */
   readonly token: string;
@@ -262,8 +271,10 @@ const isTimeout = (reason: unknown): boolean =>
  * well formed (never at delivery time).
  */
 export function createRetracedSink(options: RetracedSinkOptions): AuditSink {
-  const { baseUrl, projectId, token, fetch, crud, component, version } = options;
+  const { baseUrl, projectId, token, fetch, crud, component, version, allowHttp = false } = options;
+  if (typeof allowHttp !== 'boolean') throw new TypeError('allowHttp: a boolean');
   if (typeof baseUrl !== 'string' || !BASE_URL.test(baseUrl)) throw new TypeError('baseUrl: an http(s) origin with an optional path, no query, fragment or credentials');
+  if (!allowHttp && !baseUrl.startsWith('https://')) throw new TypeError('baseUrl: https (plain http only with allowHttp: true)');
   if (typeof projectId !== 'string' || !OPAQUE.test(projectId)) throw new TypeError('projectId: visible ASCII, 1-256');
   if (typeof token !== 'string' || !OPAQUE.test(token)) throw new TypeError('token: visible ASCII, 1-256');
   if (typeof fetch !== 'function') throw new TypeError('fetch: a function');
@@ -280,7 +291,10 @@ export function createRetracedSink(options: RetracedSinkOptions): AuditSink {
   return Object.freeze({
     async deliver(event: AuditEvent, { signal }: { readonly signal: AbortSignalLike }): Promise<AuditDeliveryResult> {
       try {
-        const body = retracedEventOf(event, eventOptions);
+        // RV-06: the event validated again (a frozen copy), whoever calls the sink.
+        const checked = validateAuditEvent(event);
+        if (checked.status !== 'ok') return Object.freeze({ status: 'rejected', reason: 'invalid_event' });
+        const body = retracedEventOf(checked.event, eventOptions);
         if (body === undefined) return Object.freeze({ status: 'rejected', reason: 'invalid_event' });
         if (signal.aborted) return retry(isTimeout(signal.reason) ? 'timeout' : 'aborted');
         let res: FetchResponseLike;

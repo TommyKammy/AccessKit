@@ -99,6 +99,14 @@ Retracedの保守状況（G0-02の残課題）を、I1-07の着手時に確か�
 
 **commitとの関係:** 業務の変更・receipt・eventは確定済みで、配送はその後に配送の状態の列だけを変える。配送の失敗はcommitを変えない（05 §3）。
 
+### RV-06で改めたこと（DOC-17 R-08、2026-12-20）
+
+独立レビューのP2の直し（[RV-06の記録](../measurements/RV-06-audit-delivery.md)）。
+
+- `createRetracedSink`は、既定で`https://`のbase URLだけを受け付ける。平文の`http://`は、ホストが`allowHttp: true`を渡したときだけ（手元の試験用のbackend）。前は既定で`http://`も受け付けていた。
+- `deliver`は入口で`validateAuditEvent`を呼び、監査イベントでなければ要求を出さずに`rejected / invalid_event`にする。送るのは検査が作った写し。outboxを通らずにsinkを直接呼ぶホストも、確かめたイベントだけを送る。
+- `AuditSink`のportと応答の分類は変えていない。`RetracedSinkOptions`に任意の`allowHttp`を足した。
+
 ## Alternatives
 
 - **adapterをホストに置く（製品パッケージにしない）:** 第二fixture（I1-08）や他のホストが同じ対応付けを書き直すことになる。portと契約試験を製品の境界（package:check、boundaries）に入れるため、パッケージにした。

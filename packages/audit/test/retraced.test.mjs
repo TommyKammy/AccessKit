@@ -17,7 +17,7 @@ const valid = (e) => {
   assert.equal(r.status, 'ok');
   return r.event;
 };
-const sinkOf = (overrides = {}) => createRetracedSink({ baseUrl: mock.url, projectId: 'proj/1', token: TOKEN, fetch: globalThis.fetch, ...overrides });
+const sinkOf = (overrides = {}) => createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'proj/1', token: TOKEN, fetch: globalThis.fetch, ...overrides });
 const live = () => AbortSignal.timeout(5000);
 const leaks = (result) => {
   const s = JSON.stringify(result);
@@ -112,7 +112,7 @@ test('delivery: one POST to the project\'s event path with the token header; the
   const req = mock.requests.at(-1);
   assert.deepEqual([req.method, req.url, req.headers['content-type']], ['POST', '/publisher/v1/project/proj%2F1/event', 'application/json']);
   // A base URL with a path prefix and a trailing slash.
-  const prefixed = createRetracedSink({ baseUrl: `${mock.url}/audit/`, projectId: 'p', token: TOKEN, fetch: async (url) => { assert.equal(url, `${mock.url}/audit/publisher/v1/project/p/event`); return { status: 201, headers: { get: () => null }, text: async () => '{}' }; } });
+  const prefixed = createRetracedSink({ baseUrl: `${mock.url}/audit/`, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async (url) => { assert.equal(url, `${mock.url}/audit/publisher/v1/project/p/event`); return { status: 201, headers: { get: () => null }, text: async () => '{}' }; } });
   assert.deepEqual({ ...(await prefixed.deliver(valid(ticketEvent()), { signal: live() })) }, { status: 'delivered' });
 });
 
@@ -197,27 +197,27 @@ test('the deadline, a cancel and a dropped or refused connection', async () => {
   const closed = await startRetracedMock();
   const url = closed.url;
   await closed.close();
-  const refused = await createRetracedSink({ baseUrl: url, projectId: 'p', token: TOKEN, fetch: globalThis.fetch }).deliver(valid(ticketEvent()), { signal: live() });
+  const refused = await createRetracedSink({ baseUrl: url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: globalThis.fetch }).deliver(valid(ticketEvent()), { signal: live() });
   assert.deepEqual({ ...refused }, { status: 'retry', reason: 'network' });
   assert.deepEqual(leaks(refused), []);
 });
 
 test('a fetch or response that misbehaves is a sink error or a classified answer, never a throw', async () => {
   const event = valid(ticketEvent());
-  const throwingHeaders = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 429, headers: { get() { throw new Error('secret'); } }, text: async () => '' }) });
+  const throwingHeaders = createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 429, headers: { get() { throw new Error('secret'); } }, text: async () => '' }) });
   assert.deepEqual({ ...(await throwingHeaders.deliver(event, { signal: live() })) }, { status: 'retry', reason: 'rate_limited' });
-  const throwingBody = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 201, headers: { get: () => null }, text: async () => { throw new Error('secret'); } }) });
+  const throwingBody = createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 201, headers: { get: () => null }, text: async () => { throw new Error('secret'); } }) });
   assert.deepEqual({ ...(await throwingBody.deliver(event, { signal: live() })) }, { status: 'delivered' });
-  const throwingCancel = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 500, headers: { get: () => null }, text: async () => '', body: { cancel: async () => { throw new Error('secret'); } } }) });
+  const throwingCancel = createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 500, headers: { get: () => null }, text: async () => '', body: { cancel: async () => { throw new Error('secret'); } } }) });
   assert.deepEqual({ ...(await throwingCancel.deliver(event, { signal: live() })) }, { status: 'retry', reason: 'unavailable' });
-  const badStatus = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => ({ get status() { throw new Error('secret'); } }) });
+  const badStatus = createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async () => ({ get status() { throw new Error('secret'); } }) });
   assert.deepEqual({ ...(await badStatus.deliver(event, { signal: live() })) }, { status: 'retry', reason: 'sink_error' });
-  const syncThrow = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: () => { throw new Error('secret'); } });
+  const syncThrow = createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: () => { throw new Error('secret'); } });
   assert.deepEqual({ ...(await syncThrow.deliver(event, { signal: live() })) }, { status: 'retry', reason: 'network' });
   const noCrud = structuredClone(ticketEvent());
   noCrud.decision.action = 'approve';
   let called = false;
-  const unmapped = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => { called = true; } });
+  const unmapped = createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async () => { called = true; } });
   assert.deepEqual({ ...(await unmapped.deliver(valid(noCrud), { signal: live() })) }, { status: 'rejected', reason: 'invalid_event' });
   assert.equal(called, false);
 });
@@ -234,6 +234,49 @@ test('configuration that is not well formed fails at creation, without echoing t
   assert.ok(Object.isFrozen(createRetracedSink(base)));
 });
 
+test('RV-06 (DOC-17 R-08): https by default; plain http only when the host chooses allowHttp: true', () => {
+  const base = { projectId: 'p', token: TOKEN, fetch: globalThis.fetch };
+  for (const baseUrl of ['http://audit.example.invalid', 'http://127.0.0.1:8080/audit', 'HTTPS://audit.example.invalid']) {
+    assert.throws(() => createRetracedSink({ ...base, baseUrl }), (e) => e instanceof TypeError && !e.message.includes(TOKEN), baseUrl);
+  }
+  for (const allowHttp of ['yes', 1, null]) {
+    assert.throws(() => createRetracedSink({ ...base, baseUrl: 'https://audit.example.invalid', allowHttp }), TypeError, String(allowHttp));
+  }
+  assert.ok(createRetracedSink({ ...base, baseUrl: 'https://audit.example.invalid' }));
+  assert.ok(createRetracedSink({ ...base, baseUrl: 'https://audit.example.invalid', allowHttp: false }));
+  assert.ok(createRetracedSink({ ...base, baseUrl: 'http://127.0.0.1:8080/audit', allowHttp: true }));
+  assert.ok(createRetracedSink({ ...base, baseUrl: 'https://audit.example.invalid', allowHttp: true }));
+});
+
+test('RV-06 (DOC-17 R-08): deliver validates the event first; one that is not an audit event is rejected (invalid_event) without a request', async () => {
+  let called = 0;
+  const bodies = [];
+  const sink = createRetracedSink({ baseUrl: 'https://audit.example.invalid', projectId: 'p', token: TOKEN, fetch: async (url, init) => { called++; bodies.push(JSON.parse(init.body)); return { status: 201, headers: { get: () => null } }; } });
+  const good = valid(ticketEvent());
+  const extra = structuredClone(good);
+  extra.decision.reason = 'free text';
+  const badTime = structuredClone(good);
+  badTime.occurredAt = 'yesterday';
+  const noScope = structuredClone(good);
+  delete noScope.scope;
+  for (const event of [extra, badTime, noScope, null, 'event', { ...good, eventId: '' }]) {
+    assert.deepEqual({ ...(await sink.deliver(event, { signal: live() })) }, { status: 'rejected', reason: 'invalid_event' }, JSON.stringify(event)?.slice(0, 80));
+  }
+  // An event whose getter answers differently on each read is sent as validated (a frozen copy), or rejected.
+  let reads = 0;
+  const shifty = { ...structuredClone(good) };
+  Object.defineProperty(shifty, 'eventId', { enumerable: true, get: () => (reads++ === 0 ? good.eventId : 'other id with spaces') });
+  const r = await sink.deliver(shifty, { signal: live() });
+  assert.equal(r.status, 'delivered');
+  assert.equal(called, 1);
+  assert.equal(bodies[0].fields.eventId, good.eventId, 'the validated copy is sent');
+  assert.equal(reads, 1, 'the event is read once, by the validation');
+  // A well-formed event is still sent once.
+  called = 0;
+  assert.equal((await sink.deliver(good, { signal: live() })).status, 'delivered');
+  assert.equal(called, 1);
+});
+
 test('a large success body is read only up to the receipt limit, then cancelled (delivered without a receipt)', async () => {
   let reads = 0;
   let cancelled = 0;
@@ -246,20 +289,20 @@ test('a large success body is read only up to the receipt limit, then cancelled 
     }),
     cancel: async () => { cancelled++; },
   };
-  const sink = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 201, headers: { get: () => null }, body: endless }) });
+  const sink = createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 201, headers: { get: () => null }, body: endless }) });
   assert.deepEqual({ ...(await sink.deliver(valid(ticketEvent()), { signal: live() })) }, { status: 'delivered' });
   assert.ok(reads <= 5, `read ${reads} chunks`);
   assert.equal(cancelled, 1);
   // A real response: the receipt is read from the stream.
-  const real = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => new Response('{"id":"i","hash":"h","note":"é"}', { status: 201 }) });
+  const real = createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async () => new Response('{"id":"i","hash":"h","note":"é"}', { status: 201 }) });
   assert.deepEqual(JSON.parse(JSON.stringify(await real.deliver(valid(ticketEvent()), { signal: live() }))), { status: 'delivered', receipt: { id: 'i', hash: 'h' } });
   // A response with no body stream gives no receipt (nothing is buffered without a limit).
-  const noStream = createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 201, headers: { get: () => null }, text: async () => '{"id":"i","hash":"h"}' }) });
+  const noStream = createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async () => ({ status: 201, headers: { get: () => null }, text: async () => '{"id":"i","hash":"h"}' }) });
   assert.deepEqual({ ...(await noStream.deliver(valid(ticketEvent()), { signal: live() })) }, { status: 'delivered' });
 });
 
 test('a receipt whose ID or hash is not ASCII is dropped, never rewritten', async () => {
-  const sinkAnswering = (body) => createRetracedSink({ baseUrl: mock.url, projectId: 'p', token: TOKEN, fetch: async () => new Response(body, { status: 201 }) });
+  const sinkAnswering = (body) => createRetracedSink({ baseUrl: mock.url, allowHttp: true, projectId: 'p', token: TOKEN, fetch: async () => new Response(body, { status: 201 }) });
   for (const body of ['{"id":"é","hash":"h"}', '{"id":"i","hash":"ハッシュ"}', '{"id":"a\u00e9","hash":"h"}']) {
     assert.deepEqual({ ...(await sinkAnswering(body).deliver(valid(ticketEvent()), { signal: live() })) }, { status: 'delivered' }, body);
   }

@@ -237,12 +237,32 @@ test('deliverOnce: the deadline stops a sink that ignores its signal (timeout, a
   const cancelled = await pending;
   assert.deepEqual(cancelled.result, { eventId: 'e-1', attempt: 2, result: 'released', reason: 'aborted' });
   assert.match(cancelled.marks[0].sql, /set lease_until = null where/);
-  assert.equal((await deliver({ row: claimed(), answer: () => new Promise(() => {}), signal: AbortSignal.abort(), marked: 0 })).result.result, 'claim_lost');
+  // The claim given back by someone else first: claim_lost.
+  const late = new AbortController();
+  const lost = deliver({ row: claimed(), answer: () => new Promise(() => {}), signal: late.signal, marked: 0 });
+  setTimeout(() => late.abort(), 10);
+  assert.equal((await lost).result.result, 'claim_lost');
   // A sink that answers on the abort: the cancel still wins (released, not a scheduled retry).
   const polite = new AbortController();
   const p = deliver({ row: claimed(), answer: (signal) => new Promise((res) => signal.addEventListener('abort', () => res({ status: 'retry', reason: 'aborted' }))), signal: polite.signal });
   setTimeout(() => polite.abort(), 10);
   assert.equal((await p).result.result, 'released');
+});
+
+test('RV-06 (DOC-17 R-09): a signal already ended claims nothing and calls no sink; one ended during the claim releases it without calling the sink', async () => {
+  const before = await deliver({ row: claimed(), answer: { status: 'delivered' }, signal: AbortSignal.abort() });
+  assert.equal(before.result, undefined);
+  assert.deepEqual(before.marks, []);
+  assert.deepEqual(before.calls, []);
+  // Not even the claim is sent (`none` answers no query).
+  assert.equal(await deliverOnce(none, { leaseMs: 60000, maxAttempts: 3, signal: AbortSignal.abort(), sink: { deliver: async () => assert.fail('sink called') } }), undefined);
+  const stop = new AbortController();
+  const { db, queries } = scripted((q) => { if (!isClaim(q)) return affected(1); stop.abort(); return [claimed('e-1', 2)]; });
+  const calls = [];
+  const during = await deliverOnce(db, { leaseMs: 60000, maxAttempts: 3, signal: stop.signal, sink: { deliver: async () => { calls.push(1); return { status: 'delivered' }; } } });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(during, { eventId: 'e-1', attempt: 2, result: 'released', reason: 'aborted' });
+  assert.match(markOf(queries).at(-1).sql, /set lease_until = null where/);
 });
 
 test('deliverOnce: options checked before any query; the lease longer than the deadline', async () => {

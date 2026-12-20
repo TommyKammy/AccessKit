@@ -368,7 +368,8 @@ async function send(sink: AuditSink, event: AuditEvent, signal: AbortSignal, del
 
 /**
  * Claims and delivers one due event through `sink.deliver(event, { signal })` (the AuditSink port),
- * then marks the claim. Returns undefined if none was due. Results: delivered, delivered_already_final
+ * then marks the claim. Returns undefined if none was due, or if `signal` has already ended: then
+ * nothing is claimed and the sink is not called (RV-06, DOC-17 R-09). Results: delivered, delivered_already_final
  * (another claim recorded it first), retry, released (cancelled by `signal`), dead_letter (rejected,
  * stored_invalid, or still failing at `maxAttempts`), claim_lost. Options are checked before any query
  * (TypeError), the lease longer than the deadline among them.
@@ -382,12 +383,16 @@ export async function deliverOnce(db: Kysely<any>, o: DeliveryOptions): Promise<
   const deliveryTimeoutMs = positive(o.deliveryTimeoutMs ?? 10_000, 'deliverOnce: deliveryTimeoutMs');
   if (leaseMs <= deliveryTimeoutMs) throw new TypeError('deliverOnce: leaseMs is longer than deliveryTimeoutMs');
   const signal = o.signal ?? new AbortController().signal;
+  // RV-06 (DOC-17 R-09): a cancelled worker claims nothing (a claim counts an attempt).
+  if (signal.aborted) return undefined;
   const row = await claimNext(db, { table, leaseMs });
   if (row === undefined) return undefined;
   const { eventId, attempts } = row;
   const out = (result: DeliveryResult, reason?: string): Delivery => Object.freeze({ eventId, attempt: attempts, result, ...(reason === undefined ? {} : { reason }) });
   const event = storedEvent(row);
   if (event === undefined) return out(await markDead(db, { table, eventId, attempts, error: 'stored_invalid' }) ? 'dead_letter' : 'claim_lost', 'stored_invalid');
+  // Cancelled during the claim: given back without calling the sink.
+  if (signal.aborted) return out(await release(db, { table, eventId, attempts }) ? 'released' : 'claim_lost', 'aborted');
   const r = resultOf(await send(o.sink, event, signal, deliveryTimeoutMs));
   if (r.status === 'delivered') return out(await markDelivered(db, { table, eventId, ref: r.ref }) ? 'delivered' : 'delivered_already_final');
   if (r.status === 'retry' && signal.aborted) return out(await release(db, { table, eventId, attempts }) ? 'released' : 'claim_lost', r.reason);
