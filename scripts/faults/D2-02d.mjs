@@ -18,11 +18,12 @@ export default {
   ],
   after: [build],
   faults: [
-    { name: "写しを使わず本文をそのままlintする", edits: [{ file: PORT, find: "result = await lint(lintCopyOf(text));", replace: "result = await lint(text);" }] },
+    // RV-03 (DOC-17 R-03) lints the text too; the fault is now not linting the copy.
+    { name: "写しを使わず本文をそのままlintする", edits: [{ file: PORT, find: "for (const linted of copy === text ? [text] : [text, copy]) {", replace: "for (const linted of [text]) {" }] },
     { name: "かな・カナだけを空白にする（漢字・ハングルなどは残す）", edits: [{ file: PORT, find: "const NON_ASCII_LETTER = /(?![A-Za-z])\\p{L}/gu;", replace: "const NON_ASCII_LETTER = /[\\p{Script=Hiragana}\\p{Script=Katakana}]/gu;" }] },
     { name: "ASCIIの文字も空白にする（規則の自前の境界を外す）", edits: [{ file: PORT, find: "const NON_ASCII_LETTER = /(?![A-Za-z])\\p{L}/gu;", replace: "const NON_ASCII_LETTER = /\\p{L}/gu;" }] },
     { name: "1文字を空白1つにする（サロゲートペアで長さが変わる）", edits: [{ file: PORT, find: "(m) => ' '.repeat(m.length)", replace: "() => ' '" }] },
     { name: "文字を消す（写しが短くなり、範囲がずれる）", edits: [{ file: PORT, find: "(m) => ' '.repeat(m.length)", replace: "() => ''" }] },
-    { name: "Detectorの版を上げない（profileの固定が旧版のまま通る）", edits: [{ file: INDEX, find: "export const SECRETLINT_DETECTOR_VERSION = '2+secretlint.14.1.0';", replace: "export const SECRETLINT_DETECTOR_VERSION = '1+secretlint.14.1.0';" }] },
+    { name: "Detectorの版を上げない（profileの固定が旧版のまま通る）", edits: [{ file: INDEX, find: "export const SECRETLINT_DETECTOR_VERSION = '3+secretlint.14.1.0';", replace: "export const SECRETLINT_DETECTOR_VERSION = '1+secretlint.14.1.0';" }] },
   ],
 };

@@ -5,10 +5,12 @@
 // its built-in rules: the recommended rules without `filter-comments`. That rule drops findings that
 // the text itself marks with `secretlint-disable` comments, so text under scan could switch its own
 // check off; no other rule reads such directives. No file, CLI, config file or rule package is
-// loaded. What is linted is a copy of the text in which every letter that is not an ASCII letter is
-// a space (port.ts `lintCopyOf`, D2-02d): the rules' guard against a token glued to a word would
-// otherwise miss every token written directly after a Japanese letter. The copy has the same length,
-// so its ranges are the text's.
+// loaded. What is linted is the text and a copy of it in which every letter that is not an ASCII
+// letter is a space (port.ts `lintCopyOf`, D2-02d): the rules' guard against a token glued to a word
+// would otherwise miss every token written directly after a Japanese letter. The copy has the same
+// length, so its ranges are the text's. The copy alone broke a token with such a letter inside it (a
+// connection string's password in kana); the text is linted too and the ranges are united (RV-03,
+// DOC-17 R-03). A text without such letters is its own copy and is linted once.
 //
 // Only each message's rule ID and range leave the adapter. Messages and their data (the secret, a
 // translated description) are never read past the rule ID, and `maskSecrets` keeps them masked
@@ -17,9 +19,9 @@
 // a rule ID outside the list or a library throw is an `error` of this detector (04 §3: a mismatch
 // is an error; a required detector's error blocks: ADR-049).
 //
-// The lint is synchronous work behind one promise: the host's signal is checked before and after
-// it, and a deadline that passes during it is the scanner's to enforce (ADR-049). Measured in
-// D2-02b on 64 KiB inputs.
+// Each lint is synchronous work behind one promise: the host's signal is checked before, between and
+// after them, and a deadline that passes during one is the scanner's to enforce (ADR-049). Measured
+// in D2-02b on 64 KiB inputs, and again in RV-03 for the two lints.
 import type { RegisteredDetector } from '@accesskit/dlp';
 import { lintSource } from '@secretlint/core';
 import { getBuiltinRule } from '@secretlint/core/builtin';
@@ -29,8 +31,9 @@ export { SECRETLINT_CLASSIFICATION, SECRETLINT_DETECTOR_ID } from './port.js';
 /**
  * The adapter's own revision and the library's version: findings carry it, profiles pin it.
  * Revision 2 (D2-02d): the lint copy (non-ASCII letters as spaces).
+ * Revision 3 (RV-03, DOC-17 R-03): the text and the copy, the union of their ranges.
  */
-export const SECRETLINT_DETECTOR_VERSION = '2+secretlint.14.1.0';
+export const SECRETLINT_DETECTOR_VERSION = '3+secretlint.14.1.0';
 
 /**
  * The rules the adapter runs, as Secretlint's rule IDs: the recommended rules of @secretlint/core

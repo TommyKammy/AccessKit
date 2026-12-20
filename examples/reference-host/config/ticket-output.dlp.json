@@ -5,7 +5,7 @@
   "detectors": [
     { "id": "email", "version": "1", "required": true },
     { "id": "phone", "version": "2+libphonenumber-js.1.13.17", "required": true },
-    { "id": "secretlint", "version": "2+secretlint.14.1.0", "required": true }
+    { "id": "secretlint", "version": "3+secretlint.14.1.0", "required": true }
   ],
   "classifications": {
     "contact.email": "redact",

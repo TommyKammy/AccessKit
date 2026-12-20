@@ -45,7 +45,7 @@ const slices = (text, r) => (r.status === 'ok' ? r.findings.map((f) => text.slic
 test('entry: the detector, its version, and the fixed rules (the recommended rules without filter-comments)', () => {
   assert.deepEqual(Object.keys(entry).sort(), ['SECRETLINT_CLASSIFICATION', 'SECRETLINT_DETECTOR_ID', 'SECRETLINT_DETECTOR_VERSION', 'SECRETLINT_RULE_IDS', 'secretlintDetector']);
   assert.ok(Object.isFrozen(detector) && Object.isFrozen(detector.port) && Object.isFrozen(SECRETLINT_RULE_IDS));
-  assert.deepEqual([detector.id, detector.version], ['secretlint', '2+secretlint.14.1.0']);
+  assert.deepEqual([detector.id, detector.version], ['secretlint', '3+secretlint.14.1.0']);
   // The version names the library version that is installed.
   const lib = createRequire(import.meta.url)('@secretlint/core/package.json');
   assert.equal(SECRETLINT_DETECTOR_VERSION.split('+secretlint.')[1], lib.version);
@@ -91,7 +91,10 @@ test('D2-02d: a token directly after a non-ASCII letter (kana, kanji, hangul, fu
     for (const before of LETTERS_BEFORE) {
       const text = `${before}${s}です`;
       const want = name in GLUED ? s : reported(name, s);
-      assert.deepEqual(slices(text, await detect(text)), [want], `${name} after ${JSON.stringify(before)}`);
+      // RV-03: the text is linted too. The connection-string rule, on the text itself, runs on over the
+      // letters after the URL (raw Secretlint does the same): that range is reported beside the copy's.
+      const wants = name === 'database' ? [want, `${want}です`] : [want];
+      assert.deepEqual(slices(text, await detect(text)), wants, `${name} after ${JSON.stringify(before)}`);
     }
   }
   // An ASCII letter before a token still keeps it from being one (the rules' own guard, unchanged).
@@ -109,6 +112,120 @@ test('D2-02d property (L03): a secret glued between Japanese letters is redacted
     if (r.status !== 'redact') return false;
     return parts.every(([, [, value]]) => !r.text.includes(value) && !r.text.includes(value.slice(-8)));
   }), params(200));
+});
+
+/** RV-03: connection strings with letters that are not ASCII letters inside them (user names and passwords). */
+const NON_ASCII_INSIDE = Object.freeze([
+  join('postgres', '://admin:', '秘密pass123', '@db.example.invalid:5432/app'),
+  join('postgres', '://管理者:', 'Zq8vT2mLx9', '@db.example.invalid:5432/app'),
+  join('postgres', '://admin:', 'sécret9Zq8v', '@db.example.invalid:5432/app'),
+  join('mysql', '://사용자:', 'Zq8vT2mLx9', '@db.example.invalid:3306/app'),
+  join('mongodb', '://admin:', 'ﾊﾟｽ9Zq8vT2', '@db.example.invalid:27017/app'),
+]);
+/** The [start, end) ranges raw Secretlint (the same rules, on the text itself) reports. */
+const rawRanges = async (text) => {
+  const r = await lintSource({
+    source: { content: text, filePath: 'x.txt', contentType: 'text' },
+    options: { config: { rules: SECRETLINT_RULE_IDS.map((id) => ({ id, rule: recommendedRules.find((x) => x.meta.id === id) })) }, maskSecrets: true, noPhysicFilePath: true },
+  });
+  return r.messages.map((m) => m.range);
+};
+
+test('RV-03 (DOC-17 R-03): a connection string with non-ASCII letters inside is reported, as raw Secretlint reports it', async () => {
+  for (const c of NON_ASCII_INSIDE) {
+    // The text alone (what raw Secretlint sees) and in Japanese prose after a space.
+    for (const text of [c, `接続先は ${c} です`, `接続先:\n${c}\n`, `接続先は${c}`]) {
+      const raw = await rawRanges(text);
+      assert.ok(raw.length >= 1, `raw Secretlint finds ${JSON.stringify(text)}`);
+      const r = await detect(text);
+      assert.equal(r.status, 'ok', text);
+      // Every range raw Secretlint reports is one of the detector's, and it covers the password.
+      const got = r.findings.map((f) => [f.start, f.end]);
+      for (const range of raw) assert.ok(got.some(([a, b]) => a === range[0] && b === range[1]), `${JSON.stringify(text)}: ${JSON.stringify(range)} in ${JSON.stringify(got)}`);
+      const password = c.slice(c.indexOf(':', c.indexOf('://') + 3) + 1, c.indexOf('@'));
+      const at = text.indexOf(password);
+      assert.ok(got.some(([a, b]) => a <= at && at + password.length <= b), `${JSON.stringify(text)}: the password is covered`);
+    }
+  }
+  // D2-02d's case still holds with the text linted too: a token glued after Japanese letters.
+  assert.deepEqual(slices(`値は${SECRETS.github}`, await detect(`値は${SECRETS.github}`)), [SECRETS.github]);
+});
+
+test('RV-03 property (L03): nothing of a password with non-ASCII letters survives the redact, in Japanese prose', async () => {
+  const scanner = scannerWith('redact');
+  const before = fc.constantFrom('', '接続先は ', '接続先は', '本番:\n', '😀 ');
+  const after = fc.constantFrom('', ' です', '。', '\n');
+  const conn = fc.constantFrom(...NON_ASCII_INSIDE);
+  await fc.assert(fc.asyncProperty(fc.array(fc.tuple(before, conn, after), { minLength: 1, maxLength: 3 }), async (parts) => {
+    const text = parts.map(([a, c, b]) => `${a}${c}${b}\n`).join('');
+    const r = await scanner.scan(text, { signal: live() });
+    if (r.status !== 'redact') return false;
+    return parts.every(([, c]) => {
+      const password = c.slice(c.indexOf(':', c.indexOf('://') + 3) + 1, c.indexOf('@'));
+      return !r.text.includes(password);
+    });
+  }), params(100));
+});
+
+test('RV-03: the port lints the text, then its copy if it differs; the findings are the union of both answers', async () => {
+  const ids = ['@secretlint/secretlint-rule-github'];
+  const linted = [];
+  const answers = (list) => portOf(async (t) => { linted.push(t); return list[linted.length - 1]; }, ids, 'v');
+  const finding = (start, end) => ({ detectorId: 'secretlint', detectorVersion: 'v', classification: 'secret.credential', start, end });
+  const msg = (a, b) => ({ ruleId: ids[0], range: [a, b] });
+  // A text with a non-ASCII letter: two lints, the text first; equal ranges once, in order.
+  const text = 'ab 値 cd ef';
+  linted.length = 0;
+  assert.deepEqual(await answers([{ messages: [msg(6, 8), msg(0, 2)] }, { messages: [msg(0, 2), msg(3, 5)] }]).detect(text, ctx, live()), {
+    status: 'ok', findings: [finding(0, 2), finding(3, 5), finding(6, 8)],
+  });
+  assert.deepEqual(linted, [text, lintCopyOf(text)]);
+  // A text without one is its own copy: one lint.
+  linted.length = 0;
+  assert.deepEqual(await answers([{ messages: [msg(0, 2)] }]).detect('ab cd', ctx, live()), { status: 'ok', findings: [finding(0, 2)] });
+  assert.deepEqual(linted, ['ab cd']);
+  // A wrong second answer spoils the whole detection: no findings of the first.
+  for (const [second, code] of [[undefined, 'LIBRARY_ERROR'], [{ messages: [msg(0, 99)] }, 'OFFSET_MISMATCH'], [{ messages: [{ ruleId: 'x', range: [0, 1] }] }, 'UNEXPECTED_RULE']]) {
+    linted.length = 0;
+    assert.deepEqual(await answers([{ messages: [msg(0, 2)] }, second]).detect(text, ctx, live()), { status: 'error', code }, JSON.stringify(second));
+  }
+  // A throw in the second lint, and an abort between the lints.
+  linted.length = 0;
+  const throwing = portOf(async (t) => { linted.push(t); if (linted.length === 2) throw new Error('boom'); return { messages: [msg(0, 2)] }; }, ids, 'v');
+  assert.deepEqual(await throwing.detect(text, ctx, live()), { status: 'error', code: 'LIBRARY_ERROR' });
+  const between = new AbortController();
+  linted.length = 0;
+  const aborting = portOf(async (t) => { linted.push(t); between.abort(); return { messages: [msg(0, 2)] }; }, ids, 'v');
+  assert.deepEqual(await aborting.detect(text, ctx, between.signal), { status: 'timeout', code: 'ABORTED' });
+  assert.deepEqual(linted, [text]);
+  // RV-03's re-check (M-03): a wrong or throwing first answer ends the detection before the second lint.
+  for (const first of [{ messages: [msg(0, 99)] }, undefined, 'throw']) {
+    linted.length = 0;
+    const port = portOf(async (t) => { linted.push(t); if (first === 'throw') throw new Error('boom'); return linted.length === 1 ? first : { messages: [msg(0, 2)] }; }, ids, 'v');
+    const r = await port.detect(text, ctx, live());
+    assert.equal(r.status, 'error', JSON.stringify(first));
+    assert.deepEqual(linted, [text], JSON.stringify(first));
+  }
+  // An abort during the second lint discards the first answer's findings.
+  const during = new AbortController();
+  linted.length = 0;
+  const late = portOf(async (t) => { linted.push(t); if (linted.length === 2) during.abort(); return { messages: [msg(0, 2)] }; }, ids, 'v');
+  assert.deepEqual(await late.detect(text, ctx, during.signal), { status: 'timeout', code: 'ABORTED' });
+  assert.equal(linted.length, 2);
+  // The copy's ranges are checked against the text, not the copy: in 'a𠮷b' the copy is 'a  b', where
+  // [1, 2] is a range; in the text it splits 𠮷.
+  linted.length = 0;
+  assert.deepEqual(await answers([{ messages: [] }, { messages: [msg(1, 2)] }]).detect('a𠮷b', ctx, live()), { status: 'error', code: 'OFFSET_MISMATCH' });
+  assert.deepEqual(linted, ['a𠮷b', 'a  b']);
+});
+
+test('RV-03 (re-check M-02): a range of raw Secretlint that splits a surrogate pair is an error, and a required detector blocks', async () => {
+  // The connection-string rule counts its length limits in UTF-16 units: after a long run of Japanese
+  // letters glued to the URL, the text's range ends inside 𠮷. The adapter does not mend it.
+  const text = `${SECRETS.database}${'あ'.repeat(96)}𠮷です`;
+  assert.deepEqual(await detect(text), { status: 'error', code: 'OFFSET_MISMATCH' });
+  const r = await scannerWith('redact').scan(text, { signal: live() });
+  assert.deepEqual([r.status, r.reasonCode], ['blocked', 'DETECTOR_FAILED']);
 });
 
 test('the scanned text cannot switch its own check off: secretlint-disable comments are ignored (filter-comments is not run)', async () => {
@@ -187,6 +304,8 @@ test('bounded work (04 §5): 64 KiB of hostile text is linted well within a dete
     'a'.repeat(K64), fill('ghp_'), fill('xoxb-1-'), fill('sk-ant-api03-'), fill('T3BlbkFJ'), fill('https://a:'), fill('postgres://a:b@'),
     fill('aws_secret_access_key='), fill('-----BEGIN PRIVATE KEY-----\n'), `-----BEGIN PRIVATE KEY-----\n${'A'.repeat(K64 - 40)}`,
     fill('-----BEGIN PRIVATE KEY-----\n' + 'A'.repeat(200) + '\n'), fill('a:b@c '), fill(`${SECRETS.github} `),
+    // RV-03: texts with non-ASCII letters are linted twice (the text and its copy).
+    fill('値'), fill(`値は${SECRETS.github} `), fill('postgres://管理者:秘密@'), fill(`${NON_ASCII_INSIDE[0]} です\n`), fill('ｶﾅ:ｶﾅ@ '),
   ];
   for (const text of hostile) {
     const t0 = process.hrtime.bigint();
@@ -202,7 +321,7 @@ test('bounded work (04 §5): 64 KiB of hostile text is linted well within a dete
 const scannerWith = (effect) => {
   const r = compileDlpProfile({
     profileId: 'secrets', revision: 1, direction: 'output',
-    detectors: [{ id: 'secretlint', version: '2+secretlint.14.1.0', required: true }],
+    detectors: [{ id: 'secretlint', version: '3+secretlint.14.1.0', required: true }],
     classifications: { 'secret.credential': effect }, mask: '[REDACTED]',
   });
   assert.equal(r.status, 'ok', JSON.stringify(r));
