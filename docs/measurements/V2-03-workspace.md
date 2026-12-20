@@ -4,12 +4,12 @@
 
 ## 入力と出所
 
-取込み時のGitHub `main`、ローカル `origin/main` と作業ブランチのHEADは [ab926d798ab0892f7f16d496b88c6391dfbd9f20](https://github.com/TommyKammy/AccessKit/commit/ab926d798ab0892f7f16d496b88c6391dfbd9f20) で一致した。ADR-061の比較基点から追加差分なし。以下は初回CIを受けた修正後の内容ハッシュ。統合時にコミット、両lockfile、実効CI、検証対象を再照合する。
+取込み時のGitHub `main`、ローカル `origin/main` と作業ブランチのHEADは [ab926d798ab0892f7f16d496b88c6391dfbd9f20](https://github.com/TommyKammy/AccessKit/commit/ab926d798ab0892f7f16d496b88c6391dfbd9f20) で一致した。ADR-061の比較基点から追加差分なし。以下はPR #104の独立レビュー指摘R-01〜R-04に対応した候補の内容ハッシュ。統合時にコミット、両lockfile、実効CI、検証対象を再照合する。
 
 | SHA-256の対象 | 値 |
 |---|---|
 | [V2-02の移設元](V2-02-dependencies.md) | `947e1de37c1145ad74fa8923ac9e82bd835f2bffd5a2c5102cc5cac8260128a8` |
-| [V2-03の候補入力143件](V2-03-inputs.sha256) | `e5b4c34a010453cc9f932cb86d5cba7b9dc177b42e2af3102e1e43b683d8c1d0` |
+| [V2-03の候補入力143件](V2-03-inputs.sha256) | `b8b0837f40c7ecf626bfbbe3ac65a0bfd17226ad90b8fd03ad0a64ff40e2ffa0` |
 | [既存lockfile](../../pnpm-lock.yaml) | `30291262f32ed97d012c2c843c22a01fb862a250cf05cbacf4ed9bef621e224a` |
 | [v2 lockfile](../../v2/pnpm-lock.yaml) | `5c8d9b779c58109d21d112cfdeb68fd72d4d9418c4b9cd27cc0fdd2b4d6485ad` |
 | [既存CI](../../.github/workflows/ci.yml) | `c83768c7cf06713f8c049045c0b5fd81dbf380005ea1c740d6273930beb10b02` |
@@ -51,6 +51,20 @@ macOS arm64、Docker 28.4.0、Compose 5.1.1。CIの通常PR相当の条件で実
 
 - CIの配布物利用側で、公開時期の確認に必要なメタデータが不足し `ERR_PNPM_NO_OFFLINE_META` で停止した。空のキャッシュで再現。CIでは `pnpm run package:check --prefer-offline` を指定し、公式レジストリから不足分を取得する。既定はオフラインのまま。どちらも14日待機、固定lockfile、スクリプト禁止を維持し、導入後にlockfileの内容も照合する。空キャッシュで121件のポリシー検査、Nodeとworkerdが合格した。
 - 結合試験では新規起動と両サービスの再起動2回で初回200、DLP区間は順に297.4、293.1、274.7 ms。Analyzer単独再起動時に子プロセスが失敗し、以降の検証を中止した。当時のログだけではHTTPステータスと原因は確定できない。共有環境でのスレッド競合を抑えるため、Analyzerの数値演算ライブラリのスレッド数を1に制限した。失敗時に数値だけで応答・所要時間・呼出数を記録する。各サービス1ワーカー、実データを含まない準備確認、初回1回、実DLP20件、300 msの期限と受入条件を維持する。
+
+## PR #104の独立レビュー対応（2026-12-21 JST）
+
+[レビュー対象](https://github.com/TommyKammy/AccessKit/commit/25b2bb6b4a1fd4c13b3bc555fb597d0d74bb4a39)の入力一覧のSHA-256は `e5b4c34a010453cc9f932cb86d5cba7b9dc177b42e2af3102e1e43b683d8c1d0`。対応後は一覧のうち5ファイルを更新した。依存宣言、両workspaceと利用側のlockfile、既存側の製品コード、CIに差分はない。
+
+- R-01・R-03　詳細と一覧はスキーマ索引と同じパスでオブジェクト・配列をたどる。配列要素のマスク、除外、DLP、重複排除を確認した。DLPの結果が揃うまで保護済み出力を作らず、障害時は503で拒否する。
+- R-02　TypeBoxのUnionはスカラーの選択肢だけを許可する。オブジェクトや配列を含むUnionは起動時に拒否する。既存のnullable文字列とリテラルのUnionは受け入れる。
+- R-04　Week 6の利用側検査はCIと同じ `package:check --prefer-offline` を使う。単独の `package:check` は既定のオフライン動作を維持する。依存の待機期間、固定版の検査、スクリプト禁止は変更しない。
+
+回帰試験15件を追加した。修正前は14件が失敗し、スカラーUnionの対照試験だけが合格した。修正後は境界・型、単体100件、Node・workerdの配布物検査が合格した。単体でスキップする実PG試験1件は結合で扱う。Week 6の単体合格数の下限を85件から100件に更新した。
+
+同じ候補の使い捨て環境でPostgreSQL 16.16と実Presidioを検証した。readiness試験3件、起動・再起動5条件（全て初回200、各20件一致）、結合21件、Gate 7件が合格した。結合とGateはスキップ0。行集合317件、固定58件、生成2,000件を照合し、専用環境を破棄した。
+
+R-04は空のpnpmメタデータキャッシュと既存のパッケージストアで確認した。DB・Presidioを接続せずに `pnpm run gate:week6` を実行し、固定導入、型、単体、配布物利用側、伝播試験の5段階が合格した。この部分検証の終了値は2（INCOMPLETE）。正式な性能比較、実ホスト観測、修正後の独立レビューを含む総合判定は行っていない。
 
 ## 受入の境界と次の作業
 

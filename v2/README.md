@@ -14,6 +14,8 @@
 
 対象は `GET /v1/tickets`、`GET /v1/tickets/:id`、`PATCH /v1/tickets/:id`、`tickets.get_context` です。機密項目を追加したときの変更箇所、応答と監査、代理実行の範囲、障害時の挙動を確認します。[CASL 基準実装](examples/baseline-casl/src/app.ts) と共通の HTTP 機能を揃えて比較し、MCP と2資源目の追加工数も測ります。
 
+詳細と一覧は配列要素にも分類を適用します。オブジェクト内の配列は `field.notes[]`、配列内のオブジェクトの項目は `field[].label` のように索引化します。各リーフに `akField` を指定してください。TypeBoxの `Type.Union` はスカラー型の選択肢に限ります。オブジェクトや配列を含むUnionは契約の定義時に拒否します。
+
 ### Project の比較例
 
 D10の導入量比較では、両案に `GET /v1/projects`、`GET /v1/projects/:id`、`PATCH /v1/projects/:id` を追加しました。Dでは [createReferenceApp](examples/v2-mvp/src/app.ts) にPGプール、JWT検証設定、DLPクライアントを渡します。戻り値とトークン解決処理を [createReferenceMcp](examples/v2-mvp/src/project.mcp.ts) に渡すと、委任必須の `projects.get_context` と `tickets.get_context` が同じサーバーで動作します。Aの `createBaselineApp` にもDLPクライアントが必要です。
@@ -54,7 +56,7 @@ pnpm run package:check
 pnpm audit
 ```
 
-単体試験はDBとPresidioに接続しません。配布物試験では5つのtarballを一時的な利用側に固定導入し、Nodeとworkerdで検査します。既定はオフラインです。初回のCIと同じ空キャッシュでは `pnpm run package:check --prefer-offline` で公式レジストリから不足するメタデータなどを取得できます。どちらも固定lockfileと14日の待機期間を適用します。
+単体試験はDBとPresidioに接続しません。配布物試験では5つのtarballを一時的な利用側に固定導入し、Nodeとworkerdで検査します。既定はオフラインです。CIとWeek 6では `pnpm run package:check --prefer-offline` で公式レジストリから不足するメタデータなどを取得できます。どちらも固定lockfileと14日の待機期間を適用します。
 
 ### PostgreSQL 16 と Presidio
 
