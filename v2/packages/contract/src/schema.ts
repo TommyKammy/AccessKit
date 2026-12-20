@@ -61,6 +61,8 @@ export interface CompiledFieldEntry {
 }
 
 export interface CompiledSchemaIndex {
+  /** Includes unclassified containers and array items for descendant authorization. */
+  readonly nestedPaths: readonly string[];
   readonly fields: ReadonlyMap<string, CompiledFieldEntry>;
   readonly writableFields: ReadonlySet<string>;
   readonly freeTextPaths: readonly string[];
@@ -79,6 +81,7 @@ function isScalarVariant(schema: TSchema): boolean {
 }
 
 export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
+  const nestedPaths: string[] = [];
   const fields = new Map<string, CompiledFieldEntry>();
   const writableFields = new Set<string>();
   const freeTextPaths: string[] = [];
@@ -93,6 +96,7 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
       throw new Error(`AccessKit contract error: unsupported composite schema at "${prefix}"`);
     }
 
+    if (depth > 1 || prefix.endsWith('[]')) nestedPaths.push(prefix);
     const nodeMeta = (node as Partial<TWithAkMeta<TSchema>>)[AK_META_KEY];
 
     if (node.type === 'object' && node.properties) {
@@ -144,6 +148,7 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
 
   return Object.freeze({
     fields,
+    nestedPaths: Object.freeze(nestedPaths),
     writableFields,
     freeTextPaths: Object.freeze(freeTextPaths),
     restrictedPaths: Object.freeze(restrictedPaths),

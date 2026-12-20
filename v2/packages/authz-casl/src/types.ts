@@ -36,6 +36,8 @@ export interface CompiledSqlWhere {
 
 export interface ProtectionDirective {
   readonly allowedFields: ReadonlySet<string>;
+  /** Explicit descendant denials override a grant on a container. */
+  readonly deniedPaths?: ReadonlySet<string>;
   readonly stripRestricted: boolean;
   readonly allowRawPii: boolean;
   readonly runDlpOnFreeText: boolean;

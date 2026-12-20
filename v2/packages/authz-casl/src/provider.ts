@@ -76,6 +76,17 @@ export class CaslAuthzProvider {
       return deny('authz.read.no_permitted_fields');
     }
 
+    // A grant on a container covers its children unless a matching rule
+    // denies a descendant. Resolve conditions and precedence per authority.
+    const deniedPaths = new Set<string>();
+    const denied = (field: string) =>
+      ev.principalAbility.relevantRuleFor('read', target, field)?.inverted ||
+      (ev.delegated && ev.effectiveAbility.relevantRuleFor('read', target, field)?.inverted);
+    for (const path of contract.index.nestedPaths) {
+      const dotted = path.replaceAll('[]', '');
+      if (denied(path) || (dotted !== path && denied(dotted))) deniedPaths.add(path);
+    }
+
     const chDefaults = contract.channelDefaults[ctx.channel];
     if (chDefaults.forceStripRestricted) {
       for (const restrictedPath of contract.index.restrictedPaths) {
@@ -95,6 +106,7 @@ export class CaslAuthzProvider {
 
     return ok({
       allowedFields,
+      deniedPaths,
       stripRestricted: chDefaults.forceStripRestricted,
       allowRawPii,
       runDlpOnFreeText: chDefaults.forceDlpOnFreeText || !allowRawPii,

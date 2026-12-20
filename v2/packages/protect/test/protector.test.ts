@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Type } from '@sinclair/typebox';
-import { akField, defineResourceContract, err, ok } from '@accesskit/contract';
+import { akField, defineResourceContract, err, freezeSecurityContext, ok } from '@accesskit/contract';
+import { CaslAuthzProvider } from '@accesskit/authz-casl';
 import { JsonProtector, type DlpProvider } from '../src/index.js';
 import {
   ALL_TOP_FIELDS,
@@ -264,3 +265,61 @@ describe('array projection follows the classified item paths', () => {
     assert.deepEqual(parseProtectedJson(result.value), { field: { contacts: ['***', '***'], private: [], notes: values } });
   });
 });
+
+for (const delegated of [false, true]) {
+  it('honors descendant denials before projection and DLP, delegated=' + delegated, async () => {
+    const leaf = akField(Type.String(), { sensitivity: 'INTERNAL' });
+    const secret = akField(Type.String(), { sensitivity: 'INTERNAL', freeText: true });
+    const item = Type.Object({ label: leaf, secret, extra: leaf });
+    const contract = defineResourceContract({
+      ...TestTicketContract, readSchema: Type.Object({ details: item, rows: Type.Array(item) }),
+    });
+    const ctx = freezeSecurityContext({
+      tenantId: 't', channel: 'http',
+      principal: { id: 'p', kind: 'user', roles: ['agent'], scopes: ['read'], attributes: {} },
+      actor: delegated ? { id: 'a', kind: 'ai_agent', allowedRoles: ['agent'], allowedScopes: ['read'] } : undefined,
+      correlationId: 'test', issuedAt: 1, expiresAt: 2, policyVersion: '1',
+    });
+    const provider = new CaslAuthzProvider((auth, { can, cannot }) => {
+      const tenant = { tenant_id: auth.tenantId };
+      can('read', 'Ticket', ['details', 'rows'], tenant);
+      if (auth.delegated) cannot('read', 'Ticket', ['details.extra', 'rows.extra'], tenant);
+      else cannot('read', 'Ticket', ['details.secret', 'rows[].secret'], tenant);
+      cannot('read', 'Ticket', ['details.label'], { tenant_id: 'other' });
+    });
+    const source = { label: 'label', secret: 'hidden', extra: 'extra' };
+    const record = { tenant_id: 't', details: source, rows: [source] };
+    const result = provider.authorizeRead(ctx, contract, record);
+    assert.ok(result.ok);
+    const directive = result.value;
+    const protector = new JsonProtector();
+    const read = await protector.protectRead(contract, record, directive);
+    const list = await protector.protectList(contract, [{ record, directive }], null, 1);
+    assert.ok(read.ok && list.ok);
+    const visible = delegated ? { label: 'label' } : { label: 'label', extra: 'extra' };
+    const expected = { details: visible, rows: [visible] };
+    assert.deepEqual(parseProtectedJson(read.value), expected);
+    assert.deepEqual(parseProtectedJson(list.value), { items: [expected], nextCursor: null });
+  });
+}
+
+for (const mode of ['read', 'list']) {
+  it('omits invalid scalar values from ' + mode, async () => {
+    const internal = { sensitivity: 'INTERNAL' } as const;
+    const text = akField(Type.String(), { ...internal, freeText: true });
+    const choice = akField(Type.Union([Type.Literal('open'), Type.Null()]), internal);
+    const contract = defineResourceContract({
+      ...TestTicketContract,
+      readSchema: Type.Object({ title: text, status: choice, values: Type.Array(choice), count: akField(Type.Integer(), internal) }),
+    });
+    const record = { title: { undeclared: 'x' }, status: ['x'], values: ['open', { key: 1 }, null, 'other'], count: 1.5 };
+    const directive = makeDirective({ allowedFields: new Set(['title', 'status', 'values', 'count']) });
+    const protector = new JsonProtector();
+    const result = mode === 'read' ? await protector.protectRead(contract, record, directive)
+      : await protector.protectList(contract, [{ record, directive }], null, 1);
+    assert.ok(result.ok);
+    const expected = { values: ['open', null] };
+    assert.deepEqual(parseProtectedJson(result.value), mode === 'read' ? expected : { items: [expected], nextCursor: null });
+    assert.deepEqual([...result.value.evidence.redactedFields].sort(), ['count', 'status', 'title', 'values[]']);
+  });
+}

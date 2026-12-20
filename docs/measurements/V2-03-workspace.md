@@ -9,7 +9,7 @@
 | SHA-256の対象 | 値 |
 |---|---|
 | [V2-02の移設元](V2-02-dependencies.md) | `947e1de37c1145ad74fa8923ac9e82bd835f2bffd5a2c5102cc5cac8260128a8` |
-| [V2-03の候補入力143件](V2-03-inputs.sha256) | `cc1b63890b4bebe4a34ab1d4dffbdff3e7a8919c6d9ff073997e64c9805b5257` |
+| [V2-03の候補入力143件](V2-03-inputs.sha256) | `d6b47c45811abdac89457f3011cc942ef1dedbcf21819299ba85d0d2a4404fb6` |
 | [既存lockfile](../../pnpm-lock.yaml) | `30291262f32ed97d012c2c843c22a01fb862a250cf05cbacf4ed9bef621e224a` |
 | [v2 lockfile](../../v2/pnpm-lock.yaml) | `5c8d9b779c58109d21d112cfdeb68fd72d4d9418c4b9cd27cc0fdd2b4d6485ad` |
 | [既存CI](../../.github/workflows/ci.yml) | `c83768c7cf06713f8c049045c0b5fd81dbf380005ea1c740d6273930beb10b02` |
@@ -54,7 +54,7 @@ macOS arm64、Docker 28.4.0、Compose 5.1.1。CIの通常PR相当の条件で実
 
 ## PR #104の独立レビュー対応（2026-12-21 JST）
 
-[レビュー対象](https://github.com/TommyKammy/AccessKit/commit/25b2bb6b4a1fd4c13b3bc555fb597d0d74bb4a39)の入力一覧のSHA-256は `e5b4c34a010453cc9f932cb86d5cba7b9dc177b42e2af3102e1e43b683d8c1d0`。追加指摘への対応を含め、一覧のうち7ファイルを更新した。依存宣言、両workspaceと利用側のlockfile、既存側の製品コード、CIに差分はない。
+[レビュー対象](https://github.com/TommyKammy/AccessKit/commit/25b2bb6b4a1fd4c13b3bc555fb597d0d74bb4a39)の入力一覧のSHA-256は `e5b4c34a010453cc9f932cb86d5cba7b9dc177b42e2af3102e1e43b683d8c1d0`。追加指摘への対応を含め、一覧のうち8ファイルを更新した。依存宣言、両workspaceと利用側のlockfile、既存側の製品コード、CIに差分はない。
 
 - R-01・R-03　詳細と一覧はスキーマ索引と同じパスでオブジェクト・配列をたどる。配列要素のマスク、除外、DLP、重複排除を確認した。DLPの結果が揃うまで保護済み出力を作らず、障害時は503で拒否する。
 - R-02　TypeBoxのUnionはスカラーの選択肢だけを許可する。オブジェクトや配列を含むUnionは起動時に拒否する。既存のnullable文字列とリテラルのUnionは受け入れる。
@@ -65,7 +65,12 @@ macOS arm64、Docker 28.4.0、Compose 5.1.1。CIの通常PR相当の条件で実
 - [複合型の起動時検証](https://github.com/TommyKammy/AccessKit/pull/104#discussion_r4995385331)　`Type.Intersect` や動的キーのRecordなど、子項目を列挙できない構造を単一リーフとして登録しない。
 - [親に分類のない配列とオブジェクト](https://github.com/TommyKammy/AccessKit/pull/104#discussion_r4995385334)　資源全体の読取許可では契約に宣言されたトップレベル項目を使う。個別の項目制限、委任時の積集合、拒否を維持する。
 
-追加修正後は境界・型、単体102件、Node・workerdの配布物検査が合格した。単体でスキップする実PG試験1件は結合で扱う。Week 6の単体合格数の下限を85件から102件に更新した。
+[単体102件合格時点](https://github.com/TommyKammy/AccessKit/commit/88f4f48834356d8a149069c2d965ec5e967c3b1a)の追加指摘から、投影処理に関係する次の2件に対応した。追加した4試験はいずれも修正前に失敗した。
+
+- [子項目の拒否](https://github.com/TommyKammy/AccessKit/pull/104#discussion_r4995448270)　契約の `nestedPaths` に配列要素と中間のオブジェクトを含める。CASLの本人・委任先のどちらかで拒否されたパスを `deniedPaths` に集め、詳細・一覧のDLPや出力の前に除外する。
+- [スカラーの実行時検査](https://github.com/TommyKammy/AccessKit/pull/104#discussion_r4995448273)　オブジェクトや配列など、型・リテラルが一致しない値は出力せず、除外した項目のパスを記録する。nullableとリテラルのUnionも検査する。
+
+修正後は境界・型、単体106件、Node・workerdの配布物検査が合格した。単体でスキップする実PG試験1件は結合で扱う。Week 6の単体合格数の下限を85件から106件に更新した。
 
 同じ候補の使い捨て環境でPostgreSQL 16.16と実Presidioを検証した。readiness試験3件、起動・再起動5条件（全て初回200、各20件一致）、結合21件、Gate 7件が合格した。結合とGateはスキップ0。行集合317件、固定58件、生成2,000件を照合し、専用環境を破棄した。
 

@@ -225,6 +225,21 @@ export class JsonProtector {
   }
 }
 
+// The schema compiler restricts scalar alternatives to these JSON types.
+// Check actual values before masking, queuing DLP or writing into the output.
+function matchesScalar(schema: TSchema, value: unknown): boolean {
+  if (schema.anyOf) return schema.anyOf.some((variant: TSchema) => matchesScalar(variant, value));
+  if (schema.const !== undefined && value !== schema.const) return false;
+  switch (schema.type) {
+    case 'null': return value === null;
+    case 'boolean': return typeof value === 'boolean';
+    case 'string': return typeof value === 'string';
+    case 'number': return Number.isFinite(value);
+    case 'integer': return Number.isInteger(value);
+    default: return false;
+  }
+}
+
 function projectRootRecord(
   contract: AnyContract,
   record: Record<string, unknown>,
@@ -236,12 +251,17 @@ function projectRootRecord(
   // Writers only reference the projected output, never the caller's record.
   function project(schema: TSchema, path: string, raw: unknown, write: (value: unknown) => void): void {
     const meta = contract.index.fields.get(path)?.meta;
-    if (meta?.sensitivity === 'RESTRICTED' && directive.stripRestricted) {
+    if (directive.deniedPaths?.has(path) ||
+        (meta?.sensitivity === 'RESTRICTED' && directive.stripRestricted)) {
       acc.redactedFields.add(path);
       return;
     }
 
-    const value = raw instanceof Date ? raw.toISOString() : raw;
+    const value = raw instanceof Date && Number.isFinite(raw.getTime()) ? raw.toISOString() : raw;
+    if (schema.type !== 'object' && schema.type !== 'array' && !matchesScalar(schema, value)) {
+      if (value !== undefined) acc.redactedFields.add(path);
+      return;
+    }
     if (meta && !directive.allowRawPii && meta.mask !== 'none') {
       const masked = applyStructuredMask(value, meta.mask);
       if (masked.masked) acc.redactedFields.add(path);
