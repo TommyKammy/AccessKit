@@ -302,6 +302,10 @@ DOC-09のH-2(2)・M-2(1)と、DOC-10の決定(b)〜(d)を実装した（[G1-02e�
 
 訂正の文: 「Gatewayは、受けた`Request.url`のpathを、decodeせずに検査する。dot segment（`%2e`の形を含む）の解決と`\`の扱いは、`Request`を作るadapter（またはホストの入口）が先に行う。生のrequest targetでの拒否が要るときは、adapterか前段の要件とする。前段（Ingressなど）は、Gatewayと違うpathで許可を判定しない。」Gatewayの`.`・`..`の検査は、`fetch(Request)`以外の入口に備えて残す。
 
+## RV-08で改めたこと（DOC-17 R-11、2026-12-20）
+
+独立レビューのP2の直し（[RV-08の記録](../measurements/RV-08-gateway-close.md)）。Gatewayは、答えを返す前に、読まれていない本文が残りうるか（streamが触られていない、かつ、本文のstream・`Transfer-Encoding`・0でない`Content-Length`のどれかがある）を見て、残りうれば`Connection: close`を付ける。前は本文の検査の答え（415・413・400・503）にだけ付け、本文を読む前に断る答え（要求先の400・414、404、405、同時数の上限の503、認証の401・503・500、queryの400）には付けなかった。本文を読んだ後の答えと、本文のない要求の答えは変わらない。statusと本文、公開の型は変えていない。
+
 ## Alternatives
 
 - **Honoのmiddleware（`bodyLimit`・`jwt`・`validator`）を使う:** コードは少ない。ただし、`bodyLimit`はchunkedで迂回された（2件）。`jwt`はschemeを問わなかった。`parseBody`・`validator`にもadvisoryがある。重複キーも拒否しない。05 §1の要求を満たすには、結局自前の検査が要る。

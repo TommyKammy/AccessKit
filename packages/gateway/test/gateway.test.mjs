@@ -95,6 +95,50 @@ test('unregistered paths are 404 and other methods 405 with Allow, HEAD and OPTI
   assert.equal(calls.handle, 0);
 });
 
+test('RV-08 (DOC-17 R-11): every answer made before a request\'s body is read closes the connection; a read body does not', async () => {
+  const { gateway, calls } = fixture({ limits: { maxConcurrent: 1, deadlineMs: 1000 }, answers: { hang: (i) => new Promise((r) => i.signal.addEventListener('abort', () => r({ status: 200, body: {} }))) } });
+  const at = (target, method, headers, body = '{"a":1}') => gateway.fetch(new Request(`http://gw.test${target}`, { method, headers, body }));
+  const cases = [
+    ['401', () => at('/v1/tickets/t-1', 'PATCH', { authorization: 'Bearer bad', 'content-type': 'application/json' }), 401],
+    ['503 from authentication', () => at('/v1/tickets/t-1', 'PATCH', { authorization: 'Bearer down', 'content-type': 'application/json' }), 503],
+    ['500 from authentication', () => at('/v1/tickets/t-1', 'PATCH', { authorization: 'Bearer throw', 'content-type': 'application/json' }), 500],
+    ['400 on the query', () => at('/v1/tickets/t-1?nope=1', 'PATCH', JSON_HEADERS), 400],
+    ['404', () => at('/v1/nowhere', 'POST', JSON_HEADERS), 404],
+    ['405', () => at('/v1/tickets/t-1', 'POST', JSON_HEADERS), 405],
+    ['414', () => at(`/v1/tickets/${'t'.repeat(GATEWAY_LIMITS.maxUrlBytes + 1)}`, 'PATCH', JSON_HEADERS), 414],
+    ['400 on the target', () => at('/v1/tickets/t-1#f', 'PATCH', JSON_HEADERS), 400],
+  ];
+  for (const [name, send, status] of cases) {
+    const res = await send();
+    assert.equal(res.status, status, name);
+    assert.equal(res.headers.get('connection'), 'close', name);
+    await res.arrayBuffer();
+  }
+  // 503 at the limit of concurrent requests.
+  const busy = gateway.fetch(new Request('http://gw.test/v1/answer/hang', { headers: AUTH }));
+  await sleep(20);
+  const full = await at('/v1/echo', 'POST', JSON_HEADERS);
+  assert.deepEqual([full.status, full.headers.get('connection')], [503, 'close']);
+  assert.equal((await busy).status, 503, 'the hanging request ends at its deadline');
+  await sleep(20); // its handler settles on the deadline and frees the place
+  // A body the gateway read, or no body at all: the connection is kept.
+  const read = await at('/v1/tickets/t-1', 'PATCH', JSON_HEADERS);
+  assert.deepEqual([read.status, read.headers.get('connection')], [200, null]);
+  const badJson = await at('/v1/echo', 'POST', JSON_HEADERS, '{"a":');
+  assert.deepEqual([badJson.status, badJson.headers.get('connection')], [400, null], 'read in full, then refused');
+  for (const [target, method, headers, status] of [['/v1/tickets/t-1', 'GET', { authorization: 'Bearer bad' }, 401], ['/v1/nowhere', 'GET', AUTH, 404], ['/v1/tickets/t-1', 'DELETE', AUTH, 405]]) {
+    const res = await gateway.fetch(new Request(`http://gw.test${target}`, { method, headers }));
+    assert.deepEqual([res.status, res.headers.get('connection')], [status, null], `${method} ${target}`);
+  }
+  // Over HTTP/1.1 on a kept-alive connection: the 401 is answered with Connection: close and the
+  // server closes the socket without waiting for the declared body.
+  const { port } = await start(gateway);
+  const r = await raw(port, 'PATCH /v1/tickets/t-1 HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer bad\r\nContent-Type: application/json\r\nContent-Length: 1000', ['{"a":']);
+  assert.deepEqual([r.status, r.headers.connection], [401, 'close']);
+  assert.ok(r.ms < 2_000, `closed in ${r.ms} ms`);
+  assert.equal(calls.handle, 2, 'only the hanging GET and the PATCH that read its body ran');
+});
+
 test('request targets that are not canonical are refused before any route is looked up', async () => {
   const { gateway, calls } = fixture();
   const { port } = await start(gateway);

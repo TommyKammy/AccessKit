@@ -348,6 +348,20 @@ function respond(status: number, bytes: Uint8Array<ArrayBuffer>, extra: Readonly
  */
 const CLOSE: Readonly<Record<string, string>> = Object.freeze({ connection: 'close' });
 
+/**
+ * RV-08 (DOC-17 R-11): whether the request may still carry a body nobody read. Any answer made then
+ * closes the connection too (fetch below), not only the body checks' answers: a request refused
+ * before its body is read (400 or 414 on its target, 404, 405, 503 at the limit, 401, 503 or 500
+ * from authentication, 400 on its query) would otherwise leave the body on a kept-alive connection.
+ * A body the gateway read (the stream disturbed) is not left over.
+ */
+function bodyLeft(request: Request): boolean {
+  if (request.bodyUsed) return false;
+  if (request.body !== null) return true;
+  const length = request.headers.get('content-length');
+  return request.headers.get('transfer-encoding') !== null || (length !== null && length.trim() !== '0');
+}
+
 function failure(status: ErrorStatus, correlationId: string, extra?: Readonly<Record<string, string>>): Response {
   return respond(status, encoder.encode(JSON.stringify({ code: ERROR_CODES[status], correlationId })), extra);
 }
@@ -653,6 +667,13 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
     async fetch(request: Request): Promise<Response> {
       let name = UNMATCHED_ROUTE;
       const response = await answering.answer(request, (route) => { name = route; });
+      if (bodyLeft(request)) {
+        try {
+          response.headers.set('connection', 'close');
+        } catch {
+          // headers that cannot change (never the gateway's own answers): answered as they are
+        }
+      }
       return count(name, response);
     },
   });
