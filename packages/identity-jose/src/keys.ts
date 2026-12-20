@@ -6,7 +6,8 @@
 // - Refused as a whole (`invalid`): not a JWKS, more than MAX_KEYS keys, a key that is not an
 //   object, a missing or duplicate `kid`, any private member (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`,
 //   `k`), or malformed key material of a supported key type.
-// - Left out (never used): another key type or curve, an RSA key under 2048 bits or with another
+// - Left out (never used): another key type or curve, an RSA key under 2048 bits (counted from the
+//   modulus's first non-zero bit: leading zero octets add nothing, RV-07) or with another
 //   exponent than 65537, `use` other than `sig`, `key_ops` without `verify`, an `alg` the profile does
 //   not accept or that does not fit the key type.
 // - No usable key left: `invalid` (`no_usable_key`).
@@ -68,6 +69,27 @@ function b64urlBytes(v: unknown): number {
   return Math.floor((v.length * 3) / 4);
 }
 
+const B64URL_VALUE: Readonly<Record<string, number>> = Object.freeze(Object.fromEntries(
+  [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'].map((c, i) => [c, i])));
+
+/**
+ * The bit length of a base64url unsigned integer (an RSA modulus), counted from its first non-zero
+ * bit, or refused. RV-07 (DOC-17 R-10): counting the decoded bytes times 8 took a weak modulus padded
+ * with leading zero octets as a 2048-bit one.
+ */
+function uintBits(v: unknown): number {
+  const bytes = b64urlBytes(v);
+  const text = v as string;
+  // Each character holds 6 bits; the bits past the last whole byte are padding and do not count.
+  for (let i = 0; i < text.length; i++) {
+    const value = B64URL_VALUE[text[i]!]!;
+    if (value === 0) continue;
+    const bit = i * 6 + (6 - Math.floor(Math.log2(value)) - 1);
+    return Math.max(0, bytes * 8 - bit);
+  }
+  return 0;
+}
+
 /** The sanitized public key, or undefined if it is not usable for `algorithms`. */
 function usable(jwk: Record<string, unknown>, kid: string, algorithms: readonly AccessTokenAlgorithm[]): Record<string, string> | undefined {
   const kty = own(jwk, 'kty');
@@ -81,7 +103,7 @@ function usable(jwk: Record<string, unknown>, kid: string, algorithms: readonly 
   if (ops !== undefined && (!Array.isArray(ops) || !ops.every((o) => typeof o === 'string'))) throw new Refused('malformed');
   const out: Record<string, string> = { kty, kid };
   if (kty === 'RSA') {
-    const bits = b64urlBytes(own(jwk, 'n')) * 8;
+    const bits = uintBits(own(jwk, 'n'));
     const e = own(jwk, 'e');
     b64urlBytes(e);
     if (bits < 2048 || bits > 8192 || e !== 'AQAB') return undefined;

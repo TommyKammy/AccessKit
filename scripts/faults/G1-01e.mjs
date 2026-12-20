@@ -23,7 +23,7 @@ export default {
     { name: "identityの大文字と空白を受けない", edits: [{ file: JWKS, find: "  return value === null || value.trim().toLowerCase() === 'identity';", replace: "  return value === null || value === 'identity';" }] },
     { name: "本文を読んでからencodingを検査する", edits: [
       { file: JWKS, find: "    if (!identityEncoding(res.headers.get('content-encoding'))) throw new Failed('encoding');\n", replace: "" },
-      { file: JWKS, find: "    const bytes = await bodyOf(res, maxBytes);\n", replace: "    const bytes = await bodyOf(res, maxBytes);\n    if (!identityEncoding(res.headers.get('content-encoding'))) throw new Failed('encoding');\n" },
+      { file: JWKS, find: "    const bytes = await bodyOf(res, maxBytes, signal);\n", replace: "    const bytes = await bodyOf(res, maxBytes, signal);\n    if (!identityEncoding(res.headers.get('content-encoding'))) throw new Failed('encoding');\n" },
     ] },
     { name: "encodingの失敗をbad_typeとして観測する", edits: [{ file: JWKS, find: "throw new Failed('encoding');", replace: "throw new Failed('bad_type');" }] },
   ],

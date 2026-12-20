@@ -278,6 +278,34 @@ test('a body given up is cancelled and its reader released (G1-01d)', async () =
   }
 });
 
+test('RV-07 (DOC-17 R-13): a body read is bounded by a count of reads (4096) and by the deadline, even when the injected stream ignores the signal', async () => {
+  const t = await sign(k1);
+  const within = (p, ms) => Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms).unref())]);
+  const cases = [
+    // Empty chunks without end: they add no bytes, so only the count of reads ends the body.
+    ['too_large', () => ({ pull(c) { c.enqueue(new Uint8Array(0)); } })],
+    // A stream that never answers a read and never listens to the signal.
+    ['timeout', () => ({ start(c) { c.enqueue(new TextEncoder().encode('{"keys":')); } })],
+  ];
+  for (const [outcome, source] of cases) {
+    let res;
+    let cancelled = 0;
+    const fetch = async () => {
+      res = new Response(new ReadableStream({ ...source(), cancel() { cancelled++; } }), { headers: { 'content-type': 'application/json' } });
+      return res;
+    };
+    const events = [];
+    const v = createJwksVerifier({ profiles: profilesFor(['idp-a', ISSUER, 'http://127.0.0.1:9/jwks']), fetch, observe: (e) => events.push(e), timeoutMs: 200 });
+    const started = performance.now();
+    assert.deepEqual(await within(v.verify(t, at(0)), 5_000), { status: 'unavailable', profileId: 'idp-a' }, outcome);
+    const took = performance.now() - started;
+    assert.deepEqual(events, [{ profileId: 'idp-a', outcome }], outcome);
+    assert.equal(res.body.locked, false, `${outcome}: the reader is released`);
+    assert.equal(cancelled, 1, `${outcome}: the stream is cancelled`);
+    if (outcome === 'timeout') assert.ok(took >= 150 && took < 2_000, `took ${took} ms`);
+  }
+});
+
 test('G1-01e: the request asks for identity; an answer in any other Content-Encoding is refused before its body is read (DOC-14 option A)', async () => {
   const body = JSON.stringify({ keys: [k1.jwk] });
   const t = await sign(k1);

@@ -156,6 +156,14 @@ JWKSの答えの`Content-Encoding`についての、このADRの改め案であ�
 - **案C: 変えない。**
   - 05 §1との差と、知らない`Content-Encoding`を受けることを、Security invariantsの残余に書く。
 
+## RV-07で改めたこと（DOC-17 R-10、R-13の`jwks.ts`、2026-12-20）
+
+独立レビューのP2の直し（[RV-07の記録](../measurements/RV-07-jose-keys.md)）。
+
+- §5の「鍵の検査」のRSAの2048 bit以上は、`n`の最初の1のbitから数える（実効のbit長）。前はdecodeしたbyte数×8で数え、先頭に0のoctetを足した弱い鍵を2048 bit以上として使える鍵に残した。先頭の0を拒む案は採らなかった（先頭に0を1つ足して書き出すライブラリの鍵を1つ含むJWKS全体が使えなくなる）。弱い鍵は今までどおり「使わない鍵」として外れる。
+- §5のJWKSの取得で、本文の各読取りを締切と競わせ（締切なら`timeout`）、読取りを4096回までに限る（超えれば`too_large`）。注入したfetchの本文がsignalを聞かなくても、また空のchunkを返し続けても、取得は締切か回数で終わる。
+- 公開の型、export、outcomeの集合は変えていない。
+
 ## Alternatives
 
 - **joseの`createRemoteJWKSet`をそのまま使う:** 実装は最も少ない。ただし、bytesの上限・Content-Typeの検査・既存の鍵の利用期限を持たず、時計を外から渡せない（記録§4）。05 §1の要求を満たさない。
