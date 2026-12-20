@@ -153,3 +153,11 @@ export const SAMPLE_ROWS: readonly SampleTicketRow[] = [
     version: 1,
   },
 ];
+
+export const ReservedColumnContract = defineResourceContract({
+  ...TestTicketContract,
+  readSchema: Type.Object({
+    tenant_id: akField(Type.String(), { sensitivity: 'INTERNAL', dbColumn: 'group' }),
+    status: akField(Type.String(), { sensitivity: 'INTERNAL', dbColumn: 'order' }),
+  }),
+});

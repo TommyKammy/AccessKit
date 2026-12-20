@@ -15,6 +15,7 @@ import {
   AK_SEED,
   makeCtx,
   SAMPLE_ROWS,
+  ReservedColumnContract,
   TestTicketContract,
 } from './fixtures.js';
 
@@ -192,7 +193,7 @@ describe('property: fast-check ランダム検証', () => {
         const { sql, params, nextParamIndex } = res.value;
         assert.equal(nextParamIndex, startParamIndex + params.length);
 
-        assert.equal(sql.startsWith(`(t.tenant_id = $${startParamIndex}) AND `), true);
+        assert.equal(sql.startsWith(`("t"."tenant_id" = $${startParamIndex}) AND `), true);
         assert.equal(params[0], tenant);
         assert.equal(sql.includes(tenant), false);
         assert.deepEqual(sql.match(/\$\d+/g), params.map((_, i) => '$' + (i + startParamIndex)));
@@ -265,6 +266,16 @@ describe('property: fast-check ランダム検証', () => {
       }
 
       try {
+        // Execute both identifier forms separately from the fixed differential matrix.
+        const reserved = new CaslAuthzProvider((_, { can }) => can('read', 'Ticket', { status: 'open' }));
+        for (const tableAlias of [undefined, 'select']) {
+          const sql = reserved.compileListWhere(makeCtx(), ReservedColumnContract, { tableAlias });
+          assert.ok(sql.ok);
+          const selected = await pool.query(
+            `SELECT id FROM (VALUES (1,'tenant-alpha','open'), (2,'tenant-beta','open'), (3,'tenant-alpha','closed'))
+             AS "select"(id, "group", "order") WHERE ${sql.value.sql}`, [...sql.value.params]);
+          assert.deepEqual(selected.rows, [{ id: 1 }]);
+        }
         assert.deepEqual(await check(regression), ['t-1', 't-2', 't-3']);
         const open: GeneratedRule = { kind: 'can', condition: { status: 'open' } };
         const blocked: GeneratedRule = { kind: 'cannot_row', condition: { assignee_id: 'user-agt-a1' } };

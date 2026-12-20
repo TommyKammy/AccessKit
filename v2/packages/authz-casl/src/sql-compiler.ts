@@ -99,13 +99,13 @@ export function compileAbilitiesToPgWhere(
 
   const state: CompileState = {
     colMap: colMapRes.value,
-    colPrefix: options.tableAlias ? `${options.tableAlias}.` : '',
+    colPrefix: options.tableAlias ? `"${options.tableAlias}".` : '',
     params: [],
     startIndex: startParamIndex,
   };
 
   const tenantPlaceholder = pushParam(state, tenantId);
-  const tenantClause = `(${state.colPrefix}${tenant.name} = ${tenantPlaceholder})`;
+  const tenantClause = `(${state.colPrefix}"${tenant.name}" = ${tenantPlaceholder})`;
 
   const abilityClauses: string[] = [];
   for (const ability of abilities) {
@@ -234,7 +234,7 @@ function compileFieldCondition(
   value: unknown,
   state: CompileState,
 ): Result<string> {
-  const columnRef = state.colPrefix + column.name;
+  const columnRef = `${state.colPrefix}"${column.name}"`;
   if (value === null) {
     return ok(`${columnRef} IS NULL`);
   }

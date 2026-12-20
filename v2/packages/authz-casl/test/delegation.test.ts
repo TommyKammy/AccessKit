@@ -45,7 +45,7 @@ describe('delegation: principal ∩ actor 単調縮小', () => {
       const sqlRes = provider.compileListWhere(ctx, TestTicketContract);
       assert.equal(sqlRes.ok, true);
       if (sqlRes.ok) {
-        assert.equal(sqlRes.value.sql, '(tenant_id = $1) AND (FALSE)');
+        assert.equal(sqlRes.value.sql, '("tenant_id" = $1) AND (FALSE)');
         assert.deepEqual(sqlRes.value.params, ['tenant-alpha']);
         assert.equal(sqlRes.value.nextParamIndex, 2);
       }
@@ -116,7 +116,7 @@ describe('delegation: principal ∩ actor 単調縮小', () => {
     const sqlRes = provider.compileListWhere(delegatedAgent, TestTicketContract, { tableAlias: 't' });
     assert.equal(sqlRes.ok, true);
     if (sqlRes.ok) {
-      assert.match(sqlRes.value.sql, /t\.assignee_id = \$\d+/);
+      assert.match(sqlRes.value.sql, /"t"\."assignee_id" = \$\d+/);
       assert.ok(sqlRes.value.params.includes('user-agt-a1'));
     }
   });

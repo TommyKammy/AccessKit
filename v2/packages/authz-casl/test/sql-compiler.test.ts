@@ -6,7 +6,7 @@ import {
   compileAbilitiesToPgWhere,
   type AccessKitAbility,
 } from '../src/index.js';
-import { makeCtx, SAMPLE_ROWS, TestTicketContract } from './fixtures.js';
+import { makeCtx, ReservedColumnContract, SAMPLE_ROWS, TestTicketContract } from './fixtures.js';
 
 function buildAbility(
   fn: (b: Pick<AbilityBuilder<AccessKitAbility>, 'can' | 'cannot'>) => void,
@@ -28,7 +28,7 @@ describe('sql-compiler: フィールド限定 cannot・SQL 3VL NULL・Fail-close
     });
     assert.equal(res.ok, true);
     if (res.ok) {
-      assert.equal(res.value.sql, '(t.tenant_id = $1) AND ((t.tenant_id = $2))');
+      assert.equal(res.value.sql, '("t"."tenant_id" = $1) AND (("t"."tenant_id" = $2))');
       assert.deepEqual(res.value.params, ['tenant-alpha', 'tenant-alpha']);
       assert.equal(res.value.nextParamIndex, 3);
     }
@@ -47,7 +47,7 @@ describe('sql-compiler: フィールド限定 cannot・SQL 3VL NULL・Fail-close
     if (res.ok) {
       assert.equal(
         res.value.sql,
-        '(t.tenant_id = $1) AND (((NOT COALESCE(t.assignee_id = $2, FALSE) AND t.tenant_id = $3)))',
+        '("t"."tenant_id" = $1) AND (((NOT COALESCE("t"."assignee_id" = $2, FALSE) AND "t"."tenant_id" = $3)))',
       );
       assert.deepEqual(res.value.params, ['tenant-alpha', 'user-blocked', 'tenant-alpha']);
     }
@@ -63,7 +63,7 @@ describe('sql-compiler: フィールド限定 cannot・SQL 3VL NULL・Fail-close
     const res = compileAbilitiesToPgWhere([ability], 'read', TestTicketContract, 'tenant-alpha');
     assert.equal(res.ok, true);
     if (res.ok) {
-      assert.match(res.value.sql, /\(tenant_id = \$2 AND priority = \$3\) OR \(NOT COALESCE\(status = \$4, FALSE\) AND tenant_id = \$5\)/);
+      assert.match(res.value.sql, /\("tenant_id" = \$2 AND "priority" = \$3\) OR \(NOT COALESCE\("status" = \$4, FALSE\) AND "tenant_id" = \$5\)/);
     }
   });
 
@@ -81,10 +81,10 @@ describe('sql-compiler: フィールド限定 cannot・SQL 3VL NULL・Fail-close
     const res = compileAbilitiesToPgWhere([ability], 'read', TestTicketContract, 'tenant-alpha');
     assert.equal(res.ok, true);
     if (res.ok) {
-      assert.ok(res.value.sql.includes('assignee_id IS DISTINCT FROM $3'));
-      assert.ok(res.value.sql.includes('internal_note IS NULL'));
-      assert.ok(res.value.sql.includes('status IN ($4, $5)'));
-      assert.ok(res.value.sql.includes('(priority IS NULL OR priority NOT IN ($6))'));
+      assert.ok(res.value.sql.includes('"assignee_id" IS DISTINCT FROM $3'));
+      assert.ok(res.value.sql.includes('"internal_note" IS NULL'));
+      assert.ok(res.value.sql.includes('"status" IN ($4, $5)'));
+      assert.ok(res.value.sql.includes('("priority" IS NULL OR "priority" NOT IN ($6))'));
     }
   });
 
@@ -153,7 +153,7 @@ describe('sql-compiler: フィールド限定 cannot・SQL 3VL NULL・Fail-close
     });
     assert.ok(res.ok);
     assert.deepEqual(res.value, {
-      sql: '(t.tenant_id = $3) AND (FALSE)', params: ['tenant-alpha'], nextParamIndex: 4,
+      sql: '("t"."tenant_id" = $3) AND (FALSE)', params: ['tenant-alpha'], nextParamIndex: 4,
     });
   });
 
@@ -210,4 +210,15 @@ describe('sql-compiler: フィールド限定 cannot・SQL 3VL NULL・Fail-close
       assert.equal(result.error.code, 'AUTHZ_DENIED');
     }
   });
+});
+
+it('quotes reserved tenant and predicate columns with or without an alias', () => {
+  const ability = buildAbility(({ can }) => can('read', 'Ticket', { status: 'open' }));
+  for (const tableAlias of [undefined, 'select']) {
+    const result = compileAbilitiesToPgWhere([ability], 'read', ReservedColumnContract, 'a', { tableAlias });
+    assert.ok(result.ok);
+    const prefix = tableAlias ? '"select".' : '';
+    assert.equal(result.value.sql, '(' + prefix + '"group" = $1) AND ((' + prefix + '"order" = $2))');
+    assert.deepEqual(result.value.params, ['a', 'open']);
+  }
 });
