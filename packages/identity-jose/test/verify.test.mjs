@@ -169,6 +169,38 @@ test('key sets: only public, usable keys with a unique kid are kept', async () =
 // ---------------------------------------------------------------------------------------------
 // Verification.
 
+test('RV-07 (DOC-17 R-10): an RSA modulus is counted from its first non-zero bit; leading zero octets do not make a weak key 2048 bits', async () => {
+  const rsaOnly = compile([profileDef({ algorithms: ['RS256'] })]).profiles[0];
+  const pad = (n, zeros) => Buffer.concat([Buffer.alloc(zeros), Buffer.from(n, 'base64url')]).toString('base64url');
+  const weak = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' });
+  const near = generateKeyPairSync('rsa', { modulusLength: 2040 }).publicKey.export({ format: 'jwk' });
+  // 1024 bits padded to 256 octets, and 2040 bits padded to 256 octets: both read 2048 when counting octets.
+  for (const [kid, n] of [['weak-1024', pad(weak.n, 128)], ['weak-2040', pad(near.n, 1)], ['weak-1024-more', pad(weak.n, 600)]]) {
+    const r = createKeySet({ keys: [keysRS.jwk, { kty: 'RSA', e: 'AQAB', n, kid }] }, rsaOnly);
+    assert.equal(r.status, 'ok', kid);
+    assert.deepEqual([...r.keySet.kids], ['rs-1'], `${kid} is left out`);
+    assert.deepEqual(createKeySet({ keys: [{ kty: 'RSA', e: 'AQAB', n, kid }] }, rsaOnly), { status: 'invalid', reason: 'no_usable_key' }, kid);
+  }
+  // A 2048-bit key with one leading zero octet (as some libraries export it) is still 2048 bits, and
+  // verifies; an all-zero modulus is no key.
+  const padded = { ...keysRS.jwk, kid: 'rs-padded', n: pad(keysRS.jwk.n, 1) };
+  const set = keySetOf(rsaOnly, [padded]);
+  assert.deepEqual([...set.kids], ['rs-padded']);
+  const r = await verifyAccessToken(await sign({ ...keysRS, kid: 'rs-padded' }), { profiles: compile([profileDef({ algorithms: ['RS256'] })]), keys: new Map([['idp-a', set]]), now: NOW });
+  assert.equal(r.status, 'verified', JSON.stringify(r));
+  assert.deepEqual(createKeySet({ keys: [{ kty: 'RSA', e: 'AQAB', n: 'A'.repeat(342), kid: 'zero' }] }, rsaOnly), { status: 'invalid', reason: 'no_usable_key' });
+  // The exact bit length: a 2047-bit modulus (256 octets, its top bit clear) is left out, as it is or
+  // padded; 2048 and 4096-bit keys as exported are kept.
+  const short = generateKeyPairSync('rsa', { modulusLength: 2047 }).publicKey.export({ format: 'jwk' });
+  assert.equal(Buffer.from(short.n, 'base64url').length, 256);
+  for (const n of [short.n, pad(short.n, 1), pad(short.n, 2)]) {
+    assert.deepEqual(createKeySet({ keys: [{ kty: 'RSA', e: 'AQAB', n, kid: 'short' }] }, rsaOnly), { status: 'invalid', reason: 'no_usable_key' }, `2047 bits in ${Buffer.from(n, 'base64url').length} octets`);
+  }
+  assert.deepEqual([...keySetOf(rsaOnly, [keysRS.jwk]).kids], ['rs-1']);
+  const big = generateKeyPairSync('rsa', { modulusLength: 4096 }).publicKey.export({ format: 'jwk' });
+  assert.deepEqual([...keySetOf(rsaOnly, [{ ...big, kid: 'big', n: pad(big.n, 600) }]).kids], ['big'], 'padding does not push a 4096-bit key past 8192');
+});
+
 test('verified: each accepted algorithm, and only the profile, the issuer and the subject come out', async () => {
   for (const k of [keysRS, keysPS, keysES, keysED]) {
     const r = await verify(await sign(k, claims({ roles: ['admin'], tenant: 't-9', scope: 'all', email: 'x@example.test' })));

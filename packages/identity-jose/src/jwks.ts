@@ -102,15 +102,36 @@ class Failed {
   }
 }
 
-/** The body, read incrementally and given up past `maxBytes`. The reader is always released. */
-async function bodyOf(res: Response, maxBytes: number): Promise<Uint8Array> {
+/** The most reads of one body (empty chunks add no bytes, so the byte limit alone does not end a body). */
+const MAX_BODY_CHUNKS = 4096;
+
+/** One read of the body, or the deadline's failure: an injected fetch's stream may ignore the signal (RV-07). */
+function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal): Promise<ReadableStreamReadResult<Uint8Array>> {
+  if (signal.aborted) return Promise.reject(new Failed('timeout'));
+  let onAbort: () => void = () => {};
+  const stopped = new Promise<never>((_, reject) => {
+    onAbort = () => reject(new Failed('timeout'));
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  const read = reader.read();
+  read.catch(() => {}); // a late rejection after the deadline is dropped
+  return Promise.race([read, stopped]).finally(() => signal.removeEventListener('abort', onAbort));
+}
+
+/**
+ * The body, read incrementally and given up past `maxBytes`, past MAX_BODY_CHUNKS reads, or at the
+ * deadline (each read races `signal`: RV-07, DOC-17 R-13). The reader is always released.
+ */
+async function bodyOf(res: Response, maxBytes: number, signal: AbortSignal): Promise<Uint8Array> {
   const reader = res.body?.getReader();
   if (reader === undefined) return new Uint8Array(0);
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let reads = 0;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      if (++reads > MAX_BODY_CHUNKS) throw new Failed('too_large');
+      const { done, value } = await readWithin(reader, signal);
       if (done) break;
       // Only bytes count against the limit (an injected fetch could give anything).
       if (!(value instanceof Uint8Array)) throw new Failed('network');
@@ -149,7 +170,7 @@ async function fetchKeySet(profile: TokenProfile, fetch: JwksFetch, timeoutMs: n
     if (!acceptableType(res.headers.get('content-type'))) throw new Failed('bad_type');
     const declared = res.headers.get('content-length');
     if (declared !== null && (!/^[0-9]{1,16}$/.test(declared.trim()) || Number(declared.trim()) > maxBytes)) throw new Failed('too_large');
-    const bytes = await bodyOf(res, maxBytes);
+    const bytes = await bodyOf(res, maxBytes, signal);
     let json: unknown;
     try {
       json = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes));
