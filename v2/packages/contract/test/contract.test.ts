@@ -179,3 +179,30 @@ describe('verified authority admission', () => {
     assert.equal(calls, 4);
   });
 });
+
+describe('ResourceContract union leaves', () => {
+  const meta = { sensitivity: 'INTERNAL' } as const;
+  const compile = (readSchema: ReturnType<typeof Type.Object>) => defineResourceContract({
+    name: 'UnionFields', version: '1', tenantColumn: 'tenant_id', versionColumn: 'version',
+    channelDefaults: DEFAULT_CHANNELS, readSchema,
+  });
+
+  it('accepts classified nullable scalars and literal unions', () => {
+    const { index } = compile(Type.Object({
+      label: akField(Type.Union([Type.String(), Type.Null()]), { ...meta, freeText: true }),
+      state: akField(Type.Union([Type.Literal('open'), Type.Literal('closed')]), meta),
+    }));
+    assert.deepEqual([...index.fields.keys()], ['label', 'state']);
+    assert.deepEqual(index.freeTextPaths, ['label']);
+  });
+
+  it('rejects composite variants at startup, including nested unions and array items', () => {
+    const object = Type.Object({ label: akField(Type.String(), meta) });
+    for (const variant of [object, Type.Array(akField(Type.String(), meta)),
+      Type.Union([Type.String(), object]), Type.Object({ unclassified: Type.String() })]) {
+      const value = akField(Type.Union([variant, Type.Null()]), meta);
+      assert.throws(() => compile(Type.Object({ value })), /unsupported union.*"value"/);
+      assert.throws(() => compile(Type.Object({ rows: Type.Array(value) })), /unsupported union.*"rows\[\]"/);
+    }
+  });
+});

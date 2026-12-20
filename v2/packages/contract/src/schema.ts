@@ -69,6 +69,14 @@ export interface CompiledSchemaIndex {
 
 const MAX_NESTING_DEPTH = 2;
 
+// A union is projected as a single leaf. Only accept alternatives we know are scalar.
+function isScalarVariant(schema: TSchema): boolean {
+  if (schema.anyOf !== undefined) {
+    return Array.isArray(schema.anyOf) && schema.anyOf.length > 0 && schema.anyOf.every(isScalarVariant);
+  }
+  return ['string', 'number', 'integer', 'boolean', 'null'].includes(schema.type);
+}
+
 export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
   const fields = new Map<string, CompiledFieldEntry>();
   const writableFields = new Set<string>();
@@ -78,6 +86,10 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
   function walk(node: TSchema, prefix: string, depth: number): void {
     if (depth > MAX_NESTING_DEPTH) {
       throw new Error(`AccessKit MVP constraint violation: depth > ${MAX_NESTING_DEPTH} at "${prefix}"`);
+    }
+
+    if (node.anyOf !== undefined && !isScalarVariant(node)) {
+      throw new Error(`AccessKit contract error: unsupported union at "${prefix}" (scalar variants only)`);
     }
 
     const nodeMeta = (node as Partial<TWithAkMeta<TSchema>>)[AK_META_KEY];
