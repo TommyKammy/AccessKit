@@ -182,6 +182,10 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 - **`enforceRead`の1回の読み直しは変えていない:** 呼んでいる間にepochが動けば、最終の検査の`'stale'`で1回だけ読み直す（G04）。呼ぶ前の更新は、その1回とは別に、多くて1回である。
 - statusの集合、公開の型、`ReadSetup`は変えていない。ホストのupstreamでない読込み（`load`が関数）は変えていない（呼ぶ前の計画がない。`STALE_CONTEXT`は今までどおり`enforceRead`が更新して決め直す）。
 
+### RV-04で改めたこと（DOC-17 R-04、2026-12-20）
+
+独立レビューのP2、R-04の直し（[RV-04の記録](../measurements/RV-04-upstream-mapper.md)）。§5の`toLoaded`（upstreamの値から`LoadedResource`を作るホストの関数）は、答えにある属性・fieldの値を、型が違っても（nullも）落とさずにそのまま渡す。落とすと、型違反（contracts/11 §1.1の`INVALID_INPUT`、projectionの`INVALID_SOURCE`。どちらも全体拒否）が欠落（条件が参照しなければ許可、fieldは配送しないだけ）に変わる。参照ホストの`upstreamTicketOf`をそう改め、facadeの`upstreamLoad`の文書に書いた。facadeのコードと公開の型は変えていない。
+
 ## 改め案（DOC-15、2026-12-19 PO決定）
 
 §3の`writeRoute`の答えの表についての、このADRの改め案である（[DOC-15の記録](../measurements/DOC-15-patch-statuses.md)）。2026-12-19、POは(a)を案A（§3の文を改める）に決めた（「POに決めてほしいこと」7）。§3の文は、決定に合わせて改めた。決定（DOC-13の1〜6）とコード・契約・試験は変えていない。

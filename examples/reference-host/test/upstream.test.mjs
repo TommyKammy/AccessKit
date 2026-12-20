@@ -54,6 +54,15 @@ const asJson = (r) => ({
   restricted: r.restricted === 1, status: r.status, priority: r.priority, title: r.title, internalNote: r.internal_note,
 });
 
+/** RV-04: upstream answers with one attribute or field of the wrong JSON type (or null), by ticket ID. */
+const MISTYPED = Object.freeze({
+  't-bad-priority': { priority: '2' }, // an attribute no condition of the agent's grant references
+  't-bad-restricted': { restricted: 'no' },
+  't-bad-owner': { ownerId: 42 },
+  't-null-status': { status: null },
+  't-bad-title': { title: 123 }, // a field
+  't-bad-note': { internalNote: { text: 'NOTE-SECRET' } },
+});
 let dir, store, directory, policies, protections, logs, counted, host, url, mock;
 // RV-02: run once right after the directory's next snapshotOf (the Gateway's authentication reads the
 // principal's snapshot with it), so the principal changes between authentication and the host's setup.
@@ -87,6 +96,11 @@ async function startMock() {
     if (id === 't-foreign') {
       // A faulty upstream: another tenant's ticket under this tenant's path.
       const bytes = Buffer.from(JSON.stringify(asJson(row('org-b', 't-foreign', { owner_id: 'u-other' }))));
+      return void res.writeHead(200, { 'content-type': 'application/json', 'content-length': bytes.length }).end(bytes);
+    }
+    if (Object.hasOwn(MISTYPED, id)) {
+      // RV-04: the ticket t-1 of the principal's tenant, under this ID, with one value of the wrong JSON type.
+      const bytes = Buffer.from(JSON.stringify({ ...asJson(row(tenant, id, {})), ...MISTYPED[id] }));
       return void res.writeHead(200, { 'content-type': 'application/json', 'content-length': bytes.length }).end(bytes);
     }
     if (id === 't-gzip') {
@@ -227,6 +241,31 @@ test('an upstream answer of another tenant or ID is no such ticket: 404, before 
   assert.equal(upstreamTicketOf({ ...asJson(ROWS[0]), id: 't-2' }, { id: 't-1', principal: { tenantId: 'org-a' } }), undefined);
   assert.equal(upstreamTicketOf([], { id: 't-1', principal: { tenantId: 'org-a' } }), undefined);
   assert.equal(upstreamTicketOf({ ...asJson(ROWS[0]), version: 1 }, { id: 't-1', principal: { tenantId: 'org-a' } }), undefined);
+});
+
+test('RV-04 (DOC-17 R-04): an upstream value of the wrong type is passed on, and the read is refused as a whole, not answered without it', async () => {
+  for (const [id, stage, reasonCode] of [
+    ['t-bad-priority', 'authorize', 'INVALID_INPUT'],
+    ['t-bad-restricted', 'authorize', 'INVALID_INPUT'],
+    ['t-bad-owner', 'authorize', 'INVALID_INPUT'],
+    ['t-null-status', 'authorize', 'INVALID_INPUT'],
+    ['t-bad-title', 'protect', 'INVALID_SOURCE'],
+    ['t-bad-note', 'protect', 'INVALID_SOURCE'],
+  ]) {
+    logs.length = 0;
+    const r = await get(`/v1/remote-tickets/${id}`, await jwt('u-agent'));
+    assert.equal(r.status, 404, id);
+    assert.deepEqual(r.body, { code: 'not_found', correlationId: r.body.correlationId }, id);
+    assert.doesNotMatch(r.text, /NOTE-SECRET|title/, id);
+    assert.deepEqual([logs.at(-1).upstream, logs.at(-1).evidence.stage, logs.at(-1).evidence.reasonCode], ['ok', stage, reasonCode], id);
+  }
+  // The mapping passes every present value on as it is, and leaves out only an absent one.
+  const request = { id: 't-1', principal: { tenantId: 'org-a' } };
+  const loaded = upstreamTicketOf({ ...asJson(ROWS[0]), priority: '2', restricted: null, title: 123 }, request);
+  assert.deepEqual(loaded.resource.attributes, { ownerId: 'u-emp-a', restricted: null, status: 'open', priority: '2' });
+  assert.deepEqual(loaded.values, { id: 't-1', title: 123, status: 'open', internalNote: 'NOTE-SECRET org-a/t-1' });
+  const { ownerId, ...noOwner } = asJson(ROWS[0]);
+  assert.equal(Object.hasOwn(upstreamTicketOf(noOwner, request).resource.attributes, 'ownerId'), false);
 });
 
 test('G04: the principal\'s epoch moves during the upstream call: the final check is stale and the upstream is read once more', async () => {
