@@ -19,10 +19,20 @@ export default {
     { name: "呼ぶ前の計画でSTALE_CONTEXTを素通しする", edits: [{ file: READ, find: "      if (plan.status !== 'ok') {\n        use = 'refused_before_call';", replace: "      if (plan.status !== 'ok' && !(plan.status === 'deny' && plan.reasonCode === 'STALE_CONTEXT')) {\n        use = 'refused_before_call';" }] },
     { name: "呼ぶ前に主体を更新しない", edits: [{ file: READ, find: "      if (first.status === 'deny' && first.reasonCode === 'STALE_CONTEXT') {", replace: "      if ((first.status as string) === 'never') {" }] },
     { name: "更新した主体をenforceReadに渡さない", edits: [{ file: READ, find: "      principal: subject.principal,\n      expectedAccessEpoch: subject.expectedAccessEpoch,", replace: "      principal: setup.principal,\n      expectedAccessEpoch: setup.expectedAccessEpoch," }] },
-    { name: "更新の答えの形を確かめない", edits: [
-      { file: READ, find: "  if (typeof principal !== 'object' || principal === null || typeof expectedAccessEpoch !== 'string') return undefined;\n", replace: "  if (typeof principal !== 'object' || principal === null) return undefined;\n" },
-      { file: READ, find: "  return { principal: principal as PrincipalSnapshot, expectedAccessEpoch };", replace: "  return { principal: principal as PrincipalSnapshot, expectedAccessEpoch: expectedAccessEpoch as string };" },
+    { name: "更新の答えのepochを確かめない", edits: [
+      { file: READ, find: "    if (typeof principal !== 'object' || principal === null || typeof expectedAccessEpoch !== 'string') return undefined;\n", replace: "    if (typeof principal !== 'object' || principal === null) return undefined;\n" },
+      { file: READ, find: "    return { principal: principal as PrincipalSnapshot, expectedAccessEpoch };", replace: "    return { principal: principal as PrincipalSnapshot, expectedAccessEpoch: expectedAccessEpoch as string };" },
     ] },
-    { name: "更新が投げたら500にする", edits: [{ file: READ, find: "  try {\n    v = await f();\n  } catch {\n    return undefined;\n  }\n", replace: "  v = await f();\n" }] },
+    // RV-02's re-check (M-01..M-03)
+    { name: "更新の答えのprincipalがnullでも受け取る", edits: [{ file: READ, find: "    if (typeof principal !== 'object' || principal === null || typeof expectedAccessEpoch", replace: "    if (typeof principal !== 'object' || typeof expectedAccessEpoch" }] },
+    {
+      name: "更新の答えがnullでも受け取る",
+      edits: [{ file: READ, find: "    if (typeof v !== 'object' || v === null) return undefined;", replace: "    if (typeof v !== 'object') return undefined;" }],
+      equivalent: "nullの分割代入はTypeErrorを投げ、subjectOfのcatchがundefinedにする（M-02の直しで、読み出しもtryの中）。更新できなかったのと同じで、計画はSTALE_CONTEXTのまま呼ばずに404",
+    },
+    { name: "更新の例外（getterを含む）を捕まえない", edits: [{ file: READ, find: "  } catch {\n    return undefined;\n  } finally {\n    signal.removeEventListener('abort', onAbort);", replace: "  } finally {\n    signal.removeEventListener('abort', onAbort);" }] },
+    { name: "締切の後にも更新を呼ぶ", edits: [{ file: READ, find: "  if (signal.aborted) return undefined;\n  let onAbort", replace: "  let onAbort" }] },
+    { name: "更新をsignalと競わせない", edits: [{ file: READ, find: "    const v = await Promise.race([late, ended]);", replace: "    const v = await late;" }] },
+    { name: "upstreamでない読込みも呼ぶ前に更新する", edits: [{ file: READ, find: "    if (setup.upstream !== undefined && refresh !== undefined) {", replace: "    if (refresh !== undefined) {" }] },
   ],
 };

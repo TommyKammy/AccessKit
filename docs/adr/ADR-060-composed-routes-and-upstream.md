@@ -178,6 +178,7 @@ v0.1はG1のGateまで（DOC-12）である。G1のGateに要るのは、Gateway
 
 - **呼ぶ前に主体を更新する:** upstreamを読込みにする`readRoute`は、`enforceRead`の前に1回計画する。`STALE_CONTEXT`なら、setupの`refreshPrincipal`で今の主体を得て、その実行（呼ぶ前の計画と`enforceRead`）はその主体で進める。
 - **それでも`ok`でなければ呼ばない:** 呼ぶ前の計画は`ok`のときだけupstreamを呼ぶ。`refreshPrincipal`がない、`undefined`を返した、投げた、形が違う、更新した主体が拒まれる、のどれも、呼ばずに404（`settled`の`upstream`は`refused_before_call`、`planReasonCode`は計画の理由）。
+- **要求のsignalの下で更新する:** 呼ぶ前の更新は、`enforceRead`の中の更新と同じく、signalが終わっていれば呼ばず、終われば待たない。そのとき`enforceRead`が読込みの前にsignalで実行を終える（締切は503）。更新の答えの読み出し（getterを含む）の例外も、更新できなかったのと同じ（再確認のM-01・M-02）。
 - **`enforceRead`の1回の読み直しは変えていない:** 呼んでいる間にepochが動けば、最終の検査の`'stale'`で1回だけ読み直す（G04）。呼ぶ前の更新は、その1回とは別に、多くて1回である。
 - statusの集合、公開の型、`ReadSetup`は変えていない。ホストのupstreamでない読込み（`load`が関数）は変えていない（呼ぶ前の計画がない。`STALE_CONTEXT`は今までどおり`enforceRead`が更新して決め直す）。
 

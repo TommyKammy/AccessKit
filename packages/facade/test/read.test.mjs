@@ -349,9 +349,12 @@ function upstreamGateway(origin, o = {}, endpointLimits = {}) {
   const load = upstreamLoad(upstream, 'ticket', o.toLoaded ?? toLoaded, { params: ({ id, principal }) => ({ tenant: principal.tenantId, id }) });
   const route = readRoute({
     path: '/v1/remote-tickets/:id',
-    prepare: (request) => setupOf(request.principal, { load, settled: (x) => outcomes.push(x), ...(o.setup?.(request) ?? {}) }),
+    prepare: async (request) => {
+      await o.beforeSetup?.();
+      return setupOf(request.principal, { load, settled: (x) => outcomes.push(x), ...(o.setup?.(request) ?? {}) });
+    },
   });
-  return { gateway: createGateway({ routes: [route], authenticate, limits: { deadlineMs: 2000 } }), route, outcomes, observed };
+  return { gateway: createGateway({ routes: [route], authenticate, limits: { deadlineMs: o.deadlineMs ?? 2000 } }), route, outcomes, observed };
 }
 
 test('upstreamLoad: the upstream\'s value through enforceRead; the tenant and ID are the only parameters', async () => {
@@ -416,6 +419,11 @@ test('RV-02 (DOC-17 R-05): a stale context hides no refusal: a revoked, foreign 
     ['refresh gives nothing', 'inactive', async () => undefined, 'STALE_CONTEXT'],
     ['refresh throws', 'inactive', async () => { throw new Error('secret-detail'); }, 'STALE_CONTEXT'],
     ['refresh gives another shape', 'inactive', async () => ({ principal: PRINCIPALS.agent }), 'STALE_CONTEXT'],
+    // RV-02's re-check (M-02, M-03): null, a null principal, a getter that throws
+    ['refresh gives null', 'inactive', async () => null, 'STALE_CONTEXT'],
+    ['refresh gives a null principal', 'inactive', async () => ({ principal: null, expectedAccessEpoch: 'e1' }), 'STALE_CONTEXT'],
+    ['refresh gives a throwing getter', 'inactive', async () => ({ get principal() { throw new Error('secret-detail'); }, expectedAccessEpoch: 'e1' }), 'STALE_CONTEXT'],
+    ['refresh throws synchronously', 'inactive', () => { throw new Error('secret-detail'); }, 'STALE_CONTEXT'],
   ];
   for (const [what, who, refreshPrincipal, reasonCode] of cases) {
     const { gateway, outcomes } = upstreamGateway(up.origin, {
@@ -431,6 +439,81 @@ test('RV-02 (DOC-17 R-05): a stale context hides no refusal: a revoked, foreign 
     assert.deepEqual([outcomes[0].status, outcomes[0].upstream, outcomes[0].planReasonCode], [404, 'refused_before_call', reasonCode], what);
   }
   assert.deepEqual(up.seen, []);
+});
+
+/** Waits until `outcomes` has n entries (the route's settled runs after the Gateway's answer on a deadline). */
+async function settledOf(outcomes, n = 1, ms = 1500) {
+  const until = Date.now() + ms;
+  while (outcomes.length < n && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+  return outcomes;
+}
+
+test('RV-02 (re-check M-01): the refresh before the call runs under the request\'s signal: not after the deadline, not waited for past it', async () => {
+  const up = await upstreamOf((req, res) => sendJson(res, 200, upstreamTicket('t-1')));
+  // The deadline passes while the host prepares: refreshPrincipal is never called, and the run ends on the deadline.
+  {
+    const refreshed = [];
+    const { gateway, outcomes } = upstreamGateway(up.origin, {
+      deadlineMs: 100,
+      beforeSetup: () => new Promise((r) => setTimeout(r, 180)),
+      setup: () => ({ expectedAccessEpoch: 'e0', refreshPrincipal: async () => { refreshed.push(true); return { principal: PRINCIPALS.agent, expectedAccessEpoch: 'e1' }; } }),
+    });
+    const r = await get(gateway, '/v1/remote-tickets/t-1');
+    assert.equal(r.status, 503);
+    await settledOf(outcomes);
+    assert.deepEqual(refreshed, []);
+    assert.deepEqual([outcomes[0].status, outcomes[0].evidence.stage, outcomes[0].evidence.reasonCode, outcomes[0].upstream], [503, 'load', 'DEADLINE_EXCEEDED', undefined]);
+  }
+  // A refreshPrincipal that never settles: the run ends on the deadline, and settled still reports it.
+  {
+    const { gateway, outcomes } = upstreamGateway(up.origin, {
+      deadlineMs: 120,
+      setup: () => ({ expectedAccessEpoch: 'e0', refreshPrincipal: () => new Promise(() => {}) }),
+    });
+    const r = await get(gateway, '/v1/remote-tickets/t-1');
+    assert.equal(r.status, 503);
+    await settledOf(outcomes);
+    assert.deepEqual([outcomes.length, outcomes[0]?.status, outcomes[0]?.evidence.reasonCode], [1, 503, 'DEADLINE_EXCEEDED']);
+  }
+  assert.deepEqual(up.seen, []);
+});
+
+test('RV-02 (re-check M-03): a stale epoch and then G04 in one request: at most two refreshes; a refused second refresh makes no second call', async () => {
+  const up = await upstreamOf((req, res) => sendJson(res, 200, upstreamTicket('t-1')));
+  for (const [what, second, status, calls] of [
+    ['still allowed', { principal: PRINCIPALS.agent, expectedAccessEpoch: 'e1' }, 200, 2],
+    ['revoked during the call', { principal: PRINCIPALS.inactive, expectedAccessEpoch: 'e1' }, 404, 1],
+    ['stale again', { principal: PRINCIPALS.agent, expectedAccessEpoch: 'e9' }, 404, 1],
+  ]) {
+    const before = up.seen.length;
+    const refreshed = [];
+    let checks = 0;
+    const { gateway, outcomes } = upstreamGateway(up.origin, {
+      setup: () => ({
+        expectedAccessEpoch: 'e0',
+        refreshPrincipal: async () => (refreshed.push(true), refreshed.length === 1 ? { principal: PRINCIPALS.agent, expectedAccessEpoch: 'e1' } : second),
+        finalCheck: async () => (++checks === 1 ? 'stale' : true), // the epoch moved during the first call (G04)
+      }),
+    });
+    const r = await get(gateway, '/v1/remote-tickets/t-1');
+    assert.equal(r.status, status, what);
+    assert.equal(refreshed.length, 2, what);
+    assert.equal(up.seen.length - before, calls, what);
+    if (status === 404) assert.deepEqual([outcomes[0].upstream, outcomes[0].evidence.retry], ['refused_before_call', 'final_check'], what);
+  }
+});
+
+test('RV-02: a read from the host\'s own load is not refreshed before enforceRead; enforceRead refreshes it (retry authorize)', async () => {
+  const refreshed = [];
+  const { gateway, calls, outcomes } = gatewayOf(() => ({
+    expectedAccessEpoch: 'e0',
+    refreshPrincipal: async () => { refreshed.push(true); return { principal: PRINCIPALS.agent, expectedAccessEpoch: 'e1' }; },
+  }));
+  const r = await get(gateway, '/v1/tickets/t-1');
+  assert.equal(r.status, 200);
+  assert.deepEqual(refreshed, [true]);
+  assert.equal(calls.filter((c) => c === 'load').length, 1);
+  assert.deepEqual([outcomes[0].evidence.retry, outcomes[0].upstream], ['authorize', undefined]);
 });
 
 test('upstreamLoad: not_found is 404; unavailable, bad encoding and the endpoint\'s deadline are 503', async () => {

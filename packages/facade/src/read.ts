@@ -34,7 +34,9 @@
 //     once before enforceRead: on STALE_CONTEXT it asks the setup's refreshPrincipal (if any) for the
 //     principal as it is now, and the run (the plan before each call, and enforceRead) uses that
 //     subject. Still not ok (no refresh, it gave nothing or threw, or the fresh principal is refused):
-//     404 with no call. enforceRead keeps its own one retry (a final check that answers 'stale');
+//     404 with no call. The refresh runs under the request's signal as enforceRead's own does: not
+//     called once the signal has ended, not waited for past it (then enforceRead ends the run: 503 on
+//     the deadline, 404 on the client going away). enforceRead keeps its own one retry (a final check that answers 'stale');
 //   - the call's parameters are `{ id }`, or the host's `params({ id, principal })`;
 //   - ok: toLoaded(value, { id, principal }) gives the LoadedResource (undefined: 404); not_found: 404;
 //     unavailable or the endpoint's deadline: 503; the request's own abort ends the run as enforceRead
@@ -260,7 +262,7 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
     if (setup.upstream !== undefined && refresh !== undefined) {
       const first = planAccess(setup.compiled, subject.principal, setup.protection.resourceType, setup.protection.action, subject.expectedAccessEpoch);
       if (first.status === 'deny' && first.reasonCode === 'STALE_CONTEXT') {
-        const fresh = await subjectOf(() => refresh(Object.freeze({ signal })));
+        const fresh = await subjectOf(signal, () => refresh(Object.freeze({ signal })));
         if (fresh !== undefined) subject = fresh;
       }
     }
@@ -342,19 +344,35 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
   return markRoute<P>({ method: 'GET', path, handle });
 }
 
-/** A refreshed subject, or undefined: the host gave nothing, something of another shape, or threw (then the plan refuses: 404). */
-async function subjectOf(f: () => Awaitable<Subject | undefined>): Promise<Subject | undefined> {
-  let v: unknown;
+/**
+ * A refreshed subject, or undefined: the host gave nothing, something of another shape, or threw
+ * (a throwing getter included), or the request's signal had ended or ended while waiting. Then the
+ * plan refuses (404), or enforceRead ends the run on the signal as for any read (RV-02 M-01: as
+ * enforceRead's own guard, refreshPrincipal is not called after the abort and is not waited for past it).
+ */
+async function subjectOf(signal: AbortSignal, f: () => Awaitable<Subject | undefined>): Promise<Subject | undefined> {
+  if (signal.aborted) return undefined;
+  let onAbort: () => void = () => {};
+  const ended = new Promise<typeof ENDED>((resolve) => {
+    onAbort = () => resolve(ENDED);
+  });
+  signal.addEventListener('abort', onAbort, { once: true });
   try {
-    v = await f();
+    const late = new Promise<unknown>((resolve) => resolve(f()));
+    late.then(undefined, () => {}); // a rejection after the abort is the host's, and is dropped here
+    const v = await Promise.race([late, ended]);
+    if (v === ENDED || signal.aborted) return undefined;
+    if (typeof v !== 'object' || v === null) return undefined;
+    const { principal, expectedAccessEpoch } = v as Record<string, unknown>;
+    if (typeof principal !== 'object' || principal === null || typeof expectedAccessEpoch !== 'string') return undefined;
+    return { principal: principal as PrincipalSnapshot, expectedAccessEpoch };
   } catch {
     return undefined;
+  } finally {
+    signal.removeEventListener('abort', onAbort);
   }
-  if (typeof v !== 'object' || v === null) return undefined;
-  const { principal, expectedAccessEpoch } = v as Record<string, unknown>;
-  if (typeof principal !== 'object' || principal === null || typeof expectedAccessEpoch !== 'string') return undefined;
-  return { principal: principal as PrincipalSnapshot, expectedAccessEpoch };
 }
+const ENDED: unique symbol = Symbol('ended');
 
 /** The host's confirm, for output DLP that could not run: true only if it answers exactly true. */
 async function stillStands(setup: ReadSetup, r: Extract<ReadEnforcement, { status: 'refused' }>, signal: AbortSignal): Promise<boolean> {
