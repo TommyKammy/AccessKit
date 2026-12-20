@@ -1,4 +1,4 @@
-import type { TObject, TSchema } from '@sinclair/typebox';
+import type { TSchema } from '@sinclair/typebox';
 import { err, ok, type Result } from '@accesskit/contract';
 import type { AnyContract, ProtectionDirective } from '@accesskit/authz-casl';
 import { applyStructuredMask } from './masks.js';
@@ -13,8 +13,7 @@ import {
 const utf8Encoder = new TextEncoder();
 
 interface DlpSlot {
-  readonly target: Record<string, unknown>;
-  readonly key: string;
+  readonly write: (value: string) => void;
   readonly path: string;
   readonly rawText: string;
 }
@@ -189,7 +188,7 @@ export class JsonProtector {
         dlpEntitiesDetected += entitiesDetected;
 
         for (const slot of slots) {
-          slot.target[slot.key] = anonymizedText;
+          slot.write(anonymizedText);
           if (entitiesDetected > 0) {
             acc.redactedFields.add(`${slot.path}[dlp]`);
           }
@@ -233,161 +232,78 @@ function projectRootRecord(
   arrayItemFilters: Readonly<Record<string, ArrayItemFilter>> | undefined,
   acc: ProjectionAccumulator,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  const properties = contract.readSchema.properties as Record<string, TSchema>;
-
-  for (const [key, propSchema] of Object.entries(properties)) {
-    if (!directive.allowedFields.has(key)) {
-      acc.redactedFields.add(key);
-      continue;
+  // Use the indexer's path convention for every object child and array item.
+  // Writers only reference the projected output, never the caller's record.
+  function project(schema: TSchema, path: string, raw: unknown, write: (value: unknown) => void): void {
+    const meta = contract.index.fields.get(path)?.meta;
+    if (meta?.sensitivity === 'RESTRICTED' && directive.stripRestricted) {
+      acc.redactedFields.add(path);
+      return;
     }
 
-    const entry = contract.index.fields.get(key);
-    if (entry?.meta.sensitivity === 'RESTRICTED' && directive.stripRestricted) {
-      acc.redactedFields.add(key);
-      continue;
+    const value = raw instanceof Date ? raw.toISOString() : raw;
+    if (meta && !directive.allowRawPii && meta.mask !== 'none') {
+      const masked = applyStructuredMask(value, meta.mask);
+      if (masked.masked) acc.redactedFields.add(path);
+      if (!masked.omit) write(masked.value);
+      return;
     }
+    if (meta?.auditAccess && value != null) acc.accessedFields.add(path);
 
-    const rawValue = record[key];
+    if (schema.type === 'array' && schema.items) {
+      const items: unknown[] = [];
+      write(items);
+      if (!Array.isArray(value)) return;
 
-    if (propSchema.type === 'array' && propSchema.items) {
-      const arr = Array.isArray(rawValue) ? rawValue : [];
-      const itemSchema = propSchema.items as TSchema;
-      const itemFilter = arrayItemFilters?.[key];
-      const projectedArr: unknown[] = [];
-
-      for (const rawItem of arr) {
-        if (itemSchema.type === 'object' && itemSchema.properties) {
-          if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
-          const itemObj = rawItem as Record<string, unknown>;
-
-          if (itemFilter && !itemFilter(itemObj, directive)) {
-            acc.redactedFields.add(`${key}[filtered]`);
+      const itemSchema = schema.items as TSchema;
+      const itemPath = path + '[]';
+      const filter = arrayItemFilters?.[path];
+      for (const item of value) {
+        if (itemSchema.type === 'object') {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+          if (filter && !filter(item, directive)) {
+            acc.redactedFields.add(path + '[filtered]');
             continue;
           }
-
-          projectedArr.push(
-            projectNestedObject(
-              contract,
-              `${key}[]`,
-              itemSchema as TObject,
-              itemObj,
-              directive,
-              acc,
-            ),
-          );
-        } else {
-          const path = `${key}[]`;
-          const leafVal = projectLeafValue(contract, path, rawItem, directive, acc);
-          if (!leafVal.omit) projectedArr.push(leafVal.value);
         }
+        // Omitted elements take no slot. Pending DLP results reserve their index
+        // immediately so filtering and asynchronous completion cannot reorder items.
+        const index = items.length;
+        project(itemSchema, itemPath, item, projected => { items[index] = projected; });
       }
-
-      out[key] = projectedArr;
-      continue;
+      return;
     }
 
-    if (propSchema.type === 'object' && propSchema.properties) {
-      if (rawValue === null || rawValue === undefined) {
-        out[key] = null;
-      } else if (typeof rawValue === 'object' && !Array.isArray(rawValue)) {
-        out[key] = projectNestedObject(
-          contract,
-          key,
-          propSchema as TObject,
-          rawValue as Record<string, unknown>,
-          directive,
-          acc,
-        );
+    if (schema.type === 'object' && schema.properties) {
+      if (value == null) {
+        write(null);
+      } else if (typeof value === 'object' && !Array.isArray(value)) {
+        write(projectObject(schema, path, value as Record<string, unknown>));
       }
-      continue;
+      return;
     }
 
-    const leaf = projectLeafValue(contract, key, rawValue, directive, acc);
-    if (leaf.omit) continue;
-
-    out[key] = leaf.value;
-    if (leaf.needsDlp && typeof leaf.value === 'string') {
-      acc.dlpSlots.push({
-        target: out,
-        key,
-        path: key,
-        rawText: leaf.value,
-      });
+    if (!meta) return;
+    if (directive.runDlpOnFreeText && meta.freeText && typeof value === 'string' && value.trim().length > 0) {
+      write(null);
+      acc.dlpSlots.push({ write, path, rawText: value });
+    } else {
+      write(value);
     }
   }
 
-  return out;
-}
-
-function projectNestedObject(
-  contract: AnyContract,
-  prefixPath: string,
-  schema: TObject,
-  obj: Record<string, unknown>,
-  directive: ProtectionDirective,
-  acc: ProjectionAccumulator,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  const properties = schema.properties as Record<string, TSchema>;
-
-  for (const [childKey] of Object.entries(properties)) {
-    const fullPath = `${prefixPath}.${childKey}`;
-    const leaf = projectLeafValue(contract, fullPath, obj[childKey], directive, acc);
-    if (leaf.omit) continue;
-
-    out[childKey] = leaf.value;
-    if (leaf.needsDlp && typeof leaf.value === 'string') {
-      acc.dlpSlots.push({
-        target: out,
-        key: childKey,
-        path: fullPath,
-        rawText: leaf.value,
-      });
+  function projectObject(schema: TSchema, prefix: string, source: Record<string, unknown>) {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries<TSchema>(schema.properties)) {
+      if (!prefix && !directive.allowedFields.has(key)) {
+        acc.redactedFields.add(key);
+        continue;
+      }
+      const path = prefix ? prefix + '.' + key : key;
+      project(child, path, source[key], projected => { out[key] = projected; });
     }
+    return out;
   }
 
-  return out;
-}
-
-function projectLeafValue(
-  contract: AnyContract,
-  path: string,
-  rawValue: unknown,
-  directive: ProtectionDirective,
-  acc: ProjectionAccumulator,
-): { readonly omit: boolean; readonly value: unknown; readonly needsDlp: boolean } {
-  const entry = contract.index.fields.get(path);
-  if (!entry) {
-    return { omit: true, value: undefined, needsDlp: false };
-  }
-
-  const { meta } = entry;
-
-  if (meta.sensitivity === 'RESTRICTED' && directive.stripRestricted) {
-    acc.redactedFields.add(path);
-    return { omit: true, value: undefined, needsDlp: false };
-  }
-
-  const normalized = rawValue instanceof Date ? rawValue.toISOString() : rawValue;
-
-  if (!directive.allowRawPii && meta.mask !== 'none') {
-    const masked = applyStructuredMask(normalized, meta.mask);
-    if (masked.masked) {
-      acc.redactedFields.add(path);
-    }
-    return { omit: masked.omit, value: masked.value, needsDlp: false };
-  }
-
-  if (meta.auditAccess && normalized !== null && normalized !== undefined) {
-    acc.accessedFields.add(path);
-  }
-
-  const needsDlp =
-    directive.runDlpOnFreeText &&
-    meta.freeText &&
-    typeof normalized === 'string' &&
-    normalized.trim().length > 0;
-
-  return { omit: false, value: normalized, needsDlp };
+  return projectObject(contract.readSchema, '', record);
 }
