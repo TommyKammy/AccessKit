@@ -13,6 +13,10 @@
 - G0の記録: [docs/measurements/](docs/measurements/G0-05-gate-report.md)
 - 作業規約: [AGENTS.md](AGENTS.md)
 
+## v2の独立検証
+
+[ADR-061](docs/adr/ADR-061-staged-v2-integration.md) に沿って、[v2](v2/README.md) は専用のworkspaceとCIで検証します。以下の開発手順は既存製品用です。v2は既存の依存・配布・起動経路に含まれません。[V2-03の検証記録](docs/measurements/V2-03-workspace.md) に同居の確認範囲と保留事項をまとめています。
+
 ## 開発
 
 Node 26以上、pnpm 12.23.0。依存のlifecycle scriptは実行しない（ADR-019）。

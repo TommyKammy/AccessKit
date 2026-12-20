@@ -1,0 +1,34 @@
+{
+  "name": "@accesskit/adapter-mcp",
+  "version": "2.0.0-mvp.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@accesskit/contract": "workspace:*",
+    "@accesskit/enforce": "workspace:*",
+    "@accesskit/protect": "workspace:*",
+    "@sinclair/typebox": "0.34.52"
+  },
+  "peerDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  },
+  "devDependencies": {
+    "@accesskit/authz-casl": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "jose": "6.3.0"
+  }
+}

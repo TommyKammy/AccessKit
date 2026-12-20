@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    command: ["postgres", "-c", "cluster_name=accesskit_v2_disposable"]
+    tmpfs:
+      - /var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: accesskit
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Use the disposable fixture runner}"
+      POSTGRES_DB: accesskit_mvp
+    ports:
+      - "127.0.0.1::5432"
+    volumes:
+      - ./db/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+      - ./db/002_seed.sql:/docker-entrypoint-initdb.d/002_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U accesskit -d accesskit_mvp"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  presidio-analyzer:
+    image: mcr.microsoft.com/presidio-analyzer@sha256:286e3fa7f3a7426e775e8564fe1870f1ba8f999d3ab8bbb8cc46a44355d9d6e9
+    # Apple Silicon (ARM64) 環境でイメージ不整合が出る場合は以下を有効化
+    # platform: linux/amd64
+    ports:
+      - "127.0.0.1::3000"
+    environment:
+      PORT: "3000"
+      GUNICORN_CMD_ARGS: "--no-control-socket"
+    volumes:
+      - ./scripts/presidio_readiness.py:/opt/accesskit/presidio_readiness.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-B", "/opt/accesskit/presidio_readiness.py", "analyzer"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  presidio-anonymizer:
+    image: mcr.microsoft.com/presidio-anonymizer@sha256:a10a12a2a613d13cf29d3ad3641e3258444dd8c90403dd644a0a114c472c2483
+    # platform: linux/amd64
+    ports:
+      - "127.0.0.1::3000"
+    environment:
+      PORT: "3000"
+      GUNICORN_CMD_ARGS: "--no-control-socket"
+    volumes:
+      - ./scripts/presidio_readiness.py:/opt/accesskit/presidio_readiness.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-B", "/opt/accesskit/presidio_readiness.py", "anonymizer"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s

@@ -1,0 +1,12 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/contract" },
+    { "path": "./packages/authz-casl" },
+    { "path": "./packages/protect" },
+    { "path": "./packages/enforce" },
+    { "path": "./packages/adapter-mcp" },
+    { "path": "./examples/baseline-casl" },
+    { "path": "./examples/v2-mvp" }
+  ]
+}

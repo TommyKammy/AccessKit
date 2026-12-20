@@ -1,0 +1,164 @@
+import { Type, type TObject, type TProperties, type TSchema } from '@sinclair/typebox';
+
+export type SensitivityLevel = 'PUBLIC' | 'INTERNAL' | 'PII' | 'RESTRICTED';
+
+export type StructuredMaskStrategy =
+  | 'none'
+  | 'redact_fixed'
+  | 'mask_email'
+  | 'mask_phone_last4'
+  | 'remove';
+
+export interface AkFieldMeta {
+  readonly sensitivity: SensitivityLevel;
+  /** true の場合、権限不足時または MCP チャネル時に Presidio 動的DLPの対象になる */
+  readonly freeText?: boolean;
+  /** 構造化保護時の既定マスク方式（省略時は sensitivity に応じた安全な既定値を使用） */
+  readonly mask?: StructuredMaskStrategy;
+  /** true の場合、この項目を原文閲覧・マスクした際に監査イベントへ記録 */
+  readonly auditAccess?: boolean;
+  /** Write 時に外部入力を受け付けてよいか（未指定は false = 読み取り専用） */
+  readonly writable?: boolean;
+  /** PostgreSQL カラム名（DTO フィールド名と異なる場合のみ指定） */
+  readonly dbColumn?: string;
+}
+
+export const AK_META_KEY = 'x-ak' as const;
+
+export type TWithAkMeta<T extends TSchema> = T & {
+  readonly [AK_META_KEY]: AkFieldMeta;
+};
+
+export function akField<T extends TSchema>(
+  schema: T,
+  meta: AkFieldMeta,
+): TWithAkMeta<T> {
+  const defaultMask: StructuredMaskStrategy =
+    meta.mask ??
+    (meta.sensitivity === 'RESTRICTED'
+      ? 'remove'
+      : meta.sensitivity === 'PII'
+        ? 'redact_fixed'
+        : 'none');
+
+  return {
+    ...schema,
+    [AK_META_KEY]: Object.freeze({
+      ...meta,
+      freeText: meta.freeText ?? false,
+      mask: defaultMask,
+      auditAccess: meta.auditAccess ?? (meta.sensitivity === 'PII' || meta.sensitivity === 'RESTRICTED'),
+      writable: meta.writable ?? false,
+    }),
+  };
+}
+
+export interface CompiledFieldEntry {
+  readonly path: string;
+  readonly meta: Required<Pick<AkFieldMeta, 'sensitivity' | 'freeText' | 'mask' | 'auditAccess' | 'writable'>> & {
+    readonly dbColumn?: string;
+  };
+}
+
+export interface CompiledSchemaIndex {
+  readonly fields: ReadonlyMap<string, CompiledFieldEntry>;
+  readonly writableFields: ReadonlySet<string>;
+  readonly freeTextPaths: readonly string[];
+  readonly restrictedPaths: readonly string[];
+}
+
+const MAX_NESTING_DEPTH = 2;
+
+export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
+  const fields = new Map<string, CompiledFieldEntry>();
+  const writableFields = new Set<string>();
+  const freeTextPaths: string[] = [];
+  const restrictedPaths: string[] = [];
+
+  function walk(node: TSchema, prefix: string, depth: number): void {
+    if (depth > MAX_NESTING_DEPTH) {
+      throw new Error(`AccessKit MVP constraint violation: depth > ${MAX_NESTING_DEPTH} at "${prefix}"`);
+    }
+
+    const nodeMeta = (node as Partial<TWithAkMeta<TSchema>>)[AK_META_KEY];
+
+    if (node.type === 'object' && node.properties) {
+      if (prefix && nodeMeta) {
+        register(prefix, nodeMeta);
+      }
+      for (const [key, child] of Object.entries<TSchema>(node.properties)) {
+        const nextPath = prefix ? `${prefix}.${key}` : key;
+        walk(child, nextPath, depth + 1);
+      }
+      return;
+    }
+
+    if (node.type === 'array' && node.items) {
+      if (prefix && nodeMeta) {
+        register(prefix, nodeMeta);
+      }
+      const itemSchema = node.items as TSchema;
+      walk(itemSchema, `${prefix}[]`, depth);
+      return;
+    }
+
+    if (!nodeMeta) {
+      throw new Error(`AccessKit contract error: missing x-ak classification on leaf field "${prefix}"`);
+    }
+    register(prefix, nodeMeta);
+  }
+
+  function register(path: string, meta: AkFieldMeta): void {
+    const normalized: CompiledFieldEntry['meta'] = Object.freeze({
+      sensitivity: meta.sensitivity,
+      freeText: meta.freeText ?? false,
+      mask: meta.mask ?? 'none',
+      auditAccess: meta.auditAccess ?? false,
+      writable: meta.writable ?? false,
+      dbColumn: meta.dbColumn,
+    });
+    fields.set(path, Object.freeze({ path, meta: normalized }));
+    if (normalized.writable) writableFields.add(path);
+    if (normalized.freeText) freeTextPaths.push(path);
+    if (normalized.sensitivity === 'RESTRICTED') restrictedPaths.push(path);
+  }
+
+  walk(root, '', 0);
+
+  return Object.freeze({
+    fields,
+    writableFields,
+    freeTextPaths: Object.freeze(freeTextPaths),
+    restrictedPaths: Object.freeze(restrictedPaths),
+  });
+}
+
+export function stripAkMeta<T extends TSchema>(schema: T): Record<string, unknown> {
+  const clone = structuredClone(schema) as Record<string, unknown>;
+  const strip = (obj: unknown): void => {
+    if (!obj || typeof obj !== 'object') return;
+    if (Array.isArray(obj)) {
+      obj.forEach(strip);
+      return;
+    }
+    const rec = obj as Record<string, unknown>;
+    delete rec[AK_META_KEY];
+    for (const v of Object.values(rec)) strip(v);
+  };
+  strip(clone);
+  return clone;
+}
+
+export function derivePatchSchema<T extends TProperties>(
+  root: TObject<T>,
+  extraRequired: TProperties = {},
+): TObject {
+  const patchProps: TProperties = { ...extraRequired };
+  for (const [key, prop] of Object.entries<TSchema>(root.properties)) {
+    const meta = (prop as Partial<TWithAkMeta<TSchema>>)[AK_META_KEY];
+    if (meta?.writable) {
+      patchProps[key] = Type.Optional(prop);
+    }
+  }
+  return Type.Object(patchProps, { additionalProperties: false });
+}

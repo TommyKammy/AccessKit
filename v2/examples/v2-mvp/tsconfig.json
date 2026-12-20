@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../../packages/contract" },
+    { "path": "../../packages/authz-casl" },
+    { "path": "../../packages/protect" },
+    { "path": "../../packages/enforce" },
+    { "path": "../../packages/adapter-mcp" }
+  ]
+}
