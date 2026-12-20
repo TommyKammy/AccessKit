@@ -14,7 +14,7 @@
 
 対象は `GET /v1/tickets`、`GET /v1/tickets/:id`、`PATCH /v1/tickets/:id`、`tickets.get_context` です。機密項目を追加したときの変更箇所、応答と監査、代理実行の範囲、障害時の挙動を確認します。[CASL 基準実装](examples/baseline-casl/src/app.ts) と共通の HTTP 機能を揃えて比較し、MCP と2資源目の追加工数も測ります。
 
-詳細と一覧は配列要素にも分類を適用します。オブジェクト内の配列は `field.notes[]`、配列内のオブジェクトの項目は `field[].label` のように索引化します。各リーフに `akField` を指定してください。TypeBoxの `Type.Union` はスカラー型の選択肢に限ります。オブジェクトや配列を含むUnionは契約の定義時に拒否します。
+詳細と一覧は配列要素にも分類を適用します。オブジェクト内の配列は `field.notes[]`、配列内のオブジェクトの項目は `field[].label` のように索引化します。各リーフに `akField` を指定してください。TypeBoxの `Type.Union` はスカラー型の選択肢に限ります。オブジェクトや配列を含むUnion、`Type.Intersect`、動的キーのRecordなど、子項目をたどれない複合型は契約の定義時に拒否します。資源全体の読取許可には、親に分類がない場合も宣言済みのオブジェクトと配列が含まれます。個別の項目制限と委任時の権限の積はそのまま適用します。
 
 ### Project の比較例
 

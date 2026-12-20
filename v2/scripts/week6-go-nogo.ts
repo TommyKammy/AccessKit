@@ -119,7 +119,7 @@ async function main() {
   run('frozenInstall', ['install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline']);
   if (checks.frozenInstall?.status === 'PASS') {
     run('boundariesAndTypes', ['run', 'typecheck']);
-    run('unitProperty', ['run', 'test:unit'], { min: 100, skips: 1 });
+    run('unitProperty', ['run', 'test:unit'], { min: 102, skips: 1 });
     // Use the same release metadata policy as the workspace install and CI.
     run('consumer', ['run', 'package:check', '--prefer-offline']);
     runTest('propagationGate', 'test/gate/single-source-propagation.gate.test.ts', 1);
