@@ -38,7 +38,10 @@
 //     called once the signal has ended, not waited for past it (then enforceRead ends the run: 503 on
 //     the deadline, 404 on the client going away). enforceRead keeps its own one retry (a final check that answers 'stale');
 //   - the call's parameters are `{ id }`, or the host's `params({ id, principal })`;
-//   - ok: toLoaded(value, { id, principal }) gives the LoadedResource (undefined: 404); not_found: 404;
+//   - ok: toLoaded(value, { id, principal }) gives the LoadedResource (undefined: 404). toLoaded must
+//     pass an attribute or field value of the wrong type on as it is, not leave it out: enforceRead
+//     refuses a present value of the wrong type as a whole (INVALID_INPUT, INVALID_SOURCE), where a
+//     missing one may be allowed (RV-04, DOC-17 R-04); not_found: 404;
 //     unavailable or the endpoint's deadline: 503; the request's own abort ends the run as enforceRead
 //     ends it;
 //   - a final check that answers 'stale' makes enforceRead read once more: the upstream is called once
@@ -165,7 +168,9 @@ const isFn = (v: unknown): v is (...a: never[]) => unknown => typeof v === 'func
 /**
  * A setup's load that calls `endpoint` of `upstream` (after planAccess; see the module comment).
  * `toLoaded(value, request)` turns the upstream's JSON value into a LoadedResource (or undefined: no
- * such resource). A TypeError if the endpoint is not registered or an argument is not a function.
+ * such resource). It passes every attribute and field value the answer has on as it is, of the wrong
+ * type included: leaving one out would turn a type violation (refused as a whole) into a missing value
+ * (RV-04). A TypeError if the endpoint is not registered or an argument is not a function.
  */
 export function upstreamLoad(
   upstream: Upstream,

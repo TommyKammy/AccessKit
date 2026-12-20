@@ -28,19 +28,26 @@ export function checkUpstreamResource(r) {
   return r;
 }
 
-const ATTRIBUTES = Object.freeze({ ownerId: 'string', restricted: 'boolean', status: 'string', priority: 'number' });
+const ATTRIBUTES = Object.freeze(['ownerId', 'restricted', 'status', 'priority']);
 const FIELDS = Object.freeze(['id', 'title', 'status', 'internalNote']);
 
 /**
  * The upstream ticket JSON as a LoadedResource (upstreamLoad's toLoaded), or undefined: not an object,
- * another ID or tenant, or no string version. Attributes and fields of the wrong JSON type are left out
- * (authorize and the projection then refuse what they need).
+ * another ID or tenant, or no string version.
+ *
+ * Every attribute and field the answer has is passed on as it is, whatever its JSON type (null
+ * included); only an absent one is left out. RV-04 (DOC-17 R-04): leaving out a value of the wrong
+ * type turned a type violation into a missing value. contracts/11 §1.1 refuses a present value of the
+ * wrong type of a registered attribute as a whole (`error / INVALID_INPUT`, INV-05), referenced by a
+ * condition or not, but a missing one only where a condition references it; and the projection
+ * refuses a field value of the wrong type (`INVALID_SOURCE`, INV-09, D02) where a missing one is only
+ * not delivered. The mapping must not decide for them.
  */
 export function upstreamTicketOf(value, { id, principal }) {
   if (!plain(value) || value.id !== id || value.tenantId !== principal.tenantId || typeof value.version !== 'string') return undefined;
   const attributes = {};
-  for (const [name, type] of Object.entries(ATTRIBUTES)) if (typeof value[name] === type) attributes[name] = value[name];
+  for (const name of ATTRIBUTES) if (Object.hasOwn(value, name)) attributes[name] = value[name];
   const values = {};
-  for (const name of FIELDS) if (typeof value[name] === 'string') values[name] = value[name];
+  for (const name of FIELDS) if (Object.hasOwn(value, name)) values[name] = value[name];
   return { resource: { type: 'Ticket', id, tenantId: value.tenantId, version: value.version, attributes }, values };
 }
