@@ -247,11 +247,21 @@ function projectRootRecord(
   arrayItemFilters: Readonly<Record<string, ArrayItemFilter>> | undefined,
   acc: ProjectionAccumulator,
 ): Record<string, unknown> {
+  // Ancestors of explicit grants are traversal-only. Only an actual grant
+  // may be inherited by the other properties of an object or array item.
+  const traversal = new Set<string>();
+  for (const path of directive.allowedFields) {
+    for (const separator of path.matchAll(/\.|\[\]/g)) {
+      traversal.add(path.slice(0, separator.index));
+    }
+  }
+
   // Use the indexer's path convention for every object child and array item.
   // Writers only reference the projected output, never the caller's record.
-  function project(schema: TSchema, path: string, raw: unknown, write: (value: unknown) => void): void {
+  function project(schema: TSchema, path: string, raw: unknown, inherited: boolean, write: (value: unknown) => void): void {
     const meta = contract.index.fields.get(path)?.meta;
-    if (directive.deniedPaths?.has(path) ||
+    const granted = inherited || directive.allowedFields.has(path);
+    if ((!granted && !traversal.has(path)) || directive.deniedPaths?.has(path) ||
         (meta?.sensitivity === 'RESTRICTED' && directive.stripRestricted)) {
       acc.redactedFields.add(path);
       return;
@@ -289,7 +299,7 @@ function projectRootRecord(
         // Omitted elements take no slot. Pending DLP results reserve their index
         // immediately so filtering and asynchronous completion cannot reorder items.
         const index = items.length;
-        project(itemSchema, itemPath, item, projected => { items[index] = projected; });
+        project(itemSchema, itemPath, item, granted, projected => { items[index] = projected; });
       }
       return;
     }
@@ -298,7 +308,7 @@ function projectRootRecord(
       if (value == null) {
         write(null);
       } else if (typeof value === 'object' && !Array.isArray(value)) {
-        write(projectObject(schema, path, value as Record<string, unknown>));
+        write(projectObject(schema, path, value as Record<string, unknown>, granted));
       }
       return;
     }
@@ -312,18 +322,14 @@ function projectRootRecord(
     }
   }
 
-  function projectObject(schema: TSchema, prefix: string, source: Record<string, unknown>) {
+  function projectObject(schema: TSchema, prefix: string, source: Record<string, unknown>, inherited: boolean) {
     const out: Record<string, unknown> = {};
     for (const [key, child] of Object.entries<TSchema>(schema.properties)) {
-      if (!prefix && !directive.allowedFields.has(key)) {
-        acc.redactedFields.add(key);
-        continue;
-      }
       const path = prefix ? prefix + '.' + key : key;
-      project(child, path, source[key], projected => { out[key] = projected; });
+      project(child, path, source[key], inherited, projected => { out[key] = projected; });
     }
     return out;
   }
 
-  return projectObject(contract.readSchema, '', record);
+  return projectObject(contract.readSchema, '', record, false);
 }

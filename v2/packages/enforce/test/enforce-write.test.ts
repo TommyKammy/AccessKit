@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { Type } from '@sinclair/typebox';
+import { akField, defineResourceContract } from '@accesskit/contract';
+import { CaslAuthzProvider } from '@accesskit/authz-casl';
 import { decodeSealedJsonUtf8, JsonProtector, type DlpProvider } from '@accesskit/protect';
 import { AccessKitEnforcer, PgAuditOutboxSink } from '../src/index.js';
 import {
@@ -198,3 +201,42 @@ it('an outbox INSERT without a returned row is not an audit confirmation', async
   });
   assert.ok(!result.ok && result.error.code === 'AUDIT_UNAVAILABLE');
 });
+
+for (const scenario of ['principal', 'principal-delegated', 'actor-array', 'allowed'] as const) {
+  it('checks replacement of the complete writable subtree: ' + scenario, async () => {
+    const leaf = akField(Type.String(), { sensitivity: 'INTERNAL' });
+    const item = Type.Object({ label: leaf, hidden: Type.Optional(leaf) }, { additionalProperties: false });
+    const writable = { sensitivity: 'INTERNAL', writable: true } as const;
+    const contract = defineResourceContract({
+      ...TestTicketContract,
+      readSchema: Type.Object({ details: akField(item, writable), rows: akField(Type.Array(item), writable) }),
+    });
+    const actor = { id: 'a', kind: 'ai_agent', allowedRoles: ['agent'], allowedScopes: ['tickets:write'] } as const;
+    const ctx = makeCtx({ actor: scenario === 'principal' ? undefined : actor });
+    const authz = new CaslAuthzProvider((auth, { can, cannot }) => {
+      const tenant = { tenant_id: auth.tenantId };
+      can('read', 'Ticket', tenant);
+      can('update', 'Ticket', ['details', 'rows'], tenant);
+      cannot('update', 'Ticket', ['details.label'], { tenant_id: 'other' });
+      if (scenario.startsWith('principal') && !auth.delegated) cannot('update', 'Ticket', ['details.hidden'], tenant);
+      if (scenario === 'actor-array' && auth.delegated) cannot('update', 'Ticket', ['rows[].hidden'], tenant);
+    });
+    const initial = { ...makeSampleTicket({ version: 1 }), details: { label: 'old', hidden: 'old' }, rows: [] };
+    const store = new InMemoryTxStore([initial]);
+    const enforcer = new AccessKitEnforcer<InMemoryTxHandle>(authz, new JsonProtector(), { auditSink: store });
+    let applied = 0;
+    const result = await enforcer.enforceWrite({
+      ctx, contract, action: 'ticket:update', resourceId: initial.id, txRunner: store,
+      rawInput: { version: 1, details: { label: 'new' }, rows: [{ label: 'new', hidden: 'new' }] },
+      loadForUpdate: async (tx) => tx.tickets.get(initial.id) ?? null,
+      applyPatch: async (args) => { applied++; return applyInMemoryPatch(args); },
+    });
+    const allowed = scenario === 'allowed';
+    assert.equal(result.ok, allowed);
+    if (!result.ok) assert.equal(result.error.code, 'AUTHZ_DENIED');
+    assert.equal(applied, Number(allowed));
+    assert.equal(store.txCommitCount, 1);
+    assert.equal(store.committedTickets.get(initial.id)!.version, allowed ? 2 : 1);
+    assert.deepEqual(store.committedAudits.map(a => a.decision), [allowed ? 'allow' : 'deny']);
+  });
+}

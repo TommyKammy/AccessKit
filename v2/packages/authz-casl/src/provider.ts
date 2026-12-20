@@ -1,15 +1,29 @@
 import { subject } from '@casl/ability';
-import { permittedFieldsOf } from '@casl/ability/extra';
 import { err, ok, type Result, type SecurityContext } from '@accesskit/contract';
 import { buildEvaluatedAbilities, type EvaluatedAbilities } from './delegation.js';
 import { compileAbilitiesToPgWhere } from './sql-compiler.js';
 import type {
+  AccessKitAbility,
   AnyContract,
   CompiledSqlWhere,
   PolicyRulesRegistrar,
   ProtectionDirective,
   SqlCompileOptions,
 } from './types.js';
+
+// Resolve conditions and rule precedence through CASL. Array paths in the
+// contract contain [], while policy authors may also use dotted fields.
+function fieldDecision(
+  ability: AccessKitAbility,
+  action: 'read' | 'update',
+  target: Record<string, unknown>,
+  path: string,
+): 'allow' | 'deny' | undefined {
+  const canonical = ability.relevantRuleFor(action, target, path);
+  const dotted = path.includes('[]') ? ability.relevantRuleFor(action, target, path.replaceAll('[]', '')) : undefined;
+  if (canonical?.inverted || dotted?.inverted) return 'deny';
+  return canonical || dotted ? 'allow' : undefined;
+}
 
 export class CaslAuthzProvider {
   constructor(private readonly registrar: PolicyRulesRegistrar) {}
@@ -51,40 +65,29 @@ export class CaslAuthzProvider {
       return deny(ev.delegated ? 'authz.read.delegated_denied' : 'authz.read.denied');
     }
 
-    // A container can be declared without its own classification. Only its
-    // descendants then appear in the leaf index. Never infer fields from a DB row.
-    const topLevelFields = Object.keys(contract.readSchema.properties);
-    const principalFields = new Set(
-      permittedFieldsOf(ev.principalAbility, 'read', target, {
-        fieldsFrom: (r) => r.fields ?? topLevelFields,
-      }),
-    );
-
-    let allowedFields: Set<string>;
-    if (ev.delegated) {
-      const effectiveFields = new Set(
-        permittedFieldsOf(ev.effectiveAbility, 'read', target, {
-          fieldsFrom: (r) => r.fields ?? topLevelFields,
-        }),
-      );
-      allowedFields = new Set([...principalFields].filter((f) => effectiveFields.has(f)));
-    } else {
-      allowedFields = principalFields;
+    // Walk declared paths parent-first. Inherit grants independently, then
+    // intersect on each path, so a child grant never opens its siblings.
+    const allowedFields = new Set<string>();
+    const deniedPaths = new Set<string>();
+    const principal = new Set<string>();
+    const effective = new Set<string>();
+    const paths = [...Object.keys(contract.readSchema.properties), ...contract.index.nestedPaths];
+    for (const path of paths) {
+      const parent = path.endsWith('[]') ? path.slice(0, -2) : path.slice(0, Math.max(0, path.lastIndexOf('.')));
+      const own = fieldDecision(ev.principalAbility, 'read', target, path);
+      const actor = ev.delegated ? fieldDecision(ev.effectiveAbility, 'read', target, path) : own;
+      if (deniedPaths.has(parent) || own === 'deny' || actor === 'deny') {
+        deniedPaths.add(path);
+        continue;
+      }
+      if (own === 'allow' || principal.has(parent)) principal.add(path);
+      if (actor === 'allow' || effective.has(parent)) effective.add(path);
+      if (principal.has(path) && effective.has(path) && !(principal.has(parent) && effective.has(parent))) {
+        allowedFields.add(path);
+      }
     }
-
     if (allowedFields.size === 0) {
       return deny('authz.read.no_permitted_fields');
-    }
-
-    // A grant on a container covers its children unless a matching rule
-    // denies a descendant. Resolve conditions and precedence per authority.
-    const deniedPaths = new Set<string>();
-    const denied = (field: string) =>
-      ev.principalAbility.relevantRuleFor('read', target, field)?.inverted ||
-      (ev.delegated && ev.effectiveAbility.relevantRuleFor('read', target, field)?.inverted);
-    for (const path of contract.index.nestedPaths) {
-      const dotted = path.replaceAll('[]', '');
-      if (denied(path) || (dotted !== path && denied(dotted))) deniedPaths.add(path);
     }
 
     const chDefaults = contract.channelDefaults[ctx.channel];
@@ -136,10 +139,18 @@ export class CaslAuthzProvider {
       if (!contract.index.writableFields.has(field)) {
         return deny(`authz.write.non_writable_field.${field}`);
       }
-      const okPrincipal = ev.principalAbility.can('update', target, field);
-      const okEffective = ev.delegated ? ev.effectiveAbility.can('update', target, field) : true;
-      if (!okPrincipal || !okEffective) {
+      const principal = fieldDecision(ev.principalAbility, 'update', target, field);
+      const actor = ev.delegated ? fieldDecision(ev.effectiveAbility, 'update', target, field) : principal;
+      if (principal !== 'allow' || actor !== 'allow') {
         return deny(`authz.write.field_denied.${field}`);
+      }
+      // Replacing a container can remove omitted properties or array items.
+      // A denial anywhere in that subtree therefore blocks the entire write.
+      for (const path of contract.index.nestedPaths) {
+        if (!path.startsWith(field + '.') && !path.startsWith(field + '[]')) continue;
+        const ownDenied = fieldDecision(ev.principalAbility, 'update', target, path) === 'deny';
+        const actorDenied = ev.delegated && fieldDecision(ev.effectiveAbility, 'update', target, path) === 'deny';
+        if (ownDenied || actorDenied) return deny(`authz.write.field_denied.${path}`);
       }
     }
 

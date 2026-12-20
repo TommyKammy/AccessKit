@@ -323,3 +323,38 @@ for (const mode of ['read', 'list']) {
     assert.deepEqual([...result.value.evidence.redactedFields].sort(), ['count', 'status', 'title', 'values[]']);
   });
 }
+
+for (const scope of ['child', 'principal-child', 'actor-child'] as const) {
+  it('projects only the granted descendants on read and list: ' + scope, async () => {
+    const leaf = akField(Type.String(), { sensitivity: 'INTERNAL' });
+    const sibling = akField(Type.String(), { sensitivity: 'INTERNAL', freeText: true });
+    const item = Type.Object({ label: leaf, secret: sibling });
+    const contract = defineResourceContract({
+      ...TestTicketContract, readSchema: Type.Object({ details: item, rows: Type.Array(item) }),
+    });
+    const ctx = freezeSecurityContext({
+      tenantId: 't', channel: 'http',
+      principal: { id: 'p', kind: 'user', roles: ['agent'], scopes: ['read'], attributes: {} },
+      actor: scope === 'child' ? undefined : { id: 'a', kind: 'ai_agent', allowedRoles: ['agent'], allowedScopes: ['read'] },
+      correlationId: 'test', issuedAt: 1, expiresAt: 2, policyVersion: '1',
+    });
+    const provider = new CaslAuthzProvider((auth, { can }) => {
+      const narrow = scope === 'child' || auth.delegated === (scope === 'actor-child');
+      can('read', 'Ticket', narrow ? ['details.label', auth.delegated ? 'rows.label' : 'rows[].label']
+        : ['details', 'rows'], { tenant_id: auth.tenantId });
+    });
+    const source = { label: 'ok', secret: 'excluded' };
+    const record = { tenant_id: 't', details: source, rows: [source, source] };
+    const result = provider.authorizeRead(ctx, contract, record);
+    assert.ok(result.ok);
+    const directive = result.value;
+    assert.equal(directive.allowedFields.has('details'), false);
+    const protector = new JsonProtector();
+    const read = await protector.protectRead(contract, record, directive);
+    const list = await protector.protectList(contract, [{ record, directive }], null, 1);
+    assert.ok(read.ok && list.ok);
+    const expected = { details: { label: 'ok' }, rows: [{ label: 'ok' }, { label: 'ok' }] };
+    assert.deepEqual(parseProtectedJson(read.value), expected);
+    assert.deepEqual(parseProtectedJson(list.value), { items: [expected], nextCursor: null });
+  });
+}
