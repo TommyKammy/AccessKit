@@ -2,7 +2,7 @@
 
 人間向け HTTP API と AI エージェント向け MCP ツールで、業務データの認可・保護・監査を共有する組み込み型の TypeScript ライブラリです。
 
-[ADR-061](../docs/adr/ADR-061-staged-v2-integration.md) に基づき、この `v2/` が以後の開発起点です。[V2-02の依存審査](../docs/measurements/V2-02-dependencies.md)を経て、[V2-03](../docs/measurements/V2-03-workspace.md)で既存製品と別のworkspace・CIに移しました。既存製品の実行経路・公開対象は変わりません。
+[ADR-062](../docs/adr/ADR-062-one-accesskit.md)に基づき、v2の成果をv1に統合し、一つのAccessKitとして開発します。統合準備中は[ADR-061](../docs/adr/ADR-061-staged-v2-integration.md)に従い、この `v2/` が以後の開発起点です。[V2-02の依存審査](../docs/measurements/V2-02-dependencies.md)を経て、[V2-03](../docs/measurements/V2-03-workspace.md)で既存製品と別のworkspace・CIに移しました。既存製品の実行経路・公開対象は変わりません。
 
 **製品受入は保留中です。** 移設前の正式比較では特権HTTP詳細のp95増分が +5.702667 msでNO-GOでした。[ADR-002](docs/adr/ADR-002-pause-performance-tuning.md)により追加最適化は保留中です。移設後のWeek 6総合判定と独立レビューは未実施です。実ホスト観測は対象・期間の指定待ちです。日本語・混在文の氏名に見落としがあり、該当経路の提供、二重強制、切替、公開は保留しています。
 
