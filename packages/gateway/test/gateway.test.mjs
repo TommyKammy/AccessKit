@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
@@ -131,11 +132,32 @@ test('RV-08 (DOC-17 R-11): every answer made before a request\'s body is read cl
     assert.deepEqual([res.status, res.headers.get('connection')], [status, null], `${method} ${target}`);
   }
   // Over HTTP/1.1 on a kept-alive connection: the 401 is answered with Connection: close and the
-  // server closes the socket without waiting for the declared body.
+  // server itself ends the connection. The client never destroys the socket first (raw() would, on
+  // the answer's last byte): only the server's FIN counts, and none within 2 s fails (Codex review on
+  // PR #103). With the whole declared body sent, a server that keeps the connection would never end
+  // it; with only part of it, the adapter ends a connection whose body it gave up on after a while
+  // (about 0.5 s here) even without the header, so that case checks the header and the FIN.
   const { port } = await start(gateway);
-  const r = await raw(port, 'PATCH /v1/tickets/t-1 HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer bad\r\nContent-Type: application/json\r\nContent-Length: 1000', ['{"a":']);
-  assert.deepEqual([r.status, r.headers.connection], [401, 'close']);
-  assert.ok(r.ms < 2_000, `closed in ${r.ms} ms`);
+  const serverEnds = (body) => new Promise((resolve, reject) => {
+    const started = performance.now();
+    const socket = connect(port, '127.0.0.1');
+    const chunks = [];
+    const timer = setTimeout(() => { socket.destroy(); reject(new Error('the server kept the connection open for 2 s')); }, 2_000);
+    socket.on('data', (d) => chunks.push(d)); // read, so that the end is seen
+    socket.on('error', () => {}); // a reset after the answer also ends the connection from the server's side
+    socket.on('end', () => {
+      clearTimeout(timer);
+      resolve({ text: Buffer.concat(chunks).toString('latin1'), ms: performance.now() - started });
+      socket.destroy();
+    });
+    socket.on('connect', () => socket.write(`PATCH /v1/tickets/t-1 HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer bad\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n${body}`));
+  });
+  for (const [name, body] of [['the whole declared body', '{"a":1}'.padEnd(1000, ' ')], ['part of it', '{"a":']]) {
+    const closed = await serverEnds(body);
+    assert.match(closed.text, /^HTTP\/1\.1 401 /, name);
+    assert.match(closed.text, /\r\nconnection: close\r\n/i, name);
+    assert.ok(closed.ms < 2_000, `${name}: closed by the server in ${closed.ms} ms`);
+  }
   assert.equal(calls.handle, 2, 'only the hanging GET and the PATCH that read its body ran');
 });
 

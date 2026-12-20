@@ -35,9 +35,10 @@
 
 | 試験 | 確かめること |
 |---|---|
-| 「RV-08 (DOC-17 R-11): every answer made before a request's body is read closes the connection; a read body does not」 | 本文のある要求への401、認証の503・500、queryの400、404、405、414、要求先の400（fragment）、同時数の上限の503は、すべて`connection: close`。本文を読んだPATCHの200と、最後まで読んだ壊れたJSONの400は付かない。本文のないGETの401・404とDELETEの405も付かない。HTTP/1.1のkeep-aliveの接続で、宣言した本文（1000 byte）を送り終える前の401は`Connection: close`で答え、2秒以内に接続を閉じる。handlerが走ったのは、止まるGETと本文を読んだPATCHだけ |
+| 「RV-08 (DOC-17 R-11): every answer made before a request's body is read closes the connection; a read body does not」 | 本文のある要求への401、認証の503・500、queryの400、404、405、414、要求先の400（fragment）、同時数の上限の503は、すべて`connection: close`。本文を読んだPATCHの200と、最後まで読んだ壊れたJSONの400は付かない。本文のないGETの401・404とDELETEの405も付かない。HTTP/1.1のkeep-aliveの接続で、本文（宣言は1000 byte）のある401は`Connection: close`で答え、serverが自分で接続を終える（clientはsocketを先に壊さず、serverのFINを2秒まで待つ）。宣言した本文を全部送った場合と、一部だけ送った場合の両方を見る。handlerが走ったのは、止まるGETと本文を読んだPATCHだけ |
 
 - `pnpm test`は759件（RV-07の758件に1件を足した）。
+- PR #103のCodexのレビューで、HTTPの確かめを強めた。前の形は`raw()`（答えの最後のbyteでclientがsocketを壊す）を使い、serverが接続を閉じたかを見ていなかった。直す前のGatewayで確かめると、本文を全部送った要求には`keep-alive`で答え、3秒たっても接続を閉じなかった。一部だけ送った要求は、ヘッダーがなくても約0.5秒で変換器が接続を終えた。直した後は、どちらも`close`で答え、数ms以内にserverが接続を終えた。
 
 ## 5. 欠陥注入
 
