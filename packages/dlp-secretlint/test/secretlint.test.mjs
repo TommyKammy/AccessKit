@@ -134,7 +134,7 @@ const rawRanges = async (text) => {
 test('RV-03 (DOC-17 R-03): a connection string with non-ASCII letters inside is reported, as raw Secretlint reports it', async () => {
   for (const c of NON_ASCII_INSIDE) {
     // The text alone (what raw Secretlint sees) and in Japanese prose after a space.
-    for (const text of [c, `接続先は ${c} です`, `接続先:\n${c}\n`]) {
+    for (const text of [c, `接続先は ${c} です`, `接続先:\n${c}\n`, `接続先は${c}`]) {
       const raw = await rawRanges(text);
       assert.ok(raw.length >= 1, `raw Secretlint finds ${JSON.stringify(text)}`);
       const r = await detect(text);
@@ -153,7 +153,7 @@ test('RV-03 (DOC-17 R-03): a connection string with non-ASCII letters inside is 
 
 test('RV-03 property (L03): nothing of a password with non-ASCII letters survives the redact, in Japanese prose', async () => {
   const scanner = scannerWith('redact');
-  const before = fc.constantFrom('', '接続先は ', '本番:\n', '😀 ');
+  const before = fc.constantFrom('', '接続先は ', '接続先は', '本番:\n', '😀 ');
   const after = fc.constantFrom('', ' です', '。', '\n');
   const conn = fc.constantFrom(...NON_ASCII_INSIDE);
   await fc.assert(fc.asyncProperty(fc.array(fc.tuple(before, conn, after), { minLength: 1, maxLength: 3 }), async (parts) => {
@@ -198,6 +198,34 @@ test('RV-03: the port lints the text, then its copy if it differs; the findings 
   const aborting = portOf(async (t) => { linted.push(t); between.abort(); return { messages: [msg(0, 2)] }; }, ids, 'v');
   assert.deepEqual(await aborting.detect(text, ctx, between.signal), { status: 'timeout', code: 'ABORTED' });
   assert.deepEqual(linted, [text]);
+  // RV-03's re-check (M-03): a wrong or throwing first answer ends the detection before the second lint.
+  for (const first of [{ messages: [msg(0, 99)] }, undefined, 'throw']) {
+    linted.length = 0;
+    const port = portOf(async (t) => { linted.push(t); if (first === 'throw') throw new Error('boom'); return linted.length === 1 ? first : { messages: [msg(0, 2)] }; }, ids, 'v');
+    const r = await port.detect(text, ctx, live());
+    assert.equal(r.status, 'error', JSON.stringify(first));
+    assert.deepEqual(linted, [text], JSON.stringify(first));
+  }
+  // An abort during the second lint discards the first answer's findings.
+  const during = new AbortController();
+  linted.length = 0;
+  const late = portOf(async (t) => { linted.push(t); if (linted.length === 2) during.abort(); return { messages: [msg(0, 2)] }; }, ids, 'v');
+  assert.deepEqual(await late.detect(text, ctx, during.signal), { status: 'timeout', code: 'ABORTED' });
+  assert.equal(linted.length, 2);
+  // The copy's ranges are checked against the text, not the copy: in 'a𠮷b' the copy is 'a  b', where
+  // [1, 2] is a range; in the text it splits 𠮷.
+  linted.length = 0;
+  assert.deepEqual(await answers([{ messages: [] }, { messages: [msg(1, 2)] }]).detect('a𠮷b', ctx, live()), { status: 'error', code: 'OFFSET_MISMATCH' });
+  assert.deepEqual(linted, ['a𠮷b', 'a  b']);
+});
+
+test('RV-03 (re-check M-02): a range of raw Secretlint that splits a surrogate pair is an error, and a required detector blocks', async () => {
+  // The connection-string rule counts its length limits in UTF-16 units: after a long run of Japanese
+  // letters glued to the URL, the text's range ends inside 𠮷. The adapter does not mend it.
+  const text = `${SECRETS.database}${'あ'.repeat(96)}𠮷です`;
+  assert.deepEqual(await detect(text), { status: 'error', code: 'OFFSET_MISMATCH' });
+  const r = await scannerWith('redact').scan(text, { signal: live() });
+  assert.deepEqual([r.status, r.reasonCode], ['blocked', 'DETECTOR_FAILED']);
 });
 
 test('the scanned text cannot switch its own check off: secretlint-disable comments are ignored (filter-comments is not run)', async () => {

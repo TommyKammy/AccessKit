@@ -18,10 +18,10 @@ const NON_ASCII_LETTER = /(?![A-Za-z])\p{L}/gu;
  * letter replaced by spaces, one per UTF-16 code unit, so that the copy has the same length and every
  * range in it is the same range of the text. Most rules start with `(?<!\p{L})` (a token glued to
  * a word is not one), and in Japanese a word is not separated by spaces: without the copy, a token
- * directly after a kana or kanji is never reported (D2-03a §4). Replacing a letter by a space only
- * removes that guard before a token; nothing else of the text changes. It also breaks a token that
- * has such a letter inside it (a connection string's password or user name in kana, kanji or
- * accented letters), so the text itself is linted too (RV-03, DOC-17 R-03).
+ * directly after a kana or kanji is never reported (D2-03a §4). The copy removes that guard before a
+ * token, but it also breaks a token that has such a letter inside it (a connection string's password
+ * or user name in kana, kanji or accented letters), so the text itself is linted too and the ranges
+ * are united (RV-03, DOC-17 R-03).
  */
 export function lintCopyOf(text: string): string {
   return text.replace(NON_ASCII_LETTER, (m) => ' '.repeat(m.length));

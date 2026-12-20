@@ -21,6 +21,9 @@ export default {
     { name: "片方の答えの誤りを飛ばす", edits: [{ file: PORT, find: "        if (typeof ranges === 'string') return { status: 'error', code: ranges };", replace: "        if (typeof ranges === 'string') continue;" }] },
     { name: "同じ範囲を2度報告する", edits: [{ file: PORT, find: "        for (const r of ranges) seen.set(`${r[0]}:${r[1]}`, r);", replace: "        for (const r of ranges) seen.set(String(seen.size), r);" }] },
     { name: "範囲を並べない", edits: [{ file: PORT, find: "      const union = [...seen.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);", replace: "      const union = [...seen.values()];" }] },
+    // RV-03's re-check (M-03)
+    { name: "写しの範囲を写しに対して確かめる", edits: [{ file: PORT, find: "        const ranges = rangesOf(text, result, rules);", replace: "        const ranges = rangesOf(linted, result, rules);" }] },
+    { name: "lintの例外を握りつぶす", edits: [{ file: PORT, find: "        } catch {\n          return { status: 'error', code: 'LIBRARY_ERROR' };\n        }", replace: "        } catch {\n          continue;\n        }" }] },
     { name: "Detectorの版を3に上げない", edits: [{ file: INDEX, find: "export const SECRETLINT_DETECTOR_VERSION = '3+secretlint.14.1.0';", replace: "export const SECRETLINT_DETECTOR_VERSION = '2+secretlint.14.1.0';" }] },
   ],
 };
