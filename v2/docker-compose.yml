@@ -28,6 +28,10 @@ services:
     environment:
       PORT: "3000"
       GUNICORN_CMD_ARGS: "--no-control-socket"
+      # Bound native inference thread pools on shared runners. Keep a single model worker.
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
     volumes:
       - ./scripts/presidio_readiness.py:/opt/accesskit/presidio_readiness.py:ro
     healthcheck:

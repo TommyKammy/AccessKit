@@ -9,7 +9,7 @@
 | 本計画 | 既存側のADR-061 | 扱い |
 |---|---|---|
 | 1　方針と対応表 | 決定本文と責務別の比較条件 | 採択済み |
-| 2　同居と検証 | Decision 1 | V2-03で独立workspaceとCIを追加。リモートCIは未実行 |
+| 2　同居と検証 | Decision 1 | V2-03で独立workspaceとCIを追加。[PR #104](https://github.com/TommyKammy/AccessKit/pull/104)でリモートCIを検証 |
 | 3　参照ホストでの比較 | Decision 2 | 同居の受入後、合成データで実施 |
 | 実ホスト以降 | Decision 3 | 今回の採択範囲外。対象・期間は別途指定 |
 

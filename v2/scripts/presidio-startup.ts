@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { compose as runCompose, connectFixture, newFixture } from './fixture-services.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { identifyCandidate } from './candidate.js';
-import { startupCases, startupResult } from './startup-results.js';
+import { startupCases, startupObservation, startupResult } from './startup-results.js';
 
 // Own a fresh fixture. Never restart a caller's existing project or share the D03 benchmark DB.
 const fixture = newFixture();
@@ -12,6 +12,7 @@ mkdirSync('docs/measurements', { recursive: true });
 const output = 'docs/measurements/v2-startup.json';
 
 type Attempt = Pick<(typeof startupCases)[number], 'scenario' | 'restart'> & {
+  failureObservation?: ReturnType<typeof startupObservation>;
   started: string; afterWait?: string; boots?: Record<string, string>; exit?: number | null;
 } & Partial<Omit<ReturnType<typeof startupResult>, 'exit'>>;
 const startup: Attempt[] = [];
@@ -48,6 +49,10 @@ try {
     const child = spawnSync(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap',
       'test/gate/presidio-startup.live.test.ts'], { env, encoding: 'utf8', timeout: 60_000 });
     attempt.exit = child.status;
+    if (child.status !== 0) {
+      attempt.failureObservation = startupObservation(child.stdout ?? '');
+      console.error('[startup-failed]', JSON.stringify(attempt));
+    }
     save();
     // A marker alone cannot establish success. Child output may include fixture values.
     Object.assign(attempt, startupResult(child.status, child.stdout));

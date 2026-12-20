@@ -82,7 +82,13 @@ try {
     console.log('Review consumer-lock.yaml.proposed before replacing the fixture.');
   } else {
     writeFileSync(lockPath, lock.slice(header.length));
-    run('pnpm', ['install', '--ignore-scripts', '--offline', '--frozen-lockfile']);
+    // A clean runner may lack the release metadata required by minimumReleaseAge,
+    // even after the workspace install. Keep the default consumer test offline.
+    const mode = process.argv.slice(2).includes('--prefer-offline') ? '--prefer-offline' : '--offline';
+    run('pnpm', ['install', '--ignore-scripts', mode, '--frozen-lockfile']);
+    if (readFileSync(lockPath, 'utf8') !== lock.slice(header.length)) {
+      throw new Error('Consumer lock changed during frozen install');
+    }
     console.log('Consumer lock SHA-256', createHash('sha256')
       .update(readFileSync(join(consumer, 'pnpm-lock.yaml'))).digest('hex'));
     for (const name of Object.keys(tarballs)) {

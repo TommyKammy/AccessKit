@@ -59,8 +59,12 @@ jobs:
           node --import tsx --input-type=module -e "import { identifyCandidate } from './scripts/candidate.ts'; console.log(identifyCandidate())"
 
       - name: Run ${{ matrix.stage }}
-        if: matrix.stage != 'integration'
+        if: matrix.stage == 'typecheck' || matrix.stage == 'test:unit'
         run: pnpm run "${{ matrix.stage }}"
+
+      - name: Verify frozen consumer with registry metadata on a clean runner
+        if: matrix.stage == 'package:check'
+        run: pnpm run package:check --prefer-offline
 
       - name: Verify Presidio readiness checks
         if: matrix.stage == 'integration'

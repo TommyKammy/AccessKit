@@ -54,7 +54,7 @@ pnpm run package:check
 pnpm audit
 ```
 
-単体試験はDBとPresidioに接続しません。配布物試験では5つのtarballを一時的な利用側に固定導入し、Nodeとworkerdで検査します。
+単体試験はDBとPresidioに接続しません。配布物試験では5つのtarballを一時的な利用側に固定導入し、Nodeとworkerdで検査します。既定はオフラインです。初回のCIと同じ空キャッシュでは `pnpm run package:check --prefer-offline` で公式レジストリから不足するメタデータなどを取得できます。どちらも固定lockfileと14日の待機期間を適用します。
 
 ### PostgreSQL 16 と Presidio
 

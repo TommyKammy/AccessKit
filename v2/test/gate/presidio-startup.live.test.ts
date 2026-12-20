@@ -38,6 +38,9 @@ test('first agent list after Presidio readiness protects ten tickets within the 
   const audit = await pool.query(
     'SELECT action, decision, dlp_applied FROM audit_outbox WHERE correlation_id=$1', [correlation]);
   const dlpMs = meter.last >= meter.first && meter.first > 0 ? meter.last - meter.first : null;
+  // Record only aggregate counters before asserting. Never forward the child TAP or payload.
+  console.log('[startup-observation]', response.status, Math.round(elapsedMs), Math.round(dlpMs ?? -1),
+    meter.calls, meter.analyzer, meter.anonymizer);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.ok(dlpMs !== null && dlpMs > 0 && dlpMs <= 300);

@@ -10,6 +10,14 @@ export const startupCases = [
   { scenario: 'anonymizer', restart: [anonymizer] },
 ] as const;
 
+// Diagnostics for an interrupted matrix. These values can never establish success.
+export function startupObservation(tap: string) {
+  const match = /^# \[startup-observation\] (\d{3}) (\d+) (-?\d+) (\d+) (\d+) (\d+)$/m.exec(tap);
+  if (!match) return undefined;
+  const [status, elapsedMs, dlpMs, calls, analyzer, anonymizer] = match.slice(1).map(Number);
+  return { status, elapsedMs, dlpMs, calls, analyzer, anonymizer };
+}
+
 export function startupResult(exit: number | null, tap: string) {
   assert.equal(exit, 0, 'Startup test failed');
   const lines = tap.split('\n');
