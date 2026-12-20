@@ -126,3 +126,23 @@ test('D07 separate language counts on real description and public comment fields
     if (row.group === 'en') assert.equal(row.raw, 0, row.field + '/' + row.kind);
   }
 });
+
+test('ticket pagination rejects invalid HTTP and MCP cursors before loading a page', async (t) => {
+  const host = await startHost(() => true);
+  t.after(() => host.close());
+  const encode = (data: unknown) => Buffer.from(JSON.stringify(data)).toString('base64url');
+  const fields = { t: '2025-01-01T00:00:00.000Z', id: TICKETS.alphaA1Read };
+  for (const route of ['mcpList', 'httpList'] as const) {
+    const auth = await host.issue(route === 'mcpList' ? delegate : agent);
+    for (const cursor of ['broken', encode({}), encode({ ...fields, t: 'invalid' }),
+      encode({ ...fields, id: 'invalid' }), encode(fields) + '!']) {
+      const result = await host.invoke(route, auth, 1, undefined, { cursor });
+      assert.equal(result.status, route === 'mcpList' ? 'mcpError' : 400);
+      assert.equal(JSON.parse(result.text).code, 'VALIDATION_FAILED');
+      assert.equal(host.meter.calls, 0);
+    }
+    const audits = await host.pool.query('SELECT decision FROM audit_outbox WHERE correlation_id=$1', [auth.id]);
+    assert.equal(audits.rowCount, 0);
+    assert.equal((await host.invoke(route, auth, 1, undefined, { cursor: encode(fields) })).status, 200);
+  }
+});

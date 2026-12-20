@@ -1,4 +1,5 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { err } from '@accesskit/contract';
 import { Type } from '@sinclair/typebox';
 import { ticketRunner, type TicketHost } from './ticket.session.js';
 import {
@@ -7,7 +8,7 @@ import {
 } from '@accesskit/adapter-mcp';
 import { TicketContract } from './ticket.contract.js';
 import { ticketArrayFilters } from './ticket.protect.js';
-import { loadTicketPage, loadTicketWithComments } from './ticket.routes.js';
+import { decodeTicketCursor, loadTicketPage, loadTicketWithComments } from './ticket.routes.js';
 
 const TicketGetContextInputSchema = Type.Object(
   {
@@ -48,6 +49,13 @@ export function createV2TicketMcpServer(deps: TicketHost & {
     inputSchema: TicketGetContextInputSchema,
     handler: async ({ ctx, input, signal }) => {
       const { ticketId } = input;
+      const cursor = input.cursor === undefined ? undefined : decodeTicketCursor(input.cursor);
+      if (input.cursor !== undefined && !cursor) {
+        return err({
+          code: 'VALIDATION_FAILED', publicMessage: 'Invalid cursor',
+          httpStatus: 400, reasonTag: 'mcp.invalid_cursor',
+        });
+      }
       if (ticketId) {
         return run(ctx, signal, (session) => session.enforcer.enforceRead({
           ctx,
@@ -60,7 +68,6 @@ export function createV2TicketMcpServer(deps: TicketHost & {
         }));
       }
 
-      const cursor = input.cursor ? decodeCursor(input.cursor) : undefined;
       return run(ctx, signal, (session) => session.enforcer.enforceList({
         ctx,
         contract: TicketContract,
@@ -83,16 +90,4 @@ export function createV2TicketMcpServer(deps: TicketHost & {
 
   adapter.attachToServer(server);
   return { server, adapter };
-}
-
-function decodeCursor(raw: string): { createdAt: string; id: string } | undefined {
-  try {
-    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Record<string, unknown>;
-    if (typeof parsed.t === 'string' && typeof parsed.id === 'string') {
-      return { createdAt: parsed.t, id: parsed.id };
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
 }

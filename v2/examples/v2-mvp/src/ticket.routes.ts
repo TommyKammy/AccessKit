@@ -110,7 +110,7 @@ export async function loadTicketPage(
   const last = pageRows.at(-1);
   const nextCursor =
     hasMore && last
-      ? Buffer.from(JSON.stringify({ t: last.created_at.toISOString(), id: last.id }), 'utf8').toString('base64url')
+      ? encodeTicketCursor(last.created_at.toISOString(), last.id)
       : null;
 
   return { rows: enriched, nextCursor };
@@ -160,8 +160,8 @@ export function createV2TicketApp(deps: HttpTicketHost): Hono<AccessKitHonoEnv> 
   app.get('/v1/tickets', async (c) => {
     const ctx = c.get('secCtx');
     const cursorRaw = c.req.query('cursor');
-    const cursor = cursorRaw ? decodeCursor(cursorRaw) : undefined;
-    if (cursorRaw && !cursor) return c.json({ code: 'VALIDATION_FAILED', message: 'Invalid cursor' }, 400);
+    const cursor = cursorRaw === undefined ? undefined : decodeTicketCursor(cursorRaw);
+    if (cursorRaw !== undefined && !cursor) return c.json({ code: 'VALIDATION_FAILED', message: 'Invalid cursor' }, 400);
 
     const limitParam = c.req.query('limit');
     const res = await run(ctx, c.req.raw.signal, (session) => session.enforcer.enforceList({
@@ -267,13 +267,20 @@ export function createV2TicketApp(deps: HttpTicketHost): Hono<AccessKitHonoEnv> 
   return app;
 }
 
-function decodeCursor(raw: string): { createdAt: string; id: string } | undefined {
+function encodeTicketCursor(t: string, id: string): string {
+  return Buffer.from(JSON.stringify({ t, id }), 'utf8').toString('base64url');
+}
+
+// Both transports accept only the opaque format emitted by loadTicketPage.
+// Buffer's base64url decoder alone also accepts malformed encodings.
+export function decodeTicketCursor(raw: string): { createdAt: string; id: string } | undefined {
+  if (!raw || raw.length > 256) return undefined;
   try {
-    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Record<string, unknown>;
-    if (typeof parsed.t === 'string' && typeof parsed.id === 'string') {
-      return { createdAt: parsed.t, id: parsed.id };
-    }
-    return undefined;
+    const { t, id } = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (typeof t !== 'string' || typeof id !== 'string') return undefined;
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return undefined;
+    if (new Date(t).toISOString() !== t || encodeTicketCursor(t, id) !== raw) return undefined;
+    return { createdAt: t, id };
   } catch {
     return undefined;
   }
