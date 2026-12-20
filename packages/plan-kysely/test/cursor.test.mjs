@@ -89,10 +89,12 @@ test('issueCursor refuses a malformed record or option before any query', async 
     await assert.rejects(issueCursor(none, RECORD, o), TypeError, JSON.stringify(o));
   }
   for (const [field, value] of [['tenantId', ''], ['principalId', 7], ['accessEpoch', 'x\u0000'], ['position', '\ud800'], ['filterKey', undefined],
-    ['policyRevision', -1], ['policyRevision', '3'], ['policyRevision', 1.5]]) {
+    ['policyRevision', -1], ['policyRevision', 0], ['policyRevision', '3'], ['policyRevision', 1.5]]) {
     await assert.rejects(issueCursor(none, { ...RECORD, [field]: value }), TypeError, `${field}: ${String(value)}`);
   }
   await assert.rejects(issueCursor(none, null), TypeError);
+  // RV-05 (DOC-17 R-12 item 5): a policy's revision is 1 or more (policy.schema.json); 0 is refused with the bound named.
+  await assert.rejects(issueCursor(none, { ...RECORD, policyRevision: 0 }), { name: 'TypeError', message: /policyRevision is a positive integer/ });
 });
 
 test('findCursor, forgetCursor and sweepExpired: one statement by the digest; a string that is not a handle queries nothing', async () => {

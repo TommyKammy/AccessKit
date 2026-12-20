@@ -199,6 +199,15 @@ I3-01〜I3-03は、PostgreSQLでの一覧・更新・shadow・確認の形を、
   - 順を変えた次のページの要求は、`invalid_cursor`（`filter`）になる。拒否する側に倒れるので、漏れはない。
   - 参照ホストとだけ違う。
 
+## RV-05で改めたこと（DOC-17 R-07、R-12の5、2026-12-20）
+
+独立レビューのP2の直し（[RV-05の記録](../measurements/RV-05-list-version.md)）。
+
+- `listPage`は、行のversionを`String(...)`で文字列にせず、数（整数の列）だけを10進の文字列にして、それ以外は読んだまま（NULLも）authorizeに渡す。NULLのversionはauthorizeの入力の検査で`INVALID_INPUT`になり、ページは既存の`row_refused`になる（INV-12）。前は文字列`"null"`として判定し、配送していた。
+- `checkListResource`は、versionの列がNULLを許せば`column_nullable:<列>`を挙げる。
+- `issueCursor`は、`policyRevision`に1以上を求める（`policy.schema.json`の`minimum: 1`）。
+- 公開の型、`ListPage`の理由の集合、cursorの表を作る文は変えていない。1 MiBのページ（列の大きさ）はrelease noteに書く（DOC-17）。
+
 ## Alternatives
 
 - **試験側のまま（ADR-037の置き場所を保つ）:** ホストは写して直すことになる。写しは参照実装からずれていき、試験・割込み・故障注入はその写しに届かない。

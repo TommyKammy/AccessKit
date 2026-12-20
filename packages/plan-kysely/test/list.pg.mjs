@@ -461,6 +461,15 @@ test('I3-04b checkListResource: ok on the application role; the owner, a missing
   assert.equal(byTime.status, 'mismatch');
   assert.ok(byTime.problems.includes('column_type:updated_at') && !byTime.problems.some((p) => p.startsWith('column_missing:')), JSON.stringify(byTime));
   assert.deepEqual(await checkListResource(app(), { ...TICKET_RESOURCE, filters: { status: { field: 'status', attribute: 'nope' } } }), { status: 'mismatch', problems: ['filter'] });
+  // RV-05 (DOC-17 R-07): a version column that allows NULL is listed (a row without a version could not be confirmed).
+  await sql.raw(`create table versioned_nullable (tenant_id text not null, id text not null, version bigint, owner_id text, restricted boolean,
+    status text, title text, priority bigint, primary key (tenant_id, id))`).execute(owner);
+  await sql.raw(`alter table versioned_nullable enable row level security`).execute(owner);
+  await sql.raw(`alter table versioned_nullable force row level security`).execute(owner);
+  await sql.raw(`grant select on versioned_nullable to ${APP}`).execute(owner);
+  const nullable = await checkListResource(app(), { ...TICKET_RESOURCE, table: 'versioned_nullable' });
+  assert.equal(nullable.status, 'mismatch');
+  assert.ok(nullable.problems.includes('column_nullable:version') && !nullable.problems.some((p) => p.startsWith('column_type:') || p.startsWith('column_missing:')), JSON.stringify(nullable));
 });
 
 test('I3-04b listPage on a table the host named: the same pages as on the tickets (items, order, cursors), and its own RLS', T, async () => {

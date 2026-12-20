@@ -202,6 +202,15 @@ function checkResource(resource: ListResource, where: string): void {
 }
 
 /** The columns a decision and its confirmation read: tenant, ID, version, the mapped attributes. */
+/**
+ * The row's version as authorize gets it: a number (an integer column) as its decimal string, any
+ * other value as read. RV-05 (DOC-17 R-07): `String(v)` made a NULL version the string "null", which
+ * authorize took as a version; now a NULL (or any value not an opaque token) reaches authorize as it
+ * is and is refused there (INVALID_INPUT: the page is row_refused). checkListResource also requires
+ * the column to be NOT NULL.
+ */
+const versionOf = (v: unknown): unknown => (typeof v === 'number' ? String(v) : v);
+
 const decidedColumns = ({ mapping, versionColumn }: ListResource): string[] =>
   [...new Set([mapping.tenantColumn, mapping.idColumn, versionColumn, ...Object.values(mapping.attributes).map((a) => a.column)])];
 const refs = (columns: readonly string[]): RawBuilder<unknown> => sql.join(columns.map((c) => sql.ref(c)));
@@ -296,14 +305,14 @@ export async function listPage<DB, Item>(db: Kysely<DB>, resource: ListResource,
     principal,
     resource: {
       type: subjectType, id: row[mapping.idColumn] as string, tenantId: row[mapping.tenantColumn] as string,
-      version: String(row[versionColumn]), attributes: attributesOf(row, mapping) as Record<string, Scalar>,
+      version: versionOf(row[versionColumn]) as string, attributes: attributesOf(row, mapping) as Record<string, Scalar>,
     },
     action: 'read',
     expectedAccessEpoch: principal.accessEpoch,
   });
   // The row as the decision saw it, with the values of the fields it allows (and, in dual, the host's).
   const sourceOf = (row: Readonly<Record<string, unknown>>, fields: readonly string[]): ListRowSource => Object.freeze({
-    type: subjectType, id: row[mapping.idColumn] as string, tenantId: row[mapping.tenantColumn] as string, version: String(row[versionColumn]),
+    type: subjectType, id: row[mapping.idColumn] as string, tenantId: row[mapping.tenantColumn] as string, version: versionOf(row[versionColumn]) as string,
     values: Object.freeze(Object.fromEntries(fields.filter((f) => Object.hasOwn(fieldColumns, f)).map((f) => [f, row[fieldColumns[f]!]]))),
   });
   type Presentation = { readonly item: Item } | { readonly refused: string };
@@ -403,7 +412,7 @@ const VERSION_TYPES: readonly string[] = Object.freeze(['bigint', 'integer', 'sm
 /**
  * Checks a descriptor against the live database, once at start-up and on the connection the host
  * serves the list with: the mapping (checkMapping: encoding, columns and types), the version and
- * field columns exist (the version an integer or text column), and the table's RLS cannot be bypassed by that connection (checkRls).
+ * field columns exist (the version an integer or text column, NOT NULL: RV-05), and the table's RLS cannot be bypassed by that connection (checkRls).
  * Problems are listed; the host refuses the list route on any.
  */
 export async function checkListResource(
@@ -416,14 +425,17 @@ export async function checkListResource(
   const { table, mapping, versionColumn, fieldColumns } = resource;
   const mapped = await checkMapping(db, table, mapping, { schema });
   const problems: string[] = mapped.status === 'ok' ? [] : [...mapped.problems];
-  const result = await sql<{ column_name: string; data_type: string }>`select column_name, data_type from information_schema.columns where table_schema = ${schema} and table_name = ${table}`.execute(db);
+  const result = await sql<{ column_name: string; data_type: string; is_nullable: string }>`select column_name, data_type, is_nullable from information_schema.columns where table_schema = ${schema} and table_name = ${table}`.execute(db);
   const present = new Map(result.rows.map((r) => [r.column_name, r.data_type]));
+  const nullable = new Set(result.rows.filter((r) => r.is_nullable !== 'NO').map((r) => r.column_name));
   for (const c of new Set([versionColumn, ...Object.values(fieldColumns)])) {
     if (!present.has(c) && !problems.includes(`column_missing:${c}`)) problems.push(`column_missing:${c}`);
   }
   // The version is compared as read (rowsChanged): only types read as a string or a number.
   const versionType = present.get(versionColumn);
   if (versionType !== undefined && !VERSION_TYPES.includes(versionType) && !problems.includes(`column_type:${versionColumn}`)) problems.push(`column_type:${versionColumn}`);
+  // RV-05 (DOC-17 R-07): a row without a version could not be compared at the confirmation; the column must be NOT NULL.
+  if (versionType !== undefined && nullable.has(versionColumn)) problems.push(`column_nullable:${versionColumn}`);
   const rls = await checkRls(db, [table], { schema });
   if (rls.status !== 'ok') problems.push(...rls.problems);
   return problems.length === 0 ? Object.freeze({ status: 'ok' }) : Object.freeze({ status: 'mismatch', problems: Object.freeze(problems) });
