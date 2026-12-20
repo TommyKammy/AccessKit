@@ -55,6 +55,23 @@ const asJson = (r) => ({
 });
 
 let dir, store, directory, policies, protections, logs, counted, host, url, mock;
+// RV-02: run once right after the directory's next snapshotOf (the Gateway's authentication reads the
+// principal's snapshot with it), so the principal changes between authentication and the host's setup.
+let afterSnapshot;
+const hooked = (d) => new Proxy(d, {
+  get(target, key) {
+    const v = Reflect.get(target, key, target);
+    if (typeof v !== 'function') return v;
+    if (key !== 'snapshotOf') return v.bind(target);
+    return (...args) => {
+      const snapshot = v.apply(target, args);
+      const f = afterSnapshot;
+      afterSnapshot = undefined;
+      f?.();
+      return snapshot;
+    };
+  },
+});
 
 /** The mock upstream: /api/tenants/:tenant/tickets/:id from ROWS, and a few ids that misbehave. */
 async function startMock() {
@@ -101,7 +118,7 @@ before(async () => {
   logs = [];
   counted = [];
   host = createHost({
-    policies, protections, store, directory, log: (e) => logs.push(e), identity: testIdentity(),
+    policies, protections, store, directory: hooked(directory), log: (e) => logs.push(e), identity: testIdentity(),
     hostMetrics: { increment: (name, labels) => counted.push([name, labels]) },
     upstreamResources: [{
       path: 'remote-tickets', type: 'Ticket', protections,
@@ -156,6 +173,39 @@ test('a principal no grant can allow is 404 without calling the upstream; the re
   // A principal of another tenant (no policy there) is 404 before any upstream call too.
   assert.equal((await get('/v1/remote-tickets/t-1', await jwt('u-other'))).status, 404);
   assert.equal(mock.seen.length, before);
+});
+
+test('RV-02 (DOC-17 R-05): a principal revoked after the Gateway authenticated it is 404 with no upstream call', async () => {
+  const before = mock.seen.length;
+  // The request's snapshot is u-agent's as authenticated; the directory then moves its epoch. The plan
+  // before the call is stale; refreshed, the principal is refused: no call (before RV-02, the upstream
+  // was called and the refusal came after it).
+  for (const [change, reason] of [[{ active: false }, 'INACTIVE'], [{ membershipActive: false }, 'INACTIVE'], [{ roles: [] }, 'NO_GRANT']]) {
+    logs.length = 0;
+    afterSnapshot = () => directory.update('u-agent', change);
+    try {
+      const r = await get('/v1/remote-tickets/t-1', await jwt('u-agent'));
+      assert.equal(r.status, 404, reason);
+      assert.deepEqual(r.body, { code: 'not_found', correlationId: r.body.correlationId });
+      assert.deepEqual(logs.map((e) => [e.result, e.upstream, e.reason]), [['refused', 'refused_before_call', reason]], JSON.stringify(change));
+    } finally {
+      afterSnapshot = undefined;
+      directory.update('u-agent', { active: true, membershipActive: true, roles: ['agent'] });
+    }
+  }
+  assert.equal(mock.seen.length, before);
+  // A stale epoch whose refreshed principal is still allowed: one call, decided on the refreshed snapshot.
+  logs.length = 0;
+  afterSnapshot = () => directory.update('u-agent', { roles: ['agent'] });
+  try {
+    const r = await get('/v1/remote-tickets/t-1', await jwt('u-agent'));
+    assert.equal(r.status, 200);
+    assert.ok('internalNote' in r.body);
+    assert.equal(mock.seen.length, before + 1);
+    assert.deepEqual([logs.at(-1).upstream, logs.at(-1).evidence.retry, logs.at(-1).evidence.decision.accessEpoch], ['ok', undefined, directory.currentAccessEpoch('u-agent', 'org-a')]);
+  } finally {
+    afterSnapshot = undefined;
+  }
 });
 
 test('an upstream that is unavailable is 503, with nothing of its answer; not_found is 404', async () => {
