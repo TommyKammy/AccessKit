@@ -16,7 +16,7 @@ export default {
   ],
   after: [build],
   faults: [
-    { name: "表に別の値のdigestを入れる", edits: [{ file: SRC, find: "values (${await digestOf(handle)}, ${r.tenantId}", replace: "values (${await digestOf(handle + '.')}, ${r.tenantId}" }] },
+    { name: "表に別の値のdigestを入れる", edits: [{ file: SRC, find: "select ${await digestOf(handle)}, ${r.tenantId}", replace: "select ${await digestOf(handle + '.')}, ${r.tenantId}" }] },
     { name: "handleの乱数を16 byteにする", edits: [{ file: SRC, find: "new Uint8Array(32)", replace: "new Uint8Array(16)" }] },
     { name: "handleの形を確かめない", edits: [{ file: SRC, find: "const HANDLE = /^[A-Za-z0-9_-]{43}$/;", replace: "const HANDLE = /^[A-Za-z0-9_-]{42,44}$/;" }] },
     { name: "期限切れの記録をexpiredにしない", edits: [{ file: SRC, find: "expires_at <= clock_timestamp() as expired", replace: "false as expired" }] },
