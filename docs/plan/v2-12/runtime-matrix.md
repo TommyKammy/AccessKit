@@ -10,7 +10,7 @@
 | 開発と配布検査 | pnpm 12.23.0、ルートのTypeScript 6.0.3、esbuild 0.28.2 | CIのツール版。利用アプリにビルドツールの同一版を要求しない。生成した型は厳格な利用側設定で `skipLibCheck: false` |
 | Web標準 | workerd `1.20261203.1`、`compatibility_date` は `2026-12-03`、`compatibility_flags: []` | 互換機能を有効にせず、同じ利用側例をNodeとworkerdで実行。Nodeのリスナー、Secretlint、DB接続は含めない |
 | DB | PostgreSQL 17系、最低17.12、UTF-8。Kysely 0.29.9、`pg` 8.23.1 | Kyselyは単一のホストpeer。`pg` は参照ホストと試験用。起動時にDB版、列対応、RLS、権限、cursor・outbox表を照合。IDの順序は `COLLATE "C"` |
-| 外部検査 | [Composeで固定した](../../../v2/docker-compose.yml)Analyzer・Anonymizerを専用プロジェクトで使用 | ローカルの実サービス。英語の検証範囲に限る。必須検査の期限は300ms。日本語・混在文とadapter配布は今回の対象外 |
+| 外部検査 | [ルートのComposeで固定した](../../../integration/presidio/compose.yml)Analyzer・Anonymizerを専用プロジェクトで使用 | ローカルの実サービス。英語の検証範囲に限る。必須検査の期限は300ms。日本語・混在文とadapter配布は今回の対象外 |
 
 Node・PGの下限は試験した組合せから定めた。運用には審査した保守更新版を使う。ツールやpeerの更新は[ADR-019](../../adr/ADR-019-supply-chain-install-policy.md)とRELの再審査を通す。PGはイメージのタグだけで判断せず、digestとサーバーが報告する版を確認する。
 
@@ -50,8 +50,8 @@ Node・PGの下限は試験した組合せから定めた。運用には審査�
 
 | 現行workflow | 現在の組合せ | 置換前に必要な証拠 |
 |---|---|---|
-| [CI](../../../.github/workflows/ci.yml) | Node 26.13.0、PG 17.12、ルートlock、通常・夜間 | 型・境界・生成物、実PG、利用側、性能・メモリとDLP予算、監査を引き継ぐ |
+| [CI](../../../.github/workflows/ci.yml) | Node 26.13.0、PG 17.12、ルートlock、通常・夜間 | 型・境界・生成物、実PG、利用側、性能・メモリとDLP予算、監査を引き継ぐ。V2-17で[実Presidioの起動5条件と障害試験](../../measurements/V2-17-dlp.md)を追加 |
 | [AccessKit v2](../../../.github/workflows/accesskit-v2.yml) | 独立checkout、Node 22.12.0、TS 5.9.3、PG 16.16、Presidio、workerd、v2専用lock | 生成・判定・障害・Gate・起動試験をルートで再現する。PG 16の結果だけでPG 17を合格にしない。MCPと代理実行の保存・再開条件はV2-13で整理 |
-| [Ticket参照比較](../../../.github/workflows/reference-comparison.yml) | v2を22.12.0でビルド後、26.13.0でルートのビルドと比較・結合試験を実行。実Presidioを使う詳細試験はSQLite、一覧・更新試験はPG 17 | 仕様差と障害の期待値を保存。統合後は生成器を含む単一workspaceでTicket全経路と第2資源を検証。PG 17の詳細経路も実HTTPと実Presidioを組み合わせて照合 |
+| [Ticket参照比較](../../../.github/workflows/reference-comparison.yml) | v2を22.12.0でビルド後、26.13.0でルートのビルドと比較・結合試験を実行。実Presidioを使う詳細試験はSQLite、一覧・更新試験はPG 17 | 仕様差と障害の期待値を保存。統合後は生成器を含む単一workspaceでTicket全経路と第2資源を検証。PG 17の詳細経路はV2-17の起動試験でも実HTTPと実Presidioを組み合わせて照合 |
 
 V2-22・23で保証と試験を対応付け、V2-24で設定とlockを統合し、V2-25で行ごとの置換結果を記録する。V2-26で旧経路を除いた後、V2-27で新規チェックアウトから再実行する。移植中は現在の3本を維持する。

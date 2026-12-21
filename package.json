@@ -22,6 +22,7 @@
     "bench:dlp": "tsc -b && node scripts/bench-dlp.mjs",
     "bench:list": "tsc -b && node examples/reference-host/bench/list.mjs",
     "test:retraced": "tsc -b && node examples/reference-host/retraced/run.mjs",
+    "test:presidio": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run integration/presidio/startup.mjs && node integration/presidio/live.mjs",
     "test:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs",
     "bench:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run packages/plan-kysely/bench/list.mjs",
     "bench:shadow": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run packages/plan-kysely/bench/shadow.mjs",

@@ -15,7 +15,7 @@
 | dlp | — | — | 維持。検査器の契約、予算、検出ゼロとエラーの区別 | profile.test.mjs、scan.test.mjs、L01〜05 |
 | dlp-detectors | dlp | libphonenumber-js | 維持。固定検査とUnicode位置の検証 | detectors.test.mjs、L02〜03 |
 | dlp-secretlint | dlp, dlp-detectors | @secretlint/core | 維持。Node固有の依存をこのadapterに隔離 | secretlint.test.mjs、L01〜04、Q03 |
-| dlp-presidio | dlp | — | 条件付き新設。通信は注入されたfetchを使う。未承認なら検証専用のまま製品外に置く | 第2節のPresidio試験を移植。X01、L01〜05 |
+| dlp-presidio | dlp | — | 条件付き新設。V2-17時点で配布は未承認。[検証専用の実装](../../../examples/reference-host/test/presidio-detector.mjs)で注入されたfetchを使う | 第2節のPresidio試験を移植。X01、L01〜05 |
 | enforcement | core, protector-json, dlp | — | 拡張。判定・保護・検査・最終確認を制御。DB接続や検査器の実装を持たない | read.test.mjs、list.test.mjs、write.test.mjs、lifecycle.test.mjs、E01〜05 |
 | identity-jose | — | jose | 維持。固定profile、非対称署名、鍵の更新、資格の確認。所属・roleはホストが確定 | verify.test.mjs、jwks.test.mjs、G01〜02 |
 | gateway | identity-jose | hono | 維持。Bearer、登録経路、本文・応答の上限、接続終了、単調時計の期限。identity-joseは型のみ | bearer.test.mjs、gateway.test.mjs、upstream.test.mjs、G03〜06 |
@@ -34,7 +34,7 @@ Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照�
 |---|---|---|---|
 | contract | V2-14で定義、分類索引、公開Schema生成をcontractへ。署名検証はidentity-jose、凍結した要求文脈はGatewayとホストへ | JWTから権限を組み立てる経路と二重のJWKS処理を廃止。旧一覧の終端nullや旧PATCH形式を自動継承しない | contract.test.ts。未分類・深さ超過を登録時に拒否し、公開Schemaへのメタ混入0件。Ticketの更新対象と終端形式はADR-063に照合 |
 | authz-casl | V2-15で行・項目判定と一覧の候補選択をcoreに集約。条件照合はprovider-casl、実PGとの照合はplan-kysely | 二つ目の能力評価器・SQLコンパイラを廃止。代理はV2-13で隔離 | provider.test.ts、sql-compiler.test.ts、property.test.ts。NULLと否定、項目拒否、未対応条件、テナント境界を独立モデル・行判定・実PGで照合。delegation.test.tsは再開用 |
-| protect | V2-16で[封印をprotector-jsonに集約](../../measurements/V2-16-protection.md)。[生成契約を使う構造化投影・部分マスク](../v2-16/protection.md)を移植。V2-17でPresidioを検証用adapterへ移し、配布には個別承認 | 独自の認可指示型への依存、二重の直列化、配布物の `./testing` を廃止 | masks.test.ts、protector.test.ts、presidio.test.ts、presidio.live.test.ts。要素単位の拒否、空配列、未知キー、改変、必須検査失敗時の原文0バイトを確認 |
+| protect | V2-16で[封印をprotector-jsonに集約](../../measurements/V2-16-protection.md)。[生成契約を使う構造化投影・部分マスク](../v2-16/protection.md)を移植。V2-17で[Presidio検証をルートへ移植](../../measurements/V2-17-dlp.md)。配布には個別承認 | 独自の認可指示型への依存、二重の直列化、配布物の `./testing` を廃止 | masks.test.ts、protector.test.ts、presidio.test.ts、presidio.live.test.ts。要素単位の拒否、空配列、未知キー、改変、必須検査失敗時の原文0バイトを確認 |
 | enforce | V2-18でHTTPをgateway・facade、共通処理をenforcementへ。V2-19で取引をホスト、成功監査をaudit・audit-kyselyへ | 独自Hono入口、別取引、二重配送を廃止。ShadowとOTelの接続はホスト側に限定 | enforce-read-list.test.ts、enforce-write.test.ts、hono-adapter.test.ts、pg-outbox.live.test.ts、shadow.test.ts。拒否監査、取消、失効、再送の件数と非機密指標を確認 |
 | adapter-mcp | V2-13で設計と合成試験を保留資料に分離 | 初回のexports、実行依存、サンプルの入口から除外。代理入力を本人HTTPとして受けない | mcp-adapter.test.tsとdelegation.test.ts。再開にはADR-036の決定、チャネル固定、本人と代理の権限の積、空権限・多段委任拒否、実JSON-RPCの再検証が必要 |
 

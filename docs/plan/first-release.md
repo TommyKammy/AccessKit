@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-17以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
+2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-18以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
 
 ## 1. 方針から統合実装まで
 
@@ -14,7 +14,7 @@
 | V2-14 契約生成 | [資源定義と生成器](v2-14/contract.md)をルートに移植。旧workspaceを除いた状態で生成物、独立した期待表、配布物を[照合済み](../measurements/V2-14-contract.md)。構造化データの実行時保護はV2-16で検証した |
 | V2-15 認可 | [主体の検証・候補ルールの選択](v2-15/authorization.md)をcoreに集約。必須拒否、項目上限、独立モデル・実体評価・一覧SQLの一致、失効と並行変更を[検証済み](../measurements/V2-15-authorization.md) |
 | V2-16 保護 | [ADR-069](../adr/ADR-069-structured-read-protection.md)を採択。[構造化読取と部分マスク](v2-16/protection.md)を実装。全63通りの項目許可、未分類・未知項目の拒否、必須検査、封印と配布物を[検証済み](../measurements/V2-16-protection.md) |
-| V2-17 DLP | 固定検査と外部検査の契約を整理し、実Presidioで起動直後・検出・停止・応答不正・期限超過を検証。adapter配布の個別判断を記録する |
+| V2-17 DLP | [固定検査と外部検査の契約](v2-17/dlp.md)を整理し、旧workspaceなしで実Presidioの起動5条件、検出・停止・応答不正・期限超過を[検証済み](../measurements/V2-17-dlp.md)。D3未承認のためadapterは検証専用 |
 | V2-18 強制処理 | 詳細・一覧・PATCH・受領証を共通入口に集約。旧入口からの重複実行をなくす |
 | V2-19 DBと監査 | 取引内の再確認、期限、取消、応答喪失後の照合、再送、未配送記録の保持、配送再開を実DBで確認する |
 | V2-20 参照ホスト | Ticketの設定とDDLを参照例にまとめ、製品の公開APIのみで動かす。実行時に設計文書を読み込まない |
