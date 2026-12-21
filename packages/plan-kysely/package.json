@@ -1,13 +1,13 @@
 {
   "name": "@accesskit/plan-kysely",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "AccessKit list-plan adapter for PostgreSQL through Kysely (I3-01a, ADR-037): turns a QueryPlan of @accesskit/core into a Kysely expression whose rows are exactly those the per-row authorize allows, and pages it by keyset. Identifiers come only from the host's mapping, every value is a bound parameter, and a plan or mapping it cannot express is refused. The host's Kysely instance and PostgreSQL driver are used; this package executes nothing on its own except the mapping check. The subpath ./cursor (I3-04a, ADR-055) is the list cursors' shared store: a table whose rows hold only the SHA-256 of each handle, under the host's tenant policy. The subpath ./list (I3-04b, ADR-055) is one list page and the confirmation after a decision: the plan's clause, authorize on every row, then the rows and the principal's epoch read again. I3-04d (DOC-11): each allowed row goes to the host's presenter before the confirmation, and the items are only what it returns; filters only on fields it shows, each name once.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "engines": {
-    "node": ">=26"
+    "node": ">=26.13.0 <27"
   },
   "exports": {
     ".": {

@@ -182,31 +182,31 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@accesskit/gateway': file:../tarballs/accesskit-gateway-0.0.0.tgz
-  '@accesskit/identity-jose': file:../tarballs/accesskit-identity-jose-0.0.0.tgz
+  '@accesskit/gateway': file:../tarballs/accesskit-gateway-0.1.0.tgz
+  '@accesskit/identity-jose': file:../tarballs/accesskit-identity-jose-0.1.0.tgz
 
 importers:
 
   .:
     dependencies:
       '@accesskit/gateway':
-        specifier: file:../tarballs/accesskit-gateway-0.0.0.tgz
-        version: file:../tarballs/accesskit-gateway-0.0.0.tgz(@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.0.0.tgz)
+        specifier: file:../tarballs/accesskit-gateway-0.1.0.tgz
+        version: file:../tarballs/accesskit-gateway-0.1.0.tgz(@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.1.0.tgz)
       '@accesskit/identity-jose':
-        specifier: file:../tarballs/accesskit-identity-jose-0.0.0.tgz
-        version: file:../tarballs/accesskit-identity-jose-0.0.0.tgz
+        specifier: file:../tarballs/accesskit-identity-jose-0.1.0.tgz
+        version: file:../tarballs/accesskit-identity-jose-0.1.0.tgz
 
 packages:
 
-  '@accesskit/gateway@file:../tarballs/accesskit-gateway-0.0.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-gateway-0.0.0.tgz}
-    version: 0.0.0
-    engines: {node: '>=26'}
+  '@accesskit/gateway@file:../tarballs/accesskit-gateway-0.1.0.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-gateway-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=26.13.0 <27'}
     peerDependencies:
-      '@accesskit/core': 0.0.0
-      '@accesskit/enforcement': 0.0.0
-      '@accesskit/identity-jose': 0.0.0
-      '@accesskit/protector-json': 0.0.0
+      '@accesskit/core': 0.1.0
+      '@accesskit/enforcement': 0.1.0
+      '@accesskit/identity-jose': 0.1.0
+      '@accesskit/protector-json': 0.1.0
     peerDependenciesMeta:
       '@accesskit/core':
         optional: true
@@ -215,10 +215,10 @@ packages:
       '@accesskit/protector-json':
         optional: true
 
-  '@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.0.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-identity-jose-0.0.0.tgz}
-    version: 0.0.0
-    engines: {node: '>=26'}
+  '@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.1.0.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-identity-jose-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=26.13.0 <27'}
 
   hono@4.13.23:
     resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
@@ -229,12 +229,12 @@ packages:
 
 snapshots:
 
-  '@accesskit/gateway@file:../tarballs/accesskit-gateway-0.0.0.tgz(@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.0.0.tgz)':
+  '@accesskit/gateway@file:../tarballs/accesskit-gateway-0.1.0.tgz(@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.1.0.tgz)':
     dependencies:
-      '@accesskit/identity-jose': file:../tarballs/accesskit-identity-jose-0.0.0.tgz
+      '@accesskit/identity-jose': file:../tarballs/accesskit-identity-jose-0.1.0.tgz
       hono: 4.13.23
 
-  '@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.0.0.tgz':
+  '@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.1.0.tgz':
     dependencies:
       jose: 6.2.19
 

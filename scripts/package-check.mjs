@@ -24,6 +24,7 @@ import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 import ts from 'typescript';
 import { PACKAGES } from './product-packages.mjs';
+import { checkProductManifest, productExports } from './product-manifest.mjs';
 import { consumerLock } from './consumer-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -204,8 +205,11 @@ async function checkDistribution() {
     for (const e of entries) {
       check(/^package\/(package\.json|LICENSE|dist\/[A-Za-z0-9/_-]+(\.d\.ts|\.js))$/.test(e), `${spec.name}: unexpected file in tarball: ${e}`);
     }
-    for (const ep of spec.entries ?? ['index']) {
-      check(entries.includes(`package/dist/${ep}.js`) && entries.includes(`package/dist/${ep}.d.ts`), `${spec.name}: entry point ${ep} missing`);
+    for (const [key, entry] of Object.entries(productExports(spec))) {
+      if (key === './package.json') continue;
+      for (const file of [entry.types, entry.default]) {
+        check(entries.includes('package/' + file.slice(2)), `${spec.name}: ${key} missing ${file}`);
+      }
     }
     const manifest = JSON.parse(run('tar', ['-xzOf', join(tarballs, file), 'package/package.json']));
     if (manifest.name !== spec.name) throw new Error('Wrong packed name for ' + dir);
@@ -213,11 +217,7 @@ async function checkDistribution() {
     check(!JSON.stringify(manifest).includes('workspace:'), `${spec.name}: workspace: specifier left in the packed package.json`);
     check(JSON.stringify(manifest.dependencies ?? {}) === JSON.stringify(spec.dependencies), `${spec.name}: dependencies ${JSON.stringify(manifest.dependencies ?? {})}`);
     check(JSON.stringify(manifest.peerDependencies ?? {}) === JSON.stringify(spec.peerDependencies), `${spec.name}: peerDependencies ${JSON.stringify(manifest.peerDependencies ?? {})}`);
-    if (dir === 'gateway') {
-      check(JSON.stringify(Object.keys(manifest.exports).sort()) === JSON.stringify(['.', './facade', './json', './package.json', './upstream']),
-        'gateway: unexpected public entry');
-    }
-    check(manifest.private === true, `${spec.name}: must stay private (no publish before PO approval)`);
+    failures.push(...checkProductManifest(manifest, spec));
     // Every import in the packed files: relative, or a declared package (or one of its subpaths). Runtime code may use the
     // dependencies and its runtime peers; declarations may also name the other peers (provider-casl
     // uses core for types only).
@@ -312,7 +312,15 @@ async function checkDistribution() {
   const resolves = name => ts.resolveModuleName(name, join(consumer, 'gateway.ts'), {
     module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
   }, ts.sys, undefined, undefined, ts.ModuleKind.ESNext).resolvedModule;
-  check(!!resolves('@accesskit/gateway/facade'), 'gateway: missing route composer types');
+  for (const spec of Object.values(PACKAGES)) {
+    for (const [key, entry] of Object.entries(productExports(spec))) {
+      if (key === './package.json') continue;
+      const name = spec.name + (key === '.' ? '' : key.slice(1));
+      const resolved = resolves(name);
+      check(resolved?.resolvedFileName.endsWith('/' + spec.name + '/' + entry.types.slice(2)),
+        name + ': unexpected installed declaration');
+    }
+  }
   for (const hidden of ['@accesskit/facade', '@accesskit/gateway/route', '@accesskit/gateway/dist/mark.js']) {
     check(!resolves(hidden), `gateway: internal type resolution for ${hidden}`);
   }
