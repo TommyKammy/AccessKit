@@ -20,9 +20,18 @@ ALTER TABLE operation_receipts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE operation_receipts FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON operation_receipts USING (tenant_id=current_setting('accesskit.tenant_id',true))
   WITH CHECK (tenant_id=current_setting('accesskit.tenant_id',true));
+ALTER TABLE ticket_decisions ADD UNIQUE (tenant_id, correlation_id);
 CREATE TABLE ticket_decision_delivery (
-  correlation_id text PRIMARY KEY REFERENCES ticket_decisions(correlation_id),
-  tenant_id text NOT NULL, delivered_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  correlation_id text NOT NULL, tenant_id text NOT NULL,
+  FOREIGN KEY (tenant_id, correlation_id) REFERENCES ticket_decisions(tenant_id, correlation_id),
+  attempt INTEGER NOT NULL CHECK (attempt BETWEEN 1 AND 12),
+  state TEXT NOT NULL CHECK (state IN ('retry','dead','delivered')),
+  recorded_at_ms BIGINT NOT NULL, next_attempt_ms BIGINT,
+  reason TEXT CHECK (reason IN ('invalid_event','too_large','client_error','stored_invalid','transient','exhausted')),
+  PRIMARY KEY (correlation_id, attempt),
+  CHECK ((state='retry' AND attempt<12 AND next_attempt_ms IS NOT NULL AND next_attempt_ms>recorded_at_ms)
+      OR (state<>'retry' AND next_attempt_ms IS NULL)),
+  CHECK ((state='delivered') = (reason IS NULL))
 );
 ALTER TABLE ticket_decision_delivery ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ticket_decision_delivery FORCE ROW LEVEL SECURITY;

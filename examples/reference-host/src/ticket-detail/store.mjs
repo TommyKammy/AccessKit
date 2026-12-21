@@ -68,8 +68,15 @@ export function createDetailDatabase(path, { tenants, principals, tickets }) {
         recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       ) STRICT;
       CREATE TABLE ticket_decision_delivery (
-        correlation_id TEXT PRIMARY KEY REFERENCES ticket_read_decisions(correlation_id),
-        delivered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        correlation_id TEXT NOT NULL REFERENCES ticket_read_decisions(correlation_id),
+        attempt INTEGER NOT NULL CHECK (attempt BETWEEN 1 AND 12),
+        state TEXT NOT NULL CHECK (state IN ('retry','dead','delivered')),
+        recorded_at_ms INTEGER NOT NULL, next_attempt_ms INTEGER,
+        reason TEXT CHECK (reason IN ('invalid_event','too_large','client_error','stored_invalid','transient','exhausted')),
+        PRIMARY KEY (correlation_id, attempt),
+        CHECK ((state='retry' AND attempt<12 AND next_attempt_ms IS NOT NULL AND next_attempt_ms>recorded_at_ms)
+            OR (state<>'retry' AND next_attempt_ms IS NULL)),
+        CHECK ((state='delivered') = (reason IS NULL))
       ) STRICT;
       CREATE TRIGGER decision_no_update BEFORE UPDATE ON ticket_read_decisions
         BEGIN SELECT RAISE(ABORT,'immutable decision'); END;

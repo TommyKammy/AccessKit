@@ -197,13 +197,88 @@ export function writeCases(engine, open) {
     await f.stop();
     const seen = [];
     const sink = { deliver(e) { seen.push(e); return { status: seen.length === 1 ? 'retry' : 'delivered' }; } };
-    assert.equal(await deliverDecision(f.decisions, sink), 'retry');
-    assert.equal(await deliverDecision(f.decisions, sink), 'delivered');
+    const at = Date.now();
+    assert.equal(await deliverDecision(f.decisions, sink, { now: () => at }), 'retry');
+    assert.equal(await deliverDecision(f.decisions, sink, { now: () => at }), 'empty');
+    assert.equal(await deliverDecision(f.decisions, sink, { now: () => at + 1000 }), 'delivered');
     assert.equal(await deliverDecision(f.decisions, sink), 'empty');
     assert.deepEqual(seen[0], seen[1]);
     assert.equal(seen[0].type, 'field_deny');
     assert.equal(seen[0].outcome, 'deny');
     assert.equal(Object.hasOwn(seen[0], 'operation'), false);
+  });
+
+  scenario('I06: permanent refusal retains the event and lets later reads and denials through', async f => {
+    assert.equal((await f.read()).status, 200);
+    assert.equal((await f.read(4)).status, 200);
+    await f.limitFields();
+    await noBody(await f.patch(), 404);
+    const seen = [], alerts = [];
+    const sink = { deliver(event) {
+      seen.push(event);
+      return event.eventId === seen[0].eventId ? { status: 'rejected', reason: 'invalid_event' } : { status: 'delivered' };
+    } };
+    for (const expected of ['dead', 'delivered', 'delivered', 'empty']) {
+      assert.equal(await deliverDecision(f.decisions, sink, { alert: e => alerts.push(e) }), expected);
+    }
+    assert.deepEqual(seen.map(e => e.type), ['read', 'read', 'field_deny']);
+    assert.equal(new Set(seen.map(e => e.eventId)).size, 3);
+    assert.deepEqual(alerts, [{ alert: 'audit_dead_letter', stream: 'decision', attempt: 1, reason: 'invalid_event' }]);
+    const dead = await f.rows("SELECT * FROM ticket_decision_delivery WHERE state='dead'");
+    assert.equal(dead.length, 1);
+    assert.equal('decision.' + dead[0].correlation_id, seen[0].eventId);
+    await f.check(1, 0, 1);
+  });
+
+  scenario('I06: backoff skips a pending event and caps retries without logging raw errors', async f => {
+    assert.equal((await f.read()).status, 200);
+    assert.equal((await f.read(4)).status, 200);
+    const seen = [], alerts = [];
+    let at = Date.now();
+    const send = () => deliverDecision(f.decisions, { deliver(e) {
+      seen.push(e.eventId);
+      if (seen[0] !== e.eventId) return { status: 'delivered' };
+      if (seen.length === 1) return { status: 'retry', reason: 'rate_limited', retryAfterMs: 5000 };
+      throw new Error('private receiver text');
+    } }, { now: () => at, alert: e => alerts.push(e) });
+    assert.equal(await send(), 'retry');
+    assert.equal(await send(), 'delivered');
+    at += 4999;
+    assert.equal(await send(), 'empty');
+    for (let n = 2; n <= 12; n++) {
+      at += 3600000;
+      assert.equal(await send(), n === 12 ? 'dead' : 'retry');
+    }
+    assert.equal(await send(), 'empty');
+    assert.equal(seen.filter(id => id === seen[0]).length, 12);
+    assert.deepEqual(alerts, [{ alert: 'audit_dead_letter', stream: 'decision', attempt: 12, reason: 'exhausted' }]);
+    assert.equal((await f.rows("SELECT * FROM ticket_decision_delivery WHERE reason='exhausted'")).length, 1);
+  });
+
+  scenario('I06: ignored delivery acknowledgement is retried with the same event ID', async f => {
+    assert.equal((await f.read()).status, 200);
+    await f.failInsert('ticket_decision_delivery');
+    const ids = [];
+    const sink = { deliver(e) { ids.push(e.eventId); return { status: 'delivered' }; } };
+    assert.equal(await deliverDecision(f.decisions, sink), 'retry');
+    assert.equal((await f.rows('SELECT * FROM ticket_decision_delivery')).length, 0);
+    await f.exec(pg ? 'DROP TRIGGER skip ON ticket_decision_delivery' : 'DROP TRIGGER skip');
+    assert.equal(await deliverDecision(f.decisions, sink), 'delivered');
+    assert.equal(await deliverDecision(f.decisions, sink), 'empty');
+    assert.deepEqual(ids, [ids[0], ids[0]]);
+    assert.equal((await f.rows("SELECT * FROM ticket_decision_delivery WHERE state='delivered'")).length, 1);
+  });
+
+  scenario('I06: concurrent acknowledgements recognize only a matching saved delivery', async f => {
+    assert.equal((await f.read()).status, 200);
+    const sink = { deliver: () => ({ status: 'delivered' }) };
+    const race = { async deliver() {
+      assert.equal(await deliverDecision(f.decisions, sink), 'delivered');
+      return { status: 'delivered' };
+    } };
+    assert.equal(await deliverDecision(f.decisions, race), 'delivered');
+    assert.equal((await f.rows('SELECT * FROM ticket_decision_delivery')).length, 1);
+    assert.equal(await deliverDecision(f.decisions, sink), 'empty');
   });
 
   for (const table of ['operation_receipts','audit_outbox',pg ? 'ticket_decisions' : 'ticket_read_decisions']) {
