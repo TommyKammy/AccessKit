@@ -86,6 +86,13 @@ test('I02: canonical query only, filter before LIMIT, authorized empty and defau
   assert.equal(Object.hasOwn(filtered, 'nextCursor'), false);
 });
 
+test('I04: every cursor has exactly the requested lifetime on the database clock', async () => {
+  for (let i = 0; i < 20; i++) await cursor();
+  const result = await admin(`select count(*)::int as issued,
+    bool_and(expires_at - issued_at = interval '5 minutes') as exact from list_cursors`);
+  assert.deepEqual(result.rows, [{ issued: 20, exact: true }]);
+});
+
 test('I04: cursor lifetime and binding, changed filters, another reader, prior versions', async () => {
   const next = await cursor();
   const suffix = '?cursor=' + next;
