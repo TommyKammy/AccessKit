@@ -1,6 +1,6 @@
-# V2-11　Developer Previewの公開API仕様案
+# V2-11　Developer Previewの公開API仕様
 
-[ADR-066](../../adr/ADR-066-public-api.md)の採否待ち。対象は[ADR-065](../../adr/ADR-065-unified-architecture.md)の統合製品。以下は利用者が直接importする名前の提案であり、npmで導入可能な版を示すものではない。
+[ADR-066](../../adr/ADR-066-public-api.md)の付属資料。2026-12-21にPOが提案どおり採択した。対象は[ADR-065](../../adr/ADR-065-unified-architecture.md)の統合製品。以下は利用者が直接importする名前を定めるものであり、npmで導入可能な版を示すものではない。
 
 ## 1. 最小の組込み
 
@@ -24,7 +24,7 @@ const gateway = createGateway<PrincipalSnapshot>({
 
 ## 2. 現行パッケージから選ぶ入口
 
-左列の前に `@accesskit/` を付けて名前付きimportを使う。型は `import type` で参照する。表には直接使う関数と主な型を挙げた。引数・戻り値に現れる補助型と判別値も契約に含む。表にない名前の直接importは初回の推奨範囲外とする。その他の定数、低水準の補助関数、メタデータ用の `package.json` は利用例の前提にしない。現行の全exportを保証したり、この提案で削除したりはしない。
+左列の前に `@accesskit/` を付けて名前付きimportを使う。型は `import type` で参照する。表には直接使う関数と主な型を挙げた。引数・戻り値に現れる補助型と判別値も契約に含む。表にない名前の直接importは初回の推奨範囲外とする。その他の定数、低水準の補助関数、メタデータ用の `package.json` は利用例の前提にしない。現行の全exportを保証したり、この採択で削除したりはしない。
 
 | パッケージとサブパス | 関数 | 主な型 | 使う場面 |
 |---|---|---|---|
@@ -53,7 +53,7 @@ const gateway = createGateway<PrincipalSnapshot>({
 
 ### 定義専用の新設パッケージ（V2-14、未実装）
 
-`@accesskit/contract` の次の名前を提案する。TypeBox型は生成側でだけ使う。旧workspaceの型とは互換を約束しない。
+`@accesskit/contract` の次の名前を使う。TypeBox型は生成側でだけ使う。旧workspaceの型とは互換を約束しない。
 
 | 入口 | 入力・出力と失敗時の扱い |
 |---|---|

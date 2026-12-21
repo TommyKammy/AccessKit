@@ -28,7 +28,7 @@ V2-04〜08のレビュー結果と修正記録を次にまとめています。
 
 [PR #105](https://github.com/TommyKammy/AccessKit/pull/105) で上記の変更を統合しました。[ADR-064](docs/adr/ADR-064-first-release-policy.md) と[初回リリース計画](docs/plan/first-release.md) では、公開候補を作る前に製品を一つのworkspaceにまとめ、`v2/` を廃止する手順を示しています。初回版は0.1.0（Developer Preview）を予定しています。[ADR-065](docs/adr/ADR-065-unified-architecture.md) と[移植対応表](docs/plan/v2-10/migration-map.md) で、各機能の移植先と削除前に確認する試験を整理しました。パッケージ公開と実ホストの切替は別途POが判断します。
 
-[ADR-066案](docs/adr/ADR-066-public-api.md) と[公開API仕様案](docs/plan/v2-11/public-api.md) に、HTTP経路とホストの責任をまとめました。[Ticketの組込み例](test/consumer/ticket-http.ts) は[配布物の利用側試験](docs/measurements/V2-11-public-api.md)で確認しています。
+[ADR-066](docs/adr/ADR-066-public-api.md) と[公開API仕様](docs/plan/v2-11/public-api.md) に、HTTP経路とホストの責任をまとめました。[Ticketの組込み例](test/consumer/ticket-http.ts) は[配布物の利用側試験](docs/measurements/V2-11-public-api.md)で確認しています。
 
 [ADR-061](docs/adr/ADR-061-staged-v2-integration.md) に沿って、[v2](v2/README.md) は専用のworkspaceとCIで検証します。以下の開発手順は既存製品用です。v2は既存の依存・配布・起動経路に含まれません。[V2-03の検証記録](docs/measurements/V2-03-workspace.md) に同居の確認範囲と保留事項をまとめています。[V2-04の参照比較](docs/measurements/V2-04-reference-comparison.md)ではTicketの行認可・投影・更新・失効の差を確認しました。
 

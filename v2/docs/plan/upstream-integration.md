@@ -47,7 +47,7 @@ V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録�
 | V2-08　PATCH・照会 | [更新・照会の検証記録](../../../docs/measurements/V2-08-ticket-write.md)。一時SQLiteとPGで更新後の再認可・保護、受領証・監査の同時確定、再送と配送を検証。実Presidioで検出・障害による取消と受領証のみの再送応答を確認。MCP・委任の採否は別途審査する |
 | V2-09　初回リリース方針 | [PR #105](https://github.com/TommyKammy/AccessKit/pull/105) のマージ後、[ADR-064](../../../docs/adr/ADR-064-first-release-policy.md) を2026-12-21にPOが提案どおり採択。公開操作と実ホストへの導入は別判断 |
 | V2-10　統合アーキテクチャ | [ADR-065](../../../docs/adr/ADR-065-unified-architecture.md) と[移植対応表](../../../docs/plan/v2-10/migration-map.md)を2026-12-21にPOが提案どおり採択。両workspaceの依存境界は維持する |
-| V2-11　公開API | [ADR-066案](../../../docs/adr/ADR-066-public-api.md)と[公開API仕様案](../../../docs/plan/v2-11/public-api.md)はPOの採否待ち。[利用側試験](../../../docs/measurements/V2-11-public-api.md)は現行ルートの13パッケージで実施 |
+| V2-11　公開API | [ADR-066](../../../docs/adr/ADR-066-public-api.md)と[公開API仕様](../../../docs/plan/v2-11/public-api.md)を2026-12-21にPOが提案どおり採択。[利用側試験](../../../docs/measurements/V2-11-public-api.md)は現行ルートの13パッケージで実施 |
 | V2-12以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。保証と試験の移植後に製品workspaceを一本化し、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
 
 ## 同居時に守る境界
