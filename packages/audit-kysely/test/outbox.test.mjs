@@ -297,3 +297,12 @@ test('checkOutboxTable: a bad name without a query; the problems named from the 
     { status: 'mismatch', problems: ['trigger_missing:audit_outbox_guard', 'trigger_disabled:audit_outbox_no_truncate'] });
   assert.deepEqual((await checkOutboxTable(catalog({ cols: [], rel: null }))).problems.slice(-1), ['table_missing']);
 });
+
+test('V2-19: enqueue requires exactly one affected row, even without an SQL error', async () => {
+  for (const result of [affected(0), affected(2), { rows: [] }]) {
+    const { db, queries } = scripted(() => result);
+    await assert.rejects(db.transaction().execute(tx => enqueueAuditEvent(tx, eventOf('not-recorded'))),
+      { message: 'enqueueAuditEvent: expected one inserted row' });
+    assert.equal(queries.length, 1);
+  }
+});

@@ -24,8 +24,8 @@ export async function openTicketPg(trace, suffix = '') {
     GRANT INSERT ON ticket_decisions TO ${user};
     GRANT SELECT,INSERT ON revoked_credentials TO ${user};
     GRANT SELECT,INSERT,DELETE ON list_cursors TO ${user}`);
-  const db = connect({ database, user, password, max: 4, trace });
-  return { owner, db, database, user };
+  const connectApp = () => connect({ database, user, password, max: 4, trace });
+  return { owner, db: connectApp(), database, user, connectApp };
 }
 
 export async function seedTicketPg(owner) {

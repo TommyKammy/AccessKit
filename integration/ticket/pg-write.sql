@@ -45,3 +45,16 @@ ALTER TABLE ticket_decision_delivery ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ticket_decision_delivery FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON ticket_decision_delivery USING (tenant_id=current_setting('accesskit.tenant_id',true))
   WITH CHECK (tenant_id=current_setting('accesskit.tenant_id',true));
+
+-- Receipts, decisions and attempts are append-only. Only leases and the
+-- success outbox delivery columns change during recovery (ADR-041/057).
+CREATE FUNCTION keep_ticket_record() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Ticket history is append-only';
+END $$;
+CREATE TRIGGER keep_receipts BEFORE UPDATE OR DELETE OR TRUNCATE ON operation_receipts
+  FOR EACH STATEMENT EXECUTE FUNCTION keep_ticket_record();
+CREATE TRIGGER keep_decisions BEFORE UPDATE OR DELETE OR TRUNCATE ON ticket_decisions
+  FOR EACH STATEMENT EXECUTE FUNCTION keep_ticket_record();
+CREATE TRIGGER keep_attempts BEFORE UPDATE OR DELETE OR TRUNCATE ON ticket_decision_delivery
+  FOR EACH STATEMENT EXECUTE FUNCTION keep_ticket_record();

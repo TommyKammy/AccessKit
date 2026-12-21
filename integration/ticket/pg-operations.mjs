@@ -28,7 +28,10 @@ export async function pgOperations({ db, tenant, lookup, readPrincipal, eligible
           const r = await grants();
           if (!canWrite(r, p) || await revoked(tx, credential)) return undefined;
           const before = await lookup(tx, p, id, true);
-          if (!before) return undefined;
+          // The ticket lock can wait behind another writer. Revocations have
+          // their own table, independent of the locked membership and policy.
+          checkRequest();
+          if (!before || await revoked(tx, credential)) return undefined;
           return { before, loaded: loaded(before), allowedFields: ['title','status'].filter(k => r['write_' + k]) };
         },
         deny: (correlationId, version) => audit(tx, { principal: p, id, version, correlationId }, 404, 'field_deny'),
@@ -40,10 +43,16 @@ export async function pgOperations({ db, tenant, lookup, readPrincipal, eligible
           return { row, after: loaded(row) };
         },
         async save({ event, row }) {
-          // The non-null foreign key also catches a silently skipped outbox insert.
-          await enqueueAuditEvent(tx, event);
+          // The writer has INSERT only on the outbox. Its event ID must match the receipt.
+          if (await enqueueAuditEvent(tx, event) !== row.event_id) throw new Error('Audit identity mismatch');
           const result = await tx.insertInto('operation_receipts').values(row).executeTakeFirst();
           if (result.numInsertedOrUpdatedRows !== 1n) throw new Error('Receipt not recorded');
+          // Read back after all immediate triggers, using the same RLS scope
+          // as a later replay. PostgreSQL stores the HTTP version as integer.
+          const stored = await receipt(tx, p, row.operation_id);
+          if (!stored || !isDeepStrictEqual({ ...stored, resource_version: String(stored.resource_version) }, row)) {
+            throw new Error('Receipt mismatch');
+          }
         },
         async confirm(row) {
           return isDeepStrictEqual(await lookup(tx, p, id), row) && canWrite(await grants(), p) &&

@@ -315,3 +315,22 @@ test('I3-04c: the table keeps only reason codes in last_error, and even its owne
   // The lease is longer than the deadline, or deliverOnce refuses before claiming.
   await assert.rejects(deliverOnce(w, { sink: { deliver: async () => ({ status: 'delivered' }) }, leaseMs: 10_000, maxAttempts: 2 }), /leaseMs/);
 });
+
+test('V2-19: a suppressed outbox insert rolls back the transaction without relying on a receipt FK', T, async () => {
+  await reset();
+  await sql`create function skip_audit() returns trigger language plpgsql as $$ begin
+    if NEW.event_id = 'skipped' then return null; end if;
+    return NEW;
+  end $$`.execute(owner);
+  await sql`create trigger skip_audit before insert on audit_outbox for each row execute function skip_audit()`.execute(owner);
+  try {
+    await assert.rejects(app().transaction().execute(async tx => {
+      await enqueueAuditEvent(tx, eventOf('first'));
+      await enqueueAuditEvent(tx, eventOf('skipped'));
+    }), { message: 'enqueueAuditEvent: expected one inserted row' });
+    assert.deepEqual((await sql`select event_id from audit_outbox where event_id in ('first','skipped')`.execute(owner)).rows, []);
+  } finally {
+    await sql`drop trigger skip_audit on audit_outbox`.execute(owner);
+    await sql`drop function skip_audit()`.execute(owner);
+  }
+});

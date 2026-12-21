@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-19以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
+2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-20以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
 
 ## 1. 方針から統合実装まで
 
@@ -16,7 +16,7 @@
 | V2-16 保護 | [ADR-069](../adr/ADR-069-structured-read-protection.md)を採択。[構造化読取と部分マスク](v2-16/protection.md)を実装。全63通りの項目許可、未分類・未知項目の拒否、必須検査、封印と配布物を[検証済み](../measurements/V2-16-protection.md) |
 | V2-17 DLP | [固定検査と外部検査の契約](v2-17/dlp.md)を整理し、旧workspaceなしで実Presidioの起動5条件、検出・停止・応答不正・期限超過を[検証済み](../measurements/V2-17-dlp.md)。D3未承認のためadapterは検証専用 |
 | V2-18 強制処理 | [4操作の要求と期限を統合](v2-18/enforcement.md)し、PATCH後の保護の重複を解消。[実DB・実サービスを検証済み](../measurements/V2-18-enforcement.md)。[ADR-070](../adr/ADR-070-private-route-registration.md)採択。FacadeをGatewayに移し、13単位に統合。経路登録を非公開化 |
-| V2-19 DBと監査 | 取引内の再確認、期限、取消、応答喪失後の照合、再送、未配送記録の保持、配送再開を実DBで確認する |
+| V2-19 DBと監査 | [取引と配送の復旧手順](v2-19/db-and-audit.md)を整備。取引内の再確認、期限、取消、応答喪失後の照合と再送、未配送記録の保持、配送再開を[実DBで検証済み](../measurements/V2-19-db-and-audit.md) |
 | V2-20 参照ホスト | Ticketの設定とDDLを参照例にまとめ、製品の公開APIのみで動かす。実行時に設計文書を読み込まない |
 | V2-21 第2資源 | 既存の[Projectの比較例](../../v2/docs/plan/d10-scope.md)を候補に、製品コードを変えず別の項目・権限・分類変更を検証する |
 
