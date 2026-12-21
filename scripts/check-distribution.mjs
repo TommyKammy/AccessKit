@@ -4,6 +4,15 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PACKAGES } from './product-packages.mjs';
 
+import surface from '../test/consumer/public-surface.json' with { type: 'json' };
+
+const entries = Object.values(surface).flatMap(pkg => Object.values(pkg.entries));
+const expectedSurface = {
+  entries: entries.length,
+  values: entries.flatMap(e => e.values).length,
+  types: entries.flatMap(e => e.types).length,
+};
+
 const reviews = JSON.parse(readFileSync(new URL('../test/consumer/locks/review.json', import.meta.url)));
 const names = Object.values(PACKAGES).map(spec => spec.name).sort();
 
@@ -13,6 +22,7 @@ export function compareDistribution(standard, postgres) {
     assert.equal(report.ok, true);
     assert.deepEqual(Object.keys(report.packages).sort(), names);
     const { lock, gatewayLock, web } = report.consumer;
+    assert.deepEqual(report.consumer.surface, expectedSurface);
     assert.equal(web.node, 'ok');
     assert.equal(web.browserBundle, 'ok');
     assert.equal(web.workerd, '2026-12-03');

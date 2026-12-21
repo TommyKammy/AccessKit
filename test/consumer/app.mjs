@@ -2,6 +2,7 @@
 // It imports the packages the way an application does, from the installed tarballs, and runs the
 // frozen fixtures through them. Usage: node app.mjs <fixtures-dir>   (exit 1 on any failure)
 import assert from 'node:assert/strict';
+import surface from './public-surface.json' with { type: 'json' };
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
@@ -47,6 +48,13 @@ const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
 for (const name of ['@accesskit/contract', '@sinclair/typebox', '@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/upstream', '@accesskit/gateway/facade', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
+}
+
+for (const [pkg, { entries }] of Object.entries(surface)) {
+  for (const [key, expected] of Object.entries(entries)) {
+    const name = key === '.' ? pkg : pkg + key.slice(1);
+    assert.deepEqual(Object.keys(await import(name)).sort(), expected.values, name + ': runtime exports');
+  }
 }
 
 assert.deepEqual(Object.keys(contract).sort(), ['akField', 'defineResourceContract', 'stripAkMeta']);

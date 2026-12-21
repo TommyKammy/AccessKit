@@ -30,7 +30,7 @@
 
 ## 公開前に残る境界
 
-現在の非公開tarballには上記20入口に加え、次の2入口が実際に存在する。[配布検査の一覧](../../../scripts/product-packages.mjs)で `pendingEntries` と区別する。**この状態では公開候補に進めない。** REL-02で公開用の実行時export、宣言、梱包内容を[公開API仕様](../v2-11/public-api.md)と照合する。
+現在の非公開tarballには上記20入口に加え、次の2入口が実際に存在する。[配布検査の一覧](../../../scripts/product-packages.mjs)で `pendingEntries` と区別する。**この状態では公開候補に進めない。** [REL-02の検査](../../measurements/REL-02-boundaries.md)で実行時export、宣言、梱包内容を[公開API仕様](../v2-11/public-api.md)と照合した。2入口の解消案は[ADR-071](../../adr/ADR-071-preview-export-boundaries.md)に記載した。
 
 | 保留入口 | 現在の用途と次の判断 |
 |---|---|

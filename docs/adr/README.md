@@ -78,3 +78,4 @@
 | [068](ADR-068-deferred-mcp-delegation.md) | MCPと代理実行の隔離、試験の保存と再開条件。ADR-036は保留を維持 | accepted（V2-13、2026-12-21、PO決定、提案どおり） | [保存表・復元手順](../plan/v2-13/deferred-mcp.md)・[検証記録](../measurements/V2-13-scope.md)・[初回リリース計画](../plan/first-release.md) |
 | [069](ADR-069-structured-read-protection.md) | 生成契約を指定した読取で、深さ2と配列、末端単位の開示・検査、部分マスクを扱う | accepted（V2-16、2026-12-21、PO決定、提案どおり） | [構造化読取の組込み](../plan/v2-16/protection.md)・[保護と封印の検証](../measurements/V2-16-protection.md) |
 | [070](ADR-070-private-route-registration.md) | 経路登録をGateway内に限定し、Facadeを同一配布単位のサブパスに移す | accepted（V2-18、2026-12-21、PO決定、提案どおり） | [強制処理](../plan/v2-18/enforcement.md)・[検証記録](../measurements/V2-18-enforcement.md) |
+| [071](ADR-071-preview-export-boundaries.md) | 初回配布からRetracedと位置換算を外し、Secretlintの範囲検査を内部化 | proposed（REL-02、2026-12-22、PO判断待ち） | [配布仕様](../plan/rel-01/distribution.md)・[初回リリース計画](../plan/first-release.md) |

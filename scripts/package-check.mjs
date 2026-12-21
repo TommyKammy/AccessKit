@@ -25,6 +25,7 @@ import * as esbuild from 'esbuild';
 import ts from 'typescript';
 import { PACKAGES } from './product-packages.mjs';
 import { checkProductManifest, productExports } from './product-manifest.mjs';
+import { checkArchive, checkDeclarations } from './public-surface.mjs';
 import { consumerLock } from './consumer-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -211,6 +212,7 @@ async function checkDistribution() {
         check(entries.includes('package/' + file.slice(2)), `${spec.name}: ${key} missing ${file}`);
       }
     }
+    checkArchive(spec.name, entries);
     const manifest = JSON.parse(run('tar', ['-xzOf', join(tarballs, file), 'package/package.json']));
     if (manifest.name !== spec.name) throw new Error('Wrong packed name for ' + dir);
     manifests.set(spec.name, manifest);
@@ -268,7 +270,7 @@ async function checkDistribution() {
   if (prepare || ticketPg) report.consumer.lock = setup(prepare ? join(work, 'postgres') : consumer,
     'postgres', all, { ...CONSUMER_DEPENDENCIES, pg: '8.23.1' });
   if (prepare) return;
-  for (const f of ['app.mjs', 'structured.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'ticket-http.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
+  for (const f of ['app.mjs', 'public-surface.json', 'structured.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'ticket-http.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
 
   report.consumer.web = await checkWeb(root, consumer, run);
@@ -309,6 +311,7 @@ async function checkDistribution() {
   report.consumer.ticket = ticketPg ? 'generated + PostgreSQL HTTP + delivery' : 'generated + loaded';
 
   // Resolve from the actual consumer, using NodeNext package exports for types.
+  const declarations = new Map();
   const resolves = name => ts.resolveModuleName(name, join(consumer, 'gateway.ts'), {
     module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
   }, ts.sys, undefined, undefined, ts.ModuleKind.ESNext).resolvedModule;
@@ -319,8 +322,10 @@ async function checkDistribution() {
       const resolved = resolves(name);
       check(resolved?.resolvedFileName.endsWith('/' + spec.name + '/' + entry.types.slice(2)),
         name + ': unexpected installed declaration');
+      declarations.set(name, resolved?.resolvedFileName);
     }
   }
+  report.consumer.surface = checkDeclarations(declarations);
   for (const hidden of ['@accesskit/facade', '@accesskit/gateway/route', '@accesskit/gateway/dist/mark.js']) {
     check(!resolves(hidden), `gateway: internal type resolution for ${hidden}`);
   }

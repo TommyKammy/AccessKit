@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。次は REL-02 で非公開tarballに残る2入口と梱包内容を整理する。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
+**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[REL-02の配布検査](../measurements/REL-02-boundaries.md)を追加。非公開tarballに残る2入口の扱いは[ADR-071](../adr/ADR-071-preview-export-boundaries.md)でPO判断待ち。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
 
 2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。REL の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[当時の統合計画](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/upstream-integration.md)に記録した。
 
