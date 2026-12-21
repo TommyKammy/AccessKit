@@ -51,7 +51,8 @@ V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録�
 | V2-12　実行環境 | [ADR-067](../../../docs/adr/ADR-067-runtime-support.md) と[検証表](../../../docs/plan/v2-12/runtime-matrix.md) を2026-12-21にPOが提案どおり採択。[現行構成の検証](../../../docs/measurements/V2-12-runtime.md)は両workspaceで実施。移植中のv2はNode 22.12.0、PG 16とworkerdの検証を維持する |
 | V2-13　対象外の扱い | [ADR-068](../../../docs/adr/ADR-068-deferred-mcp-delegation.md) と[保存表](../../../docs/plan/v2-13/deferred-mcp.md)を2026-12-21にPOが提案どおり採択。[固定履歴からの復元](../../../docs/measurements/V2-13-scope.md)を確認した。移植中はv2の代理・MCP試験を維持し、初回製品には含めない |
 | V2-14　契約生成 | [定義専用のcontract](../../../docs/plan/v2-14/contract.md)をルートに追加。[旧workspaceなしの生成と独立期待表の照合](../../../docs/measurements/V2-14-contract.md)を確認した。同名の旧パッケージは従来の試験用に隔離する |
-| V2-15以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。保証と試験の移植後に製品workspaceを一本化し、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
+| V2-15　認可 | [ルートのcoreに候補選択を集約](../../../docs/plan/v2-15/authorization.md)。本人HTTPの行・項目判定、一覧SQL、並行変更を[検証済み](../../../docs/measurements/V2-15-authorization.md)。旧authz-caslは移植元の回帰試験に残す |
+| V2-16以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。保証と試験の移植後に製品workspaceを一本化し、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
 
 ## 同居時に守る境界
 

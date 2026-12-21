@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-15以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
+2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-16以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
 
 ## 1. 方針から統合実装まで
 
@@ -12,7 +12,7 @@
 | V2-12 実行環境 | [ADR-067](../adr/ADR-067-runtime-support.md) と[検証表](v2-12/runtime-matrix.md)でNode 26.13.0以上の26系、PG 17.12以上の17系、Web標準とホストの境界、CIの組合せを決定。[現行構成の検証](../measurements/V2-12-runtime.md)を実施。2026-12-21にPOが提案どおり採択 |
 | V2-13 対象外の扱い | [ADR-068](../adr/ADR-068-deferred-mcp-delegation.md) と[保存表](v2-13/deferred-mcp.md)でMCP・委任の試験を選別。[固定履歴の復元と本人HTTPでの拒否](../measurements/V2-13-scope.md)を確認。2026-12-21にPOが提案どおり採択。再開前にADR-036と公開範囲を再審査する |
 | V2-14 契約生成 | [資源定義と生成器](v2-14/contract.md)をルートに移植。旧workspaceを除いた状態で生成物、独立した期待表、配布物を[照合済み](../measurements/V2-14-contract.md)。構造化データの実行時保護はV2-16で確認する |
-| V2-15 認可 | 判定を一つに集約。拒否優先、実体評価、一覧SQLとの一致、失効・並行変更を試験する |
+| V2-15 認可 | [主体の検証・候補ルールの選択](v2-15/authorization.md)をcoreに集約。必須拒否、項目上限、独立モデル・実体評価・一覧SQLの一致、失効と並行変更を[検証済み](../measurements/V2-15-authorization.md) |
 | V2-16 保護 | 構造化マスク、ネスト・配列、封印を移植。未分類・未知項目を拒否し、検査後の内容を変えない |
 | V2-17 DLP | 固定検査と外部検査の契約を整理し、実Presidioで起動直後・検出・停止・応答不正・期限超過を検証。adapter配布の個別判断を記録する |
 | V2-18 強制処理 | 詳細・一覧・PATCH・受領証を共通入口に集約。旧入口からの重複実行をなくす |

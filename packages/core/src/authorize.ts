@@ -20,19 +20,17 @@ import type {
   DecisionEvidence,
   ErrorEvidence,
   Grant,
-  PrincipalKind,
   ReasonCode,
   Rule,
   Scalar,
 } from './contract.js';
 import type { CompiledInternal } from './compiled-registry.js';
 import { internalOf } from './compiled-registry.js';
-import { PRINCIPAL_KINDS } from './constants.js';
+import { selectCandidates } from './candidates.js';
+import { isPlainObject, principalMembers, readExact, snapshotOf } from './principal.js';
 import {
   isIdentifier,
   isOpaqueToken,
-  MAX_OPAQUE_LENGTH,
-  MAX_PRINCIPAL_ROLES,
   MAX_RESOURCE_ATTRIBUTES,
   MAX_SCALAR_BYTES,
 } from './limits.js';
@@ -55,40 +53,11 @@ export function authorize(compiled: CompiledPolicy, request: AuthorizationReques
   //    state), and its provider must still report the version it was compiled with.
   if (internal === undefined) return minimalError('INVALID_POLICY', undefined);
   const out = decisions(compiled, req, internal);
-  if (!providerUnchanged(internal, compiled.providerVersion)) return out.reject('error', 'INVALID_POLICY');
 
-  // 3. Registered type and action; every attribute present is registered and has its catalog type
-  //    (whether or not a candidate rule uses it).
-  const { principal, resource, action } = req;
-  const type = internal.catalog.resourceTypes.get(resource.type);
-  const act = type?.actions.get(action);
-  if (type === undefined || act === undefined) return out.reject('error', 'INVALID_INPUT');
-  for (const key of Object.keys(resource.attributes)) {
-    const expected = type.attributes.get(key);
-    if (expected === undefined || scalarType(resource.attributes[key] as Scalar) !== expected) return out.reject('error', 'INVALID_INPUT');
-  }
-
-  // 4-6. Mandatory constraints. Staleness first, so that no reason is derived from an old snapshot.
-  if (req.expectedAccessEpoch !== principal.accessEpoch) return out.reject('deny', 'STALE_CONTEXT');
-  if (principal.tenantId !== compiled.tenantId || resource.tenantId !== compiled.tenantId) return out.reject('deny', 'TENANT_MISMATCH');
-  if (!principal.active || !principal.membershipActive) return out.reject('deny', 'INACTIVE');
-
-  // Candidates (ADR-014): kind, then registered roles, then action and type. Unregistered roles are
-  // ignored (and counted in the evidence); `roles: []` means every role for mandatory denies only.
-  const roles = new Set(principal.roles.filter((r) => internal.catalog.roles.has(r)));
-  const applies = (rule: Rule, isDeny: boolean): boolean =>
-    rule.action === action &&
-    rule.subjectType === resource.type &&
-    rule.principalKinds.includes(principal.kind) &&
-    ((isDeny && rule.roles.length === 0) || rule.roles.some((r) => roles.has(r)));
-  const denies = internal.mandatoryDenies.filter((r) => applies(r, true));
-  const grants = internal.grants.filter((r) => applies(r, false));
-
-  // 7. Every attribute that a candidate deny or grant refers to must be present (03 §2: no short
-  //    circuit hides a missing attribute, even when a deny would match anyway).
-  for (const rule of [...denies, ...grants]) {
-    for (const cond of rule.conditions) if (!Object.hasOwn(resource.attributes, cond.field)) return out.reject('error', 'INVALID_INPUT');
-  }
+  const { principal, resource, action, expectedAccessEpoch } = req;
+  const selected = selectCandidates(compiled, internal, principal, resource, action, expectedAccessEpoch);
+  if (selected.status !== 'ok') return out.reject(selected.status, selected.reasonCode);
+  const { denies, grants } = selected;
 
   // 8. Mandatory denies, queried separately from grants and never overridden by them.
   const denied = match(internal, denies, req);
@@ -104,8 +73,7 @@ export function authorize(compiled: CompiledPolicy, request: AuthorizationReques
   //     ones, in catalog order (independent of rule and provider order).
   const union = new Set<string>();
   for (const id of granted.ids) for (const f of (internal.ruleById.get(id) as Grant).fields) union.add(f);
-  const fields: string[] = [];
-  for (const f of act.fields) if (union.has(f) && !type.hardProhibitedFields.has(f)) fields.push(f);
+  const fields = selected.fields.filter(f => union.has(f));
   return out.allow(granted.ids, Object.freeze(fields));
 }
 
@@ -159,16 +127,6 @@ function decisions(compiled: CompiledPolicy, req: AuthorizationRequest, internal
   };
 }
 
-// --- rank 2 ---
-
-function providerUnchanged(internal: CompiledInternal, version: string): boolean {
-  try {
-    return internal.provider.version === version;
-  } catch {
-    return false;
-  }
-}
-
 // --- ranks 8-9: the provider ---
 
 type Match = { ok: true; ids: readonly string[] } | { ok: false; reasonCode: 'PROVIDER_ERROR' | 'UNSUPPORTED' };
@@ -212,7 +170,6 @@ function match(internal: CompiledInternal, candidates: readonly Rule[], req: Aut
 // --- rank 1: reading the request ---
 
 const REQUEST_KEYS = Object.freeze(['principal', 'resource', 'action', 'expectedAccessEpoch']);
-const PRINCIPAL_KEYS = Object.freeze(['id', 'kind', 'tenantId', 'active', 'membershipActive', 'roles', 'accessEpoch']);
 const RESOURCE_KEYS = Object.freeze(['type', 'id', 'tenantId', 'version', 'attributes']);
 
 /**
@@ -228,15 +185,12 @@ function readRequest(request: unknown): AuthorizationRequest | InputError {
   try {
     // a. members
     const q = readExact(request, REQUEST_KEYS);
-    const p = q && readExact(q['principal'], PRINCIPAL_KEYS);
+    const p = q && principalMembers(q['principal']);
     const r = q && readExact(q['resource'], RESOURCE_KEYS);
     if (q === undefined || p === undefined || r === undefined) return 'INVALID_INPUT';
-    const { id, kind, tenantId, active, membershipActive, roles, accessEpoch } = p;
     const { type, id: resourceId, tenantId: resourceTenantId, version, attributes } = r;
     const { action, expectedAccessEpoch } = q;
     if (
-      !isOpaqueToken(id) || !isKind(kind) || !isOpaqueToken(tenantId) || typeof active !== 'boolean' ||
-      typeof membershipActive !== 'boolean' || !Array.isArray(roles) || !isOpaqueToken(accessEpoch) ||
       !isIdentifier(type) || !isOpaqueToken(resourceId) || !isOpaqueToken(resourceTenantId) || !isOpaqueToken(version) ||
       !isPlainObject(attributes) || !isIdentifier(action) || !isOpaqueToken(expectedAccessEpoch)
     ) {
@@ -244,17 +198,12 @@ function readRequest(request: unknown): AuthorizationRequest | InputError {
     }
 
     // b. counts
-    const roleCount: number = roles.length;
     const keys = Reflect.ownKeys(attributes);
-    if (roleCount > MAX_PRINCIPAL_ROLES || keys.length > MAX_RESOURCE_ATTRIBUTES) return 'LIMIT_EXCEEDED';
+    if (keys.length > MAX_RESOURCE_ATTRIBUTES) return 'LIMIT_EXCEEDED';
 
     // c. elements
-    const roleCopy: string[] = [];
-    for (let i = 0; i < roleCount; i++) {
-      const role: unknown = roles[i];
-      if (typeof role !== 'string' || role.length === 0 || role.length > MAX_OPAQUE_LENGTH) return 'INVALID_INPUT';
-      roleCopy.push(role);
-    }
+    const principal = snapshotOf(p);
+    if (typeof principal === 'string') return principal;
     const attrCopy = Object.create(null) as Record<string, Scalar>;
     for (const key of keys) {
       if (typeof key !== 'string') return 'INVALID_INPUT';
@@ -270,7 +219,7 @@ function readRequest(request: unknown): AuthorizationRequest | InputError {
     }
 
     return Object.freeze({
-      principal: Object.freeze({ id, kind, tenantId, active, membershipActive, roles: Object.freeze(roleCopy), accessEpoch }),
+      principal,
       resource: Object.freeze({ type, id: resourceId, tenantId: resourceTenantId, version, attributes: Object.freeze(attrCopy) }),
       action,
       expectedAccessEpoch,
@@ -280,31 +229,7 @@ function readRequest(request: unknown): AuthorizationRequest | InputError {
   }
 }
 
-/** A plain object with exactly these own keys, copied (each member read once); else undefined. */
-function readExact(value: unknown, keys: readonly string[]): Record<string, unknown> | undefined {
-  if (!isPlainObject(value)) return undefined;
-  const own = Reflect.ownKeys(value);
-  if (own.length !== keys.length || !keys.every((k) => Object.hasOwn(value, k))) return undefined;
-  const copy: Record<string, unknown> = {};
-  for (const k of keys) copy[k] = value[k];
-  return copy;
-}
-
-function isPlainObject(v: unknown): v is Readonly<Record<string, unknown>> {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-}
-
-function isKind(v: unknown): v is PrincipalKind {
-  return (PRINCIPAL_KINDS as readonly unknown[]).includes(v);
-}
-
 /** contracts/11 §1: string, boolean or a finite safe integer. */
 function isScalar(v: unknown): v is Scalar {
   return typeof v === 'string' || typeof v === 'boolean' || Number.isSafeInteger(v);
-}
-
-function scalarType(v: Scalar): 'string' | 'boolean' | 'integer' {
-  return typeof v === 'string' ? 'string' : typeof v === 'boolean' ? 'boolean' : 'integer';
 }

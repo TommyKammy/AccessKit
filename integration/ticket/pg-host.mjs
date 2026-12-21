@@ -8,14 +8,17 @@ import { createTicketReadHost } from '../../examples/reference-host/src/ticket-d
 import { pgOperations } from './pg-operations.mjs';
 import { ticketRulesHold } from '../../examples/reference-host/src/write.mjs';
 
-const text = column => ({ column, type: 'string', columnType: 'text' });
-const mapping = {
+// Shared with the PostgreSQL equivalence test. Both the row and the plan
+// must use exactly this mapping; the expected result reads raw columns.
+const text = column => Object.freeze({ column, type: 'string', columnType: 'text' });
+const mapping = Object.freeze({
   tenantColumn: 'tenant_id', idColumn: 'id',
-  attributes: {
+  attributes: Object.freeze({
     ownerId: text('owner_id'), assigneeId: text('assignee_id'), status: text('status'),
-    restricted: { column: 'restricted', type: 'boolean', columnType: 'boolean' },
-  },
-};
+    restricted: Object.freeze({ column: 'restricted', type: 'boolean', columnType: 'boolean' }),
+  }),
+});
+export { mapping as ticketMapping };
 const resource = {
   table: 'tickets', subjectType: 'Ticket', mapping, versionColumn: 'version',
   fieldColumns: { id: 'id', title: 'title', status: 'status' },

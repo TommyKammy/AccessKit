@@ -24,18 +24,15 @@ import type {
   CompiledPolicy,
   Condition,
   PlanCondition,
-  PrincipalKind,
   PrincipalSnapshot,
   QueryPlan,
   ReasonCode,
   Rule,
 } from './contract.js';
-import type { CompiledInternal } from './compiled-registry.js';
 import { internalOf } from './compiled-registry.js';
-import { PRINCIPAL_KINDS } from './constants.js';
-import { isIdentifier, isOpaqueToken, MAX_OPAQUE_LENGTH, MAX_PRINCIPAL_ROLES } from './limits.js';
-
-const PRINCIPAL_KEYS = Object.freeze(['id', 'kind', 'tenantId', 'active', 'membershipActive', 'roles', 'accessEpoch']);
+import { selectCandidates } from './candidates.js';
+import { principalMembers, snapshotOf } from './principal.js';
+import { isIdentifier, isOpaqueToken } from './limits.js';
 
 /** The list plan of `principal` for `action` on `subjectType`; see QueryPlan (ADR-038). */
 export function planAccess(
@@ -47,33 +44,17 @@ export function planAccess(
 ): QueryPlan {
   try {
     // 1. Shape and limits of everything that does not come from a row.
-    const p = readPrincipal(principal);
+    const members = principalMembers(principal);
+    if (!members) return no('error', 'INVALID_INPUT');
+    const p = snapshotOf(members);
     if (typeof p === 'string') return no('error', p);
     if (!isIdentifier(subjectType) || !isIdentifier(action) || !isOpaqueToken(expectedAccessEpoch)) return no('error', 'INVALID_INPUT');
 
-    // 2. A compiled policy from compilePolicy, whose provider still reports its compile-time version
-    //    (authorize refuses every row otherwise, so the plan's set is empty).
     const internal = internalOf(compiled);
-    if (internal === undefined || !providerUnchanged(internal, compiled.providerVersion)) return no('error', 'INVALID_POLICY');
-
-    // 3. Registered type and action.
-    const type = internal.catalog.resourceTypes.get(subjectType);
-    if (type === undefined || !type.actions.has(action)) return no('error', 'INVALID_INPUT');
-
-    // 4-6. Mandatory constraints on the principal.
-    if (expectedAccessEpoch !== p.accessEpoch) return no('deny', 'STALE_CONTEXT');
-    if (p.tenantId !== compiled.tenantId) return no('deny', 'TENANT_MISMATCH');
-    if (!p.active || !p.membershipActive) return no('deny', 'INACTIVE');
-
-    // Candidates, as in authorize.
-    const roles = new Set(p.roles.filter((r) => internal.catalog.roles.has(r)));
-    const applies = (rule: Rule, isDeny: boolean): boolean =>
-      rule.action === action &&
-      rule.subjectType === subjectType &&
-      rule.principalKinds.includes(p.kind) &&
-      ((isDeny && rule.roles.length === 0) || rule.roles.some((r) => roles.has(r)));
-    const denies = internal.mandatoryDenies.filter((r) => applies(r, true));
-    const grants = internal.grants.filter((r) => applies(r, false));
+    if (internal === undefined) return no('error', 'INVALID_POLICY');
+    const selected = selectCandidates(compiled, internal, p, subjectType, action, expectedAccessEpoch);
+    if (selected.status !== 'ok') return no(selected.status, selected.reasonCode);
+    const { type, denies, grants, required } = selected;
 
     // 8 before 9, as in authorize: an unconditional candidate deny refuses every row (a row missing
     // a required attribute is an error there, which is not an allow either).
@@ -81,20 +62,17 @@ export function planAccess(
     if (grants.length === 0) return no('deny', 'NO_GRANT');
 
     // 7. Every attribute a candidate refers to, in catalog order.
-    const referred = new Set<string>();
-    for (const rule of [...denies, ...grants]) for (const c of rule.conditions) referred.add(c.field);
     const attributes: { readonly name: string; readonly type: AttributeType }[] = [];
     const requiredAttributes: string[] = [];
     for (const [name, attrType] of type.attributes) {
       attributes.push(Object.freeze({ name, type: attrType }));
-      if (referred.has(name)) requiredAttributes.push(name);
+      if (required.has(name)) requiredAttributes.push(name);
     }
 
     // ADR-039: the fields every row of the set discloses. authorize gives a row the union of its
     // matched grants' fields (within the action, without hard-prohibited ones); every allowed row
     // matches at least one candidate grant, so the intersection over the candidates is in each row's.
-    const act = type.actions.get(action) as { readonly fields: ReadonlySet<string> };
-    const disclosedFields = [...act.fields].filter((f) => !type.hardProhibitedFields.has(f) && grants.every((g) => g.fields.includes(f)));
+    const disclosedFields = selected.fields.filter(f => grants.every(g => g.fields.includes(f)));
 
     const groups = (rules: readonly Rule[]): readonly (readonly PlanCondition[])[] =>
       Object.freeze(rules.map((r) => Object.freeze(r.conditions.map((c) => bind(c, p.id)))));
@@ -127,48 +105,4 @@ function bind(c: Condition, principalId: string): PlanCondition {
   if (c.op === 'eqPrincipalId') return Object.freeze({ field: c.field, op: 'eq', value: principalId });
   if (c.op === 'eq') return Object.freeze({ field: c.field, op: 'eq', value: c.value });
   return Object.freeze({ field: c.field, op: 'in', values: Object.freeze([...c.values]) });
-}
-
-function providerUnchanged(internal: CompiledInternal, version: string): boolean {
-  try {
-    return internal.provider.version === version;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The principal as authorize reads it at rank 1 (same passes: members, then the role count, then
- * the role elements), copied and frozen; or the rank-1 reason code.
- */
-function readPrincipal(value: unknown): PrincipalSnapshot | 'INVALID_INPUT' | 'LIMIT_EXCEEDED' {
-  if (!isPlainObject(value)) return 'INVALID_INPUT';
-  const own = Reflect.ownKeys(value);
-  if (own.length !== PRINCIPAL_KEYS.length || !PRINCIPAL_KEYS.every((k) => Object.hasOwn(value, k))) return 'INVALID_INPUT';
-  const { id, kind, tenantId, active, membershipActive, roles, accessEpoch } = value;
-  if (
-    !isOpaqueToken(id) || !isKind(kind) || !isOpaqueToken(tenantId) || typeof active !== 'boolean' ||
-    typeof membershipActive !== 'boolean' || !Array.isArray(roles) || !isOpaqueToken(accessEpoch)
-  ) {
-    return 'INVALID_INPUT';
-  }
-  const n: number = roles.length;
-  if (n > MAX_PRINCIPAL_ROLES) return 'LIMIT_EXCEEDED';
-  const copy: string[] = [];
-  for (let i = 0; i < n; i++) {
-    const role: unknown = roles[i];
-    if (typeof role !== 'string' || role.length === 0 || role.length > MAX_OPAQUE_LENGTH) return 'INVALID_INPUT';
-    copy.push(role);
-  }
-  return Object.freeze({ id, kind, tenantId, active, membershipActive, roles: Object.freeze(copy), accessEpoch });
-}
-
-function isPlainObject(v: unknown): v is Readonly<Record<string, unknown>> {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-}
-
-function isKind(v: unknown): v is PrincipalKind {
-  return (PRINCIPAL_KINDS as readonly unknown[]).includes(v);
 }
