@@ -1,6 +1,6 @@
 # V2-05　統合契約案の検証（2026-12-21 JST）
 
-[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)は提案段階。[V2-04](V2-04-reference-comparison.md)のローカルコミット`93af48d`を基点とした。`main`のマージ済み基点は`30c28f1`。実行環境はmacOS arm64、pnpm 12.23.0、既存側はNode 26.13.0、v2はNode 22.12.0。各workspaceで`pnpm install --ignore-scripts --frozen-lockfile --offline`を実行した。
+[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)は検証時点で提案段階。2026-12-21にPOが提案どおり採択した。[V2-04](V2-04-reference-comparison.md)のローカルコミット`93af48d`を基点とした。`main`のマージ済み基点は`30c28f1`。実行環境はmacOS arm64、pnpm 12.23.0、既存側はNode 26.13.0、v2はNode 22.12.0。各workspaceで`pnpm install --ignore-scripts --frozen-lockfile --offline`を実行した。
 
 ## 何を確認したか
 

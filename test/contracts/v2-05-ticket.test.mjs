@@ -1,4 +1,4 @@
-// ADR-063 proposal. These tests exercise today's strict/1 public API with synthetic
+// ADR-063 contract. These tests exercise today's strict/1 public API with synthetic
 // documents only. They neither activate a route nor model the future host transaction.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

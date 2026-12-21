@@ -1,6 +1,6 @@
-# V2-05　Ticket統合契約案
+# V2-05　Ticket統合契約
 
-[ADR-063](../../adr/ADR-063-integrated-ticket-contract.md)の審査用。以下のHTTP結果と取引は実装前の期待値。試験で確認済みの範囲は[設計検証](../../measurements/V2-05-contract.md)を参照。
+[ADR-063](../../adr/ADR-063-integrated-ticket-contract.md)の採択内容（2026-12-21 JST）。以下のHTTP結果と取引は操作ごとの受入条件。試験で確認済みの範囲は[設計検証](../../measurements/V2-05-contract.md)を参照。
 
 ## 1　正本と前提
 
@@ -11,7 +11,7 @@
 | ホストのディレクトリとDB | 有効性、所属、権限版、本人と担当者、行の版、取引、受領証と監査 | クライアントによる権限の追加 |
 | 統合した強制処理 | 判定の適用、投影、検査、確定前の再確認、封印と受渡し | 既存判定失敗時の代替許可 |
 
-[提案catalog](catalog.example.json)と[提案policy](policy.example.json)は合成テナントの別IDの例。凍結版に対して`assigneeId`を足し、`restricted`の必須拒否をreadとupdateに残す。agentのgrantに`eqPrincipalId`を追加する。`ownerId`は別属性としてテストし、担当の代用には使わない。既存の全ロールをこの小さなpolicyで上書きしてはならない。
+[合成catalog](catalog.example.json)と[合成policy](policy.example.json)は合成テナントの別IDの例。凍結版に対して`assigneeId`を足し、`restricted`の必須拒否をreadとupdateに残す。agentのgrantに`eqPrincipalId`を追加する。`ownerId`は別属性としてテストし、担当の代用には使わない。既存の全ロールをこの小さなpolicyで上書きしてはならない。
 
 現行のSQLiteには担当列、v2の参照DBには制限列がない。[V2-04の対応付け](../../measurements/V2-04-reference-comparison.md)は移行規則に使えない。ホストが独立した担当と制限区分を同じスナップショットから供給し、変更時に行版を進める。列・型・テナント制約を起動時に検査する。未割当は明示的な非対象として行を除く。必要属性の欠落、型不正、対応不明はエラー。制限なしや本人担当を補完しない。
 
@@ -102,7 +102,7 @@
 
 ## 6　実装の順序と受入
 
-採択後の候補。各段階で元の比較試験と独立した期待表を維持し、対象以外の製品経路を変更しない。以下のIDは[既存の受入項目](../v0.1/planning/acceptance-matrix.csv)への対応であり、統合完了の宣言ではない。
+実装は詳細、一覧、更新の順に進める。各段階で元の比較試験と独立した期待表を維持し、対象以外の製品経路を変更しない。以下のIDは[既存の受入項目](../v0.1/planning/acceptance-matrix.csv)への対応であり、統合完了の宣言ではない。
 
 | 段階 | 主な責任者、残作業 | 回帰試験と次へ進む条件 |
 |---|---|---|
