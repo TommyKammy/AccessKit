@@ -65,6 +65,8 @@ pnpm run sbom:workspace -- "$reports/workspace.cdx.json"
 
 [公開候補の作成・中止手順](plan/rel-07/publication.md)では通常検査の後、[許可した13件](../release/preview.json)を一時領域で梱包して両構成から再検証します。候補形式のtarballは公開設定を含むので、通常の試験用アーカイブと分けて保管してください。元のworkspaceは非公開のままです。
 
+公開途中で応答が途切れたら再送を止め、[中断・誤配布と監査配送の復旧手順](plan/rel-08/recovery.md)で保存した候補と反映先を照合してください。
+
 ## 4. CI と同じ条件を選ぶ
 
 [統合 CI](plan/v2-25/ci.md) は型・単体、PG、実サービス、配布、性能予算、依存監査の6ジョブと集約チェックで構成します。通常の試験と PG 試験では追加で `AK_SEED=20261220 AK_RUNS=500` を使います。夜間の主系列は `AK_SEED=20261203 AK_RUNS=20000` です。依存監査の `pnpm audit` は外部接続を伴います。
