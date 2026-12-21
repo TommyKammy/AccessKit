@@ -281,6 +281,8 @@ export function decodeTicketCursor(raw: string): { createdAt: string; id: string
   try {
     const { t, id } = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Record<string, unknown>;
     if (typeof t !== 'string' || typeof id !== 'string') return undefined;
+    // JS also accepts year zero and signed extended years outside our PostgreSQL cursor format.
+    if (!/^\d{4}-/.test(t) || t.startsWith('0000-')) return undefined;
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return undefined;
     // Validate the calendar at JS precision, but bind the original 3- or
     // 6-digit fractional timestamp to PostgreSQL, including legacy cursors.

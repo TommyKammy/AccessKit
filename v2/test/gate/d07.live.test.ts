@@ -5,6 +5,7 @@ import { agent, delegate, failures, limited, manager, startHost, type Route } fr
 import { measureLanguage } from './d07-language.js';
 import { measureRoutes, verifyOutage } from './d07-routes.js';
 import { TICKETS, type ActorProfile } from './ticket-identities.js';
+import { invalidCursorTimes } from './ticket-model.js';
 
 test('D07 admission at expiry and revocation, delegated ceiling and recovery', async (t) => {
   const t0 = 1_800_000_000;
@@ -135,7 +136,8 @@ test('ticket pagination rejects invalid HTTP and MCP cursors before loading a pa
   for (const route of ['mcpList', 'httpList'] as const) {
     const auth = await host.issue(route === 'mcpList' ? delegate : agent);
     for (const cursor of ['broken', encode({}), encode({ ...fields, t: 'invalid' }),
-      encode({ ...fields, id: 'invalid' }), encode(fields) + '!']) {
+      encode({ ...fields, id: 'invalid' }), encode(fields) + '!',
+      ...invalidCursorTimes.map(stamp => encode({ ...fields, t: stamp }))]) {
       const result = await host.invoke(route, auth, 1, undefined, { cursor });
       assert.equal(result.status, route === 'mcpList' ? 'mcpError' : 400);
       assert.equal(JSON.parse(result.text).code, 'VALIDATION_FAILED');
@@ -143,7 +145,10 @@ test('ticket pagination rejects invalid HTTP and MCP cursors before loading a pa
     }
     const audits = await host.pool.query('SELECT decision FROM audit_outbox WHERE correlation_id=$1', [auth.id]);
     assert.equal(audits.rowCount, 0);
-    assert.equal((await host.invoke(route, auth, 1, undefined, { cursor: encode(fields) })).status, 200);
+    for (const stamp of [fields.t, '0001-01-01T00:00:00.000123Z']) {
+      const cursor = encode({ ...fields, t: stamp });
+      assert.equal((await host.invoke(route, auth, 1, undefined, { cursor })).status, 200);
+    }
   }
 });
 

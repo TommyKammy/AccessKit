@@ -7,6 +7,7 @@ import { openDisposablePool } from '../../scripts/disposable-db.js';
 import { Meter, agent, delegate, manager } from './d07-host.js';
 import { ISSUER, AUDIENCE, TICKETS, mintJwt, type ActorProfile } from './ticket-identities.js';
 import { comparisonApps } from './d10-variants.js';
+import { invalidCursorTimes } from './ticket-model.js';
 
 const atlas = '31000000-0000-4000-8000-000000000001';
 const birch = '31000000-0000-4000-8000-000000000002';
@@ -264,7 +265,8 @@ test('D10 ticket list inputs have the same limits, continuation and errors in A 
   const encode = (stamp: string, id = String(TICKETS.alphaA1Read)) =>
     Buffer.from(JSON.stringify({ t: stamp, id })).toString('base64url');
   const stamp = '2026-01-01T00:00:00.123456Z';
-  const invalid = ['', 'broken', encode('invalid'), encode(stamp, 'invalid'), encode(stamp) + '!', 'a'.repeat(257)];
+  const invalid = ['', 'broken', encode('invalid'), encode(stamp, 'invalid'), encode(stamp) + '!', 'a'.repeat(257),
+    ...invalidCursorTimes.map(time => encode(time))];
   const limits = [['', 20], ['0', 20], ['-1', 20], ['abc', 20], ['2.5', 20], ['1', 1], ['50', 50], ['51', 50]] as const;
   for (const [side, app] of [['A', a], ['D', d]] as const) {
     async function get(query: string) {
@@ -282,6 +284,14 @@ test('D10 ticket list inputs have the same limits, continuation and errors in A 
     }
     const audits = await pool.query('SELECT decision FROM audit_outbox WHERE correlation_id=ANY($1::text[])',
       [ids.slice(-invalid.length)]);
+    for (const [time, expected] of [
+      ['0001-01-01T00:00:00.000Z', []],
+      ['9999-12-31T23:59:59.999999Z', expectedIds.slice(0, 1)],
+    ] as const) {
+      const page = await get('limit=1&cursor=' + encode(time));
+      assert.equal(page.status, 200, side);
+      assert.deepEqual(page.body.items?.map(row => row.id), expected, side);
+    }
     const sizes = [];
     for (const [raw] of limits) {
       const res = await get('limit=' + raw);

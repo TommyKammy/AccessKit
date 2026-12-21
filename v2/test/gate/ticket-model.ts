@@ -16,6 +16,13 @@ export interface TicketRow {
   readonly assignee_id: string | null;
 }
 
+// Ticket cursors carry four-digit AD years and either milliseconds or microseconds.
+export const invalidCursorTimes = [
+  '0000-01-01T00:00:00.000Z', '0000-01-01T00:00:00.000123Z',
+  '-000001-01-01T00:00:00.000Z', '+010000-01-01T00:00:00.000Z',
+  '2026-02-29T00:00:00.000Z',
+] as const;
+
 const ticketFields = [
   'id', 'tenant_id', 'assignee_id', 'status', 'priority', 'title', 'description',
   'customer_email', 'internal_note', 'version', 'comments',

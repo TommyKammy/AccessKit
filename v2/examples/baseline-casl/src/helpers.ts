@@ -236,6 +236,8 @@ export function decodeCursor(raw: string): { createdAt: string; id: string } | n
   try {
     const { t, id } = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Record<string, unknown>;
     if (typeof t !== 'string' || typeof id !== 'string') return null;
+    // JS also accepts year zero and signed extended years outside our PostgreSQL cursor format.
+    if (!/^\d{4}-/.test(t) || t.startsWith('0000-')) return null;
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return null;
     const millis = t.replace(/(\.\d{3})\d{3}Z$/, '$1Z');
     if (new Date(millis).toISOString() !== millis || encodeCursor(t, id) !== raw) return null;
