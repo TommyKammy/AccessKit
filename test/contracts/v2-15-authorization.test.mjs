@@ -8,7 +8,7 @@ import { createCaslProvider } from '@accesskit/provider-casl';
 import { ticketReadContract } from '../../examples/reference-host/src/ticket-detail/store.mjs';
 
 const { compiled, def } = ticketReadContract();
-const policy = JSON.parse(readFileSync(new URL('../../docs/plan/v2-05/policy.example.json', import.meta.url)));
+const policy = JSON.parse(readFileSync(new URL('../../examples/reference-host/config/ticket-policy.json', import.meta.url)));
 const compile = (rules, provider = createCaslProvider()) =>
   compilePolicy(rules, compiled.policyRef, def.catalog, compiled.catalogRef, provider);
 const agent = {

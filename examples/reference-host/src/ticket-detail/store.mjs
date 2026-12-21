@@ -5,18 +5,19 @@ import { createDatabase, openReadWrite } from '../db.mjs';
 import { PRINCIPAL_SNAPSHOT_SQL, principalRecords, snapshotOfRow } from '../directory.mjs';
 import { activatePolicy, activateProtection, readDocument } from '../policy.mjs';
 import { sqliteOperations } from './sqlite-operations.mjs';
-import { ticketRulesHold } from '../write.mjs';
+import { TICKET_STATUSES, ticketRulesHold } from '../write.mjs';
 
-const fixture = file => new URL('../../../../docs/plan/v2-05/' + file, import.meta.url);
 const config = file => new URL('../../config/' + file, import.meta.url);
-const policy = fixture('policy.example.json');
-const catalog = fixture('catalog.example.json');
+const policy = config('ticket-policy.json');
+const catalog = config('ticket-catalog.json');
 
 export function checkContract(definition, expected) {
   const names = ['id', 'title', 'status'];
   const { columns, schema } = definition;
   if (definition.version !== 'detail/1' || !isDeepStrictEqual(definition.catalog, expected) ||
       !isDeepStrictEqual(schema.required, names) || !isDeepStrictEqual(Object.keys(schema.properties), names) ||
+      schema.type !== 'object' || schema.properties.id.type !== 'string' || schema.properties.title.type !== 'string' ||
+      !isDeepStrictEqual(schema.properties.status, { anyOf: TICKET_STATUSES.map(value => ({ const: value, type: 'string' })) }) ||
       schema.additionalProperties !== false || JSON.stringify(schema).includes('x-ak') ||
       !isDeepStrictEqual(columns, names.map(name => ({
         name, column: name, sensitivity: 'INTERNAL', freeText: name === 'title',

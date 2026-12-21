@@ -8,7 +8,7 @@ import { authorize, compilePolicy, planAccess } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { attributesOf, pageOf, whereOf } from '@accesskit/plan-kysely';
 import { ticketReadContract } from '../../../examples/reference-host/src/ticket-detail/store.mjs';
-import { ticketMapping as mapping } from '../../../integration/ticket/pg-host.mjs';
+import { ticketMapping as mapping } from '../../../examples/reference-host/src/ticket-detail/pg-host.mjs';
 import { SEED, RUNS } from '../../../test/support/runs.mjs';
 import { createDatabase } from './pg-support.mjs';
 

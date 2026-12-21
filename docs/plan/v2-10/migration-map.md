@@ -41,8 +41,8 @@ Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照�
 
 | 現在の配置 | 移設先と削除条件 |
 |---|---|
-| `examples/reference-host/`、`docs/plan/v2-05/` | 本人HTTPの統合例を残す。例が読み込むpolicyとcatalogの正本を例の設定へ移す。設計文書は参照に変更し、試験用期待値は独立に維持する。旧セッション経路は同じ操作の置換確認後に閉じる。PAPなど対象外の経路を一括削除しない |
-| `integration/ticket/` | `build.mjs` の汎用生成はcontract、Ticket定義・PG接続・DDL・配送の組立ては参照例へ。`write-cases.mjs` と実サービス用スクリプトは統合試験へ。SQLite・PGの取引、受領証、期限切れの取消、配送再開を照合する |
+| `examples/reference-host/`、`docs/plan/v2-05/` | [V2-20](../../../examples/reference-host/README.md)で本人HTTPのpolicyとcatalogを例の設定に移し、設計文書から参照する。試験用期待値は独立に維持。旧セッション経路は同じ操作の置換確認後に閉じる。PAPなど対象外の経路を一括削除しない |
+| `integration/ticket/` | 汎用生成はcontract、Ticket固有の生成・PGホスト・DDL・監査配送は参照例へ移設。[実tarballとPGで検証済み](../../measurements/V2-20-ticket-host.md)。共通の `write-cases.mjs` と検証用スクリプトはV2-23〜26で統合試験とCIの移植を確認するまで維持する |
 | `comparison/v2-04/`、`v2/examples/` | 19件の比較結果と意図した10件の差を保持。統合契約の期待表を `test/contracts/` に残す。Projectは第2資源の候補。CASL基準と正式測定器は製品外で再現できるようにしてから、比較専用入口とMVPを廃止 |
 | `v2/test/gate/`、`v2/db/`、Compose・試験用スクリプト | `test/gate/` と `test/integration/` へ。分類変更の伝播、既存列の取得、固定ケースと生成2,000件以上、監査障害、起動5条件を適用経路別に照合。使い捨てDBの識別・隔離とローカルPresidioを維持する |
 | `v2/scripts/`、`v2/test/scripts/`、`v2/test/consumer/` | 候補識別、集計、依存境界、実tarball検証をルートのscriptsと試験に移す。旧判定を再現する測定器・lockは履歴で識別可能にする。別のconsumer lockは再審査後に置換。Nodeとworkerdを対象別に検証 |

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { testIdentity } from '../../examples/reference-host/test/idp.mjs';
-import { deliverDecision } from './decisions.mjs';
+import { deliverDecision } from '../../examples/reference-host/src/ticket-detail/decisions.mjs';
 
 const clean = text => ({ ok: true, value: { entitiesDetected: 0, anonymizedText: text } });
 const change = { operationId: 'op-1', expectedVersion: '1', patch: { title: 'Repair complete', status: 'resolved' } };

@@ -13,7 +13,7 @@ pnpm run check:generated
 pnpm test
 ```
 
-[生成スクリプト](../../../integration/ticket/build.mjs)が[ホスト側のcatalog](../v2-05/catalog.example.json)と資源名、項目の型、読取・変更上限を照合する。役割、条件属性、禁止項目とポリシーはホストが管理する。生成する[参照ホスト用JSON](../../../examples/reference-host/config/ticket-detail.generated.json)には版、列と分類、公開読取Schema、照合済みのcatalogを収める。分類を含むためファイル全体は内部用。実行側は生成器を読み込まない。
+[生成スクリプト](../../../examples/reference-host/build-ticket.mjs)が[ホスト側のcatalog](../../../examples/reference-host/config/ticket-catalog.json)と資源名、項目の型、読取・変更上限を照合する。役割、条件属性、禁止項目とポリシーはホストが管理する。生成する[参照ホスト用JSON](../../../examples/reference-host/config/ticket-detail.generated.json)には版、列と分類、公開読取Schema、照合済みのcatalogを収める。分類を含むためファイル全体は内部用。実行側は生成器を読み込まない。
 
 `build:ticket` で書き換えるのはこのJSONだけ。`check:generated` は再生成結果とファイルのバイト一致を確認する。テストは[手書きのTicket期待表](../../../test/contracts/v2-14-ticket.test.mjs)と[構造化データの期待表](../../../test/contracts/v2-14-structure.test.mjs)を別に保持する。差異が出たら定義と独立した根拠を確認し、期待表を生成結果で上書きしない。
 

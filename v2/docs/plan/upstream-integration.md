@@ -56,7 +56,8 @@ V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録�
 | V2-17　DLP | [起動5条件と実Presidioの検証](../../../docs/measurements/V2-17-dlp.md)をルートへ移植。Ticketの実サービス試験は旧workspaceなしで実行できる。D3未承認につき検証専用 |
 | V2-18　強制処理 | [Ticketの共通経路と取引内の応答準備](../../../docs/plan/v2-18/enforcement.md)をルートで実装。[検証記録](../../../docs/measurements/V2-18-enforcement.md)。ADR-070採択によりFacadeをGatewayに統合し経路登録を非公開化 |
 | V2-19　DBと監査 | [Ticketの取引と監査配送](../../../docs/plan/v2-19/db-and-audit.md)をルートで実装。確定応答の喪失と配送再開を[実DBで検証済み](../../../docs/measurements/V2-19-db-and-audit.md) |
-| V2-20以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。保証と試験の移植後に製品workspaceを一本化し、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
+| V2-20　参照ホスト | [Ticketの設定・DDL・監査配送](../../../examples/reference-host/README.md)をルートの例に移設。設計文書に依存せず実tarballで4操作を[検証済み](../../../docs/measurements/V2-20-ticket-host.md) |
+| V2-21以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。保証と試験の移植後に製品workspaceを一本化し、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
 
 ## 同居時に守る境界
 

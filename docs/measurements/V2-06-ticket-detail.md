@@ -19,7 +19,7 @@
 
 ## 処理の境界
 
-1. [資源定義](../../integration/ticket/build.mjs)はv2の`defineResourceContract`と`akField`で分類し、項目索引、書込上限、`stripAkMeta`を通した公開用Schemaとcatalogを[JSON](../../examples/reference-host/config/ticket-detail.generated.json)に生成する。公開用は`schema`だけ。生成時と起動時にV2-05のcatalogと照合し、未分類・列の重複・余分な開示を拒否する。workspace間に実行時依存を追加しない。
+1. [資源定義](../../examples/reference-host/build-ticket.mjs)はv2の`defineResourceContract`と`akField`で分類し、項目索引、書込上限、`stripAkMeta`を通した公開用Schemaとcatalogを[JSON](../../examples/reference-host/config/ticket-detail.generated.json)に生成する。公開用は`schema`だけ。生成時と起動時にV2-05のcatalogと照合し、未分類・列の重複・余分な開示を拒否する。workspace間に実行時依存を追加しない。
 2. [一時SQLite](../../examples/reference-host/src/ticket-detail/store.mjs)で所有者と担当者を別々に保存する。制限区分と担当者は同じ行の版で保護する。scopeは所属に従属し、変更時に主体のepochを進める。テーブル、主キー、版更新のトリガー、active policyとcatalogのdigestを確認する。既存DBへの列追加やデータ移行は実施しない。
 3. Gatewayで署名済みBearerを検証し、主体と所属をホストで解決する。資格の取消には署名対象の参照値を使い、資格原文を保存しない。役割・scopeはDBの値だけを使う。Facadeの`readRoute`から既存の`strict/1`とCASLで実体を一度判定し、登録した3項目を投影する。比較用の二重評価を行わない。
 4. 既存の必須Detectorによる検査と封印を経て、開示直前に件名を追加検査する。変更可能な件名は検出時に非開示とし、置換後の文字列を返さない。追加検査で封印済みbytesを読み直さない。要求の中断と300msの期限を適用し、providerの欠落・不正応答・停止・期限超過は確認可能な場合に503とする。

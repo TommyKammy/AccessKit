@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
-import { outboxTableStatements, outboxGrantStatements } from '@accesskit/audit-kysely';
+import { installTicketWrites } from '../../../examples/reference-host/db/ticket/schema.mjs';
 import { createRole, connect } from './pg-support.mjs';
 import { openTicketPg, seedTicketPg, bindings } from './ticket-http-fixture.mjs';
-import { createPgTicketHost } from '../../../integration/ticket/pg-host.mjs';
-import { openTicketDelivery } from '../../../integration/ticket/pg-delivery.mjs';
+import { createPgTicketHost } from '../../../examples/reference-host/src/ticket-detail/pg-host.mjs';
+import { openTicketDelivery } from '../../../examples/reference-host/src/ticket-detail/pg-delivery.mjs';
 import { issue, testIdentity } from '../../../examples/reference-host/test/idp.mjs';
 
 let index = 0;
@@ -48,17 +47,8 @@ export async function writePg(provider, identity = testIdentity(), monotonicNow)
   }
   try {
     await seedTicketPg(owner);
-    for (const statement of [...outboxTableStatements(), ...outboxGrantStatements({ writer: user, worker })]) await exec(statement);
-    await exec(readFileSync(new URL('../../../integration/ticket/pg-write.sql', import.meta.url), 'utf8'));
-    await exec(`ALTER ROLE ${user} SET lock_timeout='2s';
-      ALTER ROLE ${user} SET statement_timeout='4s';
-      GRANT UPDATE (title,status) ON tickets TO ${user};
-      GRANT UPDATE (lock_only) ON ticket_policy,ticket_readers TO ${user};
-      GRANT SELECT,INSERT ON operation_receipts TO ${user};
-      GRANT SELECT ON ticket_decisions TO ${worker};
-      GRANT SELECT,INSERT,DELETE,UPDATE(token,expires_ms) ON ticket_decision_leases TO ${worker};
-      GRANT SELECT,INSERT ON ticket_decision_delivery TO ${worker};
-      UPDATE ticket_readers SET write_scope=true,write_title=true,write_status=true WHERE principal_id='staff'`);
+    await installTicketWrites(owner, user, worker);
+    await exec(`UPDATE ticket_readers SET write_scope=true,write_title=true,write_status=true WHERE principal_id='staff'`);
     await start();
     return {
       // Keep only the fixture owner's independent observation connection.

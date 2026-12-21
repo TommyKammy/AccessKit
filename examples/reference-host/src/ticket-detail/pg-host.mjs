@@ -3,10 +3,10 @@
 import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { checkListResource } from '@accesskit/plan-kysely/list';
 import { checkCursorTable, findCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
-import { ticketReadContract } from '../../examples/reference-host/src/ticket-detail/store.mjs';
-import { createTicketHost } from '../../examples/reference-host/src/ticket-detail/host.mjs';
+import { ticketReadContract } from './store.mjs';
+import { createTicketHost } from './host.mjs';
 import { pgOperations } from './pg-operations.mjs';
-import { ticketRulesHold } from '../../examples/reference-host/src/write.mjs';
+import { ticketRulesHold } from '../write.mjs';
 
 // Shared with the PostgreSQL equivalence test. Both the row and the plan
 // must use exactly this mapping; the expected result reads raw columns.

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 node packages/plan-kysely/test/run-postgres.mjs --run --input-type=module - <<'JS'
 import assert from 'node:assert/strict';
 import { newPresidioFixture } from './integration/presidio/fixture.mjs';
-import { createPgTicketHost } from './integration/ticket/pg-host.mjs';
+import { createPgTicketHost } from './examples/reference-host/src/ticket-detail/pg-host.mjs';
 import { bindings, openTicketPg, seedTicketPg } from './packages/plan-kysely/test/ticket-http-fixture.mjs';
 import { testIdentity, issue } from './examples/reference-host/test/idp.mjs';
 

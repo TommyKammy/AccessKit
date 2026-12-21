@@ -1,6 +1,6 @@
 # V2-19　Ticketの取引と監査配送の復旧
 
-[Ticket統合契約](../v2-05/ticket-contract.md)、[受領証と成功監査](../../adr/ADR-041-operation-receipt-and-audit-outbox.md)、[PostgreSQL outbox](../../adr/ADR-057-promoting-postgresql-outbox.md)を実装する合成例。対象は[参照ホストの取引](../../../integration/ticket/pg-operations.mjs)と[配送側](../../../integration/ticket/pg-delivery.mjs)。実DBでの確認範囲は[検証記録](../../measurements/V2-19-db-and-audit.md)を参照。
+[Ticket統合契約](../v2-05/ticket-contract.md)、[受領証と成功監査](../../adr/ADR-041-operation-receipt-and-audit-outbox.md)、[PostgreSQL outbox](../../adr/ADR-057-promoting-postgresql-outbox.md)を実装する合成例。対象は[参照ホストの取引](../../../examples/reference-host/src/ticket-detail/pg-operations.mjs)と[配送側](../../../examples/reference-host/src/ticket-detail/pg-delivery.mjs)。実DBでの確認範囲は[検証記録](../../measurements/V2-19-db-and-audit.md)を参照。
 
 ## 確定を判断する場所
 
@@ -13,7 +13,7 @@
 | 保存 | 同一取引で `enqueueAuditEvent` が1件の挿入を確認する。受領証にも同じイベントIDを使い、保存後に同じRLSの下で再読取して全項目を照合する。更新行・現在の権限・失効・期限を再確認してから確定する |
 | 応答 | 確定済みの受領証と現在の本文の可視性を別々に判定する。応答できなくても確定済みの行を戻さない |
 
-更新用ロールの成功outbox権限はINSERTだけ。挿入件数を確認するためのSELECT権限は付与しない。ホストは `enqueueAuditEvent` の失敗を取引の外まで伝える。例外を捕捉して業務行だけを確定しない。受領証・決定監査・決定配送の試行履歴は追記専用。期限付きリースと成功outboxの配送状態は更新できる。[合成DDL](../../../integration/ticket/pg-write.sql)を運用DBの移行手順に転用しない。
+更新用ロールの成功outbox権限はINSERTだけ。挿入件数を確認するためのSELECT権限は付与しない。ホストは `enqueueAuditEvent` の失敗を取引の外まで伝える。例外を捕捉して業務行だけを確定しない。受領証・決定監査・決定配送の試行履歴は追記専用。期限付きリースと成功outboxの配送状態は更新できる。[合成DDL](../../../examples/reference-host/db/ticket/pg-write.sql)を運用DBの移行手順に転用しない。
 
 ## 停止と再開
 
@@ -26,6 +26,6 @@
 | 系統 | 呼出しと対象 | 配送が止まった場合 |
 |---|---|---|
 | 更新成功 | `deliverSuccess(options)` で `@accesskit/audit-kysely` の `deliverOnce` を1件実行。成功outbox全体を扱える信頼済みの配送先だけを指定する。テナント別の絞込みはない | DB時計で期限を判定。送信期限より長いリースを設定する。受信後に記録できなければ期限後に同じ `eventId` で再送する。`dead_at` は自動再送しない |
-| 読取・一覧・項目拒否 | 管理設定のテナントごとに `decisionsFor(tenantId)` で取得したポートを [`deliverDecision`](../../../integration/ticket/decisions.mjs) に渡す。イベントIDは `decision.` と相関IDの組合せ | 最新の試行とリースを参照する。取得トークンで旧担当の確定を防ぐ。次回時刻以降に再開し、`dead` と `delivered` は再送しない。複数ワーカーの時計の整合はホストが管理する |
+| 読取・一覧・項目拒否 | 管理設定のテナントごとに `decisionsFor(tenantId)` で取得したポートを [`deliverDecision`](../../../examples/reference-host/src/ticket-detail/decisions.mjs) に渡す。イベントIDは `decision.` と相関IDの組合せ | 最新の試行とリースを参照する。取得トークンで旧担当の確定を防ぐ。次回時刻以降に再開し、`dead` と `delivered` は再送しない。複数ワーカーの時計の整合はホストが管理する |
 
 ポーリング間隔、成功配送の再試行方針、監視と受信側の重複排除はホストの責任。ここで確認するのは少なくとも1回の配送と再照合であり、外部送信の回数が常に1回になる保証はない。

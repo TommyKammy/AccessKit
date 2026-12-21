@@ -7,7 +7,7 @@ import { Value } from '@sinclair/typebox/value';
 import { ticketContract as contract } from '../../examples/reference-host/config/ticket-contract.mjs';
 
 const fixture = path => JSON.parse(readFileSync(new URL(path, import.meta.url)));
-const catalog = fixture('../../docs/plan/v2-05/catalog.example.json');
+const catalog = fixture('../../examples/reference-host/config/ticket-catalog.json');
 const detail = fixture('../../examples/reference-host/config/ticket-detail.generated.json');
 const row = { id: 'ticket-1', title: 'Repair', status: 'open' };
 const valid = { operationId: 'op-1', expectedVersion: 'v1', patch: { title: 'New' } };

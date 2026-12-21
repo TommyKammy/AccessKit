@@ -2,7 +2,7 @@
   "name": "@accesskit/reference-host",
   "version": "0.0.0",
   "private": true,
-  "description": "I0 reference host: a loopback-only Node HTTP host with one GET route and one SQLite table, using @accesskit/core and @accesskit/provider-casl. Example code, not a product package. G1-02d: GET /v1/tickets/:id is served by @accesskit/gateway with Bearer (JWT) through @hono/node-server; the other routes keep the node:http entry.",
+  "description": "Private AccessKit reference host with synthetic Ticket HTTP operations, SQLite and PostgreSQL.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@accesskit/audit": "workspace:*",
+    "@accesskit/audit-kysely": "workspace:*",
     "@accesskit/core": "workspace:*",
     "@accesskit/dlp": "workspace:*",
     "@accesskit/dlp-detectors": "workspace:*",
@@ -17,8 +18,14 @@
     "@accesskit/enforcement": "workspace:*",
     "@accesskit/gateway": "workspace:*",
     "@accesskit/identity-jose": "workspace:*",
+    "@accesskit/plan-kysely": "workspace:*",
     "@accesskit/protector-json": "workspace:*",
     "@accesskit/provider-casl": "workspace:*",
-    "@hono/node-server": "2.1.11"
+    "@hono/node-server": "2.1.11",
+    "kysely": "0.29.9"
+  },
+  "devDependencies": {
+    "@accesskit/contract": "workspace:*",
+    "@sinclair/typebox": "0.34.52"
   }
 }

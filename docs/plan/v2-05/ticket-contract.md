@@ -11,7 +11,7 @@
 | ホストのディレクトリとDB | 有効性、所属、権限版、本人と担当者、行の版、取引、受領証と監査 | クライアントによる権限の追加 |
 | 統合した強制処理 | 判定の適用、投影、検査、確定前の再確認、封印と受渡し | 既存判定失敗時の代替許可 |
 
-[合成catalog](catalog.example.json)と[合成policy](policy.example.json)は合成テナントの別IDの例。凍結版に対して`assigneeId`を足し、`restricted`の必須拒否をreadとupdateに残す。agentのgrantに`eqPrincipalId`を追加する。`ownerId`は別属性としてテストし、担当の代用には使わない。既存の全ロールをこの小さなpolicyで上書きしてはならない。
+[合成catalog](../../../examples/reference-host/config/ticket-catalog.json)と[合成policy](../../../examples/reference-host/config/ticket-policy.json)は合成テナントの別IDの例。凍結版に対して`assigneeId`を足し、`restricted`の必須拒否をreadとupdateに残す。agentのgrantに`eqPrincipalId`を追加する。`ownerId`は別属性としてテストし、担当の代用には使わない。既存の全ロールをこの小さなpolicyで上書きしてはならない。
 
 従来の参照ホストのSQLiteには担当列、v2の参照DBには制限列がない。[V2-04の対応付け](../../measurements/V2-04-reference-comparison.md)は移行規則に使えない。ホストが独立した担当と制限区分を同じスナップショットから供給し、変更時に行版を進める。列・型・テナント制約を起動時に検査する。未割当は明示的な非対象として行を除く。必要属性の欠落、型不正、対応不明はエラー。制限なしや本人担当を補完しない。
 
@@ -108,7 +108,7 @@
 
 ## 6　実装の順序と受入
 
-[V2-06の詳細取得](../../measurements/V2-06-ticket-detail.md)、[V2-07の一覧](../../measurements/V2-07-ticket-list.md)、[V2-08の更新・受領証照会](../../measurements/V2-08-ticket-write.md)を合成ホストで検証した。[累積レビューへの対応](../../measurements/V2-04-08-review-fixes.md)に追加の照会方法と回帰確認を記録した。[V2-19の実DB試験](../../measurements/V2-19-db-and-audit.md)では、取引の取消、確定後の照合と監査配送の再開を検証した。配布構成の整理と実ホストでの受入は未実施。
+[V2-06の詳細取得](../../measurements/V2-06-ticket-detail.md)、[V2-07の一覧](../../measurements/V2-07-ticket-list.md)、[V2-08の更新・受領証照会](../../measurements/V2-08-ticket-write.md)を合成ホストで検証した。[累積レビューへの対応](../../measurements/V2-04-08-review-fixes.md)に追加の照会方法と回帰確認を記録した。[V2-19の実DB試験](../../measurements/V2-19-db-and-audit.md)では、取引の取消、確定後の照合と監査配送の再開を検証した。[V2-20](../../measurements/V2-20-ticket-host.md)で参照ホストの設定とDDLを集約し、実tarballの利用環境で確認した。公開候補の配布構成の確定と実ホストでの受入は未実施。
 
 実装は詳細、一覧、更新の順に進める。各段階で元の比較試験と独立した期待表を維持し、対象以外の製品経路を変更しない。以下のIDは[既存の受入項目](../v0.1/planning/acceptance-matrix.csv)への対応であり、統合完了の宣言ではない。
 

@@ -3,7 +3,7 @@ import { before, after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
 import { bindings, openTicketPg, seedTicketPg } from './ticket-http-fixture.mjs';
-import { createPgTicketHost } from '../../../integration/ticket/pg-host.mjs';
+import { createPgTicketHost } from '../../../examples/reference-host/src/ticket-detail/pg-host.mjs';
 import { testIdentity, issue } from '../../../examples/reference-host/test/idp.mjs';
 
 const clean = text => ({ ok: true, value: { entitiesDetected: 0, anonymizedText: text } });

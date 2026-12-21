@@ -12,7 +12,7 @@
 //    - bundle entry points with esbuild for a neutral platform (no Node built-ins) and check which
 //      modules each bundle pulls in, the gzip budgets (08 §2) and the third-party licenses.
 //
-// Usage: node scripts/package-check.mjs [--keep] [--json <file>]   (exit 1 on any failure)
+// Usage: node scripts/package-check.mjs [--keep] [--json <file>] [--ticket-postgres]   (exit 1 on any failure)
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,6 +25,7 @@ import ts from 'typescript';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const keep = args.includes('--keep');
+const ticketPg = args.includes('--ticket-postgres');
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : undefined;
 
 /**
@@ -87,7 +88,7 @@ export const PACKAGES = Object.freeze({
 });
 
 /** Third-party schema builder and peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
-export const CONSUMER_DEPENDENCIES = Object.freeze({ kysely: '0.29.9', '@sinclair/typebox': '0.34.52' });
+export const CONSUMER_DEPENDENCIES = Object.freeze({ kysely: '0.29.9', '@sinclair/typebox': '0.34.52', '@hono/node-server': '2.1.11' });
 
 /**
  * Bundles a consumer could build, and what each may contain (08 §2 budgets, gzip -9 bytes).
@@ -295,7 +296,8 @@ try {
   const tarballOf = (name) => `file:../tarballs/${report.packages[name].tarball}`;
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({
     name: 'accesskit-consumer', private: true, type: 'module',
-    dependencies: { ...Object.fromEntries(Object.values(PACKAGES).map(({ name }) => [name, tarballOf(name)])), ...CONSUMER_DEPENDENCIES },
+    dependencies: { ...Object.fromEntries(Object.values(PACKAGES).map(({ name }) => [name, tarballOf(name)])), ...CONSUMER_DEPENDENCIES,
+      ...(ticketPg ? { pg: '8.23.1' } : {}) },
   }, null, 2));
   // A product package that depends on another (dlp-secretlint on dlp-detectors) resolves it to the
   // tarball too, never to a registry.
@@ -304,6 +306,30 @@ try {
   for (const f of ['app.mjs', 'structured.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'ticket-http.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   run('pnpm', ['install', '--ignore-scripts', '--prefer-offline', '--config.confirmModulesPurge=false'], consumer);
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
+
+  // V2-20: generate from the example alone, without the workspace or design
+  // documents. Never let a stale committed artifact satisfy the runtime test.
+  const host = join(consumer, 'host');
+  const example = join(root, 'examples/reference-host');
+  for (const part of ['src', 'config', 'db/ticket', 'build-ticket.mjs']) {
+    cpSync(join(example, part), join(host, part), { recursive: true });
+  }
+  const artifact = join(host, 'config/ticket-detail.generated.json');
+  rmSync(artifact);
+  run(process.execPath, ['build-ticket.mjs', '--write'], host);
+  check(readFileSync(artifact).equals(readFileSync(join(example, 'config/ticket-detail.generated.json'))),
+    'Ticket generated artifact differs from the reference');
+  rmSync(join(host, 'build-ticket.mjs'));
+  rmSync(join(host, 'config/ticket-contract.mjs'));
+  cpSync(join(root, 'test/consumer/ticket.mjs'), join(consumer, 'ticket.mjs'));
+  if (ticketPg) {
+    cpSync(join(example, 'test/idp.mjs'), join(host, 'test/idp.mjs'));
+    run(process.execPath, [join(root, 'packages/plan-kysely/test/run-postgres.mjs'),
+      '--run', 'ticket.mjs', '--postgres'], consumer);
+  } else {
+    run(process.execPath, ['ticket.mjs'], consumer);
+  }
+  report.consumer.ticket = ticketPg ? 'generated + PostgreSQL HTTP + delivery' : 'generated + loaded';
 
   // Resolve from the actual consumer, using NodeNext package exports for types.
   const resolves = name => ts.resolveModuleName(name, join(consumer, 'gateway.ts'), {

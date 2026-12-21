@@ -63,8 +63,8 @@ jobs:
           pnpm run test:postgres
       - name: Presidio startup, detection and failure handling (isolated local services)
         run: pnpm run test:presidio
-      - name: Package check (real tarball consumer)
-        run: pnpm run package:check
+      - name: Package check (real tarball consumer and Ticket HTTP on PostgreSQL)
+        run: pnpm run package:check -- --ticket-postgres
       - name: Performance and memory gate (08 §2)
         run: pnpm run bench
       - name: DLP budget and deadline gate (D2-03b, L04)

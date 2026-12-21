@@ -6,7 +6,7 @@ import { authorize } from '@accesskit/core';
 import { newPresidioFixture } from './fixture.mjs';
 import { presidioDetector } from '../../examples/reference-host/test/presidio-detector.mjs';
 import { prepare, principal, resource, source, decode } from '../../test/consumer/structured.mjs';
-import { createPgTicketHost } from '../ticket/pg-host.mjs';
+import { createPgTicketHost } from '../../examples/reference-host/src/ticket-detail/pg-host.mjs';
 import { bindings, openTicketPg, seedTicketPg } from '../../packages/plan-kysely/test/ticket-http-fixture.mjs';
 import { testIdentity, issue } from '../../examples/reference-host/test/idp.mjs';
 
