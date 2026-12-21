@@ -29,6 +29,7 @@ import ts from 'typescript';
 import { PACKAGES } from './product-packages.mjs';
 import { checkProductManifest, productExports } from './product-manifest.mjs';
 import { checkArchive, checkDeclarations } from './public-surface.mjs';
+import { releaseInventory } from './release-inventory.mjs';
 import { consumerLock } from './consumer-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,6 +41,10 @@ if (quickstart && args.some(a => !['--', '--quickstart', '--offline'].includes(a
 const prepare = args.includes('--prepare-lock');
 const offline = args.includes('--offline');
 const keep = args.includes('--keep');
+const releaseDir = args.includes('--release-dir') ? args[args.indexOf('--release-dir') + 1] : undefined;
+if (args.includes('--release-dir') && (!releaseDir || releaseDir.startsWith('-') || prepare || existsSync(releaseDir))) {
+  throw new Error('--release-dir requires a new directory and a reviewed lock');
+}
 const ticketPg = args.includes('--ticket-postgres');
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : undefined;
 
@@ -370,6 +375,7 @@ async function checkDistribution() {
 
   // Third-party packages in the consumer's install tree, with their licenses.
   const installed = {};
+  const inventory = new Map();
   const store = join(consumer, 'node_modules/.pnpm');
   for (const entry of readdirSync(store)) {
     const nm = join(store, entry, 'node_modules');
@@ -383,12 +389,20 @@ async function checkDistribution() {
         // V2-13: include transitive dependencies and aliases in the installed consumer.
         check(pkg.name !== '@accesskit/adapter-mcp' && !pkg.name.startsWith('@modelcontextprotocol/'),
           `consumer: MCP package outside the initial release scope: ${pkg.name}`);
+        if (inventory.has(name) && inventory.get(name).pkg.version !== pkg.version) {
+          throw new Error('Multiple installed versions of ' + name);
+        }
+        inventory.set(name, { dir, pkg });
         if (name.startsWith('@accesskit/')) continue;
         installed[name] = { version: pkg.version, license: pkg.license, notice: readdirSync(dir).some((f) => /^NOTICE/i.test(f)) };
       }
     }
   }
   report.consumer.thirdParty = installed;
+  const bom = JSON.parse(run('pnpm', ['sbom', '--sbom-format', 'cyclonedx'], consumer));
+  const release = releaseInventory(bom, inventory,
+    name => readFileSync(join(tarballs, report.packages[name].tarball)), readFileSync(join(root, 'LICENSE'), 'utf8'));
+  report.release = release.hashes;
 
   // 3. Bundles.
   for (const [name, spec] of Object.entries(BUNDLES)) {
@@ -411,6 +425,13 @@ async function checkDistribution() {
       licenses: Object.fromEntries(packages.filter((p) => installed[p]).map((p) => [p, installed[p].license + (installed[p].notice ? ' (NOTICE)' : '')])),
     };
   }
+  // Export for review only. A generated NOTICE does not approve changes to the tracked one.
+  if (releaseDir && failures.length === 0) {
+    mkdirSync(releaseDir);
+    writeFileSync(join(releaseDir, 'distribution.cdx.json'), release.sbom);
+    writeFileSync(join(releaseDir, 'NOTICE'), release.notice);
+  }
+  check(release.notice === readFileSync(join(root, 'NOTICE'), 'utf8'), 'Review third-party NOTICE changes');
 }
 
 try {

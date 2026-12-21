@@ -17,7 +17,7 @@ const reviews = JSON.parse(readFileSync(new URL('../test/consumer/locks/review.j
 const names = Object.values(PACKAGES).map(spec => spec.name).sort();
 
 export function compareDistribution(standard, postgres) {
-  const lines = ['### Tested archives and consumer locks', '', '```'];
+  const lines = ['### Tested archives, consumer locks and release inventory', '', '```'];
   for (const [report, profile] of [[standard, 'standard'], [postgres, 'postgres']]) {
     assert.equal(report.ok, true);
     assert.deepEqual(Object.keys(report.packages).sort(), names);
@@ -37,6 +37,11 @@ export function compareDistribution(standard, postgres) {
   }
   assert.equal(standard.consumer.gatewayLock.sha256, postgres.consumer.gatewayLock.sha256);
   lines.push(standard.consumer.gatewayLock.sha256 + '  gateway-only');
+  for (const key of ['sbom', 'notice']) {
+    assert.match(standard.release?.[key], /^[a-f0-9]{64}$/);
+    assert.equal(standard.release[key], postgres.release?.[key], key);
+    lines.push(standard.release[key] + '  ' + key);
+  }
   for (const name of names) {
     const hash = standard.packages[name].sha256;
     assert.match(hash, /^[a-f0-9]{64}$/);

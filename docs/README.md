@@ -47,13 +47,19 @@ pnpm run test:ticket
 ```bash
 set -e
 reports=$(mktemp -d)
-pnpm run package:check -- --offline --json "$reports/standard.json"
-pnpm run package:check -- --offline --ticket-postgres --json "$reports/postgres.json"
+pnpm run package:check -- --offline --release-dir "$reports/standard" --json "$reports/standard.json"
+pnpm run package:check -- --offline --ticket-postgres --release-dir "$reports/postgres" --json "$reports/postgres.json"
 node scripts/check-distribution.mjs "$reports/standard.json" "$reports/postgres.json"
+cmp "$reports/standard/distribution.cdx.json" "$reports/postgres/distribution.cdx.json"
+cmp "$reports/standard/NOTICE" NOTICE
 pnpm run sbom:workspace -- "$reports/workspace.cdx.json"
 ```
 
-[照合処理](../scripts/check-distribution.mjs)は13配布物と利用側3構成を照合します。標準と PG 付きの両方で、他の試験ファイルを置く前に [Quickstart](quickstart.md) の型検査、許可・拒否、設定エラーと自由文の置換を確認します。両方の JSON で `consumer.quickstart` が `ok` であることが必要です。PG 付きでは Ticket と Project の実 HTTP、分類変更、監査配送まで検証し、[Ticket HTTP API](api/ticket.md) のJSON例も実際の要求・応答と照合します。SBOM はローカル導入分です。配布版の確定は REL-06 で行います。
+[照合処理](../scripts/check-distribution.mjs)は13配布物と利用側3構成を照合します。標準と PG 付きの両方で、他の試験ファイルを置く前に [Quickstart](quickstart.md) の型検査、許可・拒否、設定エラーと自由文の置換を確認します。両方の JSON で `consumer.quickstart` が `ok` であることが必要です。PG 付きでは Ticket と Project の実 HTTP、分類変更、監査配送まで検証し、[Ticket HTTP API](api/ticket.md) のJSON例も実際の要求・応答と照合します。
+
+**配布用と開発用のSBOM**　[配布用](measurements/REL-06-distribution.cdx.json)は導入した13製品から依存とpeerをたどり、各梱包のハッシュを記録します。ホストだけの依存や開発ツールを含めません。`sbom:workspace` はローカルに導入した開発環境の検査用です。公開候補を作るときは毎回その候補から再生成してください。
+
+通常の配布検査でも、両構成で生成した配布用SBOMと[NOTICE](../NOTICE)のハッシュを照合し、NOTICEが保存版と違えば失敗します。`--release-dir` は審査用ファイルを新しいディレクトリに保存します。差が出たら[依存審査](plan/v2-24/workspace.md)と[権利表示](measurements/REL-06-dependencies.md)を確認し、変更理由と対象を記録してください。出力だけで審査済みとは扱いません。
 
 ## 4. CI と同じ条件を選ぶ
 

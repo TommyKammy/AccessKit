@@ -48,4 +48,4 @@ Quickstart OK
 - [設計判断](docs/adr/README.md)と[初回リリース計画](docs/plan/first-release.md)
 - [旧設計、比較結果、独立レビューの履歴](docs/history/README.md)
 
-[MIT ライセンス](LICENSE)
+[MIT ライセンス](LICENSE) · [依存ライブラリの著作権と利用条件](NOTICE) · [配布対象のSBOM](docs/measurements/REL-06-distribution.cdx.json)

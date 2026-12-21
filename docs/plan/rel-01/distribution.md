@@ -2,7 +2,7 @@
 
 [初回リリース計画](../first-release.md)のうち、配布単位、版、利用側が必要とする依存と入口を定める。[ADR-064](../../adr/ADR-064-first-release-policy.md)、[ADR-066](../../adr/ADR-066-public-api.md)、[ADR-067](../../adr/ADR-067-runtime-support.md)、[ADR-070](../../adr/ADR-070-private-route-registration.md)に従う。[検証結果](../../measurements/REL-01-distribution.md)も参照。
 
-**13パッケージを同一の `0.1.0` とし、すべて `private: true` を維持する。** ルートと参照ホストは開発専用の `0.0.0` のまま。製品名の利用可否はREL-06で確認する。公開の許可、タグ作成、npm配布は含まない。
+**13パッケージを同一の `0.1.0` とし、すべて `private: true` を維持する。** ルートと参照ホストは開発専用の `0.0.0` のまま。公開名と[依存・権利表示の確認状況](../../measurements/REL-06-dependencies.md)はREL-06に記録する。公開の許可、タグ作成、npm配布は含まない。
 
 ## 名前、入口、依存
 
