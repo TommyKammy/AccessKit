@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { openDetailStore } from '../src/ticket-detail/store.mjs';
 import { openDirectory } from '../src/directory.mjs';
 import { seed } from './detail-fixture.mjs';
 import { tokenFor, testIdentity } from './idp.mjs';
-import { sqliteDecisions } from '../../../integration/ticket/decisions.mjs';
+import { deliverDecision, sqliteDecisions } from '../../../integration/ticket/decisions.mjs';
 import { writeCases } from '../../../integration/ticket/write-cases.mjs';
 
 async function open(provider, identity) {
@@ -32,7 +33,7 @@ async function open(provider, identity) {
   let stopped;
   const stop = () => stopped ??= host.close();
   return {
-    base: await host.listen(), token: id => tokenFor(host.directory, id), stop,
+    path, base: await host.listen(), token: id => tokenFor(host.directory, id), stop,
     interleave(phase, fn) { if (phase === 'before') before = fn; else after = fn; },
     exec: s => db.exec(s), rows: s => db.prepare(s).all(),
     serialize: store.ops.serialize,
@@ -68,4 +69,43 @@ test('I03: a detail waiting behind writers expires before its audit can allow th
   await f.serialize(() => {});
   const rows = f.rows("SELECT decision FROM ticket_read_decisions WHERE resource_id='ticket-4'");
   assert.deepEqual(rows.map(r => r.decision), ['error']);
+});
+
+test('I06: a standalone worker persists a retry when the receiver ignores cancellation after shutdown', async t => {
+  const f = await open({ anonymizeText: text => ({ ok: true, value: { entitiesDetected: 0, anonymizedText: text } }) }, testIdentity());
+  t.after(() => f.close());
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const response = await fetch(f.base + '/v1/tickets/ticket-1', { headers });
+  assert.equal(response.status, 200);
+  await response.text();
+  await f.stop();
+  const child = spawnSync(process.execPath, ['--input-type=module', '-', f.path], {
+    cwd: new URL('../../../', import.meta.url), encoding: 'utf8', timeout: 6000,
+    input: `
+      import { openReadWrite } from './examples/reference-host/src/db.mjs';
+      import { deliverDecision, sqliteDecisions } from './integration/ticket/decisions.mjs';
+      const db = openReadWrite(process.argv[2]);
+      try {
+        const result = await deliverDecision(sqliteDecisions(db, 'org-a'), {
+          deliver() { return new Promise(() => {}); }
+        });
+        console.log(result);
+      } finally { db.close(); }
+    `,
+  });
+  assert.ifError(child.error);
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout.trim(), 'retry');
+  const attempts = f.rows('SELECT * FROM ticket_decision_delivery');
+  assert.equal(attempts.length, 1);
+  const [attempt] = attempts;
+  assert.equal(attempt.state, 'retry');
+  assert.equal(attempt.attempt, 1n);
+  assert.ok(attempt.next_attempt_ms > attempt.recorded_at_ms);
+  assert.equal(f.rows('SELECT * FROM ticket_decision_leases').length, 0);
+  let id;
+  assert.equal(await deliverDecision(f.decisions, {
+    deliver(event) { id = event.eventId; return { status: 'delivered' }; },
+  }, { now: () => Number(attempt.next_attempt_ms) }), 'delivered');
+  assert.equal(id, 'decision.' + attempt.correlation_id);
 });

@@ -115,11 +115,18 @@ async function send(row, sink) {
     version: row.resource_version, accessEpoch: row.access_epoch,
     policyDigest: row.policy_digest, contractVersion: row.contract_version, recordedAt: row.recorded_at,
   });
-  const signal = AbortSignal.timeout(deliveryMs);
+  // A one-shot worker may have no other active handle after HTTP shutdown.
+  const controller = new AbortController();
+  const { signal } = controller;
+  const stopped = Promise.withResolvers();
+  const deadline = performance.now() + deliveryMs;
+  const timer = setTimeout(() => {
+    stopped.resolve(undefined);
+    controller.abort(new DOMException('Decision delivery deadline', 'TimeoutError'));
+  }, deliveryMs);
   try {
-    const stopped = new Promise(resolve => signal.addEventListener('abort', () => resolve(undefined), { once: true }));
-    const answer = await Promise.race([sink.deliver(event, { signal }), stopped]);
-    if (!signal.aborted) {
+    const answer = await Promise.race([sink.deliver(event, { signal }), stopped.promise]);
+    if (!signal.aborted && performance.now() < deadline) {
       const { status, reason, retryAfterMs } = answer;
       if (status === 'delivered') return { state: 'delivered', reason: null };
       if (status === 'rejected' && ['invalid_event','too_large','client_error'].includes(reason)) {
@@ -130,6 +137,7 @@ async function send(row, sink) {
       }
     }
   } catch { /* Never persist a receiver's message. */ }
+  finally { clearTimeout(timer); }
   return { state: 'retry', reason: 'transient' };
 }
 
