@@ -34,7 +34,7 @@ export interface ListSetup extends Omit<ListPresenterPlan, 'signal'> {
 export interface ListRouteOptions<P> {
   readonly path: string;
   readonly statuses: readonly string[];
-  prepare(request: Pick<RouteInput<P>, 'principal' | 'signal' | 'correlationId'>, query: ListQuery): Awaitable<ListSetup>;
+  prepare(request: Pick<RouteInput<P>, 'principal' | 'signal' | 'correlationId' | 'deadlineExpired'>, query: ListQuery): Awaitable<ListSetup>;
 }
 
 export function listRoute<P>(options: ListRouteOptions<P>): GatewayRoute<P> {
@@ -47,7 +47,7 @@ export function listRoute<P>(options: ListRouteOptions<P>): GatewayRoute<P> {
     throw new TypeError('listRoute: invalid options');
   }
   const allowed = new Set(statuses);
-  const handle = async ({ principal, query, signal, correlationId }: RouteInput<P>): Promise<RouteAnswer> => {
+  const handle = async ({ principal, query, signal, correlationId, deadlineExpired }: RouteInput<P>): Promise<RouteAnswer> => {
     const error = (status: 400 | 403 | 503, invalid = false): RouteAnswer => ({
       status, body: { code: status === 503 ? 'unavailable' : status === 403 ? 'forbidden' :
         invalid ? 'invalid_cursor' : 'bad_request', correlationId },
@@ -87,12 +87,14 @@ export function listRoute<P>(options: ListRouteOptions<P>): GatewayRoute<P> {
       return 200;
     }
     try {
-      setup = await prepare(Object.freeze({ principal, signal, correlationId }), page);
+      setup = await prepare(Object.freeze({
+        principal, signal, correlationId, ...(deadlineExpired === undefined ? {} : { deadlineExpired }),
+      }), page);
       let outcome: 200 | 400 | 403 | 503;
       try { outcome = await evaluate(); } catch { outcome = 503; }
-      if (signal.aborted) outcome = 503;
+      if (signal.aborted || deadlineExpired?.()) outcome = 503;
       const end = await setup.finish(outcome);
-      if (signal.aborted) return error(503);
+      if (signal.aborted || deadlineExpired?.()) return error(503);
       if (end.status === 403) return error(403);
       if (end.status === 400 && outcome === 400) return error(400, true);
       if (outcome !== 200 || end.status !== 200) return error(503);

@@ -52,3 +52,16 @@ v2は`AK_SEED=20261220 AK_RUNS=500 AK_GATE_RUNS=2000`を使用。旧比較、v2�
 V2-08でPATCH・受領証照会、成功イベントと決定監査の分離、配送と再送を扱う。外部監査配送、実ホスト観測、日本語・混在文、独立レビュー、性能の再評価、Week 6の再判定、切替・公開は今回の検証に含めていない。
 
 撤回時は統合ホストの待受を閉じてからアプリ用接続を終了する。旧セッション一覧への転送や旧cursorの変換は行わない。テスト用DBは試験終了時に破棄する。
+
+## PR #105 追加確認　一覧の要求期限（I04・I10）
+
+[レビュー指摘](https://github.com/TommyKammy/AccessKit/pull/105#discussion_r4997478436)を受け、合成Ticketの実HTTPと一時PG 17で、Gatewayの単調時計だけを5,000msに進めた。対象は追加検査中、カーソル発行前のページ再取得中、監査挿入後の最終権限確認中の3時点。修正前の `fcf15fd` では毎回503でもカーソルと判定記録が各1件残った。
+
+一覧Facadeからホストに同じ期限判定を渡し、ページ再取得後と取引コールバック終了直前に確認する。修正後は3件とも503で、カーソルと判定記録は各0件。前の2件はカーソルを挿入せず、最後の1件では挿入済みの両方を取り消した。空ページでもタイマー発火前の期限切れをFacadeが検知し、`finish(503)` を呼ぶ。COMMIT開始後の応答期限切れによる確定済み記録の取消は保証しない。
+
+対象試験はルートでビルド後、次のコマンドで再現できる。
+
+```sh
+node --test --test-name-pattern='listRoute' packages/facade/test/read.test.mjs
+node packages/plan-kysely/test/run-postgres.mjs --run --test --test-name-pattern='list deadline' packages/plan-kysely/test/ticket-http.pg.mjs
+```

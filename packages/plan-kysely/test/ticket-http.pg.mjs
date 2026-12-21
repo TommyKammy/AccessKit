@@ -7,7 +7,7 @@ import { createPgTicketHost } from '../../../integration/ticket/pg-host.mjs';
 import { testIdentity, issue } from '../../../examples/reference-host/test/idp.mjs';
 
 const clean = text => ({ ok: true, value: { entitiesDetected: 0, anonymizedText: text } });
-let owner, db, host, url, token, inspect, calls, trace, offset;
+let owner, db, host, url, token, inspect, calls, trace, offset, elapsed;
 const admin = statement => sql.raw(statement).execute(owner);
 const count = async table => Number((await owner.selectFrom(table).select(eb => eb.fn.countAll().as('n')).executeTakeFirst()).n);
 
@@ -16,6 +16,7 @@ before(async () => {
   await admin('CREATE FUNCTION ignore_decision() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$');
   host = await createPgTicketHost({
     db, bindings, identity: { ...testIdentity(), now: () => new Date(Date.now() + offset) }, corpusLanguage: 'en',
+    monotonicNow: () => elapsed ?? performance.now(),
     provider: { anonymizeText(text, signal) { calls.push(text); return inspect(text, signal); } },
   });
   url = await host.listen() + '/v1/tickets';
@@ -27,6 +28,7 @@ beforeEach(async () => {
   calls = [];
   inspect = clean;
   offset = 0;
+  elapsed = undefined;
   trace = undefined;
   await seedTicketPg(owner);
 });
@@ -175,6 +177,29 @@ for (const [label, change, status] of [
   assert.equal(await count('list_cursors'), 0);
   assert.equal((await owner.selectFrom('ticket_decisions').selectAll().where('decision','=','allow').execute()).length, 0);
 });
+
+for (const phase of ['scan', 'page recheck', 'final authority check']) {
+  test('I10: list deadline during ' + phase + ' leaves no cursor or allow decision', async () => {
+    // Advance only the Gateway clock. The abort timer has not fired.
+    elapsed = 0;
+    let pages = 0, issued = false, audited = false;
+    inspect = text => {
+      if (phase === 'scan') elapsed = 5000;
+      return clean(text);
+    };
+    trace = text => {
+      if (text.includes('from "tickets"') && ++pages === 2 && phase === 'page recheck') elapsed = 5000;
+      if (text.includes('insert into "list_cursors"')) issued = true;
+      if (text.includes('insert into "ticket_decisions"')) audited = true;
+      if (audited && text.includes('from "ticket_readers"') && phase === 'final authority check') elapsed = 5000;
+    };
+    await refused('?limit=1', 503, 'unavailable');
+    assert.equal(elapsed, 5000);
+    assert.deepEqual({ cursors: await count('list_cursors'), decisions: await count('ticket_decisions') },
+      { cursors: 0, decisions: 0 });
+    assert.equal(issued, phase === 'final authority check');
+  });
+}
 
 test('I10: silent decision failure rolls back cursor issuance', async () => {
   await admin(`CREATE TRIGGER ignore BEFORE INSERT ON ticket_decisions FOR EACH ROW EXECUTE FUNCTION ignore_decision()`);

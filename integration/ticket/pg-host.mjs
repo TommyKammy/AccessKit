@@ -137,6 +137,8 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
           let status = requested;
           if (!await allowed(tx)) status = 403;
           if (status === 200 && !await unchanged(tx)) status = 503;
+          // The page recheck may have outlasted the deadline before the abort timer ran.
+          if (!valid()) throw new Error('Page cancelled');
           let nextCursor;
           if (status === 200 && selected.length > query.limit) {
             nextCursor = await issueCursor(tx, {

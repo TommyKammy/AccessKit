@@ -149,9 +149,9 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
   const routes = [detail];
   if (store.list) routes.push(listRoute({
     path: '/v1/tickets', statuses: store.statuses,
-    prepare({ principal, correlationId, signal }, query) {
+    prepare({ principal, correlationId, signal, deadlineExpired }, query) {
       const state = requests.getStore();
-      const valid = () => !signal.aborted && identity.now().getTime() < state.expires;
+      const valid = () => !signal.aborted && !deadlineExpired() && identity.now().getTime() < state.expires;
       state.page = { correlationId };
       const page = store.list({ principal, correlationId, query, credential: state.credential, valid,
         rejectCredential() { state.page.rejected = true; } });

@@ -628,6 +628,27 @@ function listGateway(rows, finish, checkItem = () => true) {
   return createGateway({ authenticate, routes: [route] });
 }
 
+test('listRoute passes the Gateway deadline to prepare and finalizes an expired empty page as unavailable', async () => {
+  let now = 0;
+  const outcomes = [];
+  const route = facade.listRoute({ path: '/tickets', statuses: ['open'],
+    prepare: ({ principal, signal, deadlineExpired }) => ({
+      ...setupOf(principal), checkItem: () => true,
+      select() {
+        now = 5000;
+        return { status: 'ok', rows: [] };
+      },
+      finish(status) {
+        outcomes.push({ status, aborted: signal.aborted, expired: deadlineExpired() });
+        return { status };
+      },
+    }),
+  });
+  const gateway = createGateway({ authenticate, routes: [route], monotonicNow: () => now });
+  assert.equal((await get(gateway, '/tickets')).status, 503);
+  assert.deepEqual(outcomes, [{ status: 503, aborted: false, expired: true }]);
+});
+
 test('listRoute refuses disagreement even on lookahead and cannot promote a failure', async () => {
   const restricted = rowOf('t-2');
   restricted.resource.attributes.restricted = true;
