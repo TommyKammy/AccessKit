@@ -1,6 +1,6 @@
 # V2-12　実行環境別の検証表
 
-[ADR-067案](../../adr/ADR-067-runtime-support.md)の付属資料。2026-12-21 JST、POの採否待ち。第1・2節は統合後の受入条件、第3節は現在のCIとの対応を示す。実施結果は[検証記録](../../measurements/V2-12-runtime.md)に分けた。
+[ADR-067](../../adr/ADR-067-runtime-support.md)の付属資料。2026-12-21 JST、POが提案どおり採択した。第1・2節は統合後の受入条件、第3節は現在のCIとの対応を示す。実施結果は[検証記録](../../measurements/V2-12-runtime.md)に分けた。
 
 ## 1. 初回の基準構成
 
@@ -12,7 +12,7 @@
 | DB | PostgreSQL 17系、最低17.12、UTF-8。Kysely 0.29.9、`pg` 8.23.1 | Kyselyは単一のホストpeer。`pg` は参照ホストと試験用。起動時にDB版、列対応、RLS、権限、cursor・outbox表を照合。IDの順序は `COLLATE "C"` |
 | 外部検査 | [Composeで固定した](../../../v2/docker-compose.yml)Analyzer・Anonymizerを専用プロジェクトで使用 | ローカルの実サービス。英語の検証範囲に限る。必須検査の期限は300ms。日本語・混在文とadapter配布は今回の対象外 |
 
-Node・PGの下限は試験した組合せから定めた提案である。運用には審査した保守更新版を使う。ツールやpeerの更新は[ADR-019](../../adr/ADR-019-supply-chain-install-policy.md)とRELの再審査を通す。PGはイメージのタグだけで判断せず、digestとサーバーが報告する版を確認する。
+Node・PGの下限は試験した組合せから定めた。運用には審査した保守更新版を使う。ツールやpeerの更新は[ADR-019](../../adr/ADR-019-supply-chain-install-policy.md)とRELの再審査を通す。PGはイメージのタグだけで判断せず、digestとサーバーが報告する版を確認する。
 
 ### パッケージごとの実行境界
 
