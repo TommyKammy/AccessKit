@@ -15,7 +15,7 @@
 
 ## 一つのAccessKitへの統合
 
-[開発方針](docs/adr/ADR-062-one-accesskit.md)に基づき、従来の実装（v1）にv2の契約・保護機能を段階的に統合します。Ticketの詳細・一覧・更新の比較結果を基に、[ADR-063](docs/adr/ADR-063-integrated-ticket-contract.md)で[統合契約](docs/plan/v2-05/ticket-contract.md)を採用しました。
+[開発方針](docs/adr/ADR-062-one-accesskit.md)に基づき、従来の実装（v1）にv2の契約・保護機能を段階的に統合します。Ticketの詳細・一覧・更新の比較結果を基に、[ADR-063](docs/adr/ADR-063-integrated-ticket-contract.md)で[統合契約](docs/plan/v2-05/ticket-contract.md)を採用しました。[V2-06の詳細取得](docs/measurements/V2-06-ticket-detail.md)は、専用の合成ホストで本人担当の行だけを認可し、3項目の保護と決定監査を確認しています。
 
 [ADR-061](docs/adr/ADR-061-staged-v2-integration.md) に沿って、[v2](v2/README.md) は専用のworkspaceとCIで検証します。以下の開発手順は既存製品用です。v2は既存の依存・配布・起動経路に含まれません。[V2-03の検証記録](docs/measurements/V2-03-workspace.md) に同居の確認範囲と保留事項をまとめています。[V2-04の参照比較](docs/measurements/V2-04-reference-comparison.md)ではTicketの行認可・投影・更新・失効の差を確認しました。
 

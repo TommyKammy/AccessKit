@@ -1,0 +1,125 @@
+{
+  "version": "detail/1",
+  "columns": [
+    {
+      "name": "id",
+      "column": "id",
+      "sensitivity": "INTERNAL",
+      "freeText": false
+    },
+    {
+      "name": "title",
+      "column": "title",
+      "sensitivity": "INTERNAL",
+      "freeText": true
+    },
+    {
+      "name": "status",
+      "column": "status",
+      "sensitivity": "INTERNAL",
+      "freeText": false
+    }
+  ],
+  "schema": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "id",
+      "title",
+      "status"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "minLength": 1,
+        "maxLength": 200,
+        "type": "string"
+      },
+      "status": {
+        "anyOf": [
+          {
+            "const": "open",
+            "type": "string"
+          },
+          {
+            "const": "resolved",
+            "type": "string"
+          },
+          {
+            "const": "closed",
+            "type": "string"
+          }
+        ]
+      }
+    }
+  },
+  "catalog": {
+    "catalogVersion": 1,
+    "id": "ticket-integration-draft",
+    "revision": 1,
+    "roles": [
+      {
+        "id": "agent"
+      }
+    ],
+    "resourceTypes": [
+      {
+        "type": "Ticket",
+        "attributes": [
+          {
+            "name": "ownerId",
+            "type": "string"
+          },
+          {
+            "name": "assigneeId",
+            "type": "string"
+          },
+          {
+            "name": "restricted",
+            "type": "boolean"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string"
+          },
+          {
+            "name": "title",
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "hardProhibitedFields": [],
+        "actions": [
+          {
+            "id": "read",
+            "direction": "read",
+            "fields": [
+              "id",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "id": "update",
+            "direction": "write",
+            "fields": [
+              "title",
+              "status"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
