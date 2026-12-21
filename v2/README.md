@@ -80,6 +80,8 @@ pnpm run test:startup:matrix
 AK_SEED=20261220 AK_RUNS=500 AK_GATE_RUNS=2000 pnpm exec tsx scripts/with-fixtures.ts test:live test:gate
 ```
 
+[準備確認](scripts/presidio_readiness.py)では合成文のメールアドレスと電話番号を使い、Analyzerが両方の範囲を検出し、Anonymizerが指定した両方を置換できることを各サービスで確認します。準備完了後の最初の業務要求は再試行しません。
+
 起動試験では専用のComposeプロジェクトで初回と再起動の計5条件を確認します。[結合試験](scripts/with-fixtures.ts)も毎回新しいプロジェクトを使用します。接続情報は自動生成し、loopbackの動的ポートを照合します。DBは専用マーカーが必須で、停止時にtmpfsのデータが消えます。合成データ限定です。汎用のDBや実ホストを指定しないでください。
 
 ### 正式計測の再開時

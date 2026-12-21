@@ -5,9 +5,20 @@ import os
 import sys
 from contextlib import closing
 
-# Exercise the default English recognizers, including their first-use initialization.
-TEXT = "accesskit.ready@example.com"
-EMAIL = {"entity_type": "EMAIL_ADDRESS", "start": 0, "end": len(TEXT), "score": 1.0}
+# An email alone leaves phone metadata unloaded. Include an international
+# example and a non-dialable numeric reference to exercise regional matching.
+ADDRESS = "accesskit.ready@example.com"
+NUMBER = "+1-202-555-0147"
+TEXT = f"For readiness checks, send mail to {ADDRESS} or call {NUMBER}. Reference 000-000-0001."
+REDACTED = TEXT.replace(ADDRESS, "<EMAIL_ADDRESS>").replace(NUMBER, "<PHONE_NUMBER>")
+
+
+def expected_span(kind, value):
+    start = TEXT.index(value)
+    return {"entity_type": kind, "start": start, "end": start + len(value), "score": 1.0}
+
+
+EXPECTED = [expected_span("EMAIL_ADDRESS", ADDRESS), expected_span("PHONE_NUMBER", NUMBER)]
 
 
 def request(path, payload=None):
@@ -38,13 +49,13 @@ def ready(service):
         request("/health")
         if service == "analyzer":
             spans = request("/analyze", {"text": TEXT, "language": "en", "score_threshold": 0.4})
-            return isinstance(spans, list) and all(map(valid_span, spans)) and any(
-                span["entity_type"] == "EMAIL_ADDRESS" and span["start"] == 0 and span["end"] == len(TEXT)
-                for span in spans
-            )
+            if not isinstance(spans, list) or not all(map(valid_span, spans)):
+                return False
+            detected = {(span["entity_type"], span["start"], span["end"]) for span in spans}
+            return all((item["entity_type"], item["start"], item["end"]) in detected for item in EXPECTED)
         if service == "anonymizer":
-            result = request("/anonymize", {"text": TEXT, "analyzer_results": [EMAIL]})
-            return isinstance(result, dict) and result.get("text") == "<EMAIL_ADDRESS>"
+            result = request("/anonymize", {"text": TEXT, "analyzer_results": EXPECTED})
+            return isinstance(result, dict) and result.get("text") == REDACTED
     except (OSError, http.client.HTTPException, ValueError):
         # Docker keeps healthcheck output. Do not print payloads or response bodies.
         return False
