@@ -97,8 +97,21 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
     path: '/v1/tickets/:id',
     prepare({ id, principal, signal, correlationId }) {
       const state = requests.getStore();
-      const context = Object.freeze({ principal, id, channel: 'http', correlationId, expires: state.expires, credential: state.credential });
+      const context = Object.freeze({ principal, id, channel: 'http', correlationId, signal, expires: state.expires, credential: state.credential });
       state.context = context;
+      const requestStatus = code => signal.aborted ? 503 : identity.now().getTime() >= context.expires ? 401 : code;
+      // A cancelled finalCheck may still own a queued transaction. Join that
+      // transaction on refusal instead of auditing twice or freeing its slot.
+      let recording;
+      async function record(status) {
+        try {
+          const ctx = { ...context, version: state.version, requestStatus };
+          state.detailStatus = await store.finish(ctx, requestStatus(status));
+        } catch {
+          state.detailStatus = 503;
+        }
+        return requestStatus(state.detailStatus);
+      }
       let title;
       async function current({ accessEpoch, resourceVersion }) {
         return !signal.aborted && !await store.isRevoked(context.credential) && identity.now().getTime() < context.expires &&
@@ -121,8 +134,13 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
           const result = await checkTitle(provider, title, signal);
           if (!await current(check)) return false;
           state.unavailable = result === 'unavailable';
-          state.checked = result === 'clean';
-          return state.checked;
+          if (result !== 'clean') return false;
+          recording ??= record(200);
+          return await recording === 200;
+        },
+        async recordRefusal(status) {
+          recording ??= record(status === 404 && state.unavailable ? 503 : status);
+          await recording;
         },
         confirm: current,
       };
@@ -184,17 +202,11 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
       if (response.status === 200) return failure(503, crypto.randomUUID());
       return response;
     }
-    let status = response.status;
-    if (status === 200 && !state.checked) status = 503;
-    if (status === 404 && state.unavailable) status = 503;
-    const requestStatus = code => request.signal.aborted ? 503 : identity.now().getTime() >= ctx.expires ? 401 : code;
-    try {
-      status = await store.finish({ ...ctx, version: state.version, requestStatus }, requestStatus(status));
-    } catch {
-      return failure(503, ctx.correlationId);
-    }
-    if (status === 200) status = requestStatus(status);
-    return status === response.status ? response : failure(status, ctx.correlationId);
+    if (ctx.signal.aborted) return failure(503, ctx.correlationId);
+    if (identity.now().getTime() >= ctx.expires || state.detailStatus === 401) return failure(401, ctx.correlationId);
+    if (state.detailStatus === 404) return failure(404, ctx.correlationId);
+    if (response.status !== 200 || state.detailStatus !== 200) return failure(503, ctx.correlationId);
+    return response;
   });
   const server = createServer(getRequestListener(fetch));
   return {

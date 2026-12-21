@@ -660,3 +660,23 @@ test('listRoute requires exactly one valid continuation on nonterminal pages and
     assert.equal((await r.json()).code, 'unavailable');
   }
 });
+
+test('a pending refusal audit holds the gateway slot beyond the response deadline', async t => {
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const recorded = [];
+  const { route, outcomes, requests } = gatewayOf(() => ({
+    load: async () => undefined,
+    recordRefusal(status) { recorded.push(status); return release.promise; },
+  }));
+  const gateway = createGateway({ routes: [route], authenticate, limits: { maxConcurrent: 1, deadlineMs: 150 } });
+  const read = () => get(gateway, '/v1/tickets/t-1');
+  assert.equal((await read()).status, 503);
+  assert.deepEqual(recorded, [404]);
+  assert.equal((await read()).status, 503);
+  assert.equal(requests.length, 1);
+  release.resolve();
+  await settledOf(outcomes);
+  assert.equal((await read()).status, 404);
+  assert.equal(requests.length, 2);
+});

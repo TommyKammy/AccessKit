@@ -173,8 +173,9 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
     finish: (ctx, status) => tenant(db, ctx.principal.tenantId, async tx => {
       if (await revoked(tx, ctx.credential)) status = 401;
       if ((status === 200 || status === 503) && !await current(tx, ctx.principal, ctx.id, ctx.version)) status = 404;
+      status = ctx.requestStatus(status);
       await audit(tx, ctx, status, 'read');
-      if (status === 200 && (!await current(tx, ctx.principal, ctx.id, ctx.version) || await revoked(tx, ctx.credential))) {
+      if (status === 200 && (!await current(tx, ctx.principal, ctx.id, ctx.version) || await revoked(tx, ctx.credential) || ctx.requestStatus(status) !== 200)) {
         throw new Error('Stale detail');
       }
       return status;

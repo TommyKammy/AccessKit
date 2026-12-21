@@ -8,7 +8,7 @@
 //      (contracts/11 §1.1).
 //   2. prepare({ principal, id, signal, correlationId }) is the host's: the request's compiled policy,
 //      read profile, output DLP, principal snapshot and epoch, load, final check (required) and the
-//      optional refresh, confirm and settled. undefined: 404 (no policy, no profile). A throw, or a
+//      optional refresh, confirm, recordRefusal and settled. undefined: 404 (no policy, no profile). A throw, or a
 //      setup without its required functions: 500.
 //   3. enforceRead composes the stages (load, authorize, protect, output DLP, seal, final check) with
 //      the request's signal (the Gateway's deadline and the client going away).
@@ -21,7 +21,9 @@
 //        output DLP that could not run (a detector failed, its deadline, an abort), when the host's
 //        confirm says the decision still stands now     503 (else 404: the row's existence stays hidden)
 //        every other refusal                            404 (existence and permission are not told apart)
-//   5. settled(outcome), if the setup has it: the answer's status, the run's evidence and what the
+//   5. recordRefusal, if present, runs once for a refused read before the
+//      handler settles. If recording fails the response is 503.
+//   6. settled(outcome), if the setup has it: the answer's status, the run's evidence and what the
 //      upstream load did (no body, value or ID). It cannot change the answer.
 //
 // upstreamLoad(upstream, endpoint, toLoaded, { params? }) is a setup's `load` that calls a registered
@@ -116,6 +118,10 @@ export interface ReadSetup {
    * still stands for the principal now. Anything else (or none) keeps the answer 404.
    */
   confirm?(context: FinalCheckContext): Awaitable<boolean>;
+  /** Await a required refusal audit inside the handler's deadline and concurrency
+   * slot. It receives no body and cannot grant access. Success auditing belongs
+   * in finalCheck, which remains the last asynchronous step before delivery. */
+  recordRefusal?(status: 404 | 500 | 503): Awaitable<void>;
   settled?(outcome: ReadOutcome): void;
 }
 
@@ -207,11 +213,11 @@ function idParamOf(path: unknown): string {
 function takeSetup(given: unknown): (ReadSetup & { readonly upstream: UpstreamSpec | undefined }) | undefined {
   if (typeof given !== 'object' || given === null) return undefined;
   const s = given as Record<string, unknown>;
-  const { compiled, protection, principal, expectedAccessEpoch, dlp, load, finalCheck, refreshPrincipal, confirm, settled } = s;
+  const { compiled, protection, principal, expectedAccessEpoch, dlp, load, finalCheck, refreshPrincipal, confirm, recordRefusal, settled } = s;
   const upstream = typeof load === 'object' && load !== null ? upstreamLoads.get(load) : undefined;
   if (!isFn(load) && upstream === undefined) return undefined;
   if (!isFn(finalCheck)) return undefined;
-  for (const f of [refreshPrincipal, confirm, settled]) if (f !== undefined && !isFn(f)) return undefined;
+  for (const f of [refreshPrincipal, confirm, recordRefusal, settled]) if (f !== undefined && !isFn(f)) return undefined;
   if (typeof protection !== 'object' || protection === null) return undefined;
   const bind = <F>(f: unknown): F | undefined => (f === undefined ? undefined : ((...a: unknown[]) => (f as (...x: unknown[]) => unknown).apply(given, a)) as F);
   return {
@@ -224,6 +230,7 @@ function takeSetup(given: unknown): (ReadSetup & { readonly upstream: UpstreamSp
     finalCheck: bind<ReadSetup['finalCheck']>(finalCheck)!,
     ...(refreshPrincipal === undefined ? {} : { refreshPrincipal: bind<NonNullable<ReadSetup['refreshPrincipal']>>(refreshPrincipal)! }),
     ...(confirm === undefined ? {} : { confirm: bind<NonNullable<ReadSetup['confirm']>>(confirm)! }),
+    ...(recordRefusal === undefined ? {} : { recordRefusal: bind<NonNullable<ReadSetup['recordRefusal']>>(recordRefusal)! }),
     ...(settled === undefined ? {} : { settled: bind<NonNullable<ReadSetup['settled']>>(settled)! }),
     upstream,
   };
@@ -328,6 +335,13 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
       status = 503;
     } else {
       status = 404;
+    }
+    if (status !== 200 && setup.recordRefusal !== undefined) {
+      try {
+        await setup.recordRefusal(status);
+      } catch {
+        status = 503;
+      }
     }
     if (setup.settled !== undefined) {
       const outcome: ReadOutcome = Object.freeze({
