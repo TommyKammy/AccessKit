@@ -45,6 +45,10 @@ for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/p
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
 
+// V2-13: strict/1 has no delegated principal kind or MCP entry point.
+assert.equal(core.SEMANTICS_VERSION, 'strict/1');
+assert.deepEqual(core.PRINCIPAL_KINDS, ['human', 'service']);
+assert.throws(() => resolveHere('@accesskit/adapter-mcp'), { code: 'MODULE_NOT_FOUND' });
 assert.deepEqual(Object.keys(core).sort(), [
   'ATTRIBUTE_TYPES', 'CATALOG_VERSION', 'CONDITION_OPS', 'PRINCIPAL_KINDS', 'REASON_CODES', 'SCHEMA_VERSION', 'SEMANTICS_VERSION',
   'authorize', 'compilePolicy', 'describeAction', 'planAccess',

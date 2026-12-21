@@ -318,8 +318,12 @@ try {
       for (const name of top.startsWith('@') ? readdirSync(join(nm, top)).map((n) => `${top}/${n}`) : [top]) {
         const dir = join(nm, name);
         const pkgFile = join(dir, 'package.json');
-        if (!existsSync(pkgFile) || name.startsWith('@accesskit/')) continue;
+        if (!existsSync(pkgFile)) continue;
         const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'));
+        // V2-13: include transitive dependencies and aliases in the installed consumer.
+        check(pkg.name !== '@accesskit/adapter-mcp' && !pkg.name.startsWith('@modelcontextprotocol/'),
+          `consumer: MCP package outside the initial release scope: ${pkg.name}`);
+        if (name.startsWith('@accesskit/')) continue;
         installed[name] = { version: pkg.version, license: pkg.license, notice: readdirSync(dir).some((f) => /^NOTICE/i.test(f)) };
       }
     }
