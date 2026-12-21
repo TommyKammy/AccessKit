@@ -1,0 +1,45 @@
+# Test-only bridge. Keep each product's build and its CI independent.
+name: Ticket reference comparison
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reference-comparison-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22.12.0"
+          package-manager-cache: false
+      - name: Build v2
+        working-directory: v2
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26.13.0"
+          package-manager-cache: false
+      - name: Build v1
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+      - name: Compare synthetic Ticket requests
+        run: bash comparison/v2-04/run.sh
