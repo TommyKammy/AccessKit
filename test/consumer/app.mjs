@@ -6,6 +6,8 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { ticketGateway } from './ticket-http.ts';
+import { Type } from '@sinclair/typebox';
+import * as contract from '@accesskit/contract';
 import * as core from '@accesskit/core';
 import * as casl from '@accesskit/provider-casl';
 import * as protector from '@accesskit/protector-json';
@@ -40,10 +42,20 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/route', '@accesskit/gateway/upstream', '@accesskit/facade', 'kysely']) {
+for (const name of ['@accesskit/contract', '@sinclair/typebox', '@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/route', '@accesskit/gateway/upstream', '@accesskit/facade', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
+
+assert.deepEqual(Object.keys(contract).sort(), ['akField', 'defineResourceContract', 'stripAkMeta']);
+const resource = contract.defineResourceContract({
+  name: 'Ticket', version: '1', tenantColumn: 'tenant_id', versionColumn: 'version',
+  fieldMappings: [{ id: 'id', path: 'id', column: 'id' }],
+  readSchema: Type.Object({ id: contract.akField(Type.String(), { sensitivity: 'INTERNAL' }) }),
+});
+assert.deepEqual(resource.readFields, ['id']);
+assert.deepEqual(resource.publicSchemas.read, contract.stripAkMeta(resource.readSchema));
+assert.equal(JSON.stringify(resource.publicSchemas).includes('x-ak'), false);
 
 // V2-13: strict/1 has no delegated principal kind or MCP entry point.
 assert.equal(core.SEMANTICS_VERSION, 'strict/1');
@@ -65,7 +77,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/facade/dist/read.js', '@accesskit/facade/dist/fixed.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/contract/dist/schema.js', '@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/facade/dist/read.js', '@accesskit/facade/dist/fixed.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 

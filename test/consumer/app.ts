@@ -284,3 +284,21 @@ export function groupsOf(compiled: CompiledPolicy, principal: PrincipalSnapshot)
   plan.anyGrant.push([]);
   return plan.anyGrant.length + plan.noDeny.length;
 }
+
+// V2-14: the definition-only package retains the author's TypeBox type.
+import { Type, type Static } from '@sinclair/typebox';
+import { akField, defineResourceContract, stripAkMeta } from '@accesskit/contract';
+// @ts-expect-error Authentication is outside the definition surface.
+import { JwtContextFactory } from '@accesskit/contract';
+const sample = defineResourceContract({
+  name: 'Example', version: '1', tenantColumn: 'tenant_id', versionColumn: 'version',
+  fieldMappings: [{ id: 'label', path: 'label', column: 'label' }],
+  readSchema: Type.Object({ label: akField(Type.String(), { sensitivity: 'PUBLIC' }) }),
+});
+const dto: Static<typeof sample.readSchema> = { label: 'text' };
+const jsonSchema: Record<string, unknown> = stripAkMeta(sample.readSchema);
+// @ts-expect-error Classification is mandatory.
+akField(Type.String(), { writable: true });
+// @ts-expect-error The scalar type is preserved.
+const invalidDto: Static<typeof sample.readSchema> = { label: true };
+void [dto, jsonSchema, invalidDto, JwtContextFactory];

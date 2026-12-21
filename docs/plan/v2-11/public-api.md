@@ -51,9 +51,9 @@ const gateway = createGateway<PrincipalSnapshot>({
 | `dlp-detectors/offsets` | — | — | 検査器間の内部連携専用。文字位置の換算 |
 | `audit/retraced` | — | — | [ADR-048](../../adr/ADR-048-retraced-real-integration.md)の採否待ち。初回の標準配送先にしない |
 
-### 定義専用の新設パッケージ（V2-14、未実装）
+### 定義専用パッケージ（V2-14）
 
-`@accesskit/contract` の次の名前を使う。TypeBox型は生成側でだけ使う。旧workspaceの型とは互換を約束しない。
+[ルートの定義用パッケージ](../v2-14/contract.md)に `@accesskit/contract` の以下の入口を実装した。TypeBox型は生成側でだけ使う。旧workspaceの型とは互換を約束しない。
 
 | 入口 | 入力・出力と失敗時の扱い |
 |---|---|

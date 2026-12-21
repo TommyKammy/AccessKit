@@ -25,6 +25,15 @@ test('the workspace packages satisfy their boundaries', () => {
   for (const [name, rule] of Object.entries(BOUNDARIES)) assert.deepEqual(checkPackage(join(root, 'packages', name), rule), [], name);
 });
 
+test('V2-14 only the definition package may depend on TypeBox and no runtime uses the generator', () => {
+  for (const [name, rule] of Object.entries(BOUNDARIES)) {
+    assert.equal(rule.allowedDependencies.includes('@sinclair/typebox'), name === 'contract', name);
+    assert.equal(rule.allowedDependencies.includes('@accesskit/contract'), false, name);
+  }
+  assert.deepEqual(BOUNDARIES.contract.allowedDependencies, ['@sinclair/typebox']);
+  assert.deepEqual(BOUNDARIES.contract.rootOnly, ['@sinclair/typebox']);
+});
+
 test('a clean pure package has no violations', () => {
   assert.deepEqual(violations({ src: { 'index.ts': "export * from './a.js';\nimport type { X } from './b.js';\n" } }), []);
 });

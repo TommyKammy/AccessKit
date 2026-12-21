@@ -33,6 +33,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Packages and the workspace dependencies each may use. Anything else is a violation. */
 export const BOUNDARIES = Object.freeze({
+  // ADR-065: only the build-time generator can import TypeBox.
+  contract: { pure: true, allowedDependencies: ['@sinclair/typebox'], rootOnly: ['@sinclair/typebox'] },
   core: { pure: true, allowedDependencies: [] },
   'provider-casl': { pure: true, allowedDependencies: ['@casl/ability', '@accesskit/core'] },
   'protector-json': { pure: true, allowedDependencies: ['@accesskit/core'] },

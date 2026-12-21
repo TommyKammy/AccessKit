@@ -191,6 +191,9 @@ importers:
       '@accesskit/audit-kysely':
         specifier: workspace:*
         version: link:packages/audit-kysely
+      '@accesskit/contract':
+        specifier: workspace:*
+        version: link:packages/contract
       '@accesskit/core':
         specifier: workspace:*
         version: link:packages/core
@@ -215,6 +218,9 @@ importers:
       '@accesskit/provider-casl':
         specifier: workspace:*
         version: link:packages/provider-casl
+      '@sinclair/typebox':
+        specifier: 0.34.52
+        version: 0.34.52
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -277,6 +283,12 @@ importers:
       kysely:
         specifier: 0.29.9
         version: 0.29.9
+
+  packages/contract:
+    dependencies:
+      '@sinclair/typebox':
+        specifier: 0.34.52
+        version: 0.34.52
 
   packages/core: {}
 
@@ -564,6 +576,9 @@ packages:
     resolution: {integrity: sha512-Z4VJk5upfLfanrjDbYwTJN1WK+KmZygoCoi1kvPdfS1KyNsLQIqCBG3ALNJLQV+hhHKD1qD3DfT+RLChaHyXGQ==}
     engines: {node: '>=22.0.0'}
 
+  '@sinclair/typebox@0.34.52':
+    resolution: {integrity: sha512-XiMQh7qqVlxZzcVD+kkGMNGMzcTrDMLWI7S4x7z1MkCkbDPrekpZXEUK0eZqZFMuHQg2a2DZOcDIh9o5v3Gonw==}
+
   '@textlint/regexp-string-matcher@2.0.4':
     resolution: {integrity: sha512-wK/RrUO/UsfxKa/Flhu2583n2Om38w4Ds5uh4nMedIX/+wL1uL9FH8vgK9YDlsO4jNkp5LbjTp5XDnQTd1VYPg==}
 
@@ -808,6 +823,8 @@ snapshots:
   '@secretlint/profiler@14.1.0': {}
 
   '@secretlint/types@14.1.0': {}
+
+  '@sinclair/typebox@0.34.52': {}
 
   '@textlint/regexp-string-matcher@2.0.4': {}
 

@@ -45,9 +45,10 @@ test('addPackageEdges: a dependency that is not one component of the SBOM fails'
   assert.throws(() => addPackageEdges(bom(), [{ name: '@accesskit/audit', version: '0.0.0' }]), /@accesskit\/audit@0\.0\.0/);
 });
 
-test('the committed G1-03e SBOM gives each product package the edges of its package.json', () => {
-  const committed = JSON.parse(readFileSync(join(root, 'docs/measurements/G1-03e-sbom.cdx.json'), 'utf8'));
+test('the committed V2-14 SBOM gives each product package the edges of its package.json', () => {
+  const committed = JSON.parse(readFileSync(join(root, 'docs/measurements/V2-14-sbom.cdx.json'), 'utf8'));
   const manifests = workspaceManifests();
+  assert.deepEqual(addPackageEdges(committed, manifests).dependencies, committed.dependencies);
   const byRef = new Map(committed.components.map((c) => [c['bom-ref'], `${c.group ? `${c.group}/` : ''}${c.name}`]));
   for (const m of manifests) {
     const entry = committed.dependencies.find((d) => byRef.get(d.ref) === m.name);

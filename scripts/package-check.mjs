@@ -34,6 +34,7 @@ const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : und
  * (default: index).
  */
 export const PACKAGES = Object.freeze({
+  contract: { name: '@accesskit/contract', dependencies: { '@sinclair/typebox': '0.34.52' }, peerDependencies: {} },
   core: { name: '@accesskit/core', dependencies: {}, peerDependencies: {} },
   'provider-casl': { name: '@accesskit/provider-casl', dependencies: { '@casl/ability': '7.1.3' }, peerDependencies: { '@accesskit/core': '0.0.0' } },
   'protector-json': { name: '@accesskit/protector-json', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0' }, runtimePeers: ['@accesskit/core'] },
@@ -87,8 +88,8 @@ export const PACKAGES = Object.freeze({
   },
 });
 
-/** Third-party peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
-export const CONSUMER_PEERS = Object.freeze({ kysely: '0.29.9' });
+/** Third-party schema builder and peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
+export const CONSUMER_DEPENDENCIES = Object.freeze({ kysely: '0.29.9', '@sinclair/typebox': '0.34.52' });
 
 /**
  * Bundles a consumer could build, and what each may contain (08 §2 budgets, gzip -9 bytes).
@@ -96,6 +97,10 @@ export const CONSUMER_PEERS = Object.freeze({ kysely: '0.29.9' });
  * `modules` limits which package files the bundle pulls in: unused features must not be mixed in.
  */
 export const BUNDLES = Object.freeze({
+  'contract': {
+    source: "export { akField, defineResourceContract, stripAkMeta } from '@accesskit/contract';",
+    modules: (p) => p.startsWith('@accesskit/contract/') || p.startsWith('@sinclair/typebox/'),
+  },
   'core-constants': {
     source: "export { REASON_CODES } from '@accesskit/core';",
     modules: (p) => p === '@accesskit/core/dist/index.js' || p === '@accesskit/core/dist/constants.js',
@@ -287,7 +292,7 @@ try {
   const tarballOf = (name) => `file:../tarballs/${report.packages[name].tarball}`;
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({
     name: 'accesskit-consumer', private: true, type: 'module',
-    dependencies: { ...Object.fromEntries(Object.values(PACKAGES).map(({ name }) => [name, tarballOf(name)])), ...CONSUMER_PEERS },
+    dependencies: { ...Object.fromEntries(Object.values(PACKAGES).map(({ name }) => [name, tarballOf(name)])), ...CONSUMER_DEPENDENCIES },
   }, null, 2));
   // A product package that depends on another (dlp-secretlint on dlp-detectors) resolves it to the
   // tarball too, never to a registry.

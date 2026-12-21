@@ -1,0 +1,25 @@
+{
+  "name": "@accesskit/contract",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Build-time resource definitions, classification and schema generation for AccessKit.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=26.13.0 <27"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@sinclair/typebox": "0.34.52"
+  }
+}

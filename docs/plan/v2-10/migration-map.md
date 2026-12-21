@@ -1,6 +1,6 @@
 # V2-10　パッケージと参照実装の移植対応表
 
-[ADR-065](../../adr/ADR-065-unified-architecture.md) の付属資料。2026-12-21にPOが提案どおり採択した。起点は [PR #105](https://github.com/TommyKammy/AccessKit/pull/105) の `e35bfe8` とADR-064採択記録。表の「維持」「移植」「廃止」「保留」は移行方針を示す。**移植と削除の判定は全件未実施**。既存試験は移植元の証拠であり、統合後の合格件数に算入しない。
+[ADR-065](../../adr/ADR-065-unified-architecture.md) の付属資料。2026-12-21にPOが提案どおり採択した。起点は [PR #105](https://github.com/TommyKammy/AccessKit/pull/105) の `e35bfe8` とADR-064採択記録。表の「維持」「移植」「廃止」「保留」は移行方針を示す。[V2-14で定義用のcontractを移植](../v2-14/contract.md)し、[独立した期待表と照合した](../../measurements/V2-14-contract.md)。移植元の削除判定は未実施。既存試験は移植元の証拠であり、統合後の合格件数に算入しない。
 
 ## 1. ルートの責務と許可する依存
 
@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | core | — | — | 維持。判定・計画・条件属性の正本。時刻・I/O・provider実装から独立 | authorize.test.mjs、plan.test.mjs、A01〜12、Q03 |
 | provider-casl | core | @casl/ability | 維持。条件照合を担当し、mandatory denyとgrant結合はcoreに残す | casl-semantics.test.mjs、authorize-casl.test.mjs、A04〜07 |
-| contract | — | @sinclair/typebox | 新設。定義・生成用。登録時に分類と構造を検査し、内部索引と公開Schemaを分離 | 第2節の契約試験を移植。D01〜04、Q03 |
+| contract | — | @sinclair/typebox | V2-14で新設。定義・生成用。登録時に分類と構造を検査し、内部索引と公開Schemaを分離 | 第2節の契約試験を移植。D01〜04、Q03 |
 | protector-json | core | — | 拡張。実体と判定の束縛、許可リスト投影、構造化マスク、書込検証、封印を一元化 | project.test.mjs、draft.test.mjs、protect.test.mjs、write.test.mjs、D01〜04 |
 | dlp | — | — | 維持。検査器の契約、予算、検出ゼロとエラーの区別 | profile.test.mjs、scan.test.mjs、L01〜05 |
 | dlp-detectors | dlp | libphonenumber-js | 維持。固定検査とUnicode位置の検証 | detectors.test.mjs、L02〜03 |

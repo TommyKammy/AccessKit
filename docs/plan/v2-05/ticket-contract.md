@@ -27,7 +27,7 @@
 | tenant、所有者、担当者、制限区分、版 | サーバー管理。識別子・版はINTERNAL、制限区分はRESTRICTED | 本文と一般変更から除外。版はETag・更新前提・受領証で扱う |
 | 内部メモ、顧客メール、説明、優先度、コメント | 内部メモはRESTRICTED、メールはPII。その他も今回の読取Schemaに登録しない | マスク済みでも出さない。戻すには分類、権限、DLP、監査、回帰試験を追加する |
 
-資源定義は[v2のResourceContract](../../../v2/packages/contract/src/resource.ts)を基にする。内部の行、認可属性、保護対象DTO、HTTPの包みを別々に定義する。DB列を列挙して必要な属性とDTOに写し、DTOに未知の項目を受け取ったら全体を拒否する。実際の開示・変更集合は一致したgrantの和集合とactionの上限の積から禁止項目を除き、資源定義の上限を越えない。readの許可をupdateに転用しない。
+[v2のResourceContract](../../../v2/packages/contract/src/resource.ts)を基に、[V2-14の定義用パッケージ](../v2-14/contract.md)で[Ticketの資源定義](../../../examples/reference-host/config/ticket-contract.mjs)を記述する。内部の行、認可属性、保護対象DTO、HTTPの包みを別々に定義する。DB列を列挙して必要な属性とDTOに写し、DTOに未知の項目を受け取ったら全体を拒否する。実際の開示・変更集合は一致したgrantの和集合とactionの上限の積から禁止項目を除き、資源定義の上限を越えない。readの許可をupdateに転用しない。
 
 すべての出力leafを`akField`で分類し、未分類、重複マッピング、書込対象と予約キーの衝突、生成結果とcatalogの不一致は起動時に拒否する。項目を追加する場合も最大深度2＋配列を上限とする。公開Schemaは`stripAkMeta`を通す。現行v2の`patchRequiredFields`は整数用、`listEnvelopeSchema`は終端nullなので、下記の文字列の更新前提とcursor省略は専用の外部Schemaで表す。DB版や`operationId`を一般の書込フィールドに混ぜない。
 

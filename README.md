@@ -34,17 +34,20 @@ V2-04〜08のレビュー結果と修正記録を次にまとめています。
 
 初回版はMCPと代理実行を提供しません。[ADR-068](docs/adr/ADR-068-deferred-mcp-delegation.md) と[保存表](docs/plan/v2-13/deferred-mcp.md) に、本人HTTPに残す試験、旧設計の復元方法、再開前の判断事項をまとめました。
 
+[V2-14の契約生成](docs/plan/v2-14/contract.md) では、ルートの `@accesskit/contract` でTicketの読取3項目と変更2項目を定義します。[検証記録](docs/measurements/V2-14-contract.md) に、旧workspaceを除いた再生成、独立した期待表との照合、実行用バンドルへの混入検査をまとめました。
+
 [ADR-061](docs/adr/ADR-061-staged-v2-integration.md) に沿って、[v2](v2/README.md) は専用のworkspaceとCIで検証します。以下の開発手順は既存製品用です。v2は既存の依存・配布・起動経路に含まれません。[V2-03の検証記録](docs/measurements/V2-03-workspace.md) に同居の確認範囲と保留事項をまとめています。[V2-04の参照比較](docs/measurements/V2-04-reference-comparison.md)ではTicketの行認可・投影・更新・失効の差を確認しました。
 
 ## 開発
 
-Node 26以上、pnpm 12.23.0。依存のlifecycle scriptは実行しない（ADR-019）。
+Node 26.13.0以上の26系、pnpm 12.23.0。依存のlifecycle scriptは実行しない（ADR-019）。
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm test   # build、契約との型一致、生成validatorの同一性、依存境界、node:test（単体・契約・property）
+pnpm test   # build、契約との型一致、生成validatorとTicket契約の同一性、依存境界、node:test（単体・契約・property）
 pnpm run package:check   # 古いbuild出力を消して再build。実tarballを空のconsumerへinstallし、実行・型検査・bundle（gzip予算、混入）を確認
 pnpm run bench   # 性能・memoryのGate（08 §2）。独立3 run・warm測定1000回で予算を判定（`--raw <file>`でraw samplesを保存）
+pnpm run build:ticket       # Ticketの参照ホスト用JSONを再生成。期待表は手動で管理する
 pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021。生成物はコミットする）
 ```
 
