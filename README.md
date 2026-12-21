@@ -2,19 +2,26 @@
 
 AccessKit は、アプリケーションに組み込んで HTTP API の認可、応答の保護、監査を行う TypeScript ライブラリです。ホストが本人と所属を確認し、資源契約から生成した項目の分類とポリシーを使って、行と項目ごとに許可を判定します。
 
-**初回の 0.1.0（Developer Preview）を準備中です。** [配布仕様](docs/plan/rel-01/distribution.md)では13パッケージを予定しています。以下はソースから参照例を動かす手順です。npm 配布、安定 API、実ホストでの運用受入は未確定です。
+**初回の 0.1.0（Developer Preview）を準備中です。** [配布仕様](docs/plan/rel-01/distribution.md)では13パッケージ・20入口を定めています。npm 配布、安定 API、実ホストでの運用受入は未確定です。
 
-## ソースから試す
+## Quickstart
 
-Node.js 26.13.0、pnpm 12.23.0 を使い、リポジトリのルートで実行します。Docker や DB は不要です。依存を初めて取得する場合は公式 npm レジストリへの接続が必要です。
+[連絡先の読取例](docs/quickstart.md)で、項目のマスクと別テナントの拒否を確認できます。Node.js 26.13.0、pnpm 12.23.0、tar を使い、リポジトリのルートで実行します。Docker と DB は不要です。外部依存の初回取得には公式 npm レジストリへの接続が必要です。
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm run test
-pnpm run package:check
+pnpm run quickstart
 ```
 
-`test` は型、生成物の一致、依存境界、単体・契約試験を検査します。`package:check` は製品13単位を梱包し、一時的な利用環境で Ticket と Project の契約を生成して読み込みます。結果の JSON で `ok` が `true`、`failures` が空であることを確認します。キャッシュ済みの依存だけで実行する方法と、PostgreSQL・Presidio を使う手順は[開発・検証ガイド](docs/README.md)にあります。
+製品を梱包し、空のアプリに導入して実行します。成功すると次の結果と、例を編集して再実行するためのコマンドが表示されます。
+
+```text
+org-a {"email":"a***@example.test"}
+org-b DENY
+Quickstart OK
+```
+
+[Quickstart の詳細](docs/quickstart.md)にオフライン手順、設定ミスの再現、別ディレクトリへの再導入をまとめました。型・契約・配布試験と実サービスの起動手順は[開発・検証ガイド](docs/README.md)にあります。
 
 ## Ticket の動作を確認する
 

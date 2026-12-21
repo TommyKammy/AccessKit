@@ -37,7 +37,7 @@
 | `@accesskit/dlp-detectors/offsets` | [Secretlint内部のUTF-16範囲検査](../../../packages/dlp-secretlint/src/range.ts)を固定検査器と同じ入力で比較する。コードポイントからの変換は[Presidioの試験用](../../../test/support/offsets.ts)に限定する |
 | `@accesskit/audit/retraced` | [試験用adapter](../../../test/support/retraced.ts)でイベント検証、送信先の契約、再送を確認する。[ADR-048](../../adr/ADR-048-retraced-real-integration.md)は未採択 |
 
-非公開の参照ホスト、合成データ・DDL、試験用機能、旧workspace、MCP・代理実行、Presidio adapter は配布対象外。REL-03で空の利用側からQuickstartを再現する。公開手順と公開許可リストの審査はREL-07〜08、公開対象・版の承認はREL-14以降に行う。
+非公開の参照ホスト、合成データ・DDL、試験用機能、旧workspace、MCP・代理実行、Presidio adapter は配布対象外。[Quickstart](../../quickstart.md)では空の利用側に標準構成を導入する。例の合成データは利用側だけに置く。公開手順と公開許可リストの審査はREL-07〜08、公開対象・版の承認はREL-14以降に行う。
 
 ## 検証と撤回
 

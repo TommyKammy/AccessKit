@@ -17,6 +17,7 @@
     "check:generated": "node scripts/build-validators.mjs --check && tsc -b packages/contract && node examples/reference-host/build-ticket.mjs && node examples/reference-host/build-project.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "test": "pnpm run typecheck && pnpm run check:generated && pnpm run check:boundaries && node --test \"packages/*/test/**/*.test.mjs\" \"examples/*/test/**/*.test.mjs\" \"test/**/*.test.mjs\"",
+    "quickstart": "node scripts/clean.mjs && tsc -b && node scripts/package-check.mjs --quickstart",
     "package:check": "node scripts/clean.mjs && tsc -b && node scripts/package-check.mjs",
     "bench": "tsc -b && node scripts/bench.mjs",
     "sbom:workspace": "node scripts/sbom.mjs",

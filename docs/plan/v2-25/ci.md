@@ -13,7 +13,7 @@
 | unit | `pnpm run test` で型、生成物、依存境界、単体、契約、property、集計の回帰。旧seedも実行 |
 | postgres | `pnpm run test:postgres` で実PGと別クラスタのGate。RLS・一覧同値性、失効・並行更新、受領証・outbox、実列の分類変更、固定19件と生成判定。旧seedも実行 |
 | services | `pnpm run test:presidio` と `pnpm run test:ticket`。起動5条件は試行開始前と結果確認後にStep Summaryへ追記。最初のリクエストを再試行しない。Ticketの詳細はSQLiteも使用し、起動時の詳細、一覧、PATCH、ProjectはPGで確認 |
-| distribution | 通常・PG付きの両方で `pnpm run package:check`。実tarball、型、Gateway単独、bundle、Web動作、Ticket・Projectを検証。[照合処理](../../../scripts/check-distribution.mjs)で13個のtarballのSHA-256と共通のGateway用lockが一致し、両方の審査値・実行結果が揃うことを要求 |
+| distribution | 通常・PG付きの両方で `pnpm run package:check`。実tarball、[Quickstart](../../quickstart.md)の許可・拒否・設定失敗、型、Gateway単独、bundle、Web動作、Ticket・Projectを検証。[照合処理](../../../scripts/check-distribution.mjs)で13個のtarballのSHA-256と共通のGateway用lockが一致し、両方の審査値・実行結果が揃うことを要求 |
 | budgets | `pnpm run bench` と `pnpm run bench:dlp`。性能・メモリ、必須検査の期限と予算を維持。正式な比較は公開候補で実施 |
 | audit | `pnpm run sbom:workspace` でランナーに導入した依存のCycloneDXを生成し、`pnpm audit` を実行。公開対象の権利表示・SBOMの確定はREL-06 |
 

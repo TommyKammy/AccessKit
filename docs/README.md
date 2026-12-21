@@ -1,12 +1,12 @@
 # 開発・検証ガイド
 
-[概要と最初の試験](../README.md) · [参照ホスト](../examples/reference-host/README.md) · [初回リリース計画](plan/first-release.md) · [過去の検証記録](history/README.md)
+[概要](../README.md) · [Quickstart](quickstart.md) · [参照ホスト](../examples/reference-host/README.md) · [初回リリース計画](plan/first-release.md) · [過去の検証記録](history/README.md)
 
 ## 1. 新規チェックアウトで始める
 
 全コマンドをリポジトリのルートで実行します。通常のビルドや試験に Git 履歴、旧 workspace、別リポジトリは不要です。[検証基準](plan/v2-12/runtime-matrix.md)は Linux x64、Node.js 26.13.0、pnpm 12.23.0 です。macOS arm64 はローカル検証の対象です。
 
-最初の依存取得は [README](../README.md) の手順に従います。審査済みの依存をキャッシュ済みの場合は次の手順でオフライン検査ができます。利用側の依存も必要です。キャッシュ不足で失敗した場合は [lock の審査手順](plan/v2-24/workspace.md)を確認し、固定版やインストール時の制約を維持してください。
+最初の依存取得は [README](../README.md) の手順に従います。`pnpm run quickstart` と `pnpm run package:check` はビルド出力を消してから再生成するので、同じ作業ディレクトリでは順に実行します。審査済みの依存をキャッシュ済みの場合は次の手順でオフライン検査ができます。利用側の依存も必要です。キャッシュ不足で失敗した場合は [lock の審査手順](plan/v2-24/workspace.md)を確認し、固定版やインストール時の制約を維持してください。
 
 ```bash
 set -e
@@ -53,7 +53,7 @@ node scripts/check-distribution.mjs "$reports/standard.json" "$reports/postgres.
 pnpm run sbom:workspace -- "$reports/workspace.cdx.json"
 ```
 
-[照合処理](../scripts/check-distribution.mjs)は13配布物と利用側3構成を照合します。PG 付きでは Ticket と Project の実 HTTP、分類変更、監査配送まで検証します。SBOM はローカル導入分です。配布版の確定は REL-06 で行います。
+[照合処理](../scripts/check-distribution.mjs)は13配布物と利用側3構成を照合します。標準と PG 付きの両方で、他の試験ファイルを置く前に [Quickstart](quickstart.md) の型検査、許可・拒否、設定エラーを確認します。両方の JSON で `consumer.quickstart` が `ok` であることが必要です。PG 付きでは Ticket と Project の実 HTTP、分類変更、監査配送まで検証します。SBOM はローカル導入分です。配布版の確定は REL-06 で行います。
 
 ## 4. CI と同じ条件を選ぶ
 

@@ -4,6 +4,8 @@
 
 ## 1. 最小の組込み
 
+[Quickstart](../../quickstart.md)は契約、認可、応答の保護を手元で確認する例です。HTTPの組込みには次の参照ホストを使用します。
+
 [V2-20の利用側試験](../../../test/consumer/ticket.mjs)では、製品のtarballで契約を生成し、[参照ホスト](../../../examples/reference-host/README.md)を起動する。PostgreSQLを使う場合は4操作と配送まで実行する。[V2-21のProject](../v2-21/project.md)でも同じ配布物を使い、旧分類で確定した操作を新分類で再送する。
 
 [利用側のTypeScript例](../../../test/consumer/ticket-http.ts)は `@accesskit/core` の主体型、`@accesskit/gateway` の認証とHTTP、`@accesskit/gateway/facade` の経路だけに依存する。Gatewayのpeerのうち `core`, `enforcement`, `protector-json` は本体のみなら任意で、Facadeを使うホストは3つとも導入する。ホストが実装する `TicketHost` と `ticketGateway` はこの例のローカル定義である。ホストは `ticketGateway(host).fetch(request)` の返す `Response` をそのまま送る。送信前の再直列化、独自の許可判定による差替え、同じ操作の別経路への転送を行わない。

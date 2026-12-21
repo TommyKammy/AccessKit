@@ -6,6 +6,7 @@
 //    sets are exactly the allowed ones (the core has none).
 // 2. Install the tarballs into an empty consumer outside the workspace (ADR-019 settings, no
 //    lifecycle scripts) and, from there:
+//    - type-check and run the Quickstart, including the invalid-policy example;
 //    - run test/consumer/app.mjs: imports resolve inside the consumer, the export surface, no deep
 //      imports, the authorization-cases fixtures through the CASL provider;
 //    - type-check test/consumer/app.ts against the published .d.ts files (strict, skipLibCheck off);
@@ -13,7 +14,9 @@
 //      modules each bundle pulls in, the gzip budgets (08 §2) and the third-party licenses.
 //
 // Usage: node scripts/package-check.mjs [--keep] [--json <file>] [--ticket-postgres] [--offline] [--prepare-lock]
+//        node scripts/package-check.mjs --quickstart [--offline]  (retain the standard example only)
 import { createHash } from 'node:crypto';
+import { checkQuickstart } from './quickstart.mjs';
 import { checkWeb } from './web-check.mjs';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,6 +33,10 @@ import { consumerLock } from './consumer-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
+const quickstart = args.includes('--quickstart');
+if (quickstart && args.some(a => !['--', '--quickstart', '--offline'].includes(a))) {
+  throw new Error('Usage: pnpm run quickstart [-- --offline]');
+}
 const prepare = args.includes('--prepare-lock');
 const offline = args.includes('--offline');
 const keep = args.includes('--keep');
@@ -187,7 +194,8 @@ export function packagePath(input) {
 }
 const packageOf = (p) => p.split('/').slice(0, p.startsWith('@') ? 2 : 1).join('/');
 
-const work = mkdtempSync(join(tmpdir(), 'ak-package-check-'));
+const work = mkdtempSync(join(tmpdir(), quickstart ? 'ak-quickstart-' : 'ak-package-check-'));
+const consumer = join(work, 'consumer');
 const report = { packages: {}, consumer: {}, bundles: {} };
 async function checkDistribution() {
   const manifests = new Map();
@@ -243,7 +251,6 @@ async function checkDistribution() {
   // 2. Install only reviewed locks. Preparing proposals never installs or runs them.
   if (failures.length) return;
   const tarballOf = (name) => 'file:../tarballs/' + report.packages[name].tarball;
-  const consumer = join(work, 'consumer');
   const minimal = join(work, 'gateway-only');
   function setup(dir, profile, names, external) {
     mkdirSync(dir);
@@ -261,13 +268,23 @@ async function checkDistribution() {
     return consumerLock({ root, dir, profile, manifests, run, prepare, offline });
   }
   const all = Object.keys(report.packages);
-  report.consumer.gatewayLock = setup(minimal, 'gateway-only', ['@accesskit/gateway', '@accesskit/identity-jose'], {});
+  if (!quickstart) report.consumer.gatewayLock = setup(minimal, 'gateway-only', ['@accesskit/gateway', '@accesskit/identity-jose'], {});
   if (prepare || !ticketPg) report.consumer.lock = setup(consumer, 'standard', all, CONSUMER_DEPENDENCIES);
   if (prepare || ticketPg) report.consumer.lock = setup(prepare ? join(work, 'postgres') : consumer,
     'postgres', all, { ...CONSUMER_DEPENDENCIES, pg: '8.23.1' });
   if (prepare) return;
-  for (const f of ['app.mjs', 'public-surface.json', 'structured.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'ticket-http.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
+  if (failures.length) return;
+  const output = checkQuickstart(root, consumer, run);
+  report.consumer.quickstart = 'ok';
+  if (quickstart) {
+    process.stdout.write(output);
+    console.log('Quickstart OK');
+    console.log('cd ' + "'" + consumer.replaceAll("'", "'\\''") + "'");
+    console.log('node run.mjs');
+    return;
+  }
+  for (const f of ['app.mjs', 'public-surface.json', 'structured.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'ticket-http.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
 
   report.consumer.web = await checkWeb(root, consumer, run);
 
@@ -397,11 +414,15 @@ try {
 } catch (e) {
   failures.push(`${e.message}\n${e.stdout ?? ''}${e.stderr ?? ''}`);
 } finally {
-  if (keep) console.error(`kept: ${work}`);
+  if (quickstart && failures.length === 0) {
+    // Leave just the editable example, its reviewed installation and sibling archives.
+    rmSync(join(work, 'unpacked'), { recursive: true, force: true });
+  } else if (keep) console.error(`kept: ${work}`);
   else rmSync(work, { recursive: true, force: true });
 }
 
 const out = JSON.stringify({ ok: !prepare && failures.length === 0, prepare, failures, ...report }, null, 2);
 if (jsonOut) writeFileSync(jsonOut, `${out}\n`);
-console.log(out);
+if (!quickstart) console.log(out);
+else if (failures.length) console.error('Quickstart failed', ...failures);
 process.exitCode = failures.length === 0 ? 0 : 1;

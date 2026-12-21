@@ -26,6 +26,7 @@ export function compareDistribution(standard, postgres) {
     assert.equal(web.node, 'ok');
     assert.equal(web.browserBundle, 'ok');
     assert.equal(web.workerd, '2026-12-03');
+    assert.equal(report.consumer.quickstart, 'ok');
     assert.equal(report.consumer.gatewayOnly, 'ok');
     for (const [record, key] of [[lock, profile], [gatewayLock, 'gateway-only']]) {
       assert.equal(record.profile, key);
