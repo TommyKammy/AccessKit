@@ -1,5 +1,9 @@
 # ADR一覧
 
+[開発・検証ガイド](../README.md) · [初回リリース計画](../plan/first-release.md) · [旧 Option D の ADR と判断履歴](../history/README.md)
+
+この一覧は統合先の番号です。旧 Option D の ADR-001・002 は別系統です。初回の範囲は [064](ADR-064-first-release-policy.md)、構成と API は [065](ADR-065-unified-architecture.md)・[066](ADR-066-public-api.md)・[070](ADR-070-private-route-registration.md)、対応環境と保留範囲は [067](ADR-067-runtime-support.md)・[068](ADR-068-deferred-mcp-delegation.md)、構造化読取は [069](ADR-069-structured-read-protection.md) から確認できます。
+
 採否はPOが決める。G0-05のPO決定（2026-12-03、D1〜D9）と、A1-02・A1-03のPO決定（ADR-021、ADR-022）、DOC-01のPO決定（2026-12-05、D11〜D18。[記録](../measurements/DOC-01-fit-gap-review.md)）、DOC-02のPO決定（2026-12-16。[記録](../measurements/DOC-02-adr-review.md) §11）を反映済み。Ownerは当面すべてPO。statusは `proposed` / `draft` / `accepted` / `deferred` / `rejected` / `superseded`。G0の証跡は `docs/measurements/` を参照。
 
 | ID | 決定 | status | G0の証跡 |

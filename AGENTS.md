@@ -1,6 +1,12 @@
 # AccessKit — repository agent instructions
 
-設計の正本は凍結した開発開始パック [docs/plan/v0.1/](docs/plan/v0.1/README.md) です。作業規約は [docs/plan/v0.1/AGENTS.md](docs/plan/v0.1/AGENTS.md) に従ってください。パック内の相対パス（`docs/01_…`、`contracts/11_…`、`fixtures/…`、`planning/…`）は `docs/plan/v0.1/` を起点に読み替えます。
+初期設計の正本は凍結した開発開始パック [docs/plan/v0.1/](docs/plan/v0.1/README.md) です。作業規約は [docs/plan/v0.1/AGENTS.md](docs/plan/v0.1/AGENTS.md) に従ってください。パック内の相対パス（`docs/01_…`、`contracts/11_…`、`fixtures/…`、`planning/…`）は `docs/plan/v0.1/` を起点に読み替えます。
+
+## 作業を始める前に
+
+1. HEAD、作業ツリー、未コミットの変更、関係する契約と受入項目を確認する。リポジトリのルートで[開発・検証ガイド](docs/README.md)の手順を使う。
+2. 凍結時点からの変更は[採択済みの設計判断](docs/adr/README.md)と契約・fixtureの差分を読む。初回の対象は[リリース計画](docs/plan/first-release.md)と[公開 API](docs/plan/v2-11/public-api.md)を確認する。矛盾や不変条件の変更が必要な場合は、差分と代替案を ADR に記録し、実装前に PO 判断を受ける。
+3. [旧 Option D の記録](docs/history/README.md)は当時の証拠として参照する。旧 ADR の番号、作業規約、Node 22 用コマンドを現行製品に適用しない。旧原票や復元した依存を持ち込まない。
 
 ## このリポジトリでの追加ルール
 

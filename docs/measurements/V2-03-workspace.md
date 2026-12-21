@@ -1,5 +1,7 @@
 # V2-03 | v2の独立workspaceとCI分離
 
+> **移植時点の記録**　このページのパスと実行手順は旧構成用です。現行のチェックアウトから入力143件を照合するには [履歴の確認手順](../history/README.md) を使います。現在の検証は [開発・検証ガイド](../README.md) を参照してください。
+
 2026-12-20 JST。対象は[ADR-061](../adr/ADR-061-staged-v2-integration.md)の段階1。**同居に必要なローカル検証に合格した。** [PR #104](https://github.com/TommyKammy/AccessKit/pull/104)の初回CIでv2の2ジョブが失敗した。2026-12-21に修正後の候補をマージした。マージ後のmainは[既存CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792563)と[v2 CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792559)の全5ジョブが成功した。既存製品のAPI・配布対象・既定経路、[INV-01〜19](../plan/v0.1/docs/12_Security_Invariants.md)は変更していない。
 
 ## 入力と出所
@@ -10,9 +12,9 @@
 |---|---|
 | [V2-02の移設元](V2-02-dependencies.md) | `947e1de37c1145ad74fa8923ac9e82bd835f2bffd5a2c5102cc5cac8260128a8` |
 | [V2-03の候補入力143件](V2-03-inputs.sha256) | `16eb5bf6429bba45c7cdd56e71fc093f181a7f210f2c08a63d4bd3ec6e896662` |
-| [既存lockfile](../../pnpm-lock.yaml) | `30291262f32ed97d012c2c843c22a01fb862a250cf05cbacf4ed9bef621e224a` |
+| [既存lockfile](https://github.com/TommyKammy/AccessKit/blob/e35bfe8eca8f51d578731d7ff16960611267d0d8/pnpm-lock.yaml) | `30291262f32ed97d012c2c843c22a01fb862a250cf05cbacf4ed9bef621e224a` |
 | [v2 lockfile](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/pnpm-lock.yaml) | `5c8d9b779c58109d21d112cfdeb68fd72d4d9418c4b9cd27cc0fdd2b4d6485ad` |
-| [既存CI](../../.github/workflows/ci.yml) | `c83768c7cf06713f8c049045c0b5fd81dbf380005ea1c740d6273930beb10b02` |
+| [既存CI](https://github.com/TommyKammy/AccessKit/blob/e35bfe8eca8f51d578731d7ff16960611267d0d8/.github/workflows/ci.yml) | `c83768c7cf06713f8c049045c0b5fd81dbf380005ea1c740d6273930beb10b02` |
 | [v2専用CI](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/accesskit-v2.yml) | `d93573e7cc2c3d9c6944baa897699b8fe4522bf507739b9113bb5a4b82cdf00a` |
 
 [選別一覧](V2-02-files.csv)の全153件を移設前後に元ファイルのSHA-256で照合した。今後は[このリポジトリのv2](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/README.md)を正本とする。元の候補と原票は出所照合用に保管する。

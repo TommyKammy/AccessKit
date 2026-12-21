@@ -1,6 +1,8 @@
 # AccessKit 初回リリース計画
 
-2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-27以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[当時の統合計画](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/upstream-integration.md)に記録した。
+**現在地**　統合と旧構成の整理を終え、次は REL-01〜03 で配布仕様と導入手順を確定する。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
+
+2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。REL の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[当時の統合計画](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/upstream-integration.md)に記録した。
 
 ## 1. 方針から統合実装まで
 
@@ -26,12 +28,12 @@
 
 | 作業 | 完了条件 |
 |---|---|
-| V2-22 保証の照合 | [受入51件・INV・旧試験36ファイルの対応](v2-22/guarantees.md)と対象外の再開条件を整理。[旧比較19件と撤回の結果](../measurements/V2-22-guarantees.md)を記録。差10件は説明済み。旧配置に試験の依存があり削除保留 |
+| V2-22 保証の照合 | [受入51件・INV・旧試験36ファイルの対応](v2-22/guarantees.md)と対象外の再開条件を整理。[旧比較19件と撤回の結果](../measurements/V2-22-guarantees.md)を記録。差10件は説明済み。当時の削除保留はV2-23〜26で解消 |
 | V2-23 試験の移植 | [共通更新試験・旧比較の期待値・計測手順](v2-23/migration.md)を移設。旧3ディレクトリなしで本人HTTP生成2,000件、固定・実列・障害注入を[検証済み](../measurements/V2-23-migration.md)。旧判定器は固定履歴から復元 |
 | V2-24 workspace統合 | [製品13単位と参照ホスト](v2-24/workspace.md)のworkspace・lockfile・ビルド・依存境界を一本化。[公開依存86件と利用側3構成を再審査](../measurements/V2-24-workspace.md)し、旧配置なしで検証済み |
 | V2-25 CI再編 | [統合CIを6ジョブに分割](v2-25/ci.md)。通常・夜間・旧seedと実サービス、実tarballのWeb動作、性能・メモリ、監査を[ローカル検証](../measurements/V2-25-ci.md)。[PR #106](https://github.com/TommyKammy/AccessKit/pull/106)で通常・夜間設定と比較用2本を確認 |
 | V2-26 重複削除 | [旧資料の復元](v2-13/deferred-mcp.md)、実PGでの撤回と[新規チェックアウトの検証](../measurements/V2-26-cleanup.md)を実施。製品workspaceとCIを一本化し、旧セッション入口を試験専用に隔離 |
-| V2-27 文書整理 | 現行手順と履歴を分け、ADR・検証記録・作業規約と参照先を移す。削除と同じ差分で必要なリンク更新を行い、凍結パックのmanifest一致を確認する |
+| V2-27 文書整理 | [現行手順](../README.md)と[旧設計・レビューの履歴](../history/README.md)を分離。[作業規約](../../AGENTS.md)を更新し、[新規環境・出典・凍結資料を検証](../measurements/V2-27-guides.md) |
 
 ## 3. 配布準備と公開
 
