@@ -106,7 +106,14 @@ export function openDetailStore(path, { writes = false } = {}) {
   const contract = ticketReadContract();
   const db = openReadWrite(path);
   const store = bindStore(db, contract);
-  if (writes) store.ops = sqliteOperations(path, db, tx => bindStore(tx, contract), contract);
+  if (writes) {
+    const ops = sqliteOperations(path, db, tx => bindStore(tx, contract), contract);
+    store.ops = ops;
+    const finish = store.finish;
+    // Keep reads and scans concurrent. Queue only the final audit transaction,
+    // and check the request again once the writer ahead of it has settled.
+    store.finish = (ctx, status) => ops.serialize(() => finish(ctx, ctx.requestStatus(status)));
+  }
   return store;
 }
 

@@ -24,8 +24,13 @@ export function sqliteOperations(path, db, bind, { compiled, def }) {
   // The detector awaits under BEGIN IMMEDIATE. Never share that connection
   // with readers, or block the JS event loop waiting on this host's own lock.
   let queue = Promise.resolve();
+  function serialize(write) {
+    const next = queue.then(write);
+    queue = next.then(() => {}, () => {});
+    return next;
+  }
   function transaction(p, id, credential, run) {
-    const next = queue.then(async () => {
+    return serialize(async () => {
       const tx = openReadWrite(path);
       const view = bind(tx);
       const lookup = op => receipt(tx, p, op);
@@ -75,11 +80,9 @@ export function sqliteOperations(path, db, bind, { compiled, def }) {
         view.close();
       }
     });
-    queue = next.then(() => {}, () => {});
-    return next;
   }
   return {
-    transaction, lookup: (p, op) => receipt(db, p, op),
+    serialize, transaction, lookup: (p, op) => receipt(db, p, op),
     visible: (p, credential) => !!active(db, p, credential),
     writable: (p, credential) => active(db, p, credential)?.accessEpoch === p.accessEpoch && !!grants(db, p),
   };

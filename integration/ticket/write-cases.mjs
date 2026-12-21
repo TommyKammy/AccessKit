@@ -32,7 +32,7 @@ export function writeCases(engine, open) {
     });
     const receipt = async (op = change.operationId, who = 'staff') =>
       fetch(f.base + '/v1/operations/' + op, { headers: await auth(who) });
-    const read = async () => fetch(f.base + '/v1/tickets/ticket-1', { headers: await auth('staff') });
+    const read = async (n = 1) => fetch(f.base + '/v1/tickets/ticket-' + n, { headers: await auth('staff') });
     const check = async (version, committed, denied = 0) => {
       const [row] = await f.rows("SELECT version FROM tickets WHERE tenant_id='org-a' AND id='ticket-1'");
       assert.equal(Number(row.version), version);
@@ -151,6 +151,42 @@ export function writeCases(engine, open) {
     await noBody(await f.patch(), 404);
     await f.check(2, 0);
   });
+
+  for (const expire of pg ? [false] : [false, true]) {
+    scenario('I03/I06: read another ticket while PATCH holds the writer, expiry=' + expire, async f => {
+      const entered = Promise.withResolvers();
+      const resume = Promise.withResolvers();
+      f.scan(async text => {
+        if (text === change.patch.title) {
+          entered.resolve();
+          await resume.promise;
+        } else {
+          // SQLite can finish the read checks and enqueue its decision before
+          // the next turn. Never wait for the GET response to release PATCH.
+          setImmediate(() => {
+            if (expire) f.expire();
+            resume.resolve();
+          });
+        }
+        return clean(text);
+      });
+      const write = f.patch();
+      await Promise.race([entered.promise, write.then(() => assert.fail('missing write scan'))]);
+      const read = await f.read(4);
+      if (expire) {
+        await noBody(read, 401, 'unauthenticated');
+        await noBody(await write, 401, 'unauthenticated');
+      } else {
+        assert.equal(read.status, 200);
+        assert.equal((await read.json()).id, 'ticket-4');
+        assert.equal((await write).status, 200);
+      }
+      const table = pg ? 'ticket_decisions' : 'ticket_read_decisions';
+      const rows = await f.rows("SELECT decision FROM " + table + " WHERE operation='read' AND resource_id='ticket-4'");
+      assert.deepEqual(rows.map(r => r.decision), [expire ? 'error' : 'allow']);
+      await f.check(expire ? 1 : 2, expire ? 0 : 1);
+    });
+  }
 
   scenario('I05/I06: field denial commits only a decision and delivery survives shutdown', async f => {
     await f.limitFields();

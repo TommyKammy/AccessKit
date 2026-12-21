@@ -187,14 +187,13 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
     let status = response.status;
     if (status === 200 && !state.checked) status = 503;
     if (status === 404 && state.unavailable) status = 503;
-    if (identity.now().getTime() >= ctx.expires) status = 401;
-    if (request.signal.aborted) status = 503;
+    const requestStatus = code => request.signal.aborted ? 503 : identity.now().getTime() >= ctx.expires ? 401 : code;
     try {
-      status = await store.finish({ ...ctx, version: state.version }, status);
+      status = await store.finish({ ...ctx, version: state.version, requestStatus }, requestStatus(status));
     } catch {
       return failure(503, ctx.correlationId);
     }
-    if (status === 200 && identity.now().getTime() >= ctx.expires) return failure(401, ctx.correlationId);
+    if (status === 200) status = requestStatus(status);
     return status === response.status ? response : failure(status, ctx.correlationId);
   });
   const server = createServer(getRequestListener(fetch));
