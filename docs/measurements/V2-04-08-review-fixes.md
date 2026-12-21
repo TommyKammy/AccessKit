@@ -2,6 +2,8 @@
 
 [1363eddのレビュー](../review/V2-04-08-1363edd.md)を起点に、[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)の合成Ticketで修正した。実装候補は `150f7e7`。依存、lock、v2 workspace、凍結パックは変更していない。以下は実装担当による回帰確認。候補の独立再レビューと実ホストの受入は別に扱う。
 
+後続の[再レビュー](../review/V2-04-08-3d54c9e.md)と[追加修正・検証](V2-04-08-review-fixes-2.md)に、同時配送と要求締切を含む追加条件を記録した。
+
 ## 変更と確認方法
 
 [共通のHTTP試験](../../integration/ticket/write-cases.mjs)は、SQLiteと使い捨てのPostgreSQLで実行する。検査の保留・失敗と監査の受信結果は試験側で制御する。
