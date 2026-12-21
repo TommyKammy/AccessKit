@@ -3,8 +3,8 @@
 // registration, and every request gets those bytes (the Gateway copies them per answer). Nothing of
 // the request (principal, params, query) reaches it, so no per-request data can enter the answer. The
 // Gateway still authenticates the request first, as for every route.
-import type { GatewayRoute, RouteAnswer } from '@accesskit/gateway';
-import { markRoute } from '@accesskit/gateway/route';
+import type { GatewayRoute, RouteAnswer } from '../index.js';
+import { markRoute } from '../mark.js';
 
 export interface FixedRouteOptions {
   /** Fixed segments only ("/v1/health"); a parameter is a TypeError. */

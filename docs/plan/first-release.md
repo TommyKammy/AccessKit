@@ -15,7 +15,7 @@
 | V2-15 認可 | [主体の検証・候補ルールの選択](v2-15/authorization.md)をcoreに集約。必須拒否、項目上限、独立モデル・実体評価・一覧SQLの一致、失効と並行変更を[検証済み](../measurements/V2-15-authorization.md) |
 | V2-16 保護 | [ADR-069](../adr/ADR-069-structured-read-protection.md)を採択。[構造化読取と部分マスク](v2-16/protection.md)を実装。全63通りの項目許可、未分類・未知項目の拒否、必須検査、封印と配布物を[検証済み](../measurements/V2-16-protection.md) |
 | V2-17 DLP | [固定検査と外部検査の契約](v2-17/dlp.md)を整理し、旧workspaceなしで実Presidioの起動5条件、検出・停止・応答不正・期限超過を[検証済み](../measurements/V2-17-dlp.md)。D3未承認のためadapterは検証専用 |
-| V2-18 強制処理 | [4操作の要求と期限を統合](v2-18/enforcement.md)し、PATCH後の保護の重複を解消。[実DB・実サービスを検証済み](../measurements/V2-18-enforcement.md)。配布物の経路登録を非公開にする[ADR-070案](../adr/ADR-070-private-route-registration.md)はPO判断待ち |
+| V2-18 強制処理 | [4操作の要求と期限を統合](v2-18/enforcement.md)し、PATCH後の保護の重複を解消。[実DB・実サービスを検証済み](../measurements/V2-18-enforcement.md)。[ADR-070](../adr/ADR-070-private-route-registration.md)採択。FacadeをGatewayに移し、13単位に統合。経路登録を非公開化 |
 | V2-19 DBと監査 | 取引内の再確認、期限、取消、応答喪失後の照合、再送、未配送記録の保持、配送再開を実DBで確認する |
 | V2-20 参照ホスト | Ticketの設定とDDLを参照例にまとめ、製品の公開APIのみで動かす。実行時に設計文書を読み込まない |
 | V2-21 第2資源 | 既存の[Projectの比較例](../../v2/docs/plan/d10-scope.md)を候補に、製品コードを変えず別の項目・権限・分類変更を検証する |

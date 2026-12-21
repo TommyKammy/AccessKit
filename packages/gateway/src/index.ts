@@ -34,8 +34,8 @@
  * The strict JSON check is also exported on its own, as @accesskit/gateway/json (DOC-10 (c)).
  *
  * G1-03c (ADR-060 §2, §6):
- *   - Every route must carry the mark of @accesskit/gateway/route (markRoute), which only the
- *     stage-composing layer (@accesskit/facade) applies; an unmarked route is a TypeError at construction.
+ *   - Every route must carry a private mark (ADR-070), which only the
+ *     stage-composing layer (@accesskit/gateway/facade) applies; an unmarked route is a TypeError at construction.
  *   - The optional `metrics` port gets one counter per answer, after the answer is made:
  *     gateway_answer { route, status }, the route's registered pattern (or "unmatched" before a route
  *     is known) and the status as a string. No ID, path or value; a port that throws or rejects changes
@@ -206,7 +206,7 @@ export interface GatewayMetricsPort {
 export interface GatewayOptions<P> {
   /** Host monotonic milliseconds for synchronous deadline checks in addition to the timer. */
   readonly monotonicNow?: () => number;
-  /** Routes built by @accesskit/facade (marked by @accesskit/gateway/route); any other is a TypeError. */
+  /** Routes built by @accesskit/gateway/facade; any other is a TypeError. */
   readonly routes: readonly GatewayRoute<P>[];
   /** Every route authenticates first; it sees the request's headers only. */
   authenticate(headers: Headers, signal: AbortSignal): Promise<AuthResult<P>>;
@@ -298,7 +298,7 @@ function compileRoutes<P>(given: unknown): readonly Compiled<P>[] {
   const routes = given.map((r: unknown): Compiled<P> => {
     if (!isPlain(r)) throw new TypeError('a route must be a plain object');
     // ADR-060 §2: only a route the stage-composing layer built (and marked) is registered.
-    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit/facade (it carries no mark of @accesskit/gateway/route)');
+    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit/gateway/facade');
     const method = r.method;
     if (typeof method !== 'string' || !(METHODS as readonly string[]).includes(method)) throw new TypeError(`a route's method must be one of ${METHODS.join(', ')}`);
     const parts = compilePath(r.path);

@@ -1,4 +1,4 @@
-// G1-03d (docs/measurements/G1-03d-write-route.md): faults in @accesskit/facade's writeRoute (contracts/11
+// G1-03d (docs/measurements/G1-03d-write-route.md): faults in @accesskit/gateway/facade's writeRoute (contracts/11
 // §4's body, the operation's receipt and replay, the commit's closed outcomes, the answer table, the
 // second decision after a stale or denied transaction; ADR-060 §3, ADR-040, ADR-041), the Gateway's
 // closing of the connection after a body it did not read, and the reference host's PATCH on the Gateway
@@ -6,9 +6,9 @@
 // sources. --test-timeout makes a fault that leaves a request waiting fail in seconds.
 
 const GW = "packages/gateway/src/index.ts";
-const WRITE = "packages/facade/src/write.ts";
+const WRITE = "packages/gateway/src/facade/write.ts";
 const HOST = "examples/reference-host/src/host.mjs";
-const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway", "packages/facade"] };
+const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway"] };
 const test = (name, ...files) => ({ name, argv: ["node", "--test", "--test-timeout=30000", ...files] });
 
 export default {
@@ -16,7 +16,7 @@ export default {
   record: "docs/measurements/G1-03d-write-route.md",
   stages: [
     build,
-    test("facade.test", "packages/facade/test/write.test.mjs"),
+    test("facade.test", "packages/gateway/test/facade-write.test.mjs"),
     test("host.test", "examples/reference-host/test/gateway-write.test.mjs", "examples/reference-host/test/write.test.mjs", "examples/reference-host/test/operation.test.mjs", "examples/reference-host/test/dlp.test.mjs", "examples/reference-host/test/shadow.test.mjs", "examples/reference-host/test/audit.test.mjs"),
   ],
   after: [build],

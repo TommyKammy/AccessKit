@@ -64,9 +64,9 @@ import type {
   Subject,
 } from '@accesskit/enforcement';
 import { enforceRead } from '@accesskit/enforcement';
-import type { GatewayRoute, RouteAnswer, RouteInput } from '@accesskit/gateway';
+import type { GatewayRoute, RouteAnswer, RouteInput } from '../index.js';
 import { protectedRoute, detailAnswer } from './response.js';
-import type { JsonValue, Upstream } from '@accesskit/gateway/upstream';
+import type { JsonValue, Upstream } from '../upstream.js';
 
 /** The request as readRoute gives it to the host's prepare. */
 export interface ReadRequest<P> {

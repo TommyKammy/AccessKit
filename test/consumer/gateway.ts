@@ -87,12 +87,12 @@ const posting: UpstreamEndpoint = { ...article, method: 'POST' };
 const redirecting: UpstreamEndpoint = { ...article, statuses: { 302: 'follow' } };
 void readArticle; void posting; void redirecting; void UPSTREAM_LIMITS.deadlineMs; void UNAVAILABLE_REASONS; void USER_AGENT;
 
-// G1-03c: @accesskit/facade (ADR-060 §1-§3, §5) builds the routes createGateway takes; the gateway's
+// G1-03c: @accesskit/gateway/facade (ADR-060 §1-§3, §5) builds the routes createGateway takes; the gateway's
 // metrics hook (§6) has the MetricsPort shape.
 import {
   fixedRoute, readRoute, listRoute, receiptRoute, upstreamLoad, MAX_FIXED_BYTES, UPSTREAM_USES,
   type ReadOutcome, type ReadRequest, type ReadSetup, type UpstreamLoad, type UpstreamUse,
-} from '@accesskit/facade';
+} from '@accesskit/gateway/facade';
 import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
 import type { CompiledProtection } from '@accesskit/protector-json';
 import { UNMATCHED_ROUTE, type GatewayAnswerLabels, type GatewayMetricsPort } from '@accesskit/gateway';
@@ -135,7 +135,7 @@ void unchecked; void composed; void MAX_FIXED_BYTES; void UPSTREAM_USES; void UN
 import {
   writeRoute, COMMIT_REJECTIONS,
   type CommitRejection, type PriorOperation, type WriteCommit, type WriteOutcome, type WriteRequest, type WriteSetup,
-} from '@accesskit/facade';
+} from '@accesskit/gateway/facade';
 const write: GatewayRoute<Principal> = writeRoute<Principal>({
   path: '/v1/articles/:id',
   prepare: (request: WriteRequest<Principal>): WriteSetup | undefined => (request.attempt === 2 && request.patch['title'] === undefined ? undefined : {
@@ -156,3 +156,13 @@ const dupWithout: WriteCommit = { status: 'rejected', reason: 'duplicate' };
 // @ts-expect-error the receipt's visibility is required (ADR-041 §4)
 const unseen: WriteSetup = { compiled, action: 'update', protection, principal: snapshot, expectedAccessEpoch: 'e', load: () => undefined, commit: () => ({ status: 'rejected', reason: 'busy' }), finalCheck: () => true, prior: () => undefined };
 void createGateway({ routes: [read, write, health], authenticate }); void dupWithout; void unseen; void COMMIT_REJECTIONS;
+
+// ADR-070: the consumer cannot type against the old package or internal registry.
+// @ts-expect-error the original distribution unit was retired
+type OldFacade = typeof import('@accesskit/facade');
+// @ts-expect-error no raw marker on the public route composers
+type RawMarker = typeof import('@accesskit/gateway/facade').markRoute;
+// @ts-expect-error the registry cannot be read through the gateway
+type CheckMark = typeof import('@accesskit/gateway').isMarked;
+// @ts-expect-error the byte budget is private
+type ConsumeLength = typeof import('@accesskit/gateway').takeSealedLength;

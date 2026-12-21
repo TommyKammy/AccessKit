@@ -8,7 +8,7 @@
 
 [Gateway](../../packages/gateway/src/index.ts)に、ホストから単調時計を渡せる`monotonicNow`を追加した。既存の中断タイマーを維持し、認証開始前に決めた要求の締切をハンドラ呼出し前と応答作成後にも照合する。時計の例外、非有限値、観測値の逆行は503とする。時計のない既存の利用側は従来のタイマー動作を維持する。
 
-[統合Ticketホスト](../../examples/reference-host/src/ticket-detail/host.mjs)は`performance.now()`を渡す。[Facade](../../packages/facade/src/read.ts)が同じ判定関数`deadlineExpired`を詳細取得へ渡し、[SQLite](../../examples/reference-host/src/ticket-detail/store.mjs)では監査待ちの終了後、記録直前と許可の確定直前に再確認する。PGでも既存の`requestStatus`に同じ締切を適用する。
+[統合Ticketホスト](../../examples/reference-host/src/ticket-detail/host.mjs)は`performance.now()`を渡す。[Facade](../../packages/gateway/src/facade/read.ts)が同じ判定関数`deadlineExpired`を詳細取得へ渡し、[SQLite](../../examples/reference-host/src/ticket-detail/store.mjs)では監査待ちの終了後、記録直前と許可の確定直前に再確認する。PGでも既存の`requestStatus`に同じ締切を適用する。
 
 - [Gateway試験](../../packages/gateway/test/gateway.test.mjs)で認証と処理の合算、期限ちょうど、期限直前、時計異常を確認。[SQLite試験](../../examples/reference-host/test/ticket-write.test.mjs)では先行処理がキューを解放する直前に時計を進め、タイマーの実行より先に監査が始まる条件を固定した。
 - 追加の実HTTP試験では、前回と同様に20件の別行PATCHを重ね、最後の追加検査を170ms同期で待たせた。20件とも200。別行GETは検査開始から5,073msで503、成功本文・ETagなし、監査は`error`1件。最後の170msを非同期にした対照でもPATCHは20件とも200、GETは5,000msで同じ拒否結果だった。

@@ -1,10 +1,10 @@
 // ADR-063. Only the stage composers below construct successful protected
 // answers. The host sees a frozen answer and defensive copies. No public
 // API accepts caller-supplied bytes as evidence of protection.
-import type { GatewayRoute, RouteAnswer } from '@accesskit/gateway';
-import { markRoute } from '@accesskit/gateway/route';
+import type { GatewayRoute, RouteAnswer } from '../index.js';
+import { markRoute } from '../mark.js';
 import type { ProtectedResponse } from '@accesskit/protector-json';
-import type { JsonValue } from '@accesskit/gateway/upstream';
+import type { JsonValue } from '../upstream.js';
 import { isJsonValue } from './fixed.js';
 
 const encoder = new TextEncoder();

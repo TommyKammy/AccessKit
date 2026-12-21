@@ -1,4 +1,4 @@
-// @accesskit/facade writeRoute (G1-03d; ADR-060 §3; contracts/11 §4; ADR-040, ADR-041; INV-09, INV-10,
+// @accesskit/gateway/facade writeRoute (G1-03d; ADR-060 §3; contracts/11 §4; ADR-040, ADR-041; INV-09, INV-10,
 // INV-11, INV-13, INV-15): a PATCH composed with enforceWrite into a marked Gateway route, contracts/11
 // §4's body, the operation's receipt and its replay, and a closed answer table.
 import { test } from 'node:test';
@@ -8,8 +8,8 @@ import { createCaslProvider } from '@accesskit/provider-casl';
 import { compileProtectionProfile } from '@accesskit/protector-json';
 import { compileDlpProfile, createScanner } from '@accesskit/dlp';
 import { createGateway } from '@accesskit/gateway';
-import * as facade from '../dist/index.js';
-import { COMMIT_REJECTIONS, writeRoute } from '../dist/index.js';
+import * as facade from '@accesskit/gateway/facade';
+import { COMMIT_REJECTIONS, writeRoute } from '@accesskit/gateway/facade';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
 const compiled = (() => {

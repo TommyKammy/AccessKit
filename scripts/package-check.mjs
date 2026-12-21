@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
+import ts from 'typescript';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -77,14 +78,11 @@ export const PACKAGES = Object.freeze({
   // G1-02c: @accesskit/identity-jose is a peer for the verification result's type only (ADR-059 §1, §7).
   // G1-02e: ./json, the strict JSON check on its own (DOC-10 (c)).
   // G1-03b: ./upstream, the calls to registered upstream endpoints (the host's fetch, ADR-060 §4).
-  // G1-03c: ./route, the mark of the routes the facade builds (ADR-060 §2; its module is dist/mark.js).
-  gateway: { name: '@accesskit/gateway', dependencies: { hono: '4.13.23' }, peerDependencies: { '@accesskit/identity-jose': '0.0.0' }, runtimePeers: [], entries: ['index', 'json', 'mark', 'upstream'] },
-  // G1-03c: the stage-composing layer (ADR-060 §1). Peers only: enforceRead and planAccess run on the
-  // host's instances (the core's registry is one per application); the Gateway for its mark (./route).
-  facade: {
-    name: '@accesskit/facade', dependencies: {},
-    peerDependencies: { '@accesskit/core': '0.0.0', '@accesskit/enforcement': '0.0.0', '@accesskit/gateway': '0.0.0', '@accesskit/protector-json': '0.0.0' },
-    runtimePeers: ['@accesskit/core', '@accesskit/enforcement', '@accesskit/gateway'],
+  // ADR-070: only ./facade imports authorization and enforcement.
+  gateway: {
+    name: '@accesskit/gateway', dependencies: { hono: '4.13.23' },
+    peerDependencies: { '@accesskit/core': '0.0.0', '@accesskit/enforcement': '0.0.0', '@accesskit/identity-jose': '0.0.0', '@accesskit/protector-json': '0.0.0' },
+    runtimePeers: ['@accesskit/core', '@accesskit/enforcement'], entries: ['index', 'json', 'facade/index', 'upstream'],
   },
 });
 
@@ -201,7 +199,7 @@ export const BUNDLES = Object.freeze({
   // helper/route, which hono-base.js itself imports (ADR-059 §2; neutral platform).
   gateway: {
     source: "export { createGateway } from '@accesskit/gateway';",
-    modules: (p) => p.startsWith('@accesskit/gateway/') || p === 'hono/dist/helper/route/index.js'
+    modules: (p) => (p.startsWith('@accesskit/gateway/') && !p.startsWith('@accesskit/gateway/dist/facade/')) || p === 'hono/dist/helper/route/index.js'
       || (p.startsWith('hono/') && !/^hono\/dist\/(middleware|adapter|helper|jsx)\//.test(p)),
   },
   // G1-02e: ./json pulls in its own module only: no Hono, nothing else of the gateway (DOC-10 (c)).
@@ -215,16 +213,10 @@ export const BUNDLES = Object.freeze({
     source: "export { createUpstream } from '@accesskit/gateway/upstream';",
     modules: (p) => ['upstream', 'json', 'body', 'route'].some((m) => p === `@accesskit/gateway/dist/${m}.js`),
   },
-  // G1-03c: ./route is the mark's module alone: it loads nothing (ADR-060 §2).
-  'gateway-route': {
-    source: "export { markRoute } from '@accesskit/gateway/route';",
-    modules: (p) => p === '@accesskit/gateway/dist/mark.js',
-  },
-  // G1-03c: the facade pulls in itself, the Gateway's mark (never its root entry, so no Hono),
-  // enforcement, protector-json and the core (ADR-060 §1; neutral platform). G1-03d: writeRoute too.
-  facade: {
-    source: "export { readRoute, writeRoute, upstreamLoad, fixedRoute, listRoute, receiptRoute } from '@accesskit/facade';",
-    modules: (p) => p.startsWith('@accesskit/facade/') || p === '@accesskit/gateway/dist/mark.js'
+  // The composer can share the private registry, never the router or Hono.
+  'gateway-facade': {
+    source: "export { readRoute, writeRoute, upstreamLoad, fixedRoute, listRoute, receiptRoute } from '@accesskit/gateway/facade';",
+    modules: (p) => p.startsWith('@accesskit/gateway/dist/facade/') || p === '@accesskit/gateway/dist/mark.js'
       || p.startsWith('@accesskit/enforcement/') || p.startsWith('@accesskit/protector-json/') || p.startsWith('@accesskit/core/'),
   },
   'dlp-secretlint': {
@@ -270,6 +262,10 @@ try {
     check(!JSON.stringify(manifest).includes('workspace:'), `${spec.name}: workspace: specifier left in the packed package.json`);
     check(JSON.stringify(manifest.dependencies ?? {}) === JSON.stringify(spec.dependencies), `${spec.name}: dependencies ${JSON.stringify(manifest.dependencies ?? {})}`);
     check(JSON.stringify(manifest.peerDependencies ?? {}) === JSON.stringify(spec.peerDependencies), `${spec.name}: peerDependencies ${JSON.stringify(manifest.peerDependencies ?? {})}`);
+    if (dir === 'gateway') {
+      check(JSON.stringify(Object.keys(manifest.exports).sort()) === JSON.stringify(['.', './facade', './json', './package.json', './upstream']),
+        'gateway: unexpected public entry');
+    }
     check(manifest.private === true, `${spec.name}: must stay private (no publish before PO approval)`);
     // Every import in the packed files: relative, or a declared package (or one of its subpaths). Runtime code may use the
     // dependencies and its runtime peers; declarations may also name the other peers (provider-casl
@@ -280,6 +276,13 @@ try {
     for (const e of entries.filter((x) => /\.(js|d\.ts)$/.test(x))) {
       const allowed = Object.keys(spec.dependencies).concat(e.endsWith('.d.ts') ? Object.keys(spec.peerDependencies) : (spec.runtimePeers ?? []));
       for (const [, , s] of readFileSync(join(unpacked, e), 'utf8').matchAll(SPECIFIER)) {
+        if (dir === 'gateway' && e.endsWith('.js')) {
+          const inFacade = e.startsWith('package/dist/facade/');
+          const local = s.startsWith('./') || s.startsWith('../');
+          const permitted = inFacade ? (s.startsWith('./') || s === '../mark.js' || spec.runtimePeers.includes(s))
+            : ((local && !s.includes('facade')) || s === 'hono');
+          check(permitted, `gateway: ${e} imports "${s}" across entry points`);
+        }
         check(s.startsWith('./') || s.startsWith('../') || allowed.includes(s) || allowed.includes(packageOf(s)), `${spec.name}: ${e.slice('package/'.length)} imports "${s}"`);
       }
     }
@@ -302,6 +305,14 @@ try {
   run('pnpm', ['install', '--ignore-scripts', '--prefer-offline', '--config.confirmModulesPurge=false'], consumer);
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
 
+  // Resolve from the actual consumer, using NodeNext package exports for types.
+  const resolves = name => ts.resolveModuleName(name, join(consumer, 'gateway.ts'), {
+    module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
+  }, ts.sys, undefined, undefined, ts.ModuleKind.ESNext).resolvedModule;
+  check(!!resolves('@accesskit/gateway/facade'), 'gateway: missing route composer types');
+  for (const hidden of ['@accesskit/facade', '@accesskit/gateway/route', '@accesskit/gateway/dist/mark.js']) {
+    check(!resolves(hidden), `gateway: internal type resolution for ${hidden}`);
+  }
   report.consumer.runtime = JSON.parse(run(process.execPath, ['app.mjs', join(root, 'docs/plan/v0.1/fixtures')], consumer).trim().split('\n').pop());
   try {
     run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'], consumer);
@@ -312,6 +323,24 @@ try {
   } catch (e) {
     check(false, `consumer: tsc failed\n${e.stdout}${e.stderr}`);
   }
+
+  // A gateway-only installation must not pull in the optional Facade peers.
+  const minimal = join(work, 'gateway-only');
+  mkdirSync(minimal);
+  writeFileSync(join(minimal, 'package.json'), JSON.stringify({
+    name: 'gateway-only', private: true, type: 'module',
+    dependencies: { '@accesskit/gateway': tarballOf('@accesskit/gateway'), '@accesskit/identity-jose': tarballOf('@accesskit/identity-jose') },
+  }));
+  writeFileSync(join(minimal, 'pnpm-workspace.yaml'), 'minimumReleaseAge: 20160\nonlyBuiltDependencies: []\nstrictPeerDependencies: true\n');
+  run('pnpm', ['install', '--ignore-scripts', '--offline'], minimal);
+  const tree = readdirSync(join(minimal, 'node_modules/.pnpm'));
+  for (const peer of ['core', 'enforcement', 'protector-json']) {
+    check(!tree.some(p => p.includes('accesskit+' + peer + '@')), `gateway-only installed ${peer}`);
+  }
+  writeFileSync(join(minimal, 'gateway.ts'), "import { createGateway } from '@accesskit/gateway';\nif (typeof createGateway !== 'function') throw new Error();\n");
+  run(process.execPath, ['gateway.ts'], minimal);
+  run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--module', 'nodenext', '--target', 'es2023', 'gateway.ts'], minimal);
+  report.consumer.gatewayOnly = 'ok';
 
   // Third-party packages in the consumer's install tree, with their licenses.
   const installed = {};

@@ -3,7 +3,7 @@ import type { ProtectedResponse } from '@accesskit/protector-json';
 // rows and a continuation, never a prebuilt HTTP answer or an unsealed item.
 import { authorize, planAccess, type CompiledPolicy, type PrincipalSnapshot, type QueryPlan } from '@accesskit/core';
 import { listPresenterOf, type Awaitable, type ListPresenterPlan, type LoadedResource } from '@accesskit/enforcement';
-import type { GatewayRoute, RouteAnswer, RouteInput } from '@accesskit/gateway';
+import type { GatewayRoute, RouteAnswer, RouteInput } from '../index.js';
 import { protectedRoute, listAnswer } from './response.js';
 
 export interface ListQuery {

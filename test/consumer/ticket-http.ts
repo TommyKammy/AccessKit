@@ -7,7 +7,7 @@ import {
 import {
   listRoute, readRoute, receiptRoute, writeRoute,
   type ListRouteOptions, type ReadRouteOptions, type ReceiptRouteOptions, type WriteRouteOptions,
-} from '@accesskit/facade';
+} from '@accesskit/gateway/facade';
 
 interface TicketHost {
   readonly identity: BearerOptions<PrincipalSnapshot>;

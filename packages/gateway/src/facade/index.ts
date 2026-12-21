@@ -1,7 +1,7 @@
 /**
- * @accesskit/facade (G1-03c, ADR-060 §1-§3, §5; 05 §1 "限定APIのFacade"): the layer that composes the
- * enforcement stages into the Gateway's routes. @accesskit/gateway takes only the routes this package
- * builds (its mark, @accesskit/gateway/route); the Gateway's root entry stays free of the authorization
+ * @accesskit/gateway/facade (G1-03c, ADR-060 §1-§3, §5; 05 §1 "限定APIのFacade"): the layer that composes the
+ * enforcement stages into the Gateway's routes. @accesskit/gateway takes only the routes this layer
+ * builds (private registration, ADR-070); the Gateway's root entry stays free of the authorization
  * packages (DOC-10 (a)).
  *
  *   readRoute     a single GET: the host's per-request setup, enforceRead, a closed answer table (read.ts)

@@ -25,4 +25,4 @@
 
 ## 配布と次工程
 
-[検証記録](../../measurements/V2-18-enforcement.md)を参照。現在の開発用配布物には登録用の内部入口が残る。[ADR-070案](../../adr/ADR-070-private-route-registration.md)はこの解消方法を扱う。採択と実装まで公開条件は未達。旧workspaceの比較試験と旧ホストの独立試験は維持し、要求をそれらへ転送しない。V2-19では取引と監査の回復手順を扱う。
+[検証記録](../../measurements/V2-18-enforcement.md)を参照。[ADR-070](../../adr/ADR-070-private-route-registration.md)に従い、合成関数を `@accesskit/gateway/facade` に移した。登録と送信長管理を非公開にし、Gateway本体では認可処理を読み込まない。旧workspaceの比較試験と旧ホストの独立試験は維持し、要求をそれらへ転送しない。V2-19では取引と監査の回復手順を扱う。

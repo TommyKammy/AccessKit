@@ -28,7 +28,7 @@ import * as identityJose from '@accesskit/identity-jose';
 import * as identityJwks from '@accesskit/identity-jose/jwks';
 import * as gateway from '@accesskit/gateway';
 import * as gatewayJson from '@accesskit/gateway/json';
-import * as facade from '@accesskit/facade';
+import * as facade from '@accesskit/gateway/facade';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
@@ -43,7 +43,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/contract', '@sinclair/typebox', '@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/route', '@accesskit/gateway/upstream', '@accesskit/facade', 'kysely']) {
+for (const name of ['@accesskit/contract', '@sinclair/typebox', '@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/upstream', '@accesskit/gateway/facade', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -79,7 +79,8 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/contract/dist/schema.js', '@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/facade/dist/read.js', '@accesskit/facade/dist/fixed.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js', '@accesskit/protector-json/dist/protect.js', '@accesskit/protector-json/testing']) {
+await assert.rejects(import('@accesskit/facade'), { code: 'ERR_MODULE_NOT_FOUND' });
+for (const deep of ['@accesskit/contract/dist/schema.js', '@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/gateway/route', '@accesskit/gateway/dist/facade/read.js', '@accesskit/gateway/dist/facade/fixed.js', '@accesskit/gateway/dist/facade/response.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js', '@accesskit/protector-json/dist/protect.js', '@accesskit/protector-json/testing']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -359,11 +360,15 @@ assert.deepEqual(asked, [[`${idp}/jwks`, 'manual', 'identity']]);
 assert.deepEqual([...identityJwks.JWKS_OUTCOMES], ['ok', 'timeout', 'too_large', 'bad_status', 'encoding', 'bad_type', 'bad_json', 'bad_key', 'network']);
 
 // G1-02b: the gateway with Hono from its own dependency, through fetch(Request) only (no server).
-// G1-03c: its routes are built by the installed @accesskit/facade (ADR-060 §2); an unmarked one is refused.
+// G1-03c: its routes are built by the installed @accesskit/gateway/facade (ADR-060 §2); an unmarked one is refused.
 assert.deepEqual(Object.keys(gateway).sort(), ['ANSWER_STATUSES', 'ERROR_CODES', 'GATEWAY_EVENT_KINDS', 'GATEWAY_LIMITS', 'METHODS', 'UNMATCHED_ROUTE', 'bearerToken', 'createBearerAuthenticator', 'createGateway']);
 assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'receiptRoute', 'upstreamLoad', 'writeRoute']);
 const okAuth = async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' });
 assert.throws(() => gateway.createGateway({ routes: [{ method: 'GET', path: '/v1/raw', handle: async () => ({ status: 200, body: {} }) }], authenticate: okAuth }), TypeError);
+const original = facade.fixedRoute({ path: '/v1/health', body: { ok: true } });
+for (const copy of [{ ...original }, { ...original, handle: async () => ({ status: 200, body: {} }) }]) {
+  assert.throws(() => gateway.createGateway({ routes: [copy], authenticate: okAuth }), TypeError);
+}
 const answers = [];
 const committedChanges = [];
 const allowedUpdate = load('authorization-cases.json').cases.find((c) => c.action === 'update' && c.expected.outcome === 'allow' && c.resource.id === allowedRead.resource.id);

@@ -16,13 +16,13 @@ Node・PGの下限は試験した組合せから定めた。運用には審査�
 
 ### パッケージごとの実行境界
 
-[ADR-065の移植対応表](../v2-10/migration-map.md)の14単位と条件付き1単位を以下に割り当てる。Web標準の列挙は目標であり、現在の実行確認は一部に限る。
+[ADR-065の移植対応表](../v2-10/migration-map.md)の13単位（[ADR-070](../../adr/ADR-070-private-route-registration.md)反映後）と条件付き1単位を以下に割り当てる。Web標準の列挙は目標であり、現在の実行確認は一部に限る。
 
 | 実行場所 | パッケージ | 禁止事項と確認点 |
 |---|---|---|
 | 生成専用 | `contract` | TypeBoxで生成し、生成物だけを実行側に渡す。実行用bundleに定義器を含めない。生成結果と独立fixtureを照合 |
 | Web標準の判定・保護 | `core`, `provider-casl`, `protector-json`, `enforcement` | Node組込み禁止。認可・拒否、権限版、投影、必須検査、封印、取消を実行確認。DBや時刻は呼出元が供給 |
-| Web標準の入出力 | `identity-jose`, `gateway`, `facade` | Web Crypto、Request/Response、AbortSignal、タイマーの使用箇所を限定。鍵取得や上流fetch、時計は注入。本人の認証、拒否と中断、応答の非改変を確認 |
+| Web標準の入出力 | `identity-jose`, `gateway`（`gateway/facade` を含む） | Web Crypto、Request/Response、AbortSignal、タイマーの使用箇所を限定。鍵取得や上流fetch、時計は注入。本人の認証、拒否と中断、応答の非改変を確認 |
 | Web標準の検査・監査 | `dlp`, `dlp-detectors`, `audit` | 固定検査器とイベント検証を実行。メール・電話の検出と位置、必須検査失敗、監査エラーを確認。識別子を診断に出さない |
 | Node専用の検査 | `dlp-secretlint` | `@secretlint/core` の実行依存を隔離し、登録・検出・期限をNodeで試験。Web用bundleに含めない |
 | PostgreSQLアダプタ | `plan-kysely`, `audit-kysely` | Node組込みを含まないbundleを検査。実DB試験はNodeホストで実施。ドライバやコネクションプールをライブラリに含めない |

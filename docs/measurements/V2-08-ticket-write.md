@@ -20,7 +20,7 @@
 
 ## 実装と運用の境界
 
-1. [統合ホスト](../../examples/reference-host/src/ticket-detail/host.mjs)のSQLiteは`createTicketWriteHost`、[PGホスト](../../integration/ticket/pg-host.mjs)は`writes: true`で明示的に有効化する。GatewayのBearer認証と共通の[Facade](../../packages/facade/src/write.ts)を使う。受領証照会は呼出元のテナント・主体に限定し、取得後に所属と資格を確認する。照会用のパスにはGatewayが受理する単一の正規パス要素を使う。パスにできない可視ASCIIの操作IDは、同じPATCHの再送で照合する。
+1. [統合ホスト](../../examples/reference-host/src/ticket-detail/host.mjs)のSQLiteは`createTicketWriteHost`、[PGホスト](../../integration/ticket/pg-host.mjs)は`writes: true`で明示的に有効化する。GatewayのBearer認証と共通の[Facade](../../packages/gateway/src/facade/write.ts)を使う。受領証照会は呼出元のテナント・主体に限定し、取得後に所属と資格を確認する。照会用のパスにはGatewayが受理する単一の正規パス要素を使う。パスにできない可視ASCIIの操作IDは、同じPATCHの再送で照合する。
 2. [操作の照合](../../examples/reference-host/src/operation.mjs)は[ADR-041](../adr/ADR-041-operation-receipt-and-audit-outbox.md)の名前空間と既存の正規化関数を共有する。初回・取引内・取引前の拒否時に照合する。確定結果が不明な場合は自動で再更新せず、同じIDの照会または同内容の再送に委ねる。
 3. [共通処理](../../examples/reference-host/src/ticket-detail/operations.mjs)は読取と書込の両scopeを要求する。合成ホストでは`tickets:write`に対する項目別の追加制限を設定できる。制限はgrantを狭める方向にのみ働く。生成済みのcatalogと`strict/1`で実体と項目を再確認し、変更列を`title`・`status`に限定する。更新行の全列と版を照合し、同じread権限・投影・必須検査・追加検査を通してから受領証と成功イベントを保存する。応答では現在の開示可否を再確認し、過去の本文を保存・再生しない。
 4. [SQLite](../../examples/reference-host/src/ticket-detail/sqlite-operations.mjs)は専用接続で`BEGIN IMMEDIATE`を実行し、同一ホスト内の書込を直列化する。[PG](../../integration/ticket/pg-operations.mjs)はテナントごとのRLS下でポリシー、主体、対象行の順でロックする。主体行のロックにより異なる対象への同一操作IDも直列化する。テスト用PGロールにはロック待ち2秒・文実行4秒の期限を設定した。両方式とも検査中は書込ロックを保持する。運用負荷での待ち時間は未評価。

@@ -15,7 +15,7 @@
 | R-03・I06 | 挿入件数1、または同じテナント・相関ID・試行番号の配送済み記録を確認する。挿入が無視されると`retry`を返す。復旧後の同一IDの再送、同時の確認が1件にまとまることを確認 |
 | R-04・I07 | [照会契約](../plan/v2-05/ticket-contract.md)に固定パスのクエリを追加。例は`GET /v1/operations?operationId=job%3A100`。既存パスと同じ認証・可視性判定を使う。全可視ASCII、ドット、256文字、二重復号の防止、応答喪失、別主体・別テナント、追加・重複キーを確認。アクセスログにクエリ値を残さないこと |
 | R-05・I03/I06 | SQLiteは同一ホスト内でPATCHと詳細の最終決定監査を一つの非同期待ち行列に入れる。行版、権限、資格、期限と中断を待機後に確認。別行のGETが200で監査1件、待機中の資格失効時は401で本文なし。別プロセスのロック競合は対象外 |
-| R-06・INV-10/11 | [Facade](../../packages/facade/src/response.ts)が保護済みitemと検査済みのcursorまたは受領証から最終応答を組み立て、凍結した応答の同一性と長さを非公開のWeakMapに記録する。[Gateway](../../packages/gateway/src/index.ts)は登録長を一度だけ取り出し、上限と実長・ETagを検査する。詳細・一覧・更新・再送・照会の本文が`JSON.parse`に渡らないこと、複製の改変が波及しないこと、包みを含む上限を確認。通常のbytesは従来のUTF-8とJSONの検査を維持 |
+| R-06・INV-10/11 | [Facade](../../packages/gateway/src/facade/response.ts)が保護済みitemと検査済みのcursorまたは受領証から最終応答を組み立て、凍結した応答の同一性と長さを非公開のWeakMapに記録する。[Gateway](../../packages/gateway/src/index.ts)は登録長を一度だけ取り出し、上限と実長・ETagを検査する。詳細・一覧・更新・再送・照会の本文が`JSON.parse`に渡らないこと、複製の改変が波及しないこと、包みを含む上限を確認。通常のbytesは従来のUTF-8とJSONの検査を維持 |
 | C-01 | [比較用CI](../../.github/workflows/reference-comparison.yml)で一時PG 17の固定digestを事前取得し、詳細・一覧・PATCHの実Presidio試験を順に実行する設定を追加 |
 
 ## 運用上の前提

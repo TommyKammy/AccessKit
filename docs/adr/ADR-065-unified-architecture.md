@@ -1,5 +1,7 @@
 # ADR-065 | 統合アーキテクチャとパッケージ再編方針
 
+> 2026-12-21追記　[ADR-070](ADR-070-private-route-registration.md)が配布単位と依存方向、経路のimport先を更新した。Facadeは `@accesskit/gateway/facade`、経路登録はGateway内部とし、基本構成は13単位。以下は当初の決定。
+
 - 状態　**accepted**（V2-10、2026-12-21 JST、POが提案どおり採択）
 - 前提　[ADR-062 単一製品](ADR-062-one-accesskit.md)・[ADR-063 Ticket契約](ADR-063-integrated-ticket-contract.md)・[ADR-064 初回リリース方針](ADR-064-first-release-policy.md) は採択済み。
 - 決定範囲　責務の配置、依存方向、旧実装を廃止する順序。[移植対応表](../plan/v2-10/migration-map.md) を含む。公開名・引数・型はV2-11、実行環境の最低版はV2-12、公開対象の最終決定はRELで扱う。

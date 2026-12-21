@@ -5,7 +5,7 @@
 //   - `path`: the route segment, as resources.mjs (lower case letters and '-'), not a served type's;
 //   - `type`: the catalog resource type (its read profile's);
 //   - `protections`: tenant ID -> the type's read profile, `get(tenantId)`;
-//   - `load`: an upstreamLoad of @accesskit/facade (a registered endpoint of @accesskit/gateway/upstream,
+//   - `load`: an upstreamLoad of @accesskit/gateway/facade (a registered endpoint of @accesskit/gateway/upstream,
 //     and the mapping of its JSON to the snapshot and field values);
 //   - optional `dlp`: `{ output }`, the type's output DLP scanner (as resources.mjs).
 // The list, updates and host authorization are not offered for such a type in v0.1 (ADR-060 §4: reads

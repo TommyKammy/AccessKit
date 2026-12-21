@@ -4,7 +4,7 @@
 
 ## 1. 最小の組込み
 
-[利用側のTypeScript例](../../../test/consumer/ticket-http.ts)は `@accesskit/core` の主体型、`@accesskit/gateway` の認証とHTTP、`@accesskit/facade` の経路だけに依存する。ホストが実装する `TicketHost` と `ticketGateway` はこの例のローカル定義である。ホストは `ticketGateway(host).fetch(request)` の返す `Response` をそのまま送る。送信前の再直列化、独自の許可判定による差替え、同じ操作の別経路への転送を行わない。
+[利用側のTypeScript例](../../../test/consumer/ticket-http.ts)は `@accesskit/core` の主体型、`@accesskit/gateway` の認証とHTTP、`@accesskit/gateway/facade` の経路だけに依存する。Gatewayのpeerのうち `core`, `enforcement`, `protector-json` は本体のみなら任意で、Facadeを使うホストは3つとも導入する。ホストが実装する `TicketHost` と `ticketGateway` はこの例のローカル定義である。ホストは `ticketGateway(host).fetch(request)` の返す `Response` をそのまま送る。送信前の再直列化、独自の許可判定による差替え、同じ操作の別経路への転送を行わない。
 
 ```ts
 const gateway = createGateway<PrincipalSnapshot>({
@@ -29,7 +29,7 @@ const gateway = createGateway<PrincipalSnapshot>({
 | パッケージとサブパス | 関数 | 主な型 | 使う場面 |
 |---|---|---|---|
 | `gateway` | `createGateway`, `createBearerAuthenticator` | `Gateway`, `GatewayOptions`, `GatewayRoute`, `BearerOptions`, `VerifiedIdentity`, `AuthResult`, `GatewayLimits`, `GatewayMetricsPort` | HTTPの入口。ルートの自作、任意のbytesの登録は対象外 |
-| `facade` | `readRoute`, `listRoute`, `writeRoute`, `receiptRoute`, `upstreamLoad`, `fixedRoute` | `ReadRouteOptions`, `ReadRequest`, `ReadSetup`, `ListRouteOptions`, `ListQuery`, `ListSetup`, `ListSelection`, `WriteRouteOptions`, `WriteRequest`, `WriteSetup`, `WriteCommit`, `PriorOperation`, `ReceiptRouteOptions`, `UpstreamLoadOptions`, `FixedRouteOptions` | 先頭4つがTicket用。固定応答・登録済み上流の取得は別用途 |
+| `gateway/facade` | `readRoute`, `listRoute`, `writeRoute`, `receiptRoute`, `upstreamLoad`, `fixedRoute` | `ReadRouteOptions`, `ReadRequest`, `ReadSetup`, `ListRouteOptions`, `ListQuery`, `ListSetup`, `ListSelection`, `WriteRouteOptions`, `WriteRequest`, `WriteSetup`, `WriteCommit`, `PriorOperation`, `ReceiptRouteOptions`, `UpstreamLoadOptions`, `FixedRouteOptions` | 先頭4つがTicket用。固定応答・登録済み上流の取得は別用途 |
 | `identity-jose` | `compileTokenProfiles`, `createKeySet`, `verifyAccessToken` | `TokenProfileDefinition`, `TokenProfiles`, `KeySet`, `VerifyOptions`, `VerifyResult` | ホストが指定した発行元、宛先、用途、鍵で検証 |
 | `identity-jose/jwks` | `createJwksVerifier` | `JwksVerifierOptions`, `JwksVerifier` | ホストが鍵取得を構成する場合 |
 | `core` | `compilePolicy`, `authorize`, `planAccess`, `describeAction` | `PolicyDefinition`, `PolicyRef`, `CatalogDefinition`, `CatalogRef`, `RuleMatchProvider`, `CompileResult`, `CompiledPolicy`, `PrincipalSnapshot`, `ResourceSnapshot`, `AuthorizationRequest`, `AuthorizationDecision`, `QueryPlan`, `ActionDescription` | 起動時の照合、実体の判定、一覧計画 |
@@ -47,7 +47,6 @@ const gateway = createGateway<PrincipalSnapshot>({
 | `audit-kysely` | `checkOutboxTable`, `enqueueAuditEvent`, `deliverOnce`, `claimNext`, `markDelivered`, `markRetry`, `markDead`, `release`, `outboxTableStatements`, `outboxGrantStatements` | `OutboxTable`, `OutboxCheck`, `DeliveryOptions`, `Delivery`, `DeliveryResult`, `ClaimedEvent` | 取引内の記録と独立した配送処理 |
 | `gateway/json` | `parseStrictJson`, `withinJsonLimits` | `JsonLimits`, `JsonResult`, `JsonValue` | ホスト境界での入力検査 |
 | `gateway/upstream` | `createUpstream` | `UpstreamOptions`, `UpstreamEndpoint`, `Upstream`, `UpstreamResult` | 登録した上流の取得。Ticketの必須依存にはしない |
-| `gateway/route` | — | — | 内部連携専用。Facadeの経路登録と送信長の管理 |
 | `dlp-detectors/offsets` | — | — | 検査器間の内部連携専用。文字位置の換算 |
 | `audit/retraced` | — | — | [ADR-048](../../adr/ADR-048-retraced-real-integration.md)の採否待ち。初回の標準配送先にしない |
 
@@ -106,7 +105,7 @@ const gateway = createGateway<PrincipalSnapshot>({
 
 ## 6. 利用側から除外するもの
 
-`markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。[V2-11時点の検証範囲](../../measurements/V2-11-public-api.md)に続き、[V2-16](../../measurements/V2-16-protection.md)で下書きと封印操作を公開入口から除外した。Gatewayの経路登録は開発用配布物から引き続き参照できる。[ADR-070案](../../adr/ADR-070-private-route-registration.md)で非公開化を提案している。
+`markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。[V2-11時点の検証範囲](../../measurements/V2-11-public-api.md)に続き、[V2-16](../../measurements/V2-16-protection.md)で下書きと封印操作を公開入口から除外した。[ADR-070](../../adr/ADR-070-private-route-registration.md)でGatewayの経路登録と送信長管理も内部に移した。旧 `@accesskit/facade` と `@accesskit/gateway/route` は使えない。
 
 [構造化読取](../v2-16/protection.md)は `compileProtectionProfile` の第3引数で `structured: { version, contract: resource.readProtection }` を指定する。開示する自由記述の必須検査がない場合は封印しない。
 

@@ -1,5 +1,7 @@
 # ADR-066 | 初回リリースの公開APIとホストの責任
 
+> 2026-12-21追記　[ADR-070](ADR-070-private-route-registration.md)が配布単位と依存方向、経路のimport先を更新した。Facadeは `@accesskit/gateway/facade`、経路登録はGateway内部とし、基本構成は13単位。以下は当初の決定。
+
 - 状態　**accepted**（V2-11、2026-12-21 JST、POが提案どおり採択）
 - 前提　[ADR-063 Ticket統合契約](ADR-063-integrated-ticket-contract.md)・[ADR-064 初回リリース方針](ADR-064-first-release-policy.md)・[ADR-065 統合アーキテクチャ](ADR-065-unified-architecture.md) は採択済み。
 - 決定範囲　[公開API仕様案](../plan/v2-11/public-api.md)のimport先、名前、型、失敗時の契約、利用者とホストの責任。実行環境はV2-12、配布単位・版・最終的なexportsはRELで決める。

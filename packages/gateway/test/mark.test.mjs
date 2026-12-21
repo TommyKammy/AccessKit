@@ -14,7 +14,7 @@ const req = (path, init = {}) => new Request(`http://gateway.test${path}`, { hea
 
 test('an unmarked route is a TypeError at construction; a marked one is registered', async () => {
   const route = { method: 'GET', path: '/a', handle: ok };
-  assert.throws(() => createGateway({ routes: [route], authenticate }), /built by @accesskit\/facade/);
+  assert.throws(() => createGateway({ routes: [route], authenticate }), /built by @accesskit\/gateway\/facade/);
   // One unmarked route among marked ones is enough to refuse.
   assert.throws(() => createGateway({ routes: [markRoute(route), { method: 'GET', path: '/b', handle: ok }], authenticate }), TypeError);
   // A copy of a marked route (spread, structuredClone of its fields) is not marked.
@@ -143,9 +143,10 @@ test('a metrics port that throws or rejects never changes an answer', async () =
   }
 });
 
-test('the ./route entry loads neither Hono nor the root entry', () => {
+test('the private route registry loads neither Hono nor the root entry', () => {
   const js = readFileSync(new URL('../dist/mark.js', import.meta.url), 'utf8');
   assert.equal(/\bfrom\s+['"]/.test(js), false, 'mark.js imports nothing at run time');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.deepEqual(pkg.exports['./route'], { types: './dist/mark.d.ts', default: './dist/mark.js' });
+  assert.equal(Object.hasOwn(pkg.exports, './route'), false);
+  assert.deepEqual(pkg.exports['./facade'], { types: './dist/facade/index.d.ts', default: './dist/facade/index.js' });
 });

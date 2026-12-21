@@ -6,7 +6,7 @@
 // GET under /v1/tickets/ goes there. The other routes stay here, with sessions (ADR-060 §7: the list,
 // receipts and the PAP stay on this entry in v0.1).
 //
-// G1-03c (ADR-060 §2, §3, §5, §6): the Gateway's routes are built by @accesskit/facade (readRoute), the
+// G1-03c (ADR-060 §2, §3, §5, §6): the Gateway's routes are built by @accesskit/gateway/facade (readRoute), the
 // only routes the Gateway accepts. The host prepares each request (the tenant's policy and read profile,
 // the type's output DLP, the request's snapshot, the row's load, the final check below, and for DLP that
 // could not run the same confirmation as before); enforceRead and the answer's status and ETag are the
@@ -124,7 +124,7 @@
 //     get the run's DLP record (outcome and reason code; no text, field or range).
 import { createServer } from 'node:http';
 import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
-import { readRoute, writeRoute } from '@accesskit/facade';
+import { readRoute, writeRoute } from '@accesskit/gateway/facade';
 import { getRequestListener } from '@hono/node-server';
 import { canonical, fingerprintOf, receiptOf } from './operation.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -526,7 +526,7 @@ export function createHost({
   };
 
   // G1-02d (ADR-059 §8, ADR-058 §3): the Gateway of the tickets' single GET; G1-03c: its routes are
-  // @accesskit/facade's (ADR-060 §2, §3), and each upstream type's single GET is one more route (§5).
+  // @accesskit/gateway/facade's (ADR-060 §2, §3), and each upstream type's single GET is one more route (§5).
   //   - authenticate: exactly one Authorization: Bearer <JWS> header, verified by `identity.verify`
   //     (createJwksVerifier(...).verify) at `identity.now()`; a token is never a session token. The
   //     verified identity must be bound to a principal in a tenant (directory.bindIdentity) that has a

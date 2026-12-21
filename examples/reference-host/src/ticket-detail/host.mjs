@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
 import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
 import { parseStrictJson } from '@accesskit/gateway/json';
-import { readRoute, listRoute } from '@accesskit/facade';
+import { readRoute, listRoute } from '@accesskit/gateway/facade';
 import { sha256 } from '../policy.mjs';
 import { openDirectory } from '../directory.mjs';
 import { dlpScanners } from '../dlp.mjs';

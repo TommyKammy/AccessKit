@@ -1,4 +1,4 @@
-// @accesskit/facade (G1-03c; ADR-060 §2, §3, §5; DOC-10 (a), (b); G04, G05): readRoute composes
+// @accesskit/gateway/facade (G1-03c; ADR-060 §2, §3, §5; DOC-10 (a), (b); G04, G05): readRoute composes
 // enforceRead into a marked Gateway route and answers from a closed table; upstreamLoad plans before it
 // calls a registered upstream; fixedRoute answers bytes fixed at registration.
 import { test, after } from 'node:test';
@@ -12,8 +12,8 @@ import { compileProtectionProfile } from '@accesskit/protector-json';
 import { compileDlpProfile, createScanner } from '@accesskit/dlp';
 import { createGateway } from '@accesskit/gateway';
 import { createUpstream } from '@accesskit/gateway/upstream';
-import * as facade from '../dist/index.js';
-import { MAX_FIXED_BYTES, UPSTREAM_USES, fixedRoute, readRoute, upstreamLoad } from '../dist/index.js';
+import * as facade from '@accesskit/gateway/facade';
+import { MAX_FIXED_BYTES, UPSTREAM_USES, fixedRoute, readRoute, upstreamLoad } from '@accesskit/gateway/facade';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
 const compiledOf = () => {

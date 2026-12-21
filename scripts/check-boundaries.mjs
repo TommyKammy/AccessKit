@@ -21,7 +21,7 @@
 //   (G1-02b: Hono's middleware and helpers stay out of the gateway, ADR-059 §2);
 // - emitted .d.ts files reference no external type packages.
 // G1-03c (ADR-060 §2): repository-wide, the Gateway's route mark (@accesskit/gateway/route, or its module
-// dist/mark.js or src/mark.ts by path) may be imported only by @accesskit/facade's sources and the
+// dist/mark.js or src/mark.ts by path) may be imported only by the Gateway's designated source files and the
 // Gateway's own tests (MARK_IMPORTERS). Every other package, the reference host, the shared tests and the
 // scripts are checked (checkMarkImports).
 // Usage: node scripts/check-boundaries.mjs   (exit 1 and one line per violation on failure)
@@ -74,19 +74,15 @@ export const BOUNDARIES = Object.freeze({
   // made (DOC-09 H-2(2)), so it is a clearedTimerIn file, no longer a deadlineIn one.
   // G1-03b: ./upstream (ADR-060 §4) makes the endpoint's deadline with a setTimeout it clears when the
   // call ends, so upstream.ts is a clearedTimerIn file too. fetch is injected: no network import.
-  gateway: { pure: true, allowedDependencies: ['hono', '@accesskit/identity-jose'], rootOnly: ['hono'], allowedLibs: ['dom'], clearedTimerIn: ['index.ts', 'upstream.ts'], secureRandomIn: ['index.ts'] },
-  // G1-03c: the stage-composing layer (ADR-060 §1). Peers only: the Gateway (its types, ./route and
-  // ./upstream's types), enforcement, the core (planAccess) and protector-json (types). lib "dom" for the
-  // Gateway's Request, Response and AbortSignal types. No Hono: it never imports the Gateway's root entry
-  // at run time.
-  facade: { pure: true, allowedDependencies: ['@accesskit/gateway', '@accesskit/enforcement', '@accesskit/core', '@accesskit/protector-json'], allowedLibs: ['dom'] },
+  // ADR-070: one package, two independent runtime entry points.
+  gateway: { pure: true, allowedDependencies: ['hono', '@accesskit/identity-jose', '@accesskit/enforcement', '@accesskit/core', '@accesskit/protector-json'],
+    splitGateway: true, rootOnly: ['hono'], allowedLibs: ['dom'], clearedTimerIn: ['index.ts', 'upstream.ts'], secureRandomIn: ['index.ts'] },
 });
 
-/**
- * G1-03c: the only places that may import the Gateway's route mark (paths relative to the repository root):
- * the facade, the Gateway's own tests, and package-check, which bundles the published ./route to size it.
- */
-export const MARK_IMPORTERS = Object.freeze(['packages/facade/src/', 'packages/gateway/test/', 'scripts/package-check.mjs']);
+export const MARK_IMPORTERS = Object.freeze([
+  'packages/gateway/src/index.ts', 'packages/gateway/src/facade/fixed.ts', 'packages/gateway/src/facade/response.ts',
+  'packages/gateway/test/mark.test.mjs', 'packages/gateway/test/http.mjs',
+]);
 /** The mark's module files (repository-relative): reached by a relative path, they are the mark too. */
 const MARK_FILES = Object.freeze(['packages/gateway/dist/mark.js', 'packages/gateway/src/mark.ts', 'packages/gateway/src/mark.js']);
 /** True if `spec`, imported by `file`, reaches the mark: the subpath, a deep path into the Gateway, or its module file. */
@@ -125,7 +121,7 @@ export function effectiveCompilerOptions(tsconfigPath) {
 }
 
 /** Returns violation strings for one package directory. */
-export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [], clearedTimerIn = [], rootOnly = [] } = {}) {
+export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [], clearedTimerIn = [], rootOnly = [], splitGateway = false } = {}) {
   const v = [];
   const rel = (p) => relative(root, p).split(sep).join('/');
   const pkg = readJson(join(pkgDir, 'package.json'));
@@ -147,10 +143,17 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
   const src = join(pkgDir, 'src');
   for (const file of walk(src, '.ts')) {
     const text = readFileSync(file, 'utf8');
+    const inFacade = file.startsWith(join(src, 'facade') + sep);
     for (const [, , spec] of text.matchAll(SPECIFIER)) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) {
+        if (splitGateway && (inFacade ? spec === 'hono' || spec === '@accesskit/identity-jose'
+          : spec !== 'hono' && spec !== '@accesskit/identity-jose')) {
+          v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
+        }
         if (!allowedDependencies.some((d) => spec === d || spec.startsWith(`${d}/`))) v.push(`${rel(file)}: import "${spec}" is outside the package`);
         else if (rootOnly.some((d) => spec.startsWith(`${d}/`))) v.push(`${rel(file)}: import "${spec}" is a subpath of ${spec.split('/')[0]} (only its root entry is allowed)`);
+      } else if (splitGateway && !inFacade && resolve(dirname(file), spec).startsWith(join(src, 'facade') + sep)) {
+        v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
       } else if (!resolve(dirname(file), spec).startsWith(src + sep)) {
         v.push(`${rel(file)}: import "${spec}" leaves src/`);
       }
@@ -185,15 +188,14 @@ function sources(dir) {
 /**
  * G1-03c: violations of the mark's importers under `base` (the repository root by default): a file outside
  * MARK_IMPORTERS that imports @accesskit/gateway/route, a deep path into the Gateway's dist/ or src/, or the
- * mark's module file by a relative path. The Gateway's own src/ (index.ts imports ./mark.js) is exempt.
+ * mark's module file by a relative path.
  */
 export function checkMarkImports(base = root, roots = MARK_ROOTS) {
   const v = [];
   for (const r of roots) {
     for (const file of sources(join(base, r))) {
       const rel = relative(base, file).split(sep).join('/');
-      if (rel.startsWith('packages/gateway/src/')) continue;
-      if (MARK_IMPORTERS.some((d) => rel.startsWith(d))) continue;
+      if (MARK_IMPORTERS.includes(rel)) continue;
       const text = readFileSync(file, 'utf8');
       for (const [, , spec] of text.matchAll(SPECIFIER)) {
         if (reachesMark(base, file, spec)) v.push(`${rel}: import "${spec}" reaches the Gateway's route mark (only ${MARK_IMPORTERS.join(', ')} may)`);

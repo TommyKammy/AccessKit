@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { authorize } from '@accesskit/core';
 import { validateAuditEvent } from '@accesskit/audit';
-import { receiptRoute, writeRoute } from '@accesskit/facade';
+import { receiptRoute, writeRoute } from '@accesskit/gateway/facade';
 import { fingerprintOf, receiptOf } from '../operation.mjs';
 import { auditEventOf, ticketRulesHold } from '../write.mjs';
 

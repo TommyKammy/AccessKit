@@ -3,11 +3,11 @@
 // node:http entry's same answers asked of disclosableNow, and the update transactions' order (the
 // epoch, the row and the permission before the versions and the rules) on SQLite and PostgreSQL.
 
-const WRITE = "packages/facade/src/write.ts";
+const WRITE = "packages/gateway/src/facade/write.ts";
 const HOST = "examples/reference-host/src/host.mjs";
 const TX = "examples/reference-host/src/write.mjs";
 const PG = "packages/plan-kysely/test/pg-host.mjs";
-const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway", "packages/facade", "packages/plan-kysely"] };
+const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway", "packages/plan-kysely"] };
 const test = (name, ...files) => ({ name, argv: ["node", "--test", "--test-timeout=30000", ...files] });
 
 export default {
@@ -15,7 +15,7 @@ export default {
   record: "docs/measurements/RV-01-write-oracles.md",
   stages: [
     build,
-    test("facade.test", "packages/facade/test/write.test.mjs"),
+    test("facade.test", "packages/gateway/test/facade-write.test.mjs"),
     test("host.test", "examples/reference-host/test/gateway-write.test.mjs", "examples/reference-host/test/shadow.test.mjs", "examples/reference-host/test/write.test.mjs"),
     { name: "toctou.pg", argv: ["node", "packages/plan-kysely/test/run-postgres.mjs", "--run", "packages/plan-kysely/test/toctou.pg.mjs"] },
   ],

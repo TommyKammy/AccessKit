@@ -254,9 +254,6 @@ importers:
       '@accesskit/enforcement':
         specifier: workspace:*
         version: link:../../packages/enforcement
-      '@accesskit/facade':
-        specifier: workspace:*
-        version: link:../../packages/facade
       '@accesskit/gateway':
         specifier: workspace:*
         version: link:../../packages/gateway
@@ -329,7 +326,11 @@ importers:
         specifier: workspace:*
         version: link:../protector-json
 
-  packages/facade:
+  packages/gateway:
+    dependencies:
+      hono:
+        specifier: 4.13.23
+        version: 4.13.23
     devDependencies:
       '@accesskit/core':
         specifier: workspace:*
@@ -340,25 +341,12 @@ importers:
       '@accesskit/enforcement':
         specifier: workspace:*
         version: link:../enforcement
-      '@accesskit/gateway':
-        specifier: workspace:*
-        version: link:../gateway
       '@accesskit/identity-jose':
         specifier: workspace:*
         version: link:../identity-jose
       '@accesskit/protector-json':
         specifier: workspace:*
         version: link:../protector-json
-
-  packages/gateway:
-    dependencies:
-      hono:
-        specifier: 4.13.23
-        version: 4.13.23
-    devDependencies:
-      '@accesskit/identity-jose':
-        specifier: workspace:*
-        version: link:../identity-jose
       '@hono/node-server':
         specifier: 2.1.11
         version: 2.1.11(hono@4.13.23)

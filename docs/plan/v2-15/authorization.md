@@ -15,7 +15,7 @@
 |---|---|
 | 詳細・更新 | [authorize](../../../packages/core/src/authorize.ts)は一致したgrantの項目の和集合を操作の上限に絞る。許可の根拠に主体、操作、テナント、行ID、行版、権限版、ポリシーとcatalogの参照を含める |
 | 一覧 | [planAccess](../../../packages/core/src/plan.ts)は本人IDを束縛し、候補の条件と必須属性を計画にする。フィルターに使える項目の上限は候補grantすべてに共通する項目。[plan-kysely](../../../packages/plan-kysely/src/index.ts)でテナント、属性の妥当性、必須属性の存在、許可条件、否定した必須拒否をLIMIT前に適用する |
-| 一覧の返却 | [Facade](../../../packages/facade/src/list.ts)で先読みを含め各行を再認可する。計画と実体の不一致時はページ全体と続きの発行を取り消す |
+| 一覧の返却 | [Facade](../../../packages/gateway/src/facade/list.ts)で先読みを含め各行を再認可する。計画と実体の不一致時はページ全体と続きの発行を取り消す |
 | PATCH | 変更対象全体を検証する。ホストがロック下で権限版・現在行・操作別の項目権限を再確認する。許可外の項目が混じれば全体を拒否する。更新後の読取可否は別に判断する |
 
 Ticketは担当者が本人で制限行でないことが必要。読取は `id, title, status`、更新は `title, status` が上限。[生成済みcatalog](../../../examples/reference-host/config/ticket-detail.generated.json)はホストのcatalogと起動時に照合する。所属・資格の失効、scope、項目権限、期限、取引の直前確認はホストが担う。所属や担当が元の値に戻っても、権限版や行版が変わった要求の判定は破棄する。

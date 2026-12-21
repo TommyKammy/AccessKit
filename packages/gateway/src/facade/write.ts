@@ -80,9 +80,9 @@ import type {
   WritePlan,
 } from '@accesskit/enforcement';
 import { enforceRead, enforceWrite } from '@accesskit/enforcement';
-import type { GatewayRoute, RouteAnswer, RouteInput } from '@accesskit/gateway';
+import type { GatewayRoute, RouteAnswer, RouteInput } from '../index.js';
 import { protectedRoute, receiptAnswer } from './response.js';
-import type { JsonValue } from '@accesskit/gateway/upstream';
+import type { JsonValue } from '../upstream.js';
 import { isJsonValue } from './fixed.js';
 
 /** A JSON object (a receipt, a patch). */

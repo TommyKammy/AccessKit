@@ -1,10 +1,10 @@
 /**
- * @accesskit/gateway/route (G1-03c, ADR-060 §2): the mark of a route built by the stage-composing layer.
+ * Private registration (ADR-070): the mark of a route built by the stage-composing layer.
  *
  * createGateway takes marked routes only (a TypeError otherwise, at construction). markRoute makes a
  * frozen copy of the route's own fields and remembers that copy in this module: the copy is what the
- * gateway registers, so its handler cannot be swapped after marking. Only @accesskit/facade and the
- * gateway's own tests import this entry (scripts/check-boundaries.mjs). The mark keeps a route that
+ * gateway registers, so its handler cannot be swapped after marking. Only Gateway dispatch, the two Facade
+ * composers and Gateway tests import this module (scripts/check-boundaries.mjs). The mark keeps a route that
  * skipped the stages out of the gateway; it is not a defence against host code in the same process,
  * which is trusted (ADR-060 §2).
  *

@@ -4,7 +4,7 @@
 
 ## 1. ルートの責務と許可する依存
 
-先頭列は `packages/` 以下の候補名。依存欄は呼出側から直接参照できる製品パッケージの上限を示す。型だけの依存も含む。外部欄は直接の外部依存またはpeerで、開発専用の依存を含まない。既存13行は各manifestと[境界検査](../../../scripts/check-boundaries.mjs)を基にした。試験名は各パッケージの `test/` からの相対名。受入IDは[凍結した一覧](../v0.1/planning/acceptance-matrix.csv)の関連項目。
+先頭列は `packages/` 以下の候補名。依存欄は呼出側から直接参照できる製品パッケージの上限を示す。型だけの依存も含む。外部欄は直接の外部依存またはpeerで、開発専用の依存を含まない。[ADR-070](../../adr/ADR-070-private-route-registration.md)を反映した13単位は各manifestと[境界検査](../../../scripts/check-boundaries.mjs)を基にした。試験名は各パッケージの `test/` からの相対名。受入IDは[凍結した一覧](../v0.1/planning/acceptance-matrix.csv)の関連項目。
 
 | 候補 | 製品内の直接依存 | 外部 | 方針・保証 | 試験例と受入ID |
 |---|---|---|---|---|
@@ -18,13 +18,12 @@
 | dlp-presidio | dlp | — | 条件付き新設。V2-17時点で配布は未承認。[検証専用の実装](../../../examples/reference-host/test/presidio-detector.mjs)で注入されたfetchを使う | 第2節のPresidio試験を移植。X01、L01〜05 |
 | enforcement | core, protector-json, dlp | — | 拡張。判定・保護・検査・最終確認を制御。DB接続や検査器の実装を持たない | read.test.mjs、list.test.mjs、write.test.mjs、lifecycle.test.mjs、E01〜05 |
 | identity-jose | — | jose | 維持。固定profile、非対称署名、鍵の更新、資格の確認。所属・roleはホストが確定 | verify.test.mjs、jwks.test.mjs、G01〜02 |
-| gateway | identity-jose | hono | 維持。Bearer、登録経路、本文・応答の上限、接続終了、単調時計の期限。identity-joseは型のみ | bearer.test.mjs、gateway.test.mjs、upstream.test.mjs、G03〜06 |
-| facade | core, enforcement, gateway, protector-json | — | 維持。認可済みの経路を合成し、検査済みbytesをHTTPに渡す。Gatewayの経路登録用の印を扱う製品コードをここに限定 | read.test.mjs、write.test.mjs、G04〜06、I10 |
+| gateway | identity-jose、サブパス用のcore, enforcement, protector-json | hono | 本体はBearer、登録経路、入出力上限、接続終了、期限を担当。`gateway/facade` が認可・保護の段を合成する。identity-joseとprotector-jsonは型のみ。経路登録は非公開 | bearer.test.mjs、gateway.test.mjs、upstream.test.mjs、facade-read.test.mjs、facade-write.test.mjs、G03〜06、I10 |
 | plan-kysely | core | kysely | 維持。SQL変換、RLS確認、一覧、継続条件。DBドライバはホストが選ぶ | equivalence.pg.mjs、rls.pg.mjs、list.pg.mjs、ticket-http.pg.mjs、I01〜04、I10 |
 | audit | — | — | 維持。イベント検証、送信先の契約。個別の配送先を必須にしない | event.test.mjs、retraced.test.mjs、I06、I09 |
 | audit-kysely | audit | kysely | 維持。ホストの取引でのPG outbox記録と配送処理。決定監査とは別に扱う | outbox.test.mjs、plan-kysely側のoutbox.pg.mjs、I06〜07 |
 
-Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照を実行依存に昇格させない。既存の [配布検査](../../../scripts/package-check.mjs) と境界検査の両方で、許可先、型と実行時の違い、サブパス、循環、実際のbundleを照合する。表の全行を公開許可リストに転記しない。特に `gateway/route` は製品内部の連携専用で、利用者に任意の経路登録を許すAPIにしない。
+Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照を実行依存に昇格させない。既存の [配布検査](../../../scripts/package-check.mjs) と境界検査の両方で、許可先、型と実行時の違い、サブパス、循環、実際のbundleを照合する。表の全行を公開許可リストに転記しない。経路登録用の `gateway/route` は廃止した。
 
 ## 2. v2の5パッケージをどう分けるか
 
@@ -35,7 +34,7 @@ Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照�
 | contract | V2-14で定義、分類索引、公開Schema生成をcontractへ。署名検証はidentity-jose、凍結した要求文脈はGatewayとホストへ | JWTから権限を組み立てる経路と二重のJWKS処理を廃止。旧一覧の終端nullや旧PATCH形式を自動継承しない | contract.test.ts。未分類・深さ超過を登録時に拒否し、公開Schemaへのメタ混入0件。Ticketの更新対象と終端形式はADR-063に照合 |
 | authz-casl | V2-15で行・項目判定と一覧の候補選択をcoreに集約。条件照合はprovider-casl、実PGとの照合はplan-kysely | 二つ目の能力評価器・SQLコンパイラを廃止。代理はV2-13で隔離 | provider.test.ts、sql-compiler.test.ts、property.test.ts。NULLと否定、項目拒否、未対応条件、テナント境界を独立モデル・行判定・実PGで照合。delegation.test.tsは再開用 |
 | protect | V2-16で[封印をprotector-jsonに集約](../../measurements/V2-16-protection.md)。[生成契約を使う構造化投影・部分マスク](../v2-16/protection.md)を移植。V2-17で[Presidio検証をルートへ移植](../../measurements/V2-17-dlp.md)。配布には個別承認 | 独自の認可指示型への依存、二重の直列化、配布物の `./testing` を廃止 | masks.test.ts、protector.test.ts、presidio.test.ts、presidio.live.test.ts。要素単位の拒否、空配列、未知キー、改変、必須検査失敗時の原文0バイトを確認 |
-| enforce | [V2-18](../v2-18/enforcement.md)でHTTPをgateway・facade、取引内の応答準備をenforcementに集約。配布単位の変更は[ADR-070案](../../adr/ADR-070-private-route-registration.md)で判断。V2-19で取引をホスト、成功監査をaudit・audit-kyselyへ | 独自Hono入口、別取引、二重配送を廃止。ShadowとOTelの接続はホスト側に限定 | enforce-read-list.test.ts、enforce-write.test.ts、hono-adapter.test.ts、pg-outbox.live.test.ts、shadow.test.ts。拒否監査、取消、失効、再送の件数と非機密指標を確認 |
+| enforce | [V2-18](../v2-18/enforcement.md)でHTTPをgateway・facade、取引内の応答準備をenforcementに集約。[ADR-070](../../adr/ADR-070-private-route-registration.md)によりHTTPを1単位に統合。V2-19で取引をホスト、成功監査をaudit・audit-kyselyへ | 独自Hono入口、別取引、二重配送を廃止。ShadowとOTelの接続はホスト側に限定 | enforce-read-list.test.ts、enforce-write.test.ts、hono-adapter.test.ts、pg-outbox.live.test.ts、shadow.test.ts。拒否監査、取消、失効、再送の件数と非機密指標を確認 |
 | adapter-mcp | V2-13で設計と合成試験を保留資料に分離 | 初回のexports、実行依存、サンプルの入口から除外。代理入力を本人HTTPとして受けない | mcp-adapter.test.tsとdelegation.test.ts。再開にはADR-036の決定、チャネル固定、本人と代理の権限の積、空権限・多段委任拒否、実JSON-RPCの再検証が必要 |
 
 ## 3. 製品外の資産
