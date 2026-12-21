@@ -235,7 +235,6 @@
     "modules": [
       "event",
       "index",
-      "retraced",
       "sink"
     ],
     "entries": {
@@ -255,25 +254,6 @@
           "AuditRetryReason",
           "AuditScope",
           "AuditSink"
-        ]
-      },
-      "./retraced": {
-        "values": [
-          "DEFAULT_CRUD",
-          "RETRACED_API",
-          "createRetracedSink",
-          "retracedEventOf",
-          "retracedTargetIdOf"
-        ],
-        "types": [
-          "FetchInitLike",
-          "FetchLike",
-          "FetchResponseLike",
-          "RetracedCrud",
-          "RetracedEvent",
-          "RetracedEventOptions",
-          "RetracedSinkOptions",
-          "StreamReaderLike"
         ]
       }
     }
@@ -321,7 +301,6 @@
     "modules": [
       "email",
       "fold",
-      "offsets",
       "phone"
     ],
     "entries": {
@@ -345,21 +324,14 @@
           "phoneFold"
         ],
         "types": []
-      },
-      "./offsets": {
-        "values": [
-          "codePointRangeToUtf16",
-          "isRangeOf",
-          "widthFold"
-        ],
-        "types": []
       }
     }
   },
   "@accesskit/dlp-secretlint": {
     "modules": [
       "index",
-      "port"
+      "port",
+      "range"
     ],
     "entries": {
       ".": {

@@ -14,13 +14,13 @@
 | protector-json | core | — | 拡張。実体と判定の束縛、許可リスト投影、構造化マスク、書込検証、封印を一元化 | project.test.mjs、draft.test.mjs、protect.test.mjs、write.test.mjs、D01〜04 |
 | dlp | — | — | 維持。検査器の契約、予算、検出ゼロとエラーの区別 | profile.test.mjs、scan.test.mjs、L01〜05 |
 | dlp-detectors | dlp | libphonenumber-js | 維持。固定検査とUnicode位置の検証 | detectors.test.mjs、L02〜03 |
-| dlp-secretlint | dlp, dlp-detectors | @secretlint/core | 維持。Node固有の依存をこのadapterに隔離 | secretlint.test.mjs、L01〜04、Q03 |
+| dlp-secretlint | dlp | @secretlint/core | [ADR-071](../../adr/ADR-071-preview-export-boundaries.md)で位置検査を内部化。Node固有の依存をこのadapterに隔離 | secretlint.test.mjs、L01〜04、Q03 |
 | dlp-presidio | dlp | — | 条件付き新設。V2-17時点で配布は未承認。[検証専用の実装](../../../examples/reference-host/test/presidio-detector.mjs)で注入されたfetchを使う | 第2節のPresidio試験を移植。X01、L01〜05 |
 | enforcement | core, protector-json, dlp | — | 拡張。判定・保護・検査・最終確認を制御。DB接続や検査器の実装を持たない | read.test.mjs、list.test.mjs、write.test.mjs、lifecycle.test.mjs、E01〜05 |
 | identity-jose | — | jose | 維持。固定profile、非対称署名、鍵の更新、資格の確認。所属・roleはホストが確定 | verify.test.mjs、jwks.test.mjs、G01〜02 |
 | gateway | identity-jose、サブパス用のcore, enforcement, protector-json | hono | 本体はBearer、登録経路、入出力上限、接続終了、期限を担当。`gateway/facade` が認可・保護の段を合成する。identity-joseとprotector-jsonは型のみ。経路登録は非公開 | bearer.test.mjs、gateway.test.mjs、upstream.test.mjs、facade-read.test.mjs、facade-write.test.mjs、G03〜06、I10 |
 | plan-kysely | core | kysely | 維持。SQL変換、RLS確認、一覧、継続条件。DBドライバはホストが選ぶ | equivalence.pg.mjs、rls.pg.mjs、list.pg.mjs、ticket-http.pg.mjs、I01〜04、I10 |
-| audit | — | — | 維持。イベント検証、送信先の契約。個別の配送先を必須にしない | event.test.mjs、retraced.test.mjs、I06、I09 |
+| audit | — | — | 維持。イベント検証、送信先の契約。個別の配送先を必須にしない。Retracedは試験専用 | event.test.mjs、retraced.test.mjs、I06、I09 |
 | audit-kysely | audit | kysely | 維持。ホストの取引でのPG outbox記録と配送処理。決定監査とは別に扱う | outbox.test.mjs、plan-kysely側のoutbox.pg.mjs、I06〜07 |
 
 Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照を実行依存に昇格させない。既存の [配布検査](../../../scripts/package-check.mjs) と境界検査の両方で、許可先、型と実行時の違い、サブパス、循環、実際のbundleを照合する。表の全行を公開許可リストに転記しない。経路登録用の `gateway/route` は廃止した。

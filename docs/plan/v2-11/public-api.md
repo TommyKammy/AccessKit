@@ -49,8 +49,6 @@ const gateway = createGateway<PrincipalSnapshot>({
 | `audit-kysely` | `checkOutboxTable`, `enqueueAuditEvent`, `deliverOnce`, `claimNext`, `markDelivered`, `markRetry`, `markDead`, `release`, `outboxTableStatements`, `outboxGrantStatements` | `OutboxTable`, `OutboxCheck`, `DeliveryOptions`, `Delivery`, `DeliveryResult`, `ClaimedEvent` | 取引内の記録と独立した配送処理 |
 | `gateway/json` | `parseStrictJson`, `withinJsonLimits` | `JsonLimits`, `JsonResult`, `JsonValue` | ホスト境界での入力検査 |
 | `gateway/upstream` | `createUpstream` | `UpstreamOptions`, `UpstreamEndpoint`, `Upstream`, `UpstreamResult` | 登録した上流の取得。Ticketの必須依存にはしない |
-| `dlp-detectors/offsets` | — | — | 検査器間の内部連携専用。文字位置の換算 |
-| `audit/retraced` | — | — | [ADR-048](../../adr/ADR-048-retraced-real-integration.md)の採否待ち。初回の標準配送先にしない |
 
 ### 定義専用パッケージ（V2-14）
 
@@ -123,6 +121,8 @@ function asRead<T extends TObject>(
 | 503 | `unavailable` | 必須サービス・監査の失敗、期限超過、確定結果不明。COMMIT前の失敗は取消。開始後は受領証照会か同じ操作ID・同じ内容の再送で照合 |
 
 ## 6. 利用側から除外するもの
+
+[ADR-071](../../adr/ADR-071-preview-export-boundaries.md)で `@accesskit/dlp-detectors/offsets` と `@accesskit/audit/retraced` を配布から除外した。Secretlintの範囲検査は内部で行う。Retracedは試験専用で、実結合の判断は[ADR-048](../../adr/ADR-048-retraced-real-integration.md)で保留する。13単位・20入口の実行時exportと型の全件は[配布検査用の一覧](../../../test/consumer/public-surface.json)で照合する。
 
 `markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。[V2-11時点の検証範囲](../../measurements/V2-11-public-api.md)に続き、[V2-16](../../measurements/V2-16-protection.md)で下書きと封印操作を公開入口から除外した。[ADR-070](../../adr/ADR-070-private-route-registration.md)でGatewayの経路登録と送信長管理も内部に移した。旧 `@accesskit/facade` と `@accesskit/gateway/route` は使えない。
 

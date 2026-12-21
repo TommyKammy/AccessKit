@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Database } from 'node:sqlite';
-import { createRetracedSink, retracedEventOf, retracedTargetIdOf } from '@accesskit/audit/retraced';
+import { createRetracedSink, retracedEventOf, retracedTargetIdOf } from '../../../test/support/retraced.ts';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { createHost } from '../test/fixture-host.mjs';

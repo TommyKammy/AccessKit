@@ -80,14 +80,10 @@ export const BUNDLES = Object.freeze({
     modules: (p) => /^(@accesskit\/(core|provider-casl|protector-json|enforcement)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
     gzipBudget: 100 * 1024, // AuthZ + projection + protection + enforcement (redact not adopted: ADR-026), provisional (08 §2)
   },
-  // I1-07: the port alone has no adapter in it; the adapter pulls in only the audit package.
+  // I1-07: the audit port includes no adapter.
   'audit-port': {
     source: "export { validateAuditEvent } from '@accesskit/audit';",
     modules: (p) => p === '@accesskit/audit/dist/index.js' || p === '@accesskit/audit/dist/event.js',
-  },
-  'audit-retraced': {
-    source: "export { validateAuditEvent } from '@accesskit/audit';\nexport { createRetracedSink } from '@accesskit/audit/retraced';",
-    modules: (p) => p.startsWith('@accesskit/audit/'),
   },
   // D2-01: the scanner alone pulls in only the dlp package (no core, no detector).
   dlp: {
@@ -172,7 +168,7 @@ export const BUNDLES = Object.freeze({
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",
     platform: 'node',
-    modules: (p) => p.startsWith('@accesskit/dlp-secretlint/') || p === '@accesskit/dlp-detectors/dist/offsets.js' || p === '@accesskit/dlp-detectors/dist/fold.js'
+    modules: (p) => p.startsWith('@accesskit/dlp-secretlint/')
       || /^(@secretlint\/(core|profiler|types)|@textlint\/regexp-string-matcher|debug|ms|picomatch|structured-source|boundary)\//.test(p),
   },
 });
@@ -326,8 +322,9 @@ async function checkDistribution() {
     }
   }
   report.consumer.surface = checkDeclarations(declarations);
-  for (const hidden of ['@accesskit/facade', '@accesskit/gateway/route', '@accesskit/gateway/dist/mark.js']) {
-    check(!resolves(hidden), `gateway: internal type resolution for ${hidden}`);
+  for (const hidden of ['@accesskit/audit/retraced', '@accesskit/dlp-detectors/offsets',
+    '@accesskit/dlp-secretlint/dist/range.js', '@accesskit/facade', '@accesskit/gateway/route', '@accesskit/gateway/dist/mark.js']) {
+    check(!resolves(hidden), `consumer: internal type resolution for ${hidden}`);
   }
   report.consumer.runtime = JSON.parse(run(process.execPath, ['app.mjs', join(root, 'docs/plan/v0.1/fixtures')], consumer).trim().split('\n').pop());
   try {

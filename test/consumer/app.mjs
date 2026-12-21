@@ -16,11 +16,9 @@ import * as casl from '@accesskit/provider-casl';
 import * as protector from '@accesskit/protector-json';
 import * as enforcement from '@accesskit/enforcement';
 import * as audit from '@accesskit/audit';
-import * as retraced from '@accesskit/audit/retraced';
 import * as dlp from '@accesskit/dlp';
 import * as dlpEmail from '@accesskit/dlp-detectors/email';
 import * as dlpPhone from '@accesskit/dlp-detectors/phone';
-import * as dlpOffsets from '@accesskit/dlp-detectors/offsets';
 import * as dlpSecretlint from '@accesskit/dlp-secretlint';
 import * as planKysely from '@accesskit/plan-kysely';
 import * as planKyselyCursor from '@accesskit/plan-kysely/cursor';
@@ -45,7 +43,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/contract', '@sinclair/typebox', '@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/upstream', '@accesskit/gateway/facade', 'kysely']) {
+for (const name of ['@accesskit/contract', '@sinclair/typebox', '@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/upstream', '@accesskit/gateway/facade', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -122,12 +120,11 @@ assert.deepEqual(Object.keys(protector).sort(), [
 
 assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite', 'listPresenterOf']);
 
-// I1-07: the audit port and the Retraced adapter.
+// I1-07: the audit port only.
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
-assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
 await assert.rejects(import('@accesskit/facade'), { code: 'ERR_MODULE_NOT_FOUND' });
-for (const deep of ['@accesskit/contract/dist/schema.js', '@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/gateway/route', '@accesskit/gateway/dist/facade/read.js', '@accesskit/gateway/dist/facade/fixed.js', '@accesskit/gateway/dist/facade/response.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js', '@accesskit/protector-json/dist/protect.js', '@accesskit/protector-json/testing']) {
+for (const deep of ['@accesskit/audit/retraced', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint/dist/range.js', '@accesskit/contract/dist/schema.js', '@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/gateway/route', '@accesskit/gateway/dist/facade/read.js', '@accesskit/gateway/dist/facade/fixed.js', '@accesskit/gateway/dist/facade/response.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js', '@accesskit/protector-json/dist/protect.js', '@accesskit/protector-json/testing']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -248,7 +245,7 @@ assert.ok(Object.isFrozen(plan) && Object.isFrozen(plan.anyGrant));
 assert.ok(written > 0 && protector.writeSchemaOf(r.compiled, 'Ticket', 'update'));
 // No provider: compile fails closed (A01).
 assert.deepEqual({ ...core.compilePolicy(policy, policyRef, catalog, catalogRef, undefined) }, { status: 'error', reasonCode: 'INVALID_POLICY', stage: 'provider' });
-// I1-07: an audit event through the installed port and adapter, to an in-process fetch.
+// I1-07: an audit event through the installed port.
 const auditEvent = {
   eventId: 'e-consumer', type: 'ticket.update', occurredAt: '2026-12-05T00:00:00.000Z',
   scope: { tenantId: policy.tenantId, resourceType: 'Ticket', resourceId: 't-1' },
@@ -257,14 +254,7 @@ const auditEvent = {
 };
 const checked = audit.validateAuditEvent(auditEvent);
 assert.equal(checked.status, 'ok');
-const sent = [];
-const sink = retraced.createRetracedSink({
-  baseUrl: 'https://audit.example.invalid', projectId: 'p1', token: 'consumer-token',
-  fetch: async (url, init) => { sent.push({ url, init }); return new Response('{"id":"a1","hash":"h1"}', { status: 201 }); },
-});
-assert.deepEqual(await sink.deliver(checked.event, { signal: AbortSignal.timeout(1000) }), { status: 'delivered', receipt: { id: 'a1', hash: 'h1' } });
-assert.equal(sent[0].url, 'https://audit.example.invalid/publisher/v1/project/p1/event');
-assert.equal(JSON.parse(sent[0].init.body).fields.eventId, 'e-consumer');
+assert.equal(checked.event.eventId, 'e-consumer');
 
 // D2-01: a scan through the installed DLP package, with an in-process detector.
 assert.deepEqual(Object.keys(dlp).sort(), ['DLP_LIMITS', 'compileDlpProfile', 'createScanner']);
@@ -300,7 +290,6 @@ assert.ok(!seenByDetector.includes('synthetic note'), 'a field the profile masks
 // D2-02a: the fixed detectors from the installed package, through the installed scanner.
 assert.deepEqual(Object.keys(dlpEmail).sort(), ['EMAIL_CLASSIFICATION', 'EMAIL_DETECTOR_ID', 'EMAIL_DETECTOR_VERSION', 'emailDetector', 'findEmails']);
 assert.deepEqual(Object.keys(dlpPhone).sort(), ['PHONE_CLASSIFICATION', 'PHONE_DETECTOR_ID', 'PHONE_DETECTOR_VERSION', 'findPhones', 'phoneDetector', 'phoneFold']);
-assert.deepEqual(Object.keys(dlpOffsets).sort(), ['codePointRangeToUtf16', 'isRangeOf', 'widthFold']);
 // The library the installed phone detector loads (its own dependency, not the consumer's).
 const libphonenumber = JSON.parse(readFileSync(createRequire(resolveHere('@accesskit/dlp-detectors/phone')).resolve('libphonenumber-js/package.json'), 'utf8')).version;
 assert.equal(dlpPhone.PHONE_DETECTOR_VERSION.split('+libphonenumber-js.')[1], libphonenumber);
@@ -313,15 +302,12 @@ assert.equal(contacts.status, 'ok', JSON.stringify(contacts));
 const contactScan = await dlp.createScanner(contacts.profile, [dlpEmail.emailDetector(), dlpPhone.phoneDetector()])
   .scan('mail user@example.invalid or call ０９０−１２３４−５６７８.', { signal: AbortSignal.timeout(2000) });
 assert.deepEqual([contactScan.status, contactScan.text], ['redact', 'mail [REDACTED] or call [REDACTED].']);
-assert.deepEqual(dlpOffsets.codePointRangeToUtf16('\u{1F600}ab', 1, 3), [2, 4]);
 
-// D2-02b: the Secretlint adapter from the installed package (its offsets come from the installed
-// dlp-detectors tarball), through the installed scanner.
+// D2-02b: the Secretlint adapter through the installed scanner.
 assert.deepEqual(Object.keys(dlpSecretlint).sort(), ['SECRETLINT_CLASSIFICATION', 'SECRETLINT_DETECTOR_ID', 'SECRETLINT_DETECTOR_VERSION', 'SECRETLINT_RULE_IDS', 'secretlintDetector']);
 const secretlintHere = createRequire(resolveHere('@accesskit/dlp-secretlint'));
 const secretlintLib = JSON.parse(readFileSync(secretlintHere.resolve('@secretlint/core/package.json'), 'utf8')).version;
 assert.equal(dlpSecretlint.SECRETLINT_DETECTOR_VERSION.split('+secretlint.')[1], secretlintLib);
-assert.ok(realpathSync(secretlintHere.resolve('@accesskit/dlp-detectors/offsets')).startsWith(realpathSync(process.cwd())));
 const secrets = dlp.compileDlpProfile({
   profileId: 'consumer-secrets', revision: 1, direction: 'output',
   detectors: [{ id: 'secretlint', version: dlpSecretlint.SECRETLINT_DETECTOR_VERSION, required: true }],

@@ -7,7 +7,7 @@ import { checkProductManifest, productExports } from '../../scripts/product-mani
 const read = dir => JSON.parse(readFileSync(new URL('../../packages/' + dir + '/package.json', import.meta.url)));
 
 test('REL-01: private preview archives have one version, exact product pins and 20 intended entries', () => {
-  const entries = [], pending = [];
+  const entries = [];
   assert.equal(Object.keys(PACKAGES).length, 13);
   for (const [dir, spec] of Object.entries(PACKAGES)) {
     const pkg = read(dir);
@@ -22,10 +22,9 @@ test('REL-01: private preview archives have one version, exact product pins and 
     for (const key of Object.keys(productExports(spec))) {
       if (key === './package.json') continue;
       const name = dir + key.slice(1);
-      (spec.pendingEntries?.includes(key.slice(2)) ? pending : entries).push(name);
+      entries.push(name);
     }
   }
-  assert.deepEqual(pending.sort(), ['audit/retraced', 'dlp-detectors/offsets']);
   assert.deepEqual(entries.sort(), [
     'audit', 'audit-kysely', 'contract', 'core', 'dlp', 'dlp-detectors/email', 'dlp-detectors/phone',
     'dlp-secretlint', 'enforcement', 'gateway', 'gateway/facade', 'gateway/json', 'gateway/upstream',

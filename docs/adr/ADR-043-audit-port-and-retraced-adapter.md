@@ -1,5 +1,7 @@
 # ADR-043 | 監査portとRetraced adapter、ホストのoutbox配送（at-least-once、eventIdは不変、mock契約）
 
+> [ADR-071](ADR-071-preview-export-boundaries.md)（2026-12-22）による変更。初回配布ではRetraced adapterを試験専用に移し、監査イベントと送信先の契約を維持する。
+
 - Status: accepted（DOC-02、2026-12-16 PO決定）。起案: I1-07、2026-12-05
 - Date: 2026-12-05
 - Owner: PO（G0-05 D9。体制ができたら見直す）

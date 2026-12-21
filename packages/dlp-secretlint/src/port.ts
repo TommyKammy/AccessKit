@@ -2,7 +2,7 @@
 // @secretlint/core (index.ts), so that every answer of the library, a throw and a wrong result
 // included, can be tested. Not exported by the package.
 import type { AbortSignalLike, DetectionResult, DetectorContext, DetectorPort, Finding } from '@accesskit/dlp';
-import { isRangeOf } from '@accesskit/dlp-detectors/offsets';
+import { isRangeOf } from './range.js';
 
 export const SECRETLINT_DETECTOR_ID = 'secretlint';
 /** One classification for every rule: a profile decides on secrets, not on vendors. */

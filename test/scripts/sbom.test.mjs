@@ -45,8 +45,8 @@ test('addPackageEdges: a dependency that is not one component of the SBOM fails'
   assert.throws(() => addPackageEdges(bom(), [{ name: '@accesskit/audit', version: '0.0.0' }]), /@accesskit\/audit@0\.0\.0/);
 });
 
-test('the committed REL-01 workspace SBOM gives each product package the edges of its package.json', () => {
-  const committed = JSON.parse(readFileSync(join(root, 'docs/measurements/REL-01-workspace.cdx.json'), 'utf8'));
+test('the committed REL-02 workspace SBOM gives each product package the edges of its package.json', () => {
+  const committed = JSON.parse(readFileSync(join(root, 'docs/measurements/REL-02-workspace.cdx.json'), 'utf8'));
   const manifests = workspaceManifests();
   assert.equal(manifests.length, 13);
   const products = committed.components.filter(c => c.group === '@accesskit');

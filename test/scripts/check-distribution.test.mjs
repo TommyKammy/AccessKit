@@ -10,7 +10,7 @@ const report = profile => ({
   ok: true,
   packages: Object.fromEntries(Object.values(PACKAGES).map(spec => [spec.name, { sha256: hash }])),
   consumer: {
-    surface: { entries: 22, values: 136, types: 237 },
+    surface: { entries: 20, values: 128, types: 229 },
     lock: lock(profile), gatewayLock: lock('gateway-only'), gatewayOnly: 'ok',
     web: { node: 'ok', browserBundle: 'ok', workerd: '2026-12-03' },
   },

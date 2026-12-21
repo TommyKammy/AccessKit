@@ -18,7 +18,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
 import { SCHEMA, auditEventOf, grantsTo, workerGrantsTo } from './pg-host.mjs';
-import { createRetracedSink } from '@accesskit/audit/retraced';
+import { createRetracedSink } from '../../../test/support/retraced.ts';
 import { checkOutboxTable, claimNext, deliverOnce, enqueueAuditEvent, markDead, markDelivered, markRetry, release } from '@accesskit/audit-kysely';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
 

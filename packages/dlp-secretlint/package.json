@@ -20,7 +20,6 @@
     "dist"
   ],
   "dependencies": {
-    "@accesskit/dlp-detectors": "workspace:*",
     "@secretlint/core": "14.1.0"
   },
   "peerDependencies": {

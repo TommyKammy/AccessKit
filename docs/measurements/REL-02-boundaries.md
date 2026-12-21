@@ -1,36 +1,61 @@
 # REL-02　非公開tarballの公開境界の照合（2026-12-22 JST）
 
-[REL-01](REL-01-distribution.md) の `6d72c31` を起点にした。**REL-02は未完了。公開候補に進めない。** [ADR-071](../adr/ADR-071-preview-export-boundaries.md)は提案中。製品のコード、manifest、依存とlockは変更していない。
+[REL-01](REL-01-distribution.md) の `6d72c31` を起点に、`cfdd4e0` で配布検査を追加した。その後POが[ADR-071](../adr/ADR-071-preview-export-boundaries.md)を採択。初回の[配布仕様](../plan/rel-01/distribution.md)に合わせ、旧2入口をコード、宣言、manifestから除外した。全13製品は `0.1.0`、`private: true` のまま。
 
-## 配布物と利用側の照合
+## 採択後の配布物
 
-[公開API仕様 §2](../plan/v2-11/public-api.md)の推奨名と、非公開tarballに実在する全exportを区別する。[固定一覧](../../test/consumer/public-surface.json)は13パッケージの実態を記録した検査用の入力。ビルドで自動更新しない。各 `modules` は `dist/` 配下に梱包するJSと宣言の対で、内部実装を含む。外部から参照できるコードの入口は `entries` に限る。`./package.json` は各単位のメタデータとして別に検査する。
+| 検査対象 | 採択前 | 採択後 |
+|---|---:|---:|
+| コードの入口 | 22 | 20 |
+| 実行時の名前と宣言上の値 | 136 | 128 |
+| 宣言上の型 | 237 | 229 |
+| 梱包ファイル | 178 | 176 |
+| 利用側のbundle | 25 | 24 |
 
-| 区分 | 入口数 | 実行時の名前と宣言上の値 | 宣言上の型 |
-|---|---:|---:|---:|
-| 初回予定 | 20 | 128 | 229 |
-| 保留中の `@accesskit/audit/retraced` | 1 | 5 | 8 |
-| 保留中の `@accesskit/dlp-detectors/offsets` | 1 | 3 | 0 |
-| 現行の非公開tarball | 22 | 136 | 237 |
+- [公開API表](../plan/v2-11/public-api.md)の推奨名と[検査用の固定一覧](../../test/consumer/public-surface.json)を照合した。残る20入口の名前は採択前と一致。各パッケージの `./package.json` は別に検査する。廃止した2入口とSecretlintの内部モジュールについて、利用側のNode importとTypeScript NodeNextがともに解決できないことを確認。
+- [Retraced](../../test/support/retraced.ts)は監査ポートの利用側として試験用に隔離した。実DBのoutboxとmockによる配送試験を継続し、別の展開先で `node scripts/fault-injection.mjs RV-06` の7件を全件検出。実Retracedへの接続は行っていない。[ADR-048](../adr/ADR-048-retraced-real-integration.md)は保留。
+- Secretlintは[内部検査](../../packages/dlp-secretlint/src/range.ts)へ切り替えた。[等価性試験](../../test/dlp/utf16-range.test.mjs)で電話検査器と同じ入力を与え、コードポイントから求めた境界とそれぞれ比較した。空区間、非整数、範囲外、サロゲート分断、対にならないサロゲートも対象。コードポイント変換は[Presidio試験用](../../test/support/offsets.ts)に限定。
+- Secretlintのbundleとtarballは固定検査器を参照しない。補足で、`dlp` と `dlp-secretlint` の実tarballだけを別途展開し、導入済みの固定版 `@secretlint/core` を参照させた。電話検査器が解決できない環境でも、絵文字の後の合成文字列を正しい区間で置換した。
+- 再梱包した13件のSHA-256が標準構成と一致。75組のJS・宣言と各単位のLICENSE・package.jsonの計176ファイルを確認した。凍結fixture・参照ホストのfixtureとDDL計10ファイルの原文、代表的な合成ID・表定義・試験用封印名、Retracedと旧位置変換の名前はなかった。文字列照合は変形された任意の断片を網羅しない。
 
-- [梱包検査](../../scripts/public-surface.mjs)は76組のJS・宣言、各単位のLICENSEとpackage.json、計178ファイルを照合。意図しないファイルの追加、重複、欠落を拒否する。
-- [利用側](../../test/consumer/app.mjs)で各入口を実際にimportし、列挙した名前を照合。NodeNextで解決した導入先の宣言に対してTypeScriptで全export、型と値を別々に照合する。[回帰試験](../../test/scripts/public-surface.test.mjs)は公開API表の関数と主な型、定義用3関数が一覧に存在することも確認する。
-- 別の展開先でcontractのビルド出力に `testing.js`、追加の型、追加の実行時exportを1つずつ加えて再梱包し、ファイル、宣言、実行の各検査がそれぞれ拒否した。許可済みファイルの任意のデータ内容をこの名前照合だけで判定することはできない。
-- 補足調査として再梱包した13件のSHA-256を標準構成と照合し、178ファイルの内容も検査した。凍結fixture・参照ホストのfixtureとDDL計10ファイルの原文、代表的な合成ID、Ticket・Projectの表定義、試験用封印名の一致はなかった。変形された任意の断片を網羅する検査ではない。
-- [Secretlint](../../packages/dlp-secretlint/src/port.ts)は範囲検査のためにoffsetsを読み込む。Retracedの実結合は[ADR-048](../adr/ADR-048-retraced-real-integration.md)で保留中。依存変更前に[ADR-066 §3](../adr/ADR-066-public-api.md)の判断が必要。2入口の除外後に一覧、利用側lockとSBOMを見直し、再検証する。
+## 依存と検証環境
 
-## ローカル検証
+macOS arm64、Node 26.13.0、pnpm 12.23.0、使い捨てPostgreSQL 17.12 UTF8。Git履歴や導入済み依存を含まない各展開先で `pnpm install --offline --frozen-lockfile --ignore-scripts` を使用した。
 
-macOS arm64、Node 26.13.0、pnpm 12.23.0、使い捨てPostgreSQL 17.12。別々の空の展開先に `pnpm install --offline --frozen-lockfile --ignore-scripts` で導入した。
-
-- `pnpm run package:check` の標準・PG付き両構成が合格。Gateway単体、Web、25 bundle、PG付きのTicket・Projectも確認。[照合処理](../../scripts/check-distribution.mjs)で両構成の集計と審査値、共通のGateway用lockとアーカイブの一致を確認した。13梱包と3構成のlockのSHA-256は[REL-01の記録](REL-01-distribution.md)と全件一致した。
-- `pnpm run test:presidio` と `pnpm run test:ticket` が合格。実Presidioの起動・再起動5条件で初回の一覧、詳細がすべて200。ProjectとTicketで停止時の取消、Ticketで再送・配送を確認。
-- `pnpm run sbom:workspace` の59コンポーネントと依存グラフは[REL-01の記録](REL-01-workspace.cdx.json)と一致。
-- 旧資料、保証照合表、凍結29件の照合が合格。外部レジストリの再審査、性能計測、実ホスト観測、公開は行っていない。
+- ルートのlockからSecretlintの固定検査器へのリンクだけを削除。SHA-256は `8f204a84995fd16e7f9aaca9df145a8256bea5908ac01673bc1ed953ad6ff896`。
+- `pnpm run package:check -- --offline --prepare-lock` で生成した[利用側3構成](../../test/consumer/locks/)を導入前に比較。標準・PG付きは同じ製品間参照の削除各1行のみ。Gateway単体のテンプレートは同一。ルートのlockを審査入力に含むため全3構成の審査値を更新。外部依存の版・integrityは不変。
+- `pnpm run sbom:workspace` の[今回の記録](REL-02-workspace.cdx.json)を別の展開先でも再生成し、59コンポーネントと依存グラフが一致。REL-01との差は識別子・生成日時、2製品の説明、製品間の依存1件の削除。
+- `pnpm run package:check` の標準・PG付きで上記の配布検査、Gateway単体、Web 9単位、24 bundleが合格。PG付きでTicketとProjectの実HTTP・分類変更・配送も確認。
+- `pnpm run test:presidio` と `pnpm run test:ticket` が合格。実Presidio起動・再起動の5条件で初回一覧と詳細がすべて200。ProjectとTicketの検出・停止時取消、Ticketの再送・配送も確認。
+- 初回の通常seedは926件中1件失敗。新規試験が参照した `./support/runs.mjs` を既存のseed検査が認識できなかった。試験を既存の `test/dlp/` に移し相対参照と保証表を修正、検査条件を維持して両seedで再実行した。PG・実サービス・配布検査の対象となる実装、生成物、依存と各実行手順に差分はない。
+- 旧資料、保証照合表、凍結29件の照合が合格。外部レジストリ照会、性能計測、実ホスト観測、GitHub Actions、公開は行っていない。
 
 | AK_SEED / AK_RUNS | test | test:postgres | 同コマンドのGate | 生成HTTP | 更新確定 |
 |---|---:|---:|---:|---:|---:|
-| 20261203 / 2,000 | 924 | 179 | 4 | 2,000 | 52 |
-| 20261220 / 500 | 924 | 179 | 4 | 2,000 | 67 |
+| 20261203 / 2,000 | 926 | 179 | 4 | 2,000 | 52 |
+| 20261220 / 500 | 926 | 179 | 4 | 2,000 | 67 |
 
-両系列の失敗・省略は0件。生成HTTPはGateの内数。検査結果は現行の非公開構成に限る。
+最終実行の失敗・省略は0件。生成HTTPはGateの内数。[照合処理](../../scripts/check-distribution.mjs)で確認した利用側lockと13梱包のSHA-256を以下に示す。両構成の全tarballが一致した。
+
+```
+01501ab07ce252c2497f0abbb9dff1af28f4959f8ceac98dbfa41ae7441b7894  standard
+4f22060269327b5691754531b0cfde3711358bbfaa915498754ffd7b900a1f12  postgres
+983262371a17867ee8eb4a498c4a04dc7efab22f85bba0a44d15d02d7623231b  gateway-only
+00c7477b450fdcf3cbdd3d019cac2780932a8d49580259869ede356757d30af0  @accesskit/audit
+fe29290764f29e5c535126d0419e0bc1f918e42c12d82f972db2d066b7040b60  @accesskit/audit-kysely
+a02e3c052c263e79a2f46f40cf7c02f11be020426bd3fff6fea7e563a30b937d  @accesskit/contract
+3dda237b813c10c6d1b27541afc1afd52f34004568f9988bccc6a2a6f11b03ba  @accesskit/core
+4ccaabe5375ae2a761f85954d91b78155016f7d50ba397f2e103231d60235f21  @accesskit/dlp
+c8250cb1197d235f700309aa7eacec5d78e8b84cf82b9d1d8244d4d96c306e42  @accesskit/dlp-detectors
+a6f66f2a90816bde4d49b55a217174bab350e5d0bef8faeab92e407e2647ae8a  @accesskit/dlp-secretlint
+5c37c6489f5ffb2d1e4d05dd4e79d657c2b58de4e82308748ad5d3b8abb249b6  @accesskit/enforcement
+a53c23fd165e9adf9b59d746cbbf1e1ece350e19939055c39c2633d8108fd744  @accesskit/gateway
+97501ce8321a9f4e6fc615e46f1443b67903c16a1f606a904692bdc02dbe0f1e  @accesskit/identity-jose
+d24830f6693af03cec5f41726d9e3afed2d24a140bc76c36c887f278d06f846c  @accesskit/plan-kysely
+260b25fd50a280ad671ff50f57eeafda327d56b769a28073a4693fa46f30033b  @accesskit/protector-json
+470ee6e651afe32fb87ff8d5ba6bbad582c59afd254e6fa78a0be6aebc8c99e2  @accesskit/provider-casl
+```
+
+## 採択前の記録
+
+`cfdd4e0` で旧22入口の検査を追加し、両seedで通常924件、PG 179件とGate 4件、実サービス、標準とPG付きの配布試験が合格。13梱包と利用側3構成のlockはREL-01と一致していた。別の展開先でcontractのビルド出力に `testing.js`、追加の型、追加の実行時exportを個別に加えて再梱包し、ファイル・宣言・実行の各検査がそれぞれ拒否した。当時の保留2入口はRetracedの値5件・型8件とoffsetsの値3件。今回、この2入口だけを除外した。

@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[REL-02の配布検査](../measurements/REL-02-boundaries.md)を追加。非公開tarballに残る2入口の扱いは[ADR-071](../adr/ADR-071-preview-export-boundaries.md)でPO判断待ち。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
+**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[ADR-071](../adr/ADR-071-preview-export-boundaries.md)に従い、[REL-02](../measurements/REL-02-boundaries.md)で保留2入口を除外し、13単位・20入口を確認した。次はREL-03で空環境からQuickstartを再現する。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
 
 2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。REL の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[当時の統合計画](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/upstream-integration.md)に記録した。
 
@@ -40,7 +40,7 @@
 | 作業 | 完了条件 |
 |---|---|
 | REL-01 配布仕様 | [13単位の名前、版、Node範囲、入口とpeer](rel-01/distribution.md)を定め、公開防止を維持して[実tarballと利用側3構成を検証](../measurements/REL-01-distribution.md) |
-| REL-02 公開境界 | 保留2入口を解決し、公開一覧と実行時export・型宣言・梱包内容を照合。内部API、試験用機能、合成データの混入を検査する |
+| REL-02 公開境界 | [廃止2入口の実行・型の解決拒否と20入口の照合](../measurements/REL-02-boundaries.md)。梱包内容、内部API、試験用機能、合成データの混入を検査 |
 | REL-03 導入 | 空環境に実tarballを導入し、利用者向けQuickstartと失敗時の確認手順を再現する |
 | REL-04〜05 API・セキュリティ文書 | 利用例、認証・認可の責任分界、保護の限界、対応言語、障害時動作、報告窓口を公開資料にまとめる |
 | REL-06 依存と権利表示 | [ADR-019](../adr/ADR-019-supply-chain-install-policy.md) の固定版・14日ルール・lifecycle script禁止を維持。配布対象からSBOMを再作成し、NOTICE、著作権表示、Apache依存の条件、名前の衝突を照合する |

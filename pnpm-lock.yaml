@@ -322,9 +322,6 @@ importers:
 
   packages/dlp-secretlint:
     dependencies:
-      '@accesskit/dlp-detectors':
-        specifier: workspace:*
-        version: link:../dlp-detectors
       '@secretlint/core':
         specifier: 14.1.0
         version: 14.1.0

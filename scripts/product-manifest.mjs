@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { NODE_RANGE, PRODUCT_VERSION } from './product-packages.mjs';
 
 export function productExports(spec) {
-  const entries = [...(spec.entries ?? ['index']), ...(spec.pendingEntries ?? [])];
+  const entries = spec.entries ?? ['index'];
   const paths = { './package.json': './package.json' };
   for (const entry of entries) {
     const key = entry === 'index' ? '.' : './' + entry.replace(/\/index$/, '');

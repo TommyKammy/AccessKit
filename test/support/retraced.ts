@@ -1,7 +1,7 @@
 // The Retraced adapter of the audit port (I1-07; 05 §3; ADR-010, ADR-043): one event, one call of
 // the Publisher API `POST /publisher/v1/project/{projectId}/event` with `Authorization: token=<token>`
 // (Retraced v1.13.1; its swagger.json is the same blob at that tag and at main when checked). The
-// mock contract tests (test/retraced.test.mjs) hold the adapter to that request shape.
+// mock contract tests (packages/audit/test/retraced.test.mjs) hold the adapter to that request shape.
 //
 // - The event's fixed scope maps to Retraced's group (the tenant: viewer tokens are scoped by group),
 //   its target (resource type, and an ID qualified by tenant and type: see retracedTargetIdOf) and its
@@ -18,8 +18,8 @@
 //   response body is read only on success, as a stream up to 64 KiB (the backend's event ID and
 //   hash); no body, header value, error message or the token ever leaves the adapter.
 
-import { validateAuditEvent, type AuditEvent } from './event.js';
-import type { AbortSignalLike, AuditDeliveryResult, AuditRetryReason, AuditSink } from './sink.js';
+import { validateAuditEvent, type AuditEvent } from '@accesskit/audit';
+import type { AbortSignalLike, AuditDeliveryResult, AuditRetryReason, AuditSink } from '@accesskit/audit';
 
 /** The Retraced API the adapter was written and contract-tested against. */
 export const RETRACED_API: Readonly<{ release: string; swaggerBlob: string }> = Object.freeze({

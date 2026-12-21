@@ -444,7 +444,6 @@ snapshots:
   '@accesskit/dlp-secretlint@file:../tarballs/accesskit-dlp-secretlint-0.1.0.tgz(@accesskit/dlp@file:../tarballs/accesskit-dlp-0.1.0.tgz)':
     dependencies:
       '@accesskit/dlp': file:../tarballs/accesskit-dlp-0.1.0.tgz
-      '@accesskit/dlp-detectors': file:../tarballs/accesskit-dlp-detectors-0.1.0.tgz(@accesskit/dlp@file:../tarballs/accesskit-dlp-0.1.0.tgz)
       '@secretlint/core': 14.1.0
     transitivePeerDependencies:
       - supports-color

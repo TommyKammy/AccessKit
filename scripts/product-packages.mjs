@@ -3,12 +3,10 @@
  * `runtimePeers`: peers the runtime code imports. @accesskit/core must be one instance per
  * application (its CompiledPolicy registry is module state), so packages that call into it take it
  * as a peer, never as a dependency of their own. `entries`: the intended JS and declaration entries (default: index).
- * `pendingEntries`: extra subpaths in the current private archives, outside the release list.
  */
 export const PRODUCT_VERSION = '0.1.0';
 export const NODE_RANGE = '>=26.13.0 <27';
 
-// REL-01: development archives still include two entries under review for REL-02.
 // Do not treat this inventory as authorization to publish.
 export const PACKAGES = Object.freeze({
   contract: { name: '@accesskit/contract', dependencies: { '@sinclair/typebox': '0.34.52' }, peerDependencies: {} },
@@ -20,19 +18,19 @@ export const PACKAGES = Object.freeze({
     // D2-01b: @accesskit/dlp is a peer for its types only (the scanner is the host's object).
     peerDependencies: { '@accesskit/core': PRODUCT_VERSION, '@accesskit/dlp': PRODUCT_VERSION, '@accesskit/protector-json': PRODUCT_VERSION }, runtimePeers: ['@accesskit/core', '@accesskit/protector-json'],
   },
-  // I1-07: the audit port (root) and the Retraced adapter (subpath ./retraced); fetch is injected.
-  audit: { name: '@accesskit/audit', dependencies: {}, peerDependencies: {}, pendingEntries: ['retraced'] },
+  // I1-07: the audit port only (ADR-071).
+  audit: { name: '@accesskit/audit', dependencies: {}, peerDependencies: {} },
   // D2-01: the Detector port, the DLP profile and the scanner; no dependency on the core (ADR-008).
   dlp: { name: '@accesskit/dlp', dependencies: {}, peerDependencies: {} },
   // D2-02a: the fixed detectors, one entry each (no root entry: importing ./email must not load the
   // phone library); @accesskit/dlp for its types only (ADR-051).
   'dlp-detectors': {
     name: '@accesskit/dlp-detectors', dependencies: { 'libphonenumber-js': '1.13.17' }, peerDependencies: { '@accesskit/dlp': PRODUCT_VERSION }, runtimePeers: [],
-    entries: ['email', 'phone'], pendingEntries: ['offsets'],
+    entries: ['email', 'phone'],
   },
-  // D2-02b: the Secretlint adapter; @secretlint/core (Node only) and the offsets of dlp-detectors.
+  // D2-02b: the Secretlint adapter; @secretlint/core (Node only) and internal range validation (ADR-071).
   'dlp-secretlint': {
-    name: '@accesskit/dlp-secretlint', dependencies: { '@accesskit/dlp-detectors': PRODUCT_VERSION, '@secretlint/core': '14.1.0' }, peerDependencies: { '@accesskit/dlp': PRODUCT_VERSION }, runtimePeers: [],
+    name: '@accesskit/dlp-secretlint', dependencies: { '@secretlint/core': '14.1.0' }, peerDependencies: { '@accesskit/dlp': PRODUCT_VERSION }, runtimePeers: [],
   },
   // I3-01a: the Kysely plan adapter; Kysely is the host's instance (a runtime peer), the core is for types (ADR-037).
   'plan-kysely': {
