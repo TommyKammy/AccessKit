@@ -1,5 +1,6 @@
 // Run through the dedicated PostgreSQL 17 harness. No application warm-up or request retry.
 import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
 import { verifyStartup } from '../../test/gate/startup.mjs';
 import { compileDlpProfile, createScanner } from '@accesskit/dlp';
 import { listPresenterOf } from '@accesskit/enforcement';
@@ -52,6 +53,12 @@ async function firstPage(config, calls) {
   return Math.ceil(ms);
 }
 
+// Write before each attempt so a failed or interrupted first request is visible in CI.
+// Only fixed scenario names and checked counts go to the summary.
+function summary(line) {
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n');
+}
+summary('### Presidio first requests');
 const services = newPresidioFixture();
 const { owner, db } = await openTicketPg();
 let host;
@@ -70,6 +77,7 @@ try {
   let audits = 0;
   const results = [];
   for (const [scenario, restart] of scenarios) {
+    summary('- Started ' + scenario);
     const { config, calls, provider } = services.start(restart);
     next = provider;
     const pageMs = await firstPage(config, calls);
@@ -91,9 +99,11 @@ try {
     const result = { scenario, pageMs, ...calls, list: response.status, detail: detail.status,
       audits: records.length - 2 * (audits - 1) };
     results.push(result);
+    summary('  - Completed ' + scenario + ' in ' + pageMs + ' ms for the first page, list/detail 200, two decisions');
     console.log('[startup]', JSON.stringify(result));
   }
   verifyStartup(results);
+  summary('All five startup scenarios passed.');
 } finally {
   try { await host?.close(); await db.destroy(); await owner.destroy(); }
   finally { services.close(); }

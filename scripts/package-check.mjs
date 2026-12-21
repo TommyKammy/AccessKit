@@ -13,6 +13,8 @@
 //      modules each bundle pulls in, the gzip budgets (08 §2) and the third-party licenses.
 //
 // Usage: node scripts/package-check.mjs [--keep] [--json <file>] [--ticket-postgres] [--offline] [--prepare-lock]
+import { createHash } from 'node:crypto';
+import { checkWeb } from './web-check.mjs';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -235,7 +237,9 @@ async function checkDistribution() {
         check(s.startsWith('./') || s.startsWith('../') || allowed.includes(s) || allowed.includes(packageOf(s)), `${spec.name}: ${e.slice('package/'.length)} imports "${s}"`);
       }
     }
-    report.packages[spec.name] = { tarball: file, files: entries.length, bytes: readFileSync(join(tarballs, file)).length };
+    const bytes = readFileSync(join(tarballs, file));
+    report.packages[spec.name] = { tarball: file, files: entries.length, bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex') };
   }
 
   // 2. Install only reviewed locks. Preparing proposals never installs or runs them.
@@ -266,6 +270,8 @@ async function checkDistribution() {
   if (prepare) return;
   for (const f of ['app.mjs', 'structured.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'ticket-http.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
+
+  report.consumer.web = await checkWeb(root, consumer, run);
 
   // V2-20: generate from the example alone, without the workspace or design
   // documents. Never let a stale committed artifact satisfy the runtime test.

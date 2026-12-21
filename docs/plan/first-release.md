@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-25以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
+2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-26以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
 
 ## 1. 方針から統合実装まで
 
@@ -29,7 +29,7 @@
 | V2-22 保証の照合 | [受入51件・INV・旧試験36ファイルの対応](v2-22/guarantees.md)と対象外の再開条件を整理。[旧比較19件と撤回の結果](../measurements/V2-22-guarantees.md)を記録。差10件は説明済み。旧配置に試験の依存があり削除保留 |
 | V2-23 試験の移植 | [共通更新試験・旧比較の期待値・計測手順](v2-23/migration.md)を移設。旧3ディレクトリなしで本人HTTP生成2,000件、固定・実列・障害注入を[検証済み](../measurements/V2-23-migration.md)。旧判定器は固定履歴から復元 |
 | V2-24 workspace統合 | [製品13単位と参照ホスト](v2-24/workspace.md)のworkspace・lockfile・ビルド・依存境界を一本化。[公開依存86件と利用側3構成を再審査](../measurements/V2-24-workspace.md)し、旧配置なしで検証済み |
-| V2-25 CI再編 | 実行環境別の試験、実サービス、配布、性能・メモリ検査を引き継ぐ。移植前後の検査項目と省略理由を照合する |
+| V2-25 CI再編 | [統合CIを6ジョブに分割](v2-25/ci.md)。通常・夜間・旧seedと実サービス、実tarballのWeb動作、性能・メモリ、監査を[ローカル検証](../measurements/V2-25-ci.md)。GitHub上で置換を確認するまで旧CIを維持 |
 | V2-26 重複削除 | 撤回試験と[保留資料の復元・差分照合](v2-13/deferred-mcp.md)の後、`v2/`、`comparison/v2-04/`、`integration/ticket/` の移植済みコード、旧入口と専用CIを整理する。新規チェックアウトで旧構成なしの検証に合格する |
 | V2-27 文書整理 | 現行手順と履歴を分け、ADR・検証記録・作業規約と参照先を移す。削除と同じ差分で必要なリンク更新を行い、凍結パックのmanifest一致を確認する |
 

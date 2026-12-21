@@ -1,0 +1,41 @@
+// ADR-064: the two clean consumer builds must use identical product archives.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { PACKAGES } from './product-packages.mjs';
+
+const reviews = JSON.parse(readFileSync(new URL('../test/consumer/locks/review.json', import.meta.url)));
+const names = Object.values(PACKAGES).map(spec => spec.name).sort();
+
+export function compareDistribution(standard, postgres) {
+  const lines = ['### Tested archives and consumer locks', '', '```'];
+  for (const [report, profile] of [[standard, 'standard'], [postgres, 'postgres']]) {
+    assert.equal(report.ok, true);
+    assert.deepEqual(Object.keys(report.packages).sort(), names);
+    const { lock, gatewayLock, web } = report.consumer;
+    assert.equal(web.node, 'ok');
+    assert.equal(web.browserBundle, 'ok');
+    assert.equal(web.workerd, '2026-12-03');
+    assert.equal(report.consumer.gatewayOnly, 'ok');
+    for (const [record, key] of [[lock, profile], [gatewayLock, 'gateway-only']]) {
+      assert.equal(record.profile, key);
+      assert.equal(record.reviewed, reviews[key]);
+      assert.match(record.sha256, /^[a-f0-9]{64}$/);
+    }
+    lines.push(lock.sha256 + '  ' + profile);
+  }
+  assert.equal(standard.consumer.gatewayLock.sha256, postgres.consumer.gatewayLock.sha256);
+  lines.push(standard.consumer.gatewayLock.sha256 + '  gateway-only');
+  for (const name of names) {
+    const hash = standard.packages[name].sha256;
+    assert.match(hash, /^[a-f0-9]{64}$/);
+    assert.equal(postgres.packages[name].sha256, hash, name);
+    lines.push(hash + '  ' + name);
+  }
+  return [...lines, '```'].join('\n');
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const read = file => JSON.parse(readFileSync(file, 'utf8'));
+  console.log(compareDistribution(read(process.argv[2]), read(process.argv[3])));
+}

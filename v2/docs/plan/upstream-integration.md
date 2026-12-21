@@ -61,7 +61,8 @@ V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録�
 | V2-22　保証の照合 | [旧試験と統合先の対応表](../../../docs/plan/v2-22/guarantees.md)に本人HTTPの保証と代理・MCPの保留範囲を記載。[旧比較と退避試験](../../../docs/measurements/V2-22-guarantees.md)で削除条件を確認 |
 | V2-23　試験の移植 | [本人HTTPの試験と計測手順](../../../docs/plan/v2-23/migration.md)をルートに移設。[旧構成なしの検証と固定履歴の復元](../../../docs/measurements/V2-23-migration.md)を確認 |
 | V2-24　workspace統合 | [ルートで製品構成を一本化](../../../docs/plan/v2-24/workspace.md)し、[利用側の固定lockを検証](../../../docs/measurements/V2-24-workspace.md)。移植元の独立lockは再現用に維持 |
-| V2-25以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。CI置換と撤回試験を経て、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
+| V2-25　CI再編 | [ルートの検証6ジョブと既存CIの対応](../../../docs/plan/v2-25/ci.md)を整理。[実行結果](../../../docs/measurements/V2-25-ci.md)のうちGitHub上の確認は残る。旧2本を維持 |
+| V2-26以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。CI置換と撤回試験を経て、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
 
 ## 同居時に守る境界
 

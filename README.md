@@ -79,7 +79,7 @@ pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021�
 - `packages/enforcement`（`@accesskit/enforcement`、E1-01〜E1-03）: 認可・投影・保護・ホストのreadまたはguarded commandを04 §4の順に合成する`enforceRead`・`enforceWrite`。配送できるのは確定bytesだけ（ADR-028）。リクエストのAbortSignal（cancel・期限）で遅れた結果を採用せず、最終チェックで判定のepoch・versionの変化を見つけたら1回だけ読み直す。最新の実行だけが結果を適用する`createOwner`（ADR-029）。すべての結果に、ID・原文・値のないevidenceを付け、任意の`MetricsPort`へ運用指標を送る（ADR-018、ADR-030）。外部依存0、coreとprotector-jsonはpeer。
 - [`examples/reference-host`](examples/reference-host/README.md)（private）にはTicket・Projectの統合例と従来のI0・I1検証用実装がある。統合例はPostgreSQLで4操作を実行する。以下の説明は従来のSQLite検証用実装に対応する。主体・membership・roleもDBに置き、主体のsnapshotはtenantごとに1文で作る。sessionは1つのtenantに束縛し、epochはDBのtriggerが進める（I1-01、ADR-032）。製品パッケージではない。GETは`enforceRead`で処理し、応答の本文は確定bytesだけ（D1-01・D1-02・E1-01）。リクエストごとに切断と期限のsignalを渡し、最終チェックでpolicy・epoch・version・sessionを比べる（E1-02）。ログは実行のevidenceで、任意の`metrics`に指標を送る（E1-03）。`test/gate.test.mjs`はD1/E1 Gateの負の試験（全主体×全行×3 profile×注入した障害を実HTTPで送り、手で書いたpolicyのモデルとlibraryの両方と照合。E1-04）。
 
-試験は各パッケージの`test/`と、ルートの`test/`（`support/`: fixture・参照provider・参照評価器・生成器、`property/`: fast-checkのproperty試験、`consumer/`: tarball consumerの中身、`scripts/`: scriptの試験）にある。ランダムな試験のseedと件数は`AK_SEED`（既定20261203）と`AK_RUNS`（既定2000）で変えられる。CIは`.github/workflows/ci.yml`。
+試験は各パッケージの`test/`と、ルートの`test/`（`support/`: fixture・参照provider・参照評価器・生成器、`property/`: fast-checkのproperty試験、`consumer/`: tarball consumerの中身、`scripts/`: scriptの試験）にある。ランダムな試験のseedと件数は`AK_SEED`（既定20261203）と`AK_RUNS`（既定2000）で変えられる。[統合CI](docs/plan/v2-25/ci.md)は旧3ディレクトリを除外し、通常・夜間と移植元のseedで検証する。配布試験は実tarballの同じ利用例をNodeとworkerdで実行する。[V2-25の検証記録](docs/measurements/V2-25-ci.md)に旧CIとの対応と未確認項目を記載した。
 
 `poc/g0/`はG0の検証用コード（凍結、別のpnpm root）で、製品パッケージからは参照しない。
 

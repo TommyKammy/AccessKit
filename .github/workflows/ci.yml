@@ -1,15 +1,5 @@
-# A1-06 CI (07 §4, 08 §1). Fixed lockfile, no lifecycle scripts (ADR-019), Node pinned to the
-# local patch version (G0-05 D6). Actions are pinned by commit and chosen by the same 14-day rule
-# as npm dependencies. Read-only token; no secrets are used.
-#
-# Every PR and push to main: build, contract types, generated validators, boundaries, all tests
-# (randomized tests with the fixed seed and 2,000 runs), the real tarball consumer, the performance
-# and memory gate (E1-04, 08 §2: three runs; shared runners are slower and noisier than a quiet
-# machine, so only the budgets are checked here, not the recorded values) and pnpm audit.
-# Nightly: the same with 20,000 runs (ADR-017, G0-05 §5).
-# CI-01 (2026-12-16, PO decision): Linux only. AccessKit runs on Linux-based hosts, and macOS runners
-# cost far more once the repository is private. macOS is covered by the local runs on the development
-# machine (darwin-arm64), not by CI. The matrix keeps the job's name (verify (ubuntu-24.04)).
+# V2-25 / ADR-067. The product jobs must also work after the migration sources
+# are removed. Their separate workflows remain active during the transition.
 name: CI
 
 on:
@@ -19,6 +9,11 @@ on:
   schedule:
     - cron: '17 18 * * *'
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: Run the full nightly property and PostgreSQL suites
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,46 +23,105 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    name: verify (${{ matrix.os }})
+  product:
+    name: Product / ${{ matrix.stage }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+        stage: [unit, postgres, services, distribution, budgets, audit]
     env:
       AK_SEED: '20261203'
-      AK_RUNS: ${{ github.event_name == 'schedule' && '20000' || '2000' }}
+      AK_RUNS: ${{ (github.event_name == 'schedule' || inputs.nightly) && '20000' || '2000' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (version from packageManager)
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/v2/
+            !/comparison/v2-04/
+            !/integration/ticket/
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:
-          node-version: 26.13.0
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.13.0'
           package-manager-cache: false
-      - name: Environment
+      - name: Identify candidate and install the frozen product workspace
         run: |
-          node -p "'node ' + process.version + ' ' + process.platform + '-' + process.arch"
-          echo "pnpm $(pnpm --version)"
-          echo "AK_SEED=$AK_SEED AK_RUNS=$AK_RUNS"
-      - name: Install (frozen lockfile, no scripts)
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Test
-        run: pnpm test
-      - name: PostgreSQL integration tests
+          test ! -e v2
+          test ! -e comparison/v2-04
+          test ! -e integration/ticket
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(node -v)" = v26.13.0
+          test "$(pnpm --version)" = 12.23.0
+          {
+            echo "Candidate $GITHUB_SHA, Node $(node -v), pnpm $(pnpm --version)"
+            echo "Seed $AK_SEED, runs $AK_RUNS"
+            echo '```'
+            sha256sum .github/workflows/ci.yml pnpm-lock.yaml test/consumer/locks/*.{json,yaml}
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Types, generated files, boundaries and tests
+        if: matrix.stage == 'unit'
+        run: pnpm run test
+      - name: Prepare pinned PostgreSQL 17.12 for disposable clusters
+        if: matrix.stage == 'postgres' || matrix.stage == 'services' || matrix.stage == 'distribution'
+        run: docker pull postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+      - name: PostgreSQL and contract gates
+        if: matrix.stage == 'postgres'
+        run: pnpm run test:postgres
+      - name: Additional migration seed (contract gate retains its 2000 case floor)
+        if: matrix.stage == 'unit' || matrix.stage == 'postgres'
+        env:
+          AK_SEED: '20261220'
+          AK_RUNS: '500'
+          SUITE: ${{ matrix.stage == 'unit' && 'test' || 'test:postgres' }}
         run: |
-          docker pull postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-          pnpm run test:postgres
-      - name: Presidio startup, detection and failure handling (isolated local services)
+          echo "Migration seed $AK_SEED, runs $AK_RUNS" >> "$GITHUB_STEP_SUMMARY"
+          pnpm run "$SUITE"
+
+      - name: Presidio first requests, detector errors and Project rollback
+        if: matrix.stage == 'services'
         run: pnpm run test:presidio
-      - name: Package check (real tarball consumer and Ticket/Project HTTP on PostgreSQL)
-        run: pnpm run package:check -- --ticket-postgres
-      - name: Performance and memory gate (08 §2)
+      - name: Ticket generation, detail, list and write with real Presidio
+        if: matrix.stage == 'services'
+        run: pnpm run test:ticket
+
+      - name: Tarballs, Node and workerd, Gateway alone, Ticket and Project on PostgreSQL
+        if: matrix.stage == 'distribution'
+        run: |
+          pnpm run package:check -- --json "$RUNNER_TEMP/standard.json"
+          pnpm run package:check -- --ticket-postgres --json "$RUNNER_TEMP/postgres.json"
+          node scripts/check-distribution.mjs "$RUNNER_TEMP/standard.json" "$RUNNER_TEMP/postgres.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Performance and memory budgets
+        if: matrix.stage == 'budgets'
         run: pnpm run bench
-      - name: DLP budget and deadline gate (D2-03b, L04)
+      - name: DLP budget and deadline
+        if: matrix.stage == 'budgets'
         run: pnpm run bench:dlp
-      - name: Audit
-        run: pnpm audit
+      - name: Workspace SBOM and dependency audit
+        if: matrix.stage == 'audit'
+        run: |
+          pnpm run sbom:workspace -- "$RUNNER_TEMP/workspace.cdx.json"
+          pnpm audit
+
+  # Keep the original required check. A skipped or failed matrix cannot pass it.
+  verify:
+    name: verify (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: always()
+    needs: product
+    steps:
+      - name: Require all product stages
+        env:
+          RESULT: ${{ needs.product.result }}
+        run: test "$RESULT" = success
