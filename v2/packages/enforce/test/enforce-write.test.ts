@@ -204,9 +204,9 @@ it('an outbox INSERT without a returned row is not an audit confirmation', async
 
 for (const scenario of ['principal', 'principal-delegated', 'actor-array', 'allowed'] as const) {
   it('checks replacement of the complete writable subtree: ' + scenario, async () => {
-    const leaf = akField(Type.String(), { sensitivity: 'INTERNAL' });
-    const item = Type.Object({ label: leaf, hidden: Type.Optional(leaf) }, { additionalProperties: false });
     const writable = { sensitivity: 'INTERNAL', writable: true } as const;
+    const leaf = akField(Type.String(), writable);
+    const item = Type.Object({ label: leaf, hidden: Type.Optional(leaf) }, { additionalProperties: false });
     const contract = defineResourceContract({
       ...TestTicketContract,
       readSchema: Type.Object({ details: akField(item, writable), rows: akField(Type.Array(item), writable) }),

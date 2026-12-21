@@ -35,7 +35,7 @@ export function defineResourceContract<TRead extends TObject>(
   def: ResourceContractDefinition<TRead>,
 ): CompiledResourceContract<TRead> {
   const index = compileSchemaIndex(def.readSchema);
-  const patchSchema = derivePatchSchema(def.readSchema, def.patchRequiredFields);
+  const patchSchema = derivePatchSchema(def.readSchema, index.writableFields, def.patchRequiredFields);
   const listEnvelopeSchema = Type.Object(
     {
       items: Type.Array(def.readSchema),

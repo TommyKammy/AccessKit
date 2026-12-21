@@ -64,6 +64,7 @@ export interface CompiledSchemaIndex {
   /** Includes unclassified containers and array items for descendant authorization. */
   readonly nestedPaths: readonly string[];
   readonly fields: ReadonlyMap<string, CompiledFieldEntry>;
+  /** Top-level PATCH keys. Descendant metadata is available in fields. */
   readonly writableFields: ReadonlySet<string>;
   readonly freeTextPaths: readonly string[];
   readonly restrictedPaths: readonly string[];
@@ -87,7 +88,7 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
   const freeTextPaths: string[] = [];
   const restrictedPaths: string[] = [];
 
-  function walk(node: TSchema, prefix: string, depth: number): void {
+  function walk(node: TSchema, prefix: string, depth: number, replacement?: boolean, arrayItem = false): void {
     if (depth > MAX_NESTING_DEPTH) {
       throw new Error(`AccessKit MVP constraint violation: depth > ${MAX_NESTING_DEPTH} at "${prefix}"`);
     }
@@ -96,8 +97,18 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
       throw new Error(`AccessKit contract error: unsupported composite schema at "${prefix}"`);
     }
 
-    if (depth > 1 || prefix.endsWith('[]')) nestedPaths.push(prefix);
+    if (depth > 1 || arrayItem) nestedPaths.push(prefix);
     const nodeMeta = (node as Partial<TWithAkMeta<TSchema>>)[AK_META_KEY];
+
+    // A PATCH key replaces its entire value, including omitted children.
+    // Unclassified array-item containers are structural; every named field
+    // and every classified item must agree with the replacement root.
+    if (replacement !== undefined && (!arrayItem || nodeMeta) &&
+        (nodeMeta?.writable === true) !== replacement) {
+      throw new Error(`AccessKit contract error: conflicting writable flag at "${prefix}"`);
+    }
+    const replacing = replacement ?? (nodeMeta?.writable === true);
+    if (depth === 1 && !arrayItem && replacing) writableFields.add(prefix);
 
     if (node.type === 'object' && node.properties) {
       if (prefix && nodeMeta) {
@@ -105,7 +116,7 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
       }
       for (const [key, child] of Object.entries<TSchema>(node.properties)) {
         const nextPath = prefix ? `${prefix}.${key}` : key;
-        walk(child, nextPath, depth + 1);
+        walk(child, nextPath, depth + 1, depth === 0 ? undefined : replacing);
       }
       return;
     }
@@ -115,7 +126,7 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
         register(prefix, nodeMeta);
       }
       const itemSchema = node.items as TSchema;
-      walk(itemSchema, `${prefix}[]`, depth);
+      walk(itemSchema, `${prefix}[]`, depth, replacing, true);
       return;
     }
 
@@ -139,7 +150,6 @@ export function compileSchemaIndex(root: TObject): CompiledSchemaIndex {
       dbColumn: meta.dbColumn,
     });
     fields.set(path, Object.freeze({ path, meta: normalized }));
-    if (normalized.writable) writableFields.add(path);
     if (normalized.freeText) freeTextPaths.push(path);
     if (normalized.sensitivity === 'RESTRICTED') restrictedPaths.push(path);
   }
@@ -171,16 +181,25 @@ export function stripAkMeta<T extends TSchema>(schema: T): Record<string, unknow
   return clone;
 }
 
+// Keep the read schema intact. Replacement objects, including array items,
+// must reject properties that have no field metadata.
+function patchValue(schema: TSchema): TSchema {
+  if (schema.type === 'array') return { ...schema, items: patchValue(schema.items) };
+  if (schema.type !== 'object') return schema;
+  const properties = Object.fromEntries(
+    Object.entries<TSchema>(schema.properties).map(([key, child]) => [key, patchValue(child)]),
+  );
+  return { ...schema, properties, additionalProperties: false };
+}
+
 export function derivePatchSchema<T extends TProperties>(
   root: TObject<T>,
+  writableFields: ReadonlySet<string>,
   extraRequired: TProperties = {},
 ): TObject {
   const patchProps: TProperties = { ...extraRequired };
-  for (const [key, prop] of Object.entries<TSchema>(root.properties)) {
-    const meta = (prop as Partial<TWithAkMeta<TSchema>>)[AK_META_KEY];
-    if (meta?.writable) {
-      patchProps[key] = Type.Optional(prop);
-    }
+  for (const key of writableFields) {
+    patchProps[key] = Type.Optional(patchValue(root.properties[key]!));
   }
   return Type.Object(patchProps, { additionalProperties: false });
 }

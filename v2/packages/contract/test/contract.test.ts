@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Type } from '@sinclair/typebox';
+import { Value } from '@sinclair/typebox/value';
 import { generateKeyPair, SignJWT } from 'jose';
 import {
   akField,
@@ -214,5 +215,48 @@ describe('ResourceContract union leaves', () => {
       assert.throws(() => compile(Type.Object({ value })), /unsupported union.*"value"/);
       assert.throws(() => compile(Type.Object({ rows: Type.Array(value) })), /unsupported union.*"rows\[\]"/);
     }
+  });
+});
+
+describe('PATCH replaces only complete, explicitly writable subtrees', () => {
+  const write = { sensitivity: 'INTERNAL', writable: true } as const;
+  const read = { sensitivity: 'INTERNAL' } as const;
+  const label = akField(Type.String(), write);
+  const readOnlyLeaf = akField(Type.String(), read);
+  function compile(field: ReturnType<typeof Type.Object> | ReturnType<typeof Type.Array>) {
+    return defineResourceContract({
+      name: 'Document', version: '1', tenantColumn: 'tenant_id', versionColumn: 'version',
+      readSchema: Type.Object({ field }), channelDefaults: DEFAULT_CHANNELS,
+    });
+  }
+
+  it('rejects an optional read-only child even when omitted by the caller', () => {
+    assert.throws(() => compile(akField(Type.Object({ label, stamp: Type.Optional(readOnlyLeaf) }), write)),
+      /writable.*field\.stamp/);
+  });
+
+  it('rejects a read-only field in an object array and a read-only primitive item', () => {
+    assert.throws(() => compile(akField(Type.Array(Type.Object({ label, stamp: readOnlyLeaf })), write)),
+      /writable.*field\[\]\.stamp/);
+    assert.throws(() => compile(akField(Type.Array(akField(Type.String(), { ...read, writable: false })), write)), /writable.*field\[\]/);
+  });
+
+  it('rejects conflicting writable flags on a nested container or read-only parent', () => {
+    assert.throws(() => compile(akField(Type.Array(akField(Type.Object({ label }), read)), write)),
+      /writable.*field\[\]/);
+    assert.throws(() => compile(Type.Object({ label })), /writable.*field\.label/);
+  });
+
+  it('exposes only the replacement root in the write index and closes nested PATCH objects', () => {
+    const item = Type.Object({ label, note: Type.Optional(label) });
+    const contract = compile(akField(Type.Array(item), write));
+    assert.deepEqual([...contract.index.writableFields], ['field']);
+    assert.equal(contract.index.fields.get('field[].note')?.meta.writable, true);
+    assert.equal(contract.patchSchema.properties.field!.items.additionalProperties, false);
+    assert.equal(item.additionalProperties, undefined);
+    assert.ok(Value.Check(contract.patchSchema, { field: [{ label: 'ok' }] }));
+    assert.equal(Value.Check(contract.patchSchema, { field: [{ label: 'ok', extra: 1 }] }), false);
+    assert.equal(Value.Check(contract.patchSchema, { field: [{}] }), false);
+    assert.equal(JSON.stringify(contract.publicPatchJsonSchema).includes('x-ak'), false);
   });
 });
