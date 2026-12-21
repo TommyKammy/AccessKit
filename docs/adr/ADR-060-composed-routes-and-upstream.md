@@ -3,6 +3,7 @@
 - Status: accepted（DOC-13、2026-12-18 PO決定。提案どおり: 層は新しい製品パッケージ`@accesskit/facade`、Gatewayは印のあるrouteだけを受け印のないhandlerは残さない、upstreamは`@accesskit/gateway/upstream`でv0.1は読取りだけ、`planAccess`が`deny`ならupstreamを呼ばずに404、移すのはチケットのGET・upstreamの型・PATCH、deltaはG1-03b〜e）。起案: G1-03a、2026-12-18。DOC-15の改め案（PATCHの答えのstatus）は2026-12-19 PO決定で案A（§3の文を参照ホストの規則200・400・404・409・500・503に改めた）
 - Date: 2026-12-18
 - Owner: PO（G0-05 D9。体制ができたら見直す）
+- 後続決定　[ADR-063](ADR-063-integrated-ticket-contract.md)を採択した統合ホストでは、第7節の旧入口に関する記述を[一覧](../measurements/V2-07-ticket-list.md)と[受領証照会](../measurements/V2-08-ticket-write.md)に限って更新。両方ともGatewayとFacadeを通るBearer専用経路とし、旧セッションを受け付けない。従来の比較用ホストとPAPは変更しない。
 - 関係:
   - 05 §1（Gatewayは限定APIのFacade。各routeの必須の段、HTTP / transport）
   - ADR-059（Gateway）と、その改め案DOC-10の(a)（段の合成はG1-03の層で必ず行う）・(b)（`etag`は証跡のversionから）

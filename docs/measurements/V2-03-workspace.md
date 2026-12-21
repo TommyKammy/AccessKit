@@ -1,6 +1,6 @@
 # V2-03 | v2の独立workspaceとCI分離
 
-2026-12-20 JST。対象は[ADR-061](../adr/ADR-061-staged-v2-integration.md)の段階1。**同居に必要なローカル検証に合格した。** [PR #104](https://github.com/TommyKammy/AccessKit/pull/104)の初回CIでv2の2ジョブが失敗した。修正後の実行結果は同PRの最新コミットで確認する。統合コミットの確定と同居の最終受入は未実施。既存製品のAPI・配布対象・既定経路、[INV-01〜19](../plan/v0.1/docs/12_Security_Invariants.md)は変更していない。
+2026-12-20 JST。対象は[ADR-061](../adr/ADR-061-staged-v2-integration.md)の段階1。**同居に必要なローカル検証に合格した。** [PR #104](https://github.com/TommyKammy/AccessKit/pull/104)の初回CIでv2の2ジョブが失敗した。2026-12-21に修正後の候補をマージした。マージ後のmainは[既存CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792563)と[v2 CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792559)の全5ジョブが成功した。既存製品のAPI・配布対象・既定経路、[INV-01〜19](../plan/v0.1/docs/12_Security_Invariants.md)は変更していない。
 
 ## 入力と出所
 
@@ -138,6 +138,6 @@ v2参照実装だけを変更した中間候補では、CASL基準側が3桁で�
 
 ## 受入の境界と次の作業
 
-[ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)の保留を継続する。移設前の特権HTTP詳細のp95増分 +5.702667 msはG3上限を超え、当時の判定はNO-GO。今回の修正後の正式比較・Week 6総合判定・独立レビューは未実施。実ホスト観測は対象と期間の指定待ち。日本語・混在文の氏名検出も未解決である。
+[ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)の保留を継続する。移設前の特権HTTP詳細のp95増分 +5.702667 msはG3上限を超え、当時の判定はNO-GO。今回の修正後の正式性能比較・Week 6総合判定は未実施。実ホスト観測は対象と期間の指定待ち。日本語・混在文の氏名検出も未解決である。
 
-リモートCIの実行と同居の受入後、次の差分でADR-061の段階2に進む。合成データで既存製品の判定、行、項目をv2と比較し、既存応答・更新・監査への影響と比較停止を検証する。今回のv2内の参照試験はこの比較に算入しない。実ホスト接続、二重強制、切替、公開は個別に判断する。
+ADR-061の段階2で行った合成データの比較、既存応答・更新・監査への影響、比較停止の検証は[V2-04](V2-04-reference-comparison.md)に記録した。今回のv2内の参照試験はこの比較に算入しない。実ホスト接続、二重強制、切替、公開は個別に判断する。

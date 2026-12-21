@@ -56,6 +56,25 @@ test('markRoute checks the shape only: a plain object of route fields with a han
   assert.throws(() => createGateway({ routes: [odd], authenticate }), TypeError);
 });
 
+test('ADR-063: an unregistered copy still undergoes JSON validation, and lengths are checked before copying', async () => {
+  const lengths = new WeakMap();
+  const original = Object.freeze({ status: 200, bytes: new TextEncoder().encode('{}') });
+  lengths.set(original, 2);
+  let answer = Object.freeze({ ...original, bytes: new TextEncoder().encode('xx') });
+  const route = markRoute({ method: 'GET', path: '/a', handle: async () => answer }, lengths);
+  const gateway = createGateway({ routes: [route], authenticate, limits: { maxResponseBytes: 1024 } });
+  assert.equal((await gateway.fetch(req('/a'))).status, 500);
+  let copies = 0;
+  answer = Object.freeze({ status: 200, get bytes() { copies++; return new Uint8Array(1025); } });
+  lengths.set(answer, 1025);
+  assert.equal((await gateway.fetch(req('/a'))).status, 500);
+  assert.equal(copies, 0);
+  assert.equal(lengths.has(answer), false);
+  answer = original;
+  assert.equal((await gateway.fetch(req('/a'))).status, 200);
+  assert.equal(lengths.has(answer), false);
+});
+
 test('gateway_answer: one counter per answer, after it is made, with the registered pattern or "unmatched"', async () => {
   const seen = [];
   let release;

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "semanticsVersion": "strict/1",
+  "id": "ticket-integration-agent",
+  "tenantId": "org-a",
+  "revision": 1,
+  "mandatoryDenies": [
+    {
+      "id": "restricted-read",
+      "principalKinds": ["human", "service"],
+      "roles": [],
+      "action": "read",
+      "subjectType": "Ticket",
+      "conditions": [{ "field": "restricted", "op": "eq", "value": true }]
+    },
+    {
+      "id": "restricted-update",
+      "principalKinds": ["human", "service"],
+      "roles": [],
+      "action": "update",
+      "subjectType": "Ticket",
+      "conditions": [{ "field": "restricted", "op": "eq", "value": true }]
+    }
+  ],
+  "grants": [
+    {
+      "id": "assigned-read",
+      "principalKinds": ["human"],
+      "roles": ["agent"],
+      "action": "read",
+      "subjectType": "Ticket",
+      "conditions": [{ "field": "assigneeId", "op": "eqPrincipalId" }],
+      "fields": ["id", "title", "status"]
+    },
+    {
+      "id": "assigned-update",
+      "principalKinds": ["human"],
+      "roles": ["agent"],
+      "action": "update",
+      "subjectType": "Ticket",
+      "conditions": [{ "field": "assigneeId", "op": "eqPrincipalId" }],
+      "fields": ["title", "status"]
+    }
+  ]
+}

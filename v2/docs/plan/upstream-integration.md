@@ -9,8 +9,8 @@
 | 本計画 | 既存側のADR-061 | 扱い |
 |---|---|---|
 | 1　方針と対応表 | 決定本文と責務別の比較条件 | 採択済み |
-| 2　同居と検証 | Decision 1 | V2-03で独立workspaceとCIを追加。[PR #104](https://github.com/TommyKammy/AccessKit/pull/104)でリモートCIを検証 |
-| 3　参照ホストでの比較 | Decision 2 | 同居の受入後、合成データで実施 |
+| 2　同居と検証 | Decision 1 | V2-03で独立workspaceとCIを追加。[PR #104](https://github.com/TommyKammy/AccessKit/pull/104)をマージし、mainの既存CIとv2 CIの全5ジョブ成功を確認 |
+| 3　参照ホストでの比較 | Decision 2 | [V2-04](../../../docs/measurements/V2-04-reference-comparison.md)で合成比較を実施。正常19件で一致9件、分類済み差分10件。[ADR-063](../../../docs/adr/ADR-063-integrated-ticket-contract.md)で統合契約を採択 |
 | 実ホスト以降 | Decision 3 | 今回の採択範囲外。対象・期間は別途指定 |
 
 ### V2-02の是正結果
@@ -21,8 +21,8 @@ V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録�
 
 ## 統合の起点
 
-- 確認時点の `origin/main` は [ab926d798ab0892f7f16d496b88c6391dfbd9f20](https://github.com/TommyKammy/AccessKit/commit/ab926d798ab0892f7f16d496b88c6391dfbd9f20)。[Option Dの比較基点](../background/v2-review-and-decision-background.md#どの時点を比較したか) からPR #103が加わった。[RV-08](https://github.com/TommyKammy/AccessKit/blob/ab926d798ab0892f7f16d496b88c6391dfbd9f20/docs/measurements/RV-08-gateway-close.md) で、Gatewayが本文を読む前に拒否し、未読の本文が残り得る場合に接続を閉じるようになった。統合後もこの挙動と試験を保持する。
-- V2-03着手時の `origin/main` はこの基点と一致した。[移設元の一覧](../../../docs/measurements/V2-02-files.csv)にある153件を照合した。統合前にも差分を再確認する。
+- V2-03着手前の `origin/main` は [ab926d798ab0892f7f16d496b88c6391dfbd9f20](https://github.com/TommyKammy/AccessKit/commit/ab926d798ab0892f7f16d496b88c6391dfbd9f20)。[Option Dの比較基点](../background/v2-review-and-decision-background.md#どの時点を比較したか) からPR #103が加わった。[RV-08](https://github.com/TommyKammy/AccessKit/blob/ab926d798ab0892f7f16d496b88c6391dfbd9f20/docs/measurements/RV-08-gateway-close.md) で、Gatewayが本文を読む前に拒否し、未読の本文が残り得る場合に接続を閉じるようになった。統合後もこの挙動と試験を保持する。
+- V2-03着手時の `origin/main` はこの基点と一致した。[移設元の一覧](../../../docs/measurements/V2-02-files.csv)にある153件を照合した。PR #104のマージ `30c28f1` とレビュー対象 `3ffe772` のGit treeが同一であることを確認し、ここをV2-04の比較基点とした。
 
 ## 変更の分け方
 
@@ -40,9 +40,11 @@ V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録�
 
 | 作業 | 成果物と完了条件 |
 |---|---|
-| V2-04　保証の比較 | Ticketの詳細・一覧・PATCHを合成データ、同じ権限版、独立した期待表で照合する。判定、行・項目、失効、監査と障害時の差を分類する。v1固有の受領証・配送とv2固有の委任・配列投影は別に試験し、比較対象外を合格に数えない |
-| V2-05　統合契約の設計 | 操作ごとにv1とv2の保証、採用する契約、責任を持つ実装、置換・廃止候補、回帰試験を対応付ける。APIの破壊的変更と安全性への影響を分けて審査する。Node・Web標準の境界、依存方向、配布案も示す |
-| V2-06以降　操作ごとの統合 | 詳細、一覧、PATCHの順に一つずつ統合する。認可・保護・監査と失敗時の挙動を実DB等で確認する。実装の重複は代替経路の試験と撤回手順を確認後に整理する。MCP・委任の採用条件は別途審査する |
+| V2-04　保証の比較 | Ticketの詳細・一覧・PATCHを合成データ、同じ権限版、独立した期待表で照合する。判定、行・項目、失効、監査と障害時の差を分類する。v1固有の受領証・配送とv2固有の委任・配列投影は別に試験し、比較対象外を合格に数えない。[試験と結果](../../../docs/measurements/V2-04-reference-comparison.md)を記録済み |
+| V2-05　統合契約の設計 | 制限行の拒否と担当者条件、失効時の空一覧と拒否、開示項目、更新時の受領証と監査を優先する。操作ごとにv1とv2の保証、採用する契約、責任を持つ実装、置換・廃止候補、回帰試験を対応付ける。APIの破壊的変更と安全性への影響を分けて審査する。Node・Web標準の境界、依存方向、配布案も示す。[統合契約](../../../docs/plan/v2-05/ticket-contract.md)と[設計検証](../../../docs/measurements/V2-05-contract.md)を作成。2026-12-21にPOが提案どおり採択 |
+| V2-06　詳細 | [合成ホストでの検証記録](../../../docs/measurements/V2-06-ticket-detail.md)。担当者と制限区分を別々に保存する一時SQLiteで、3項目の保護、失効、監査と応答確定を検証。実Presidioで通常・検出・障害を確認 |
+| V2-07　一覧 | [一覧の検証記録](../../../docs/measurements/V2-07-ticket-list.md)。一時PG上のBearer経路で全ページと詳細の許可集合・項目bytesを照合。事前絞込み、cursorの束縛、失効・監査失敗時の取消、実Presidioでのページ単位の保護を確認 |
+| V2-08　PATCH・照会 | [更新・照会の検証記録](../../../docs/measurements/V2-08-ticket-write.md)。一時SQLiteとPGで更新後の再認可・保護、受領証・監査の同時確定、再送と配送を検証。実Presidioで検出・障害による取消と受領証のみの再送応答を確認。MCP・委任の採否は別途審査する |
 | 構成の整理 | 単一の製品契約・配布範囲に対し依存とCIを再編する。必要な実行環境ごとの検査、固定依存、SBOM、利用側試験を残す。恒久的なv1互換層は前提としない |
 
 ## 同居時に守る境界

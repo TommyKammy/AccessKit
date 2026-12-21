@@ -69,6 +69,8 @@ test('issueCursor: three statements in the record\'s tenant; the handle is 43 ba
     assert.match(beyond.sql, /where tenant_id = \$1 and principal_id = \$2\s+order by issued_at desc, handle_digest offset \$3\)$/);
     assert.deepEqual(beyond.parameters, ['org-a', 'u-1', 99]);
     assert.match(insert.sql, /^insert into "list_cursors" \(handle_digest, tenant_id, /);
+    assert.equal(insert.sql.match(/clock_timestamp\(\)/g)?.length, 1);
+    assert.match(insert.sql, /issued_at, expires_at\)/);
     const [digest, ...rest] = insert.parameters;
     // Web Crypto's digest is the SHA-256 of the handle's UTF-8 bytes; the handle itself is never a parameter.
     assert.ok(digest instanceof Uint8Array && digest.length === 32);

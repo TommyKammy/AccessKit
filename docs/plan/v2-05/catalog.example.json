@@ -1,0 +1,25 @@
+{
+  "catalogVersion": 1,
+  "id": "ticket-integration-draft",
+  "revision": 1,
+  "roles": [{ "id": "agent" }],
+  "resourceTypes": [{
+    "type": "Ticket",
+    "attributes": [
+      { "name": "ownerId", "type": "string" },
+      { "name": "assigneeId", "type": "string" },
+      { "name": "restricted", "type": "boolean" },
+      { "name": "status", "type": "string" }
+    ],
+    "fields": [
+      { "name": "id", "type": "string" },
+      { "name": "title", "type": "string" },
+      { "name": "status", "type": "string" }
+    ],
+    "hardProhibitedFields": [],
+    "actions": [
+      { "id": "read", "direction": "read", "fields": ["id", "title", "status"] },
+      { "id": "update", "direction": "write", "fields": ["title", "status"] }
+    ]
+  }]
+}

@@ -5,6 +5,7 @@
  * packages (DOC-10 (a)).
  *
  *   readRoute     a single GET: the host's per-request setup, enforceRead, a closed answer table (read.ts)
+ *   listRoute     a planned GET with per-row decisions, protected items and a host continuation (list.ts)
  *   upstreamLoad  a readRoute load that calls a registered upstream endpoint after planAccess (read.ts)
  *   fixedRoute    a GET answering bytes fixed at registration (fixed.ts)
  *   writeRoute    a PATCH (G1-03d): contracts/11 §4's body, the host's per-request setup, enforceWrite,
@@ -28,6 +29,7 @@ export type {
   CommitRejection,
   JsonObject,
   PriorOperation,
+  ReceiptRouteOptions,
   WriteCommit,
   WriteOutcome,
   WriteReplay,
@@ -36,4 +38,6 @@ export type {
   WriteRun,
   WriteSetup,
 } from './write.js';
-export { COMMIT_REJECTIONS, writeRoute } from './write.js';
+export { COMMIT_REJECTIONS, writeRoute, receiptRoute } from './write.js';
+export type { ListQuery, ListSelection, ListSetup, ListRouteOptions } from './list.js';
+export { listRoute } from './list.js';

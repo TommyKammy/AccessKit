@@ -1,0 +1,139 @@
+import { spawnSync } from 'node:child_process';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openReadWrite } from '../src/db.mjs';
+import { openOutboxDelivery } from '../src/audit.mjs';
+import { createTicketReadHost } from '../src/ticket-detail/host.mjs';
+import { openDetailStore } from '../src/ticket-detail/store.mjs';
+import { openDirectory } from '../src/directory.mjs';
+import { seed } from './detail-fixture.mjs';
+import { tokenFor, testIdentity } from './idp.mjs';
+import { deliverDecision, sqliteDecisions } from '../../../integration/ticket/decisions.mjs';
+import { writeCases } from '../../../integration/ticket/write-cases.mjs';
+
+async function open(provider, identity, monotonicNow) {
+  const dir = mkdtempSync(join(tmpdir(), 'ak-write-'));
+  const path = join(dir, 'ticket.sqlite');
+  seed(path);
+  const db = openReadWrite(path);
+  db.exec("INSERT INTO ticket_write_scopes VALUES ('staff','org-a','tickets:write',1,1)");
+  const store = openDetailStore(path, { writes: true });
+  let before, after;
+  const transaction = store.ops.transaction;
+  store.ops.transaction = async (...args) => {
+    if (before) { const fn = before; before = undefined; await fn(); }
+    const result = await transaction(...args);
+    if (after) { const fn = after; after = undefined; await fn(); }
+    return result;
+  };
+  const host = createTicketReadHost({ store, directory: openDirectory(path), identity, provider, monotonicNow, corpusLanguage: 'en' });
+  let stopped;
+  const stop = () => stopped ??= host.close();
+  return {
+    path, base: await host.listen(), token: id => tokenFor(host.directory, id), stop,
+    interleave(phase, fn) { if (phase === 'before') before = fn; else after = fn; },
+    exec: s => db.exec(s), rows: s => db.prepare(s).all(),
+    serialize: store.ops.serialize,
+    decisions: sqliteDecisions(db, 'org-a'),
+    async deliver(sink) {
+      const worker = openOutboxDelivery(path, { sink, batchSize: 1, baseDelayMs: 1, maxDelayMs: 1 });
+      try { await worker.runOnce(); } finally { worker.close(); }
+    },
+    async close() { await stop(); db.close(); rmSync(dir, { recursive: true, force: true }); },
+  };
+}
+
+writeCases('SQLite', open);
+
+test('I03: a detail waiting behind writers expires before its audit can allow the response', async t => {
+  const scanned = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const f = await open({ anonymizeText(text) {
+    scanned.resolve();
+    return { ok: true, value: { anonymizedText: text, entitiesDetected: 0 } };
+  } }, testIdentity());
+  t.after(async () => { release.resolve(); await f.close(); });
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const held = f.serialize(() => release.promise);
+  const request = fetch(f.base + '/v1/tickets/ticket-4', { headers, signal: AbortSignal.timeout(10000) });
+  await Promise.race([scanned.promise, request.then(() => assert.fail('scan did not start'))]);
+  const response = await request;
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('etag'), null);
+  assert.deepEqual(Object.keys(await response.json()).sort(), ['code','correlationId']);
+  release.resolve();
+  await held;
+  await f.serialize(() => {});
+  const rows = f.rows("SELECT decision FROM ticket_read_decisions WHERE resource_id='ticket-4'");
+  assert.deepEqual(rows.map(r => r.decision), ['error']);
+});
+
+test('I06: a standalone worker persists a retry when the receiver ignores cancellation after shutdown', async t => {
+  const f = await open({ anonymizeText: text => ({ ok: true, value: { entitiesDetected: 0, anonymizedText: text } }) }, testIdentity());
+  t.after(() => f.close());
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const response = await fetch(f.base + '/v1/tickets/ticket-1', { headers });
+  assert.equal(response.status, 200);
+  await response.text();
+  await f.stop();
+  const child = spawnSync(process.execPath, ['--input-type=module', '-', f.path], {
+    cwd: new URL('../../../', import.meta.url), encoding: 'utf8', timeout: 6000,
+    input: `
+      import { openReadWrite } from './examples/reference-host/src/db.mjs';
+      import { deliverDecision, sqliteDecisions } from './integration/ticket/decisions.mjs';
+      const db = openReadWrite(process.argv[2]);
+      try {
+        const result = await deliverDecision(sqliteDecisions(db, 'org-a'), {
+          deliver() { return new Promise(() => {}); }
+        });
+        console.log(result);
+      } finally { db.close(); }
+    `,
+  });
+  assert.ifError(child.error);
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout.trim(), 'retry');
+  const attempts = f.rows('SELECT * FROM ticket_decision_delivery');
+  assert.equal(attempts.length, 1);
+  const [attempt] = attempts;
+  assert.equal(attempt.state, 'retry');
+  assert.equal(attempt.attempt, 1n);
+  assert.ok(attempt.next_attempt_ms > attempt.recorded_at_ms);
+  assert.equal(f.rows('SELECT * FROM ticket_decision_leases').length, 0);
+  let id;
+  assert.equal(await deliverDecision(f.decisions, {
+    deliver(event) { id = event.eventId; return { status: 'delivered' }; },
+  }, { now: () => Number(attempt.next_attempt_ms) }), 'delivered');
+  assert.equal(id, 'decision.' + attempt.correlation_id);
+});
+
+test('I03: an expired detail cannot commit allow when the queued writer finishes before the timer runs', async t => {
+  let tick = 100;
+  const scanned = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const f = await open({ anonymizeText(text) {
+    scanned.resolve();
+    return { ok: true, value: { anonymizedText: text, entitiesDetected: 0 } };
+  } }, testIdentity(), () => tick);
+  t.after(async () => { release.resolve(); await f.close(); });
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const held = f.serialize(async () => {
+    await release.promise;
+    // Synchronous work crosses the deadline. The timer has not had a turn.
+    tick += 5000;
+  });
+  const request = fetch(f.base + '/v1/tickets/ticket-4', { headers });
+  await Promise.race([scanned.promise, request.then(() => assert.fail('scan did not start'))]);
+  await new Promise(resolve => setImmediate(resolve));
+  release.resolve();
+  await held;
+  const response = await request;
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('etag'), null);
+  assert.deepEqual(Object.keys(await response.json()).sort(), ['code', 'correlationId']);
+  await f.serialize(() => {});
+  assert.deepEqual(f.rows('SELECT decision FROM ticket_read_decisions').map(r => r.decision), ['error']);
+});

@@ -1,0 +1,225 @@
+// V2-06: an isolated, synthetic HTTP composition. There is no session fallback.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createServer } from 'node:http';
+import { getRequestListener } from '@hono/node-server';
+import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
+import { parseStrictJson } from '@accesskit/gateway/json';
+import { readRoute, listRoute } from '@accesskit/facade';
+import { sha256 } from '../policy.mjs';
+import { openDirectory } from '../directory.mjs';
+import { dlpScanners } from '../dlp.mjs';
+import { operationRoutes } from './operations.mjs';
+import { openDetailStore } from './store.mjs';
+
+// The host revokes a verified signing input, independently of role changes.
+// Neither compact tokens nor their references enter the audit or telemetry.
+const credentialRef = token => sha256(token.slice(0, token.lastIndexOf('.')));
+
+// No detector can replace the text of a writable title. Require a positive,
+// unchanged zero-finding answer. Race even providers that ignore cancellation.
+async function checkTitle(provider, title, requestSignal) {
+  const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(300)]);
+  if (signal.aborted) return 'unavailable';
+  const { promise, resolve } = Promise.withResolvers();
+  const abort = () => resolve(undefined);
+  signal.addEventListener('abort', abort, { once: true });
+  const start = performance.now();
+  try {
+    const result = await Promise.race([promise, provider.anonymizeText(title, signal)]);
+    if (signal.aborted || performance.now() - start >= 300 || result?.ok !== true) return 'unavailable';
+    const { entitiesDetected, anonymizedText } = result.value;
+    if (!Number.isSafeInteger(entitiesDetected) || entitiesDetected < 0 || typeof anonymizedText !== 'string') {
+      return 'unavailable';
+    }
+    if (entitiesDetected > 0) return 'block';
+    return anonymizedText === title ? 'clean' : 'unavailable';
+  } catch {
+    return 'unavailable';
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+function failure(status, correlationId) {
+  const code = { 401: 'unauthenticated', 404: 'not_found', 503: 'unavailable' }[status];
+  return Response.json({ code, correlationId }, { status, headers: {
+    'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+    ...(status === 401 ? { 'www-authenticate': 'Bearer' } : {}),
+  } });
+}
+
+// The source is a controlled English fixture. Do not infer language from a
+// header or use the English detector as a fallback for other corpora.
+export function createTicketDetailHost({ path, identity, provider, corpusLanguage }) {
+  if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
+  return createTicketReadHost({ store: openDetailStore(path), directory: openDirectory(path), identity, provider, corpusLanguage });
+}
+
+// Opt in only on a freshly initialized integration database.
+export function createTicketWriteHost({ path, identity, provider, corpusLanguage }) {
+  if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
+  return createTicketReadHost({ store: openDetailStore(path, { writes: true }), directory: openDirectory(path), identity, provider, corpusLanguage });
+}
+
+// The PG composition supplies the same verified principal and protected detail,
+// plus a list adapter. The V2-06 SQLite reference remains detail-only.
+export function createTicketReadHost({ store, directory, identity, provider, corpusLanguage, monotonicNow = () => performance.now() }) {
+  if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
+  const fixed = dlpScanners({ output: new URL('../../config/ticket-output.dlp.json', import.meta.url) }).output;
+  // Keep the authenticated decision bound to this invocation across Gateway
+  // and Facade. Neither the Gateway nor its unchecked result is exposed.
+  const requests = new AsyncLocalStorage();
+  const authenticate = createBearerAuthenticator({
+    now: () => identity.now(),
+    async verify(token, now, signal) {
+      const verified = await identity.verify(token, now, signal);
+      if (verified.status !== 'verified') return verified;
+      // Only narrow the verified profile. No claim grants a scope or a role.
+      const decoded = parseStrictJson(Buffer.from(token.split('.')[1], 'base64url'), { maxDepth: 16, maxNodes: 1000 });
+      const c = decoded.value;
+      if (decoded.status !== 'ok' || !Number.isSafeInteger(c?.exp) || Object.hasOwn(c, 'act') ||
+          (Object.hasOwn(c, 'ak_ch') && (!Array.isArray(c.ak_ch) || !c.ak_ch.includes('http')))) {
+        return { status: 'rejected' };
+      }
+      const credential = credentialRef(token);
+      if (await store.isRevoked(credential) || c.exp * 1000 <= identity.now().getTime()) return { status: 'rejected' };
+      Object.assign(requests.getStore(), { expires: c.exp * 1000, credential });
+      return verified;
+    },
+    async resolve(verified) {
+      const bound = directory.identity(verified);
+      const principal = bound && await directory.snapshotOf(bound.principalId, bound.tenantId);
+      return principal ? { status: 'authenticated', principal } : { status: 'rejected' };
+    },
+  });
+
+  const detail = readRoute({
+    path: '/v1/tickets/:id',
+    prepare({ id, principal, signal, correlationId, deadlineExpired }) {
+      const state = requests.getStore();
+      const context = Object.freeze({ principal, id, channel: 'http', correlationId, signal, deadlineExpired, expires: state.expires, credential: state.credential });
+      state.context = context;
+      const requestStatus = code => signal.aborted || deadlineExpired() ? 503 : identity.now().getTime() >= context.expires ? 401 : code;
+      // A cancelled finalCheck may still own a queued transaction. Join that
+      // transaction on refusal instead of auditing twice or freeing its slot.
+      let recording;
+      async function record(status) {
+        try {
+          const ctx = { ...context, version: state.version, requestStatus };
+          state.detailStatus = await store.finish(ctx, requestStatus(status));
+        } catch {
+          state.detailStatus = 503;
+        }
+        return requestStatus(state.detailStatus);
+      }
+      let title;
+      async function current({ accessEpoch, resourceVersion }) {
+        return !signal.aborted && !deadlineExpired() && !await store.isRevoked(context.credential) && identity.now().getTime() < context.expires &&
+          principal.accessEpoch === accessEpoch && state.version === resourceVersion &&
+          store.current(principal, id, resourceVersion);
+      }
+      return {
+        compiled: store.compiled, protection: store.protection, principal,
+        expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
+        async load() {
+          const loaded = await store.load(principal, id);
+          state.version = loaded?.resource.version;
+          title = loaded?.values.title;
+          return loaded;
+        },
+        // The existing scanner and seal run first. The additional veto can
+        // withhold those bytes, never deserialize, replace or augment them.
+        async finalCheck(check) {
+          if (!await current(check)) return false;
+          const result = await checkTitle(provider, title, signal);
+          if (!await current(check)) return false;
+          state.unavailable = result === 'unavailable';
+          if (result !== 'clean') return false;
+          recording ??= record(200);
+          return await recording === 200;
+        },
+        async recordRefusal(status) {
+          recording ??= record(status === 404 && state.unavailable ? 503 : status);
+          await recording;
+        },
+        confirm: current,
+      };
+    },
+  });
+  const routes = [detail];
+  if (store.list) routes.push(listRoute({
+    path: '/v1/tickets', statuses: store.statuses,
+    prepare({ principal, correlationId, signal, deadlineExpired }, query) {
+      const state = requests.getStore();
+      const valid = () => !signal.aborted && !deadlineExpired() && identity.now().getTime() < state.expires;
+      state.page = { correlationId };
+      const page = store.list({ principal, correlationId, query, credential: state.credential, valid,
+        rejectCredential() { state.page.rejected = true; } });
+      return {
+        compiled: store.compiled, protection: store.protection, principal,
+        expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
+        select: page.select,
+        async checkItem({ values }) {
+          return valid() && await checkTitle(provider, values.title, signal) === 'clean' && valid();
+        },
+        async finish(status) {
+          const result = await page.finish(status);
+          state.page.confirmed = result.status === 200 && valid();
+          return result;
+        },
+      };
+    },
+  }));
+  if (store.ops) routes.push(...operationRoutes({
+    store, requests, identity, dlp: fixed,
+    inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
+    checkTitle: (text, signal) => checkTitle(provider, text, signal),
+  }));
+  const gateway = createGateway({ routes, authenticate, monotonicNow });
+  const fetch = request => requests.run({}, async () => {
+    const state = requests.getStore();
+    const response = await gateway.fetch(request);
+    const ctx = state.context;
+    if (state.operation) {
+      const { correlationId, unknown, credential } = state.operation;
+      if (unknown || request.signal.aborted) return failure(503, correlationId);
+      if (response.status !== 200) {
+        try {
+          if (await store.isRevoked(credential)) return failure(401, correlationId);
+        } catch { return failure(503, correlationId); }
+      }
+      if (identity.now().getTime() >= state.expires) return failure(401, correlationId);
+      if (response.status === 500) return failure(503, correlationId);
+      return response;
+    }
+    if (state.page) {
+      const { correlationId, rejected, confirmed } = state.page;
+      if (rejected || identity.now().getTime() >= state.expires) return failure(401, correlationId);
+      if (request.signal.aborted || (response.status === 200 && !confirmed)) return failure(503, correlationId);
+      return response;
+    }
+    if (!ctx) {
+      if (response.status === 200) return failure(503, crypto.randomUUID());
+      return response;
+    }
+    if (ctx.signal.aborted || ctx.deadlineExpired()) return failure(503, ctx.correlationId);
+    if (identity.now().getTime() >= ctx.expires || state.detailStatus === 401) return failure(401, ctx.correlationId);
+    if (state.detailStatus === 404) return failure(404, ctx.correlationId);
+    if (response.status !== 200 || state.detailStatus !== 200) return failure(503, ctx.correlationId);
+    return response;
+  });
+  const server = createServer(getRequestListener(fetch));
+  return {
+    directory,
+    revoke: token => store.revoke(credentialRef(token)),
+    listen: () => new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => resolve('http://127.0.0.1:' + server.address().port));
+    }),
+    async close() {
+      if (server.listening) await new Promise(resolve => server.close(resolve));
+      await directory.close();
+      await store.close();
+    },
+  };
+}

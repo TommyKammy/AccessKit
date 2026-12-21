@@ -55,9 +55,9 @@ export default {
     { name: "答えの大きさを検査しない", edits: [
       { file: INDEX, find: "  if (bytes.byteLength > limits.maxResponseBytes) return null;\n", replace: "" },
       { file: INDEX, find: "    if (text.length > limits.maxResponseBytes) return null;\n", replace: "" },
-      { file: INDEX, find: "    if (answer.bytes.byteLength > limits.maxResponseBytes) return null;\n", replace: "" },
+      { file: INDEX, find: "    if (source.byteLength > limits.maxResponseBytes) return null;\n", replace: "" },
     ] },
-    { name: "bytesの答えがJSONかを検査しない", edits: [{ file: INDEX, find: "    try {\n      JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));\n    } catch {\n      return null;\n    }\n", replace: "" }] },
+    { name: "bytesの答えがJSONかを検査しない", edits: [{ file: INDEX, find: "      try {\n        JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));\n      } catch {\n        return null;\n      }\n", replace: "" }] },
     { name: "handlerの例外の内容を応答に出す", edits: [{ file: INDEX, find: "      note('handler_error', route.name);\n      return failure(500, id);", replace: "      note('handler_error', route.name);\n      return respond(500, encoder.encode(JSON.stringify({ code: 'internal', correlationId: id, detail: String(e) })));" }] },
     { name: "締切の後もhandlerを待つ", edits: [{ file: INDEX, find: "      answer = await within(() => route.handle(input), signal, p.place);", replace: "      answer = await route.handle(input);" }] },
     // Codex review of PR #74

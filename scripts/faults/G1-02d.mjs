@@ -51,7 +51,7 @@ export default {
     // The answer and the log.
     // G1-03c: the Gateway route's answer and its ETag are @accesskit/facade's (ADR-060 §3), so this fault is
     // made there; the build stage builds the facade too.
-    { name: "ETagを返さない", edits: [{ file: "packages/facade/src/read.ts", find: "{ status: 200, bytes: r.response.copyBytes(), etag };", replace: "{ status: 200, bytes: r.response.copyBytes() };" }] },
+    { name: "ETagを返さない", edits: [{ file: "packages/facade/src/read.ts", find: "detailAnswer(r.response, etag);", replace: "{ status: 200, bytes: r.response.copyBytes() };" }] },
     { name: "handlerの例外をホストのログに残さない", edits: [{ file: HOST, find: "      log({ correlationId, route, result: 'host_error', error: e instanceof Error ? e.name : 'unknown' });\n      throw e;", replace: "      throw e;" }] },
     { name: "handlerの例外を二重に記録する", edits: [{ file: HOST, find: "if (event.kind !== 'handler_error') log(", replace: "if (event.kind !== '') log(" }] },
     { name: "ホストの締切をGatewayに渡さない", edits: [{ file: HOST, find: "      limits: { deadlineMs },\n", replace: "" }] },

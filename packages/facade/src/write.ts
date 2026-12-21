@@ -7,7 +7,7 @@
 //   1. The Gateway has authenticated the principal, checked the path and read the body as strict JSON
 //      (its 413, 415, 400). Here: a body of another shape is 400 with no host call; an ID longer than 256
 //      characters is 404 with no host call (contracts/11 §1.1).
-//   2. prepare({ principal, id, operationId, expectedVersion, patch, signal, correlationId, attempt }) is
+//   2. prepare({ principal, id, operationId, expectedVersion, patch, signal, correlationId, attempt, deadlineExpired? }) is
 //      the host's: the request's compiled policy, write action, read profile (the response's and a
 //      replayed item's), DLP, principal snapshot and epoch, and the required load, commit, final check,
 //      prior and visible, with the optional refresh, confirm and settled. undefined: 404 (no policy, no
@@ -78,7 +78,7 @@ import type {
 } from '@accesskit/enforcement';
 import { enforceRead, enforceWrite } from '@accesskit/enforcement';
 import type { GatewayRoute, RouteAnswer, RouteInput } from '@accesskit/gateway';
-import { markRoute } from '@accesskit/gateway/route';
+import { protectedRoute, receiptAnswer } from './response.js';
 import type { JsonValue } from '@accesskit/gateway/upstream';
 import { isJsonValue } from './fixed.js';
 
@@ -98,6 +98,9 @@ export interface WriteRequest<P> {
   /** The changes as sent (validated against the decision by enforceWrite, never by the host). */
   readonly patch: JsonObject;
   readonly signal: AbortSignal;
+  /** The Gateway's monotonic check, shared by both attempts. Recheck after
+   * waiting for locks and before committing even if the timer has not run. */
+  readonly deadlineExpired?: () => boolean;
   readonly correlationId: string;
   /** 2 when the write is decided once more: its transaction found the decision stale or denied, or a 400 or 409 was not confirmed. */
   readonly attempt: 1 | 2;
@@ -210,7 +213,6 @@ const isFn = (v: unknown): v is (...a: never[]) => unknown => typeof v === 'func
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
   && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
 const isJsonObject = (v: unknown): v is JsonObject => isPlainObject(v) && isJsonValue(v);
-const encoder = new TextEncoder();
 
 /** The one parameter's name of a writeRoute path, or a TypeError. */
 function idParamOf(path: unknown): string {
@@ -266,19 +268,6 @@ function priorOf(v: unknown): PriorOperation | undefined | typeof HOST_ERROR {
   return HOST_ERROR;
 }
 
-/** The answer body {"receipt": ..., "item": <sealed bytes>}; the item only when there is one. */
-function receiptBytes(receipt: JsonObject, item?: Uint8Array): Uint8Array {
-  const head = encoder.encode(`{"receipt":${JSON.stringify(receipt)}`);
-  const middle = item === undefined ? new Uint8Array(0) : encoder.encode(',"item":');
-  const tail = encoder.encode('}');
-  const out = new Uint8Array(head.byteLength + middle.byteLength + (item?.byteLength ?? 0) + tail.byteLength);
-  out.set(head, 0);
-  out.set(middle, head.byteLength);
-  if (item !== undefined) out.set(item, head.byteLength + middle.byteLength);
-  out.set(tail, out.byteLength - tail.byteLength);
-  return out;
-}
-
 /**
  * A PATCH route of the Gateway, composed with enforceWrite and marked for createGateway. A TypeError if
  * the path does not have exactly one parameter or prepare is not a function (the Gateway checks the
@@ -295,7 +284,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
   }
   const route = `PATCH ${path}`;
 
-  async function handle({ principal, params, body, signal, correlationId }: RouteInput<P>): Promise<RouteAnswer> {
+  async function handle({ principal, params, body, signal, correlationId, deadlineExpired }: RouteInput<P>): Promise<RouteAnswer> {
     const error = (status: 400 | 404 | 409 | 503, code: string): RouteAnswer => ({ status, body: { code, correlationId } });
     const id = params[idParam];
     if (id === undefined || id.length > MAX_ID) return error(404, 'not_found');
@@ -306,6 +295,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
     }
     const request = (attempt: 1 | 2): WriteRequest<P> => Object.freeze({
       principal, id, operationId, expectedVersion, patch: patch as JsonObject, signal, correlationId, attempt,
+      ...(deadlineExpired === undefined ? {} : { deadlineExpired }),
     });
     const prepared = async (attempt: 1 | 2): Promise<WriteSetup | undefined> => {
       let given: unknown;
@@ -381,8 +371,8 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       if (!shown) return hidden(read.evidence);
       const done = { replay: { from, result: 'replayed' as const, evidence: read.evidence } };
       const etag = read.status === 'deliver' ? read.evidence.decision?.resourceVersion : undefined;
-      if (read.status !== 'deliver' || etag === undefined) return finish(s, 200, { status: 200, bytes: receiptBytes(prior.receipt) }, done);
-      return finish(s, 200, { status: 200, bytes: receiptBytes(prior.receipt, read.response.copyBytes()), etag }, done);
+      if (read.status !== 'deliver' || etag === undefined) return finish(s, 200, receiptAnswer(prior.receipt), done);
+      return finish(s, 200, receiptAnswer(prior.receipt, read.response, etag), done);
     };
 
     // The same operation, committed already: answered from its receipt, before any decision.
@@ -444,10 +434,10 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
         // check): asked again now, after the run, for the receipt alone (PR #90 review).
         if (r.response === undefined || shown === undefined) shown = (await call(() => s.visible())) === true;
         if (!shown) return finish(s, 404, error(404, 'not_found'), { withheld: true });
-        if (r.response === undefined) return finish(s, 200, { status: 200, bytes: receiptBytes(outcome.receipt) });
+        if (r.response === undefined) return finish(s, 200, receiptAnswer(outcome.receipt));
         const etag = r.evidence.response?.decision?.resourceVersion;
         if (etag === undefined) return finish(s, 500, undefined);
-        return finish(s, 200, { status: 200, bytes: receiptBytes(outcome.receipt, r.response.copyBytes()), etag });
+        return finish(s, 200, receiptAnswer(outcome.receipt, r.response, etag));
       }
       if (r.status === 'committed') return finish(s, 500, undefined); // committed without the host's outcome: cannot be
       if (r.status === 'rejected') {
@@ -501,7 +491,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
     return finish(setup, 503, error(503, 'unavailable'));
   }
 
-  return markRoute<P>({ method: 'PATCH', path, body: 'json', handle });
+  return protectedRoute<P>({ method: 'PATCH', path, body: 'json', handle });
 }
 
 /** The host's confirm, before a 400, 409 or 503 that tells the resource exists: true only if it answers exactly true for the write decision. */
@@ -513,4 +503,46 @@ async function stillStands(setup: WriteSetup, evidence: WriteEvidence, signal: A
   } catch {
     return false;
   }
+}
+
+/** ADR-063: lookup is scoped to the authenticated tenant and principal. The
+ * host confirms current membership separately, after the receipt was loaded. */
+export interface ReceiptRouteOptions<P> {
+  /** A fixed path with one strictly decoded operationId query value, including non-path IDs. */
+  readonly operationIdInQuery?: true;
+  readonly path: string;
+  prepare(request: Pick<WriteRequest<P>, 'principal' | 'signal' | 'operationId' | 'correlationId'>): Awaitable<{
+    lookup(): Awaitable<JsonObject | undefined>;
+    visible(): Awaitable<boolean>;
+  }>;
+}
+
+export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P> {
+  const { path, prepare, operationIdInQuery } = options;
+  if (typeof prepare !== 'function' || (operationIdInQuery !== undefined && operationIdInQuery !== true) ||
+      Object.keys(options).some(k => !['path', 'prepare', 'operationIdInQuery'].includes(k))) {
+    throw new TypeError('receiptRoute: invalid options');
+  }
+  if (operationIdInQuery && path.includes(':')) throw new TypeError('receiptRoute: expected a fixed path');
+  const param = operationIdInQuery ? undefined : idParamOf(path);
+  const keys = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'];
+  async function handle({ principal, params, query, signal, correlationId }: RouteInput<P>): Promise<RouteAnswer> {
+    const missing: RouteAnswer = { status: 404, body: { code: 'not_found', correlationId } };
+    const unavailable: RouteAnswer = { status: 503, body: { code: 'unavailable', correlationId } };
+    const operationId = param === undefined ? query.operationId : params[param];
+    if (!operationId || !OPAQUE.test(operationId)) return missing;
+    try {
+      const s = await prepare(Object.freeze({ principal, operationId, signal, correlationId }));
+      const receipt = await s.lookup();
+      if (receipt === undefined) return missing;
+      if (!isJsonObject(receipt) || Object.keys(receipt).length !== keys.length ||
+          keys.some(k => !Object.hasOwn(receipt, k) || typeof receipt[k] !== 'string') ||
+          receipt.operationId !== operationId || receipt.status !== 'committed') return unavailable;
+      const answer = receiptAnswer(receipt);
+      if (await s.visible() !== true) return missing;
+      return signal.aborted ? unavailable : answer;
+    } catch { return unavailable; }
+  }
+  return protectedRoute<P>({ method: 'GET', path, handle,
+    ...(operationIdInQuery ? { query: { operationId: { maxLength: MAX_ID } } } : {}) });
 }

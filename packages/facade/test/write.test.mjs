@@ -81,7 +81,7 @@ function gatewayOf(o = () => ({}), extra = {}) {
 const commits = (calls) => calls.filter((c) => Array.isArray(c) && c[0] === 'commit');
 
 test('the public surface: writeRoute, and the closed commit rejections', () => {
-  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
+  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'receiptRoute', 'upstreamLoad', 'writeRoute']);
   assert.deepEqual([...COMMIT_REJECTIONS], ['duplicate', 'operation_conflict', 'version_conflict', 'invalid', 'denied', 'stale', 'busy']);
   assert.ok(Object.isFrozen(COMMIT_REJECTIONS));
   const route = writeRoute({ path: '/v1/tickets/:id', prepare: () => undefined });
@@ -271,6 +271,23 @@ test('the commit\'s rejections answer from the closed table; a stale or denied t
   assert.equal((await patchOf(gone.gateway)).status, 404);
 });
 
+test('PATCH deadline is shared by both preparations after a stale decision', async () => {
+  let now = 10;
+  const { route, requests } = gatewayOf(request => ({
+    commit: async () => {
+      now += request.attempt === 1 ? 4999 : 1;
+      return { status: 'rejected', reason: 'stale' };
+    },
+  }));
+  const gateway = createGateway({ routes: [route], authenticate, monotonicNow: () => now });
+  const response = await patchOf(gateway);
+  assert.equal(response.status, 503);
+  assert.deepEqual(requests.map(r => r.attempt), [1, 2]);
+  assert.equal(requests[0].deadlineExpired, requests[1].deadlineExpired);
+  assert.equal(requests[1].deadlineExpired(), true);
+  assert.equal(requests[1].signal.aborted, false);
+});
+
 test('committed but the receipt not visible now: 404, the commit stands (ADR-041 §4); an outcome of another shape or a throw is 503', async () => {
   const withheld = gatewayOf(() => ({ visible: async () => false }));
   const res = await patchOf(withheld.gateway);
@@ -431,4 +448,34 @@ test('writeRoute checks its arguments when made', () => {
   const route = writeRoute({ path: '/v1/tickets/:id', prepare: () => undefined });
   assert.doesNotThrow(() => createGateway({ routes: [route], authenticate }));
   assert.throws(() => createGateway({ routes: [{ ...route }], authenticate }), TypeError);
+});
+
+test('receiptRoute confirms membership after lookup and never exposes an unrecognized receipt', async () => {
+  for (const [row, visible, status] of [[RECEIPT, true, 200], [RECEIPT, false, 404],
+    [undefined, true, 404], [{ ...RECEIPT, fingerprint: 'private' }, true, 503],
+    [{ ...RECEIPT, operationId: 'other' }, true, 503], [{ ...RECEIPT, status: 'pending' }, true, 503]]) {
+    const calls = [];
+    const route = facade.receiptRoute({ path: '/v1/operations/:id', prepare: ({ operationId }) => ({
+      lookup() { calls.push(operationId); return row; },
+      visible() { calls.push('confirmed'); return visible; },
+    }) });
+    const gateway = createGateway({ routes: [route], authenticate });
+    const r = await gateway.fetch(new Request('http://facade.test/v1/operations/op-1',
+      { headers: { authorization: 'Bearer agent' } }));
+    assert.equal(r.status, status);
+    assert.equal(r.headers.get('etag'), null);
+    if (status === 200) assert.deepEqual(await r.json(), { receipt: RECEIPT });
+    else assert.deepEqual(Object.keys(await r.json()).sort(), ['code', 'correlationId']);
+    assert.deepEqual(calls, row === RECEIPT ? ['op-1', 'confirmed'] : ['op-1']);
+  }
+});
+
+test('ADR-063: the response budget covers the entire sealed envelope', async () => {
+  const receipt = { ...RECEIPT, extra: 'x'.repeat(900) };
+  const { route } = gatewayOf(() => ({ prior: async () => ({ status: 'replay', receipt }) }));
+  const gateway = createGateway({ routes: [route], authenticate, limits: { maxResponseBytes: 1024 } });
+  const r = await patchOf(gateway);
+  assert.equal(r.status, 500);
+  assert.equal(r.headers.get('etag'), null);
+  assert.equal((await r.json()).code, 'internal_error');
 });

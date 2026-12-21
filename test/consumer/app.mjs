@@ -331,7 +331,7 @@ assert.deepEqual([...identityJwks.JWKS_OUTCOMES], ['ok', 'timeout', 'too_large',
 // G1-02b: the gateway with Hono from its own dependency, through fetch(Request) only (no server).
 // G1-03c: its routes are built by the installed @accesskit/facade (ADR-060 §2); an unmarked one is refused.
 assert.deepEqual(Object.keys(gateway).sort(), ['ANSWER_STATUSES', 'ERROR_CODES', 'GATEWAY_EVENT_KINDS', 'GATEWAY_LIMITS', 'METHODS', 'UNMATCHED_ROUTE', 'bearerToken', 'createBearerAuthenticator', 'createGateway']);
-assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
+assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'receiptRoute', 'upstreamLoad', 'writeRoute']);
 const okAuth = async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' });
 assert.throws(() => gateway.createGateway({ routes: [{ method: 'GET', path: '/v1/raw', handle: async () => ({ status: 200, body: {} }) }], authenticate: okAuth }), TypeError);
 const answers = [];
@@ -344,6 +344,16 @@ const gw = gateway.createGateway({
       compiled: r.compiled, protection: profile.protection, principal: allowedRead.principal, expectedAccessEpoch: allowedRead.expectedAccessEpoch,
       load: () => ({ resource: allowedRead.resource, values: { id: allowedRead.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }),
       finalCheck: () => true,
+    }),
+  }), facade.receiptRoute({
+    path: '/v1/operations/:id',
+    prepare: () => ({ lookup: () => undefined, visible: () => true }),
+  }), facade.listRoute({
+    path: '/v1/tickets', statuses: ['open'],
+    prepare: () => ({
+      compiled: r.compiled, protection: profile.protection, principal: allowedRead.principal,
+      expectedAccessEpoch: allowedRead.expectedAccessEpoch,
+      select: () => ({ status: 'ok', rows: [] }), checkItem: () => true, finish: status => ({ status }),
     }),
   }), facade.fixedRoute({ path: '/v1/health', body: { ok: true } }),
   // G1-03d: a PATCH by writeRoute (ADR-060 §3): the commit gets only the validated changes; the answer
@@ -373,6 +383,8 @@ assert.equal(tag.headers.get('etag'), `"${allowedRead.resource.version}"`);
 assert.equal((await tag.json()).id, allowedRead.resource.id);
 assert.equal((await (await at('GET', `/v1/tickets/${allowedRead.resource.id}`, {})).json()).code, 'unauthenticated');
 assert.deepEqual(await (await at('GET', '/v1/health')).json(), { ok: true });
+assert.deepEqual(await (await at('GET', '/v1/tickets')).json(), { items: [] });
+assert.equal((await at('GET', '/v1/operations/unknown')).status, 404);
 assert.deepEqual(answers.slice(0, 3), [['gateway_answer', 'GET /v1/tickets/:id', '200'], ['gateway_answer', 'GET /v1/tickets/:id', '401'], ['gateway_answer', 'GET /v1/health', '200']]);
 // G1-02e: the strict JSON check on its own (DOC-10 (c)).
 assert.deepEqual(Object.keys(gatewayJson).sort(), ['parseStrictJson', 'withinJsonLimits']);

@@ -520,3 +520,32 @@ test('the public surface: closed constants, and no Hono type in the declarations
   const dts = ['index', 'route', 'mark', 'json', 'body', 'bearer', 'upstream'].map((f) => readFileSync(new URL(`../dist/${f}.d.ts`, import.meta.url), 'utf8')).join('\n');
   assert.equal(/hono/i.test(dts), false);
 });
+
+test('the monotonic deadline includes authentication and rejects a late answer before the timer runs', async () => {
+  for (const stage of ['auth', 'handler', 'clock failure', 'backwards', 'in time']) {
+    let tick = 10, calls = 0;
+    const gateway = createGateway({
+      limits: { deadlineMs: 100 },
+      monotonicNow() {
+        if (tick === null) throw new Error('clock unavailable');
+        return tick;
+      },
+      async authenticate() {
+        tick = stage === 'auth' ? 110 : 60;
+        return { status: 'authenticated', principal: 'p' };
+      },
+      routes: [{ method: 'GET', path: '/read', async handle() {
+        calls++;
+        tick = stage === 'clock failure' ? null : stage === 'backwards' ? 50 : stage === 'in time' ? 109 : 110;
+        return { status: 200, body: { item: true }, etag: '1' };
+      } }],
+    });
+    const response = await gateway.fetch(new Request('https://example.test/read'));
+    assert.equal(response.status, stage === 'in time' ? 200 : 503, stage);
+    assert.equal(calls, stage === 'auth' ? 0 : 1);
+    if (stage !== 'in time') {
+      assert.equal(response.headers.get('etag'), null);
+      assert.deepEqual(Object.keys(await response.json()).sort(), ['code', 'correlationId']);
+    }
+  }
+});

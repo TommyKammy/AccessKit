@@ -197,10 +197,13 @@ export async function issueCursor(
     where tenant_id = ${r.tenantId} and principal_id = ${r.principalId}
     order by issued_at desc, handle_digest offset ${maxPerPrincipal - 1})`.execute(db);
   const handle = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  // Bind both timestamps to the same volatile DB clock sample, even on
+  // tables whose issued_at default would otherwise read the clock again.
   await sql`insert into ${t} (handle_digest, tenant_id, principal_id, subject_type, action, policy_digest, policy_revision,
-      access_epoch, filter_key, sort, position, expires_at)
-    values (${await digestOf(handle)}, ${r.tenantId}, ${r.principalId}, ${r.subjectType}, ${r.action}, ${r.policyDigest}, ${r.policyRevision},
-      ${r.accessEpoch}, ${r.filterKey}, ${r.sort}, ${r.position}, clock_timestamp() + cast(${ttlMs} as integer) * interval '1 millisecond')`.execute(db);
+      access_epoch, filter_key, sort, position, issued_at, expires_at)
+    select ${await digestOf(handle)}, ${r.tenantId}, ${r.principalId}, ${r.subjectType}, ${r.action}, ${r.policyDigest}, ${r.policyRevision},
+      ${r.accessEpoch}, ${r.filterKey}, ${r.sort}, ${r.position}, stamp, stamp + cast(${ttlMs} as integer) * interval '1 millisecond'
+    from (select clock_timestamp() as stamp) as issuance`.execute(db);
   return handle;
 }
 
