@@ -32,6 +32,8 @@ export function writeCases(engine, open) {
     });
     const receipt = async (op = change.operationId, who = 'staff') =>
       fetch(f.base + '/v1/operations/' + op, { headers: await auth(who) });
+    const byId = async (op, who = 'staff', extra = '') =>
+      fetch(f.base + '/v1/operations?operationId=' + encodeURIComponent(op) + extra, { headers: await auth(who) });
     const read = async (n = 1) => fetch(f.base + '/v1/tickets/ticket-' + n, { headers: await auth('staff') });
     const check = async (version, committed, denied = 0) => {
       const [row] = await f.rows("SELECT version FROM tickets WHERE tenant_id='org-a' AND id='ticket-1'");
@@ -51,7 +53,7 @@ export function writeCases(engine, open) {
       ? `CREATE FUNCTION skip_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
          CREATE TRIGGER skip BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION skip_insert()`
       : `CREATE TRIGGER skip BEFORE INSERT ON ${table} BEGIN SELECT RAISE(IGNORE); END`);
-    await run({ ...f, patch, receipt, read, check, limitFields, withdraw, failInsert,
+    await run({ ...f, patch, receipt, byId, read, check, limitFields, withdraw, failInsert,
       scan: fn => { inspect = fn; }, expire: () => { offset = 3700000; } });
   });
 
@@ -272,6 +274,34 @@ export function writeCases(engine, open) {
     f.interleave('after', f.withdraw);
     await noBody(await f.patch(), 404);
     await noBody(await f.receipt(), 404);
+    await f.check(2, 1);
+  });
+
+  scenario('I07: the full opaque ID domain can be looked up without the PATCH body', async f => {
+    const ids = ['job:100', 'job%3A100', '.', '..', '/'.repeat(256),
+      Array.from({ length: 94 }, (_, i) => String.fromCharCode(i + 33)).join('')];
+    for (const [index, operationId] of ids.entries()) {
+      const result = await f.patch({ ...change, operationId, expectedVersion: String(index + 1) });
+      assert.equal(result.status, 200);
+      const { receipt } = await result.json();
+      assert.equal(receipt.operationId, operationId);
+      assert.deepEqual(await (await f.byId(operationId)).json(), { receipt });
+    }
+    for (const who of ['other', 'outsider']) await noBody(await f.byId(ids[0], who), 404);
+    for (const path of ['job:100', 'job%3A100']) await noBody(await f.receipt(path), 404);
+    await noBody(await f.byId('job:100', 'staff', '&operationId=x'), 400);
+    await noBody(await f.byId('job:100', 'staff', '&other=x'), 400);
+    await noBody(await f.byId('x'.repeat(257)), 400);
+    await f.check(ids.length + 1, ids.length);
+  });
+
+  scenario('I07: reconcile a lost COMMIT response with a non-path ID alone', async f => {
+    f.interleave('after', () => { throw new Error('Simulated lost commit acknowledgement'); });
+    const operationId = 'job:100';
+    await noBody(await f.patch({ ...change, operationId }), 503);
+    const result = await f.byId(operationId);
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).receipt.operationId, operationId);
     await f.check(2, 1);
   });
 

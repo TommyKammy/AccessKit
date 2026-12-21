@@ -518,6 +518,8 @@ async function stillStands(setup: WriteSetup, evidence: WriteEvidence, signal: A
 /** ADR-063: lookup is scoped to the authenticated tenant and principal. The
  * host confirms current membership separately, after the receipt was loaded. */
 export interface ReceiptRouteOptions<P> {
+  /** A fixed path with one strictly decoded operationId query value, including non-path IDs. */
+  readonly operationIdInQuery?: true;
   readonly path: string;
   prepare(request: Pick<WriteRequest<P>, 'principal' | 'signal' | 'operationId' | 'correlationId'>): Awaitable<{
     lookup(): Awaitable<JsonObject | undefined>;
@@ -526,16 +528,18 @@ export interface ReceiptRouteOptions<P> {
 }
 
 export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P> {
-  const { path, prepare } = options;
-  if (typeof prepare !== 'function' || Object.keys(options).some(k => k !== 'path' && k !== 'prepare')) {
+  const { path, prepare, operationIdInQuery } = options;
+  if (typeof prepare !== 'function' || (operationIdInQuery !== undefined && operationIdInQuery !== true) ||
+      Object.keys(options).some(k => !['path', 'prepare', 'operationIdInQuery'].includes(k))) {
     throw new TypeError('receiptRoute: invalid options');
   }
-  const param = idParamOf(path);
+  if (operationIdInQuery && path.includes(':')) throw new TypeError('receiptRoute: expected a fixed path');
+  const param = operationIdInQuery ? undefined : idParamOf(path);
   const keys = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'];
-  async function handle({ principal, params, signal, correlationId }: RouteInput<P>): Promise<RouteAnswer> {
+  async function handle({ principal, params, query, signal, correlationId }: RouteInput<P>): Promise<RouteAnswer> {
     const missing: RouteAnswer = { status: 404, body: { code: 'not_found', correlationId } };
     const unavailable: RouteAnswer = { status: 503, body: { code: 'unavailable', correlationId } };
-    const operationId = params[param];
+    const operationId = param === undefined ? query.operationId : params[param];
     if (!operationId || !OPAQUE.test(operationId)) return missing;
     try {
       const s = await prepare(Object.freeze({ principal, operationId, signal, correlationId }));
@@ -549,5 +553,6 @@ export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P
       return signal.aborted ? unavailable : { status: 200, bytes };
     } catch { return unavailable; }
   }
-  return markRoute<P>({ method: 'GET', path, handle });
+  return markRoute<P>({ method: 'GET', path, handle,
+    ...(operationIdInQuery ? { query: { operationId: { maxLength: MAX_ID } } } : {}) });
 }

@@ -147,14 +147,16 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
       },
     };
   }
+  function prepareReceipt(request) {
+    const { lookup, visible } = context(request);
+    return { visible, async lookup() {
+      const row = await lookup();
+      return row?.purpose === purpose && row.resource_type === 'Ticket' ? receiptOf(row) : undefined;
+    } };
+  }
   return [
     writeRoute({ path: '/v1/tickets/:id', prepare }),
-    receiptRoute({ path: '/v1/operations/:id', prepare(request) {
-      const { lookup, visible } = context(request);
-      return { visible, async lookup() {
-        const row = await lookup();
-        return row?.purpose === purpose && row.resource_type === 'Ticket' ? receiptOf(row) : undefined;
-      } };
-    } }),
+    receiptRoute({ path: '/v1/operations/:id', prepare: prepareReceipt }),
+    receiptRoute({ path: '/v1/operations', operationIdInQuery: true, prepare: prepareReceipt }),
   ];
 }
