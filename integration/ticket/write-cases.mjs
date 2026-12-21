@@ -277,6 +277,31 @@ export function writeCases(engine, open) {
     assert.equal((await f.rows("SELECT * FROM ticket_decision_delivery WHERE reason='exhausted'")).length, 1);
   });
 
+  scenario('I06: pending dead-letter notification does not block the next delivery', async f => {
+    assert.equal((await f.read()).status, 200);
+    assert.equal((await f.read()).status, 200);
+    const pending = Promise.withResolvers();
+    const alerts = [];
+    const alert = message => { alerts.push(message); return pending.promise; };
+    let timedOut = false;
+    const watchdog = setTimeout(() => { timedOut = true; pending.resolve(); }, 3000);
+    try {
+      const reject = { deliver: () => ({ status: 'rejected', reason: 'invalid_event' }) };
+      assert.equal(await deliverDecision(f.decisions, reject, { alert }), 'dead');
+      assert.deepEqual(alerts, [{ alert: 'audit_dead_letter', stream: 'decision', attempt: 1, reason: 'invalid_event' }]);
+      const accept = { deliver: () => ({ status: 'delivered' }) };
+      assert.equal(await deliverDecision(f.decisions, accept, { alert }), 'delivered');
+      assert.equal(timedOut, false);
+      pending.reject(new Error('notification unavailable'));
+      assert.equal(await deliverDecision(f.decisions, accept, { alert }), 'empty');
+      assert.equal((await f.rows("SELECT * FROM ticket_decision_delivery WHERE state='dead'")).length, 1);
+      assert.equal(alerts.length, 1);
+    } finally {
+      clearTimeout(watchdog);
+      pending.resolve();
+    }
+  });
+
   scenario('I06: ignored delivery acknowledgement is retried with the same event ID', async f => {
     assert.equal((await f.read()).status, 200);
     await f.failInsert('ticket_decision_delivery');

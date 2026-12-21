@@ -166,8 +166,11 @@ export async function deliverDecision(port, sink, { now = Date.now, alert = cons
     if (!await port.save({ correlation_id: row.correlation_id, attempt, state,
       recorded_at_ms: at, next_attempt_ms: next, reason }, token)) return 'retry';
     if (state === 'dead') {
-      try { await alert({ alert: 'audit_dead_letter', stream: 'decision', attempt, reason }); }
-      catch { /* The durable dead letter remains available to the operator. */ }
+      // Notification is best effort. Monitor the durable dead letters even
+      // when the notifier is unavailable or the worker is shutting down.
+      void Promise.resolve()
+        .then(() => alert({ alert: 'audit_dead_letter', stream: 'decision', attempt, reason }))
+        .catch(() => {});
     }
     return state;
   } catch { return 'retry'; }
