@@ -199,6 +199,9 @@ export function derivePatchSchema<T extends TProperties>(
 ): TObject {
   const patchProps: TProperties = { ...extraRequired };
   for (const key of writableFields) {
+    if (Object.hasOwn(extraRequired, key)) {
+      throw new Error(`AccessKit contract error: required PATCH field "${key}" cannot be writable`);
+    }
     patchProps[key] = Type.Optional(patchValue(root.properties[key]!));
   }
   return Type.Object(patchProps, { additionalProperties: false });

@@ -260,3 +260,35 @@ describe('PATCH replaces only complete, explicitly writable subtrees', () => {
     assert.equal(JSON.stringify(contract.publicPatchJsonSchema).includes('x-ak'), false);
   });
 });
+
+describe('PATCH required fields and replacement keys are disjoint', () => {
+  function compile(writable: string, required: string) {
+    const field = (key: string) => akField(Type.Integer(), { sensitivity: 'INTERNAL', writable: writable === key });
+    return defineResourceContract({
+      name: 'Document', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',
+      readSchema: Type.Object({ revision: field('revision'), count: field('count') }),
+      patchRequiredFields: { [required]: Type.Integer({ minimum: 1 }) },
+      channelDefaults: DEFAULT_CHANNELS,
+    });
+  }
+
+  it('rejects an editable version column declared as a required PATCH input', () => {
+    assert.throws(() => compile('revision', 'revision'), /required PATCH field.*revision.*writable/);
+  });
+
+  it('rejects collisions on other required keys as well', () => {
+    assert.throws(() => compile('count', 'count'), /required PATCH field.*count.*writable/);
+  });
+
+  it('keeps a read-only revision required and constrained in both PATCH schemas', () => {
+    const contract = compile('count', 'revision');
+    assert.deepEqual([...contract.index.writableFields], ['count']);
+    assert.deepEqual(contract.publicPatchJsonSchema.required, ['revision']);
+    assert.deepEqual(contract.publicPatchJsonSchema.properties, {
+      revision: { type: 'integer', minimum: 1 }, count: { type: 'integer' },
+    });
+    assert.equal(Value.Check(contract.patchSchema, { count: 2 }), false);
+    assert.equal(Value.Check(contract.patchSchema, { revision: 0, count: 2 }), false);
+    assert.ok(Value.Check(contract.patchSchema, { revision: 1, count: 2 }));
+  });
+});
