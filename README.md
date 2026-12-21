@@ -38,7 +38,7 @@ V2-04〜08のレビュー結果と修正記録を次にまとめています。
 
 [V2-15の認可統合](docs/plan/v2-15/authorization.md) では、実体判定と一覧計画が同じ主体の検証と候補ルールの選択を使います。[検証記録](docs/measurements/V2-15-authorization.md) に、独立した期待値と実PostgreSQLの行集合の照合、処理中に所属や担当が変わった場合の結果をまとめました。
 
-[V2-16の保護処理](docs/measurements/V2-16-protection.md) では、詳細・一覧・更新応答の投影から封印までを `protector-json` に集約しました。ネスト・配列と部分マスクは [ADR-069](docs/adr/ADR-069-structured-read-protection.md) で提案中です。
+[V2-16の保護処理](docs/measurements/V2-16-protection.md) では、詳細・一覧・更新応答の投影から封印までを `protector-json` に集約しました。[ADR-069](docs/adr/ADR-069-structured-read-protection.md) に基づき、生成契約を指定した読取で[ネスト・配列と部分マスク](docs/plan/v2-16/protection.md)を利用できます。
 
 [ADR-061](docs/adr/ADR-061-staged-v2-integration.md) に沿って、[v2](v2/README.md) は専用のworkspaceとCIで検証します。以下の開発手順は既存製品用です。v2は既存の依存・配布・起動経路に含まれません。[V2-03の検証記録](docs/measurements/V2-03-workspace.md) に同居の確認範囲と保留事項をまとめています。[V2-04の参照比較](docs/measurements/V2-04-reference-comparison.md)ではTicketの行認可・投影・更新・失効の差を確認しました。
 

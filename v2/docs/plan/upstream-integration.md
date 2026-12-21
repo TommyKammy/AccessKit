@@ -52,7 +52,7 @@ V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録�
 | V2-13　対象外の扱い | [ADR-068](../../../docs/adr/ADR-068-deferred-mcp-delegation.md) と[保存表](../../../docs/plan/v2-13/deferred-mcp.md)を2026-12-21にPOが提案どおり採択。[固定履歴からの復元](../../../docs/measurements/V2-13-scope.md)を確認した。移植中はv2の代理・MCP試験を維持し、初回製品には含めない |
 | V2-14　契約生成 | [定義専用のcontract](../../../docs/plan/v2-14/contract.md)をルートに追加。[旧workspaceなしの生成と独立期待表の照合](../../../docs/measurements/V2-14-contract.md)を確認した。同名の旧パッケージは従来の試験用に隔離する |
 | V2-15　認可 | [ルートのcoreに候補選択を集約](../../../docs/plan/v2-15/authorization.md)。本人HTTPの行・項目判定、一覧SQL、並行変更を[検証済み](../../../docs/measurements/V2-15-authorization.md)。旧authz-caslは移植元の回帰試験に残す |
-| V2-16　保護 | [ルートで封印を集約](../../../docs/measurements/V2-16-protection.md)。構造化読取と部分マスクは[ADR-069案](../../../docs/adr/ADR-069-structured-read-protection.md)の判断待ち。旧protectの試験を維持 |
+| V2-16　保護 | [ルートで封印を集約](../../../docs/measurements/V2-16-protection.md)。[ADR-069](../../../docs/adr/ADR-069-structured-read-protection.md)を採択し構造化読取と部分マスクを移植。旧protectの試験を維持 |
 | V2-17以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。保証と試験の移植後に製品workspaceを一本化し、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
 
 ## 同居時に守る境界

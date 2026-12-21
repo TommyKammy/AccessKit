@@ -11,9 +11,9 @@
 | V2-11 公開API | [ADR-066](../adr/ADR-066-public-api.md)と[公開API仕様](v2-11/public-api.md)で入口・型・エラー、ホストの責任、内部専用の機能を定義。[Ticketの5経路を現行tarballで検証](../measurements/V2-11-public-api.md)。2026-12-21にPOが提案どおり採択 |
 | V2-12 実行環境 | [ADR-067](../adr/ADR-067-runtime-support.md) と[検証表](v2-12/runtime-matrix.md)でNode 26.13.0以上の26系、PG 17.12以上の17系、Web標準とホストの境界、CIの組合せを決定。[現行構成の検証](../measurements/V2-12-runtime.md)を実施。2026-12-21にPOが提案どおり採択 |
 | V2-13 対象外の扱い | [ADR-068](../adr/ADR-068-deferred-mcp-delegation.md) と[保存表](v2-13/deferred-mcp.md)でMCP・委任の試験を選別。[固定履歴の復元と本人HTTPでの拒否](../measurements/V2-13-scope.md)を確認。2026-12-21にPOが提案どおり採択。再開前にADR-036と公開範囲を再審査する |
-| V2-14 契約生成 | [資源定義と生成器](v2-14/contract.md)をルートに移植。旧workspaceを除いた状態で生成物、独立した期待表、配布物を[照合済み](../measurements/V2-14-contract.md)。構造化データの実行時保護はV2-16で確認する |
+| V2-14 契約生成 | [資源定義と生成器](v2-14/contract.md)をルートに移植。旧workspaceを除いた状態で生成物、独立した期待表、配布物を[照合済み](../measurements/V2-14-contract.md)。構造化データの実行時保護はV2-16で検証した |
 | V2-15 認可 | [主体の検証・候補ルールの選択](v2-15/authorization.md)をcoreに集約。必須拒否、項目上限、独立モデル・実体評価・一覧SQLの一致、失効と並行変更を[検証済み](../measurements/V2-15-authorization.md) |
-| V2-16 保護 | **進行中**。[検査後の封印と下書きの非公開化を検証済み](../measurements/V2-16-protection.md)。深さ2＋配列、未分類・未知項目の拒否、部分マスクは[ADR-069案](../adr/ADR-069-structured-read-protection.md)の採択後に製品経路へ組み込む |
+| V2-16 保護 | [ADR-069](../adr/ADR-069-structured-read-protection.md)を採択。[構造化読取と部分マスク](v2-16/protection.md)を実装。全63通りの項目許可、未分類・未知項目の拒否、必須検査、封印と配布物を[検証済み](../measurements/V2-16-protection.md) |
 | V2-17 DLP | 固定検査と外部検査の契約を整理し、実Presidioで起動直後・検出・停止・応答不正・期限超過を検証。adapter配布の個別判断を記録する |
 | V2-18 強制処理 | 詳細・一覧・PATCH・受領証を共通入口に集約。旧入口からの重複実行をなくす |
 | V2-19 DBと監査 | 取引内の再確認、期限、取消、応答喪失後の照合、再送、未配送記録の保持、配送再開を実DBで確認する |

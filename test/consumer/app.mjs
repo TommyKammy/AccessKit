@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { checkStructuredConsumer } from './structured.mjs';
 import { ticketGateway } from './ticket-http.ts';
 import { Type } from '@sinclair/typebox';
 import * as contract from '@accesskit/contract';
@@ -54,6 +55,7 @@ const resource = contract.defineResourceContract({
   readSchema: Type.Object({ id: contract.akField(Type.String(), { sensitivity: 'INTERNAL' }) }),
 });
 assert.deepEqual(resource.readFields, ['id']);
+await checkStructuredConsumer();
 assert.deepEqual(resource.publicSchemas.read, contract.stripAkMeta(resource.readSchema));
 assert.equal(JSON.stringify(resource.publicSchemas).includes('x-ak'), false);
 

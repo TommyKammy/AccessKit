@@ -14,9 +14,10 @@ import type { CompiledPolicy } from '@accesskit/core';
 import { describeAction } from '@accesskit/core';
 import { dataArray, dataRecord, LONE_SURROGATE } from './record.js';
 import type { OutputSchema, PropertySchema } from './schema.js';
+import { compileStructure, type ProtectionEffect, type Structure, type StructuredOptions } from './structure.js';
 import { readSchemaOf } from './schema.js';
 
-export type ProtectionEffect = 'remove' | 'mask' | 'block';
+export type { ProtectionEffect } from './structure.js';
 
 export interface JsonProtectionProfile {
   profileId: string;
@@ -31,6 +32,8 @@ export interface JsonProtectionProfile {
 export interface ProtectionOptions {
   /** Upper bound of the sealed response in UTF-8 bytes. Default and maximum: MAX_OUTPUT_BYTES. */
   maxOutputBytes?: number;
+  /** Opt in with the generated readProtection data and the expected resource version. */
+  structured?: StructuredOptions;
 }
 
 /** The validated profile. Only its identity is visible; the rules stay inside the package. */
@@ -39,6 +42,7 @@ export interface CompiledProtection {
   readonly revision: number;
   readonly resourceType: string;
   readonly action: string;
+  readonly structured?: true;
 }
 
 export const PROFILE_ERROR_DETAILS: readonly [
@@ -68,6 +72,7 @@ export interface ProtectionInternal {
   readonly mask: string | undefined;
   readonly maxOutputBytes: number;
   readonly schema: OutputSchema;
+  readonly structure: Structure | undefined;
   readonly identity: { readonly profileId: string; readonly revision: number };
 }
 
@@ -95,8 +100,8 @@ export function compileProtectionProfile(compiled: CompiledPolicy, profile: Json
 
 function compile(compiled: CompiledPolicy, profile: JsonProtectionProfile, options: ProtectionOptions | undefined): CompileProtectionResult {
   // Options.
-  const opts = options === undefined ? new Map<string, unknown>() : dataRecord(options, 1);
-  if (opts === undefined || [...opts.keys()].some((k) => k !== 'maxOutputBytes')) return invalid('options');
+  const opts = options === undefined ? new Map<string, unknown>() : dataRecord(options, 2);
+  if (opts === undefined || [...opts.keys()].some((k) => k !== 'maxOutputBytes' && k !== 'structured')) return invalid('options');
   const maxIn = opts.has('maxOutputBytes') ? opts.get('maxOutputBytes') : MAX_OUTPUT_BYTES;
   if (!Number.isSafeInteger(maxIn) || (maxIn as number) < 1 || (maxIn as number) > MAX_OUTPUT_BYTES) return invalid('options');
   const maxOutputBytes = maxIn as number;
@@ -156,7 +161,10 @@ function compile(compiled: CompiledPolicy, profile: JsonProtectionProfile, optio
   }
   const schema: OutputSchema = Object.freeze({ ...read, properties: Object.freeze(properties) });
 
-  const protection: CompiledProtection = Object.freeze({ profileId, revision: revision as number, resourceType, action });
+  const structure = opts.has('structured') ? compileStructure(opts.get('structured'), desc, effects, mask) : undefined;
+  const protection: CompiledProtection = Object.freeze({
+    profileId, revision: revision as number, resourceType, action, ...(structure ? { structured: true as const } : {}),
+  });
   registry.set(protection, Object.freeze({
     compiled,
     resourceType,
@@ -166,6 +174,7 @@ function compile(compiled: CompiledPolicy, profile: JsonProtectionProfile, optio
     mask,
     maxOutputBytes,
     schema,
+    structure,
     identity: Object.freeze({ profileId, revision: revision as number }),
   }));
   return Object.freeze({ status: 'ok', protection });

@@ -35,7 +35,9 @@ import { projectRead } from './project.js';
 import type { OutputSchema } from './schema.js';
 import { conforms } from './schema.js';
 import { dataArray, dataRecord, LONE_SURROGATE } from './record.js';
-import { encodeUtf8, jsonUtf8Length } from './utf8.js';
+import { snapshot, type StructuredDraft } from './structured-read.js';
+import type { StructuredSchema } from './structure.js';
+import { encodeUtf8, jsonUtf8Length, type Json } from './utf8.js';
 
 /** contracts/11 §3. */
 export interface ProtectionEvidence {
@@ -109,6 +111,7 @@ export const MAX_DETECTOR_VERSION_LENGTH: number = 128 + 1 + 128;
 
 interface DraftInternal {
   readonly internal: ProtectionInternal;
+  readonly structured?: StructuredDraft;
   /** The values after the profile: a frozen null-prototype object of primitives (see draftRead). */
   readonly out: Readonly<Record<string, string | number | boolean>>;
   /** The profile removed or masked a field. */
@@ -137,6 +140,18 @@ const drafts = new WeakMap<ReadDraft, DraftInternal>();
 export function draftRead(protection: CompiledProtection, decision: AuthorizationDecision, source: FieldSource): DraftResult {
   const internal = protectionOf(protection);
   if (internal === undefined) return fail('error', 'INVALID_PROFILE') as DraftResult;
+
+  if (internal.structure) {
+    const structured = snapshot(internal, internal.structure, decision, source);
+    if (typeof structured === 'string') {
+      return fail(structured === 'BLOCKED_FIELD' ? 'blocked' : 'error', structured) as DraftResult;
+    }
+    const fields = Object.entries(structured.texts).map(([field, text]) =>
+      Object.freeze({ field, text, writable: structured.writable.has(field) }));
+    const draft = Object.freeze({ ...internal.identity });
+    drafts.set(draft, Object.freeze({ internal, structured, out: structured.texts, redacted: structured.redacted }));
+    return Object.freeze({ status: 'draft', draft, fields: Object.freeze(fields) });
+  }
 
   const projected = projectRead(internal.compiled, decision, source);
   if (projected.status !== 'ok') return fail('error', projected.reasonCode) as DraftResult;
@@ -202,7 +217,7 @@ function checkDetection(d: DraftInternal, detection: unknown):
     if (r === undefined || r.size !== 2 || !r.has('field') || !r.has('ranges')) return bad;
     const field = r.get('field');
     // Only a string field the draft kept as it was (the profile's masked fields hold the mask).
-    if (typeof field !== 'string' || ranges.has(field) || !Object.hasOwn(d.out, field) || d.internal.effects.get(field) === 'mask') return bad;
+    if (typeof field !== 'string' || ranges.has(field) || !Object.hasOwn(d.out, field) || (!d.structured && d.internal.effects.get(field) === 'mask')) return bad;
     const text = d.out[field];
     if (typeof text !== 'string') return bad;
     const pairs = dataArray(r.get('ranges'), text.length);
@@ -220,7 +235,7 @@ function checkDetection(d: DraftInternal, detection: unknown):
       checked.push(Object.freeze([start, end] as const));
       at = end;
     }
-    if (d.internal.writable.has(field)) writable = true;
+    if ((d.structured?.writable ?? d.internal.writable).has(field)) writable = true;
     ranges.set(field, Object.freeze(checked));
   }
   if (writable) return { ok: false, reasonCode: 'REDACT_WRITABLE' };
@@ -250,6 +265,8 @@ export function sealDraft(draft: ReadDraft, detection?: InspectionResult): Prote
     if (!checked.ok) return fail(checked.reasonCode === 'REDACT_WRITABLE' ? 'blocked' : 'error', checked.reasonCode);
   }
 
+  if (d.structured?.mandatory && (!checked?.ok || !checked.versions.length)) return fail('error', 'INVALID_DETECTION');
+
   // A new null-prototype object again (see draftRead), with the redacted texts.
   const out: Record<string, string | number | boolean> = Object.create(null);
   for (const name of Object.keys(d.out)) {
@@ -267,12 +284,19 @@ export function sealDraft(draft: ReadDraft, detection?: InspectionResult): Prote
     }
     out[name] = text + v.slice(at);
   }
-  if (!conforms(internal.schema, out)) return fail('error', 'OUTPUT_INVALID');
+  let body: Json = out;
+  if (d.structured) {
+    try {
+      body = d.structured.render(out as Record<string, string>);
+    } catch {
+      return fail('error', 'OUTPUT_INVALID');
+    }
+  } else if (!conforms(internal.schema, out)) return fail('error', 'OUTPUT_INVALID');
 
   // Count first (escaping included, stopping at the limit), so the JSON text of an oversized field
   // is never built; then serialize what fits and encode it under the same limit.
-  if (jsonUtf8Length(out, internal.maxOutputBytes) === undefined) return fail('error', 'LIMIT_EXCEEDED');
-  const bytes = encodeUtf8(JSON.stringify(out), internal.maxOutputBytes);
+  if (jsonUtf8Length(body, internal.maxOutputBytes) === undefined) return fail('error', 'LIMIT_EXCEEDED');
+  const bytes = encodeUtf8(JSON.stringify(body), internal.maxOutputBytes);
   if (bytes === undefined) return fail('error', 'LIMIT_EXCEEDED');
 
   const dlpRedacted = checked?.ok === true && checked.ranges.size > 0;
@@ -313,6 +337,7 @@ export function protectRead(protection: CompiledProtection, decision: Authorizat
 }
 
 /** The schema every protected response of `protection` conforms to; undefined for anything else. */
-export function protectedSchemaOf(protection: CompiledProtection): OutputSchema | undefined {
-  return protectionOf(protection)?.schema;
+export function protectedSchemaOf(protection: CompiledProtection): OutputSchema | StructuredSchema | undefined {
+  const internal = protectionOf(protection);
+  return internal?.structure?.schema ?? internal?.schema;
 }

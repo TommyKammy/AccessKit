@@ -68,7 +68,8 @@ export function listPresenterOf(plan: ListPresenterPlan): ReadPresenter {
   if (schema === undefined) throw new TypeError('listPresenterOf: protection (a compiled protection profile)');
   const signal = signalOf(givenSignal);
   const dlp = scannerOf(givenDlp, 'output', signal);
-  const shownFields = Object.freeze(Object.keys(schema.properties).filter((f) => !Object.hasOwn(schema.properties[f]!, 'const')));
+  // A JSON parent or a masked leaf cannot authorize a filter on a physical column.
+  const shownFields = Object.freeze(protection.structured ? [] : Object.keys(schema.properties).filter((f) => !Object.hasOwn(schema.properties[f]!, 'const')));
   const budget = newBudget(); // per request: every row of the page and its retry (04 §5)
 
   const present = async (input: { readonly decision: AuthorizationDecision; readonly source: FieldSource }): Promise<Presented> => {

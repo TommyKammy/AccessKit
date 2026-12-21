@@ -1,5 +1,5 @@
 import { Kind, OptionalKind, Type, type TObject, type TProperties, type TSchema } from '@sinclair/typebox';
-import { check, keys, normalize, scalarType, stripAkMeta, type AkFieldMeta, type FieldType } from './schema.js';
+import { check, copy, keys, normalize, scalarType, stripAkMeta, type AkFieldMeta, type FieldType } from './schema.js';
 
 export interface FieldMapping {
   readonly path: string;
@@ -31,6 +31,13 @@ export interface CompiledResourceContract<T extends TObject> {
   readonly readFields: readonly string[];
   readonly writeFields: readonly string[];
   readonly writableKeys: readonly string[];
+  /** Internal plain data for a structured protection profile. Never publish as a client schema. */
+  readonly readProtection: {
+    readonly name: string;
+    readonly version: string;
+    readonly schema: Readonly<Record<string, unknown>>;
+    readonly index: Readonly<Record<string, CompiledField>>;
+  };
   readonly readSchema: T;
   readonly patchSchema: TObject;
   readonly listEnvelopeSchema: TObject;
@@ -181,9 +188,10 @@ export function defineResourceContract<T extends TObject>(
   const list = (schema: TSchema) => Type.Object({
     items: Type.Array(schema), nextCursor: Type.Optional(Type.String({ minLength: 1 })),
   }, { additionalProperties: false });
+  const index = Object.fromEntries(leaves.map(field => [field.path, field]));
   return freeze({
-    name, version, tenantColumn, versionColumn,
-    index: Object.fromEntries(leaves.map(field => [field.path, field])),
+    name, version, tenantColumn, versionColumn, index,
+    readProtection: { name, version, schema: copy(internal, true) as Record<string, unknown>, index },
     catalogFields: fields.map(({ id, type }) => ({ name: id, type })),
     readFields: fields.map(field => field.id),
     writeFields: fields.filter(field => field.meta.writable).map(field => field.id),

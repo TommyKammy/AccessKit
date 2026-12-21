@@ -303,6 +303,8 @@ const sample = defineResourceContract({
   fieldMappings: [{ id: 'label', path: 'label', column: 'label' }],
   readSchema: Type.Object({ label: akField(Type.String(), { sensitivity: 'PUBLIC' }) }),
 });
+compileProtectionProfile({} as CompiledPolicy, { profileId: 'contacts', revision: 1, resourceType: 'Example', action: 'read', rules: [] },
+  { structured: { version: '1', contract: sample.readProtection } });
 const dto: Static<typeof sample.readSchema> = { label: 'text' };
 const jsonSchema: Record<string, unknown> = stripAkMeta(sample.readSchema);
 // @ts-expect-error Classification is mandatory.

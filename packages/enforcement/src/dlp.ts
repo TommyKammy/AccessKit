@@ -123,7 +123,7 @@ export type DlpRun =
  * against each scan. Throws a Halt if the signal aborts, a TypeError (or what the scanner throws) if
  * the scanner answers outside its contract; the caller makes either a refusal at its DLP stage.
  */
-export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, values: readonly ScanValue[], budget: DlpBudget): Promise<DlpRun> {
+export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, values: readonly ScanValue[], budget: DlpBudget, structured = false): Promise<DlpRun> {
   const { profile } = scanner;
   const order = profile.detectors.map((d) => `${d.id}@${d.version}`);
   const used = new Set<string>();
@@ -153,7 +153,14 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
     const { status, evidence } = r as { status?: unknown; evidence?: unknown };
     if (typeof evidence !== 'object' || evidence === null) throw new TypeError('result');
     const e = evidence as { detectorVersions?: unknown; skipped?: unknown; findingCount?: unknown; redactedRanges?: unknown };
-    for (const v of strings(e.detectorVersions, order.length)) {
+    const versions = strings(e.detectorVersions, order.length);
+    if (structured && status !== 'blocked') {
+      const required = profile.detectors.filter(d => d.required);
+      if (!required.length || required.some(d => !versions.includes(d.id + '@' + d.version))) {
+        return block('DETECTOR_FAILED');
+      }
+    }
+    for (const v of versions) {
       if (!order.includes(v)) throw new TypeError('evidence');
       used.add(v);
     }
@@ -198,7 +205,7 @@ export async function protectOutput(
   const inspection: { run?: DlpRun; failure?: unknown } = {};
   const result = await protectRead(protection, decision, source, async (fields) => {
     try {
-      const run = await runDlp(scanner, signal, fields, budget);
+      const run = await runDlp(scanner, signal, fields, budget, protection.structured);
       inspection.run = run;
       if (run.status === 'blocked') return undefined;
       return {

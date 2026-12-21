@@ -42,10 +42,10 @@ export function akField<T extends TSchema>(schema: T, meta: AkFieldMeta): TWithA
 }
 
 // Only plain data crosses the build boundary. Do not invoke schema-provided serializers.
-function copy(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(copy);
+export function copy(value: unknown, keepMeta = false): unknown {
+  if (Array.isArray(value)) return value.map(item => copy(item, keepMeta));
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'x-ak').map(([k, v]) => [k, copy(v)]));
+    return Object.fromEntries(Object.entries(value).filter(([k]) => keepMeta || k !== 'x-ak').map(([k, v]) => [k, copy(v, keepMeta)]));
   }
   return value;
 }
