@@ -232,12 +232,14 @@ export function encodeCursor(createdAt: string, id: string): string {
 }
 
 export function decodeCursor(raw: string): { createdAt: string; id: string } | null {
+  if (!raw || raw.length > 256) return null;
   try {
-    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Record<string, unknown>;
-    if (typeof parsed.t === 'string' && typeof parsed.id === 'string') {
-      return { createdAt: parsed.t, id: parsed.id };
-    }
-    return null;
+    const { t, id } = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (typeof t !== 'string' || typeof id !== 'string') return null;
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return null;
+    const millis = t.replace(/(\.\d{3})\d{3}Z$/, '$1Z');
+    if (new Date(millis).toISOString() !== millis || encodeCursor(t, id) !== raw) return null;
+    return { createdAt: t, id };
   } catch {
     return null;
   }

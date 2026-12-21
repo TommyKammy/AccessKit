@@ -69,7 +69,7 @@ export function createBaselineTicketRoutes(pool: Pool, dlp: DlpClient): Hono<Env
 
     const statusFilter = c.req.query('status');
     const limitRaw = Number(c.req.query('limit') ?? '20');
-    const limit = Number.isInteger(limitRaw) && limitRaw >= 1 && limitRaw <= 50 ? limitRaw : 20;
+    const limit = Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(limitRaw, 50) : 20;
     const cursorRaw = c.req.query('cursor');
 
     const params: unknown[] = [ctx.tenantId];
@@ -86,9 +86,9 @@ export function createBaselineTicketRoutes(pool: Pool, dlp: DlpClient): Hono<Env
       whereParts.push(`status = $${params.length}`);
     }
 
-    if (cursorRaw) {
+    if (cursorRaw !== undefined) {
       const cur = decodeCursor(cursorRaw);
-      if (!cur) return c.json({ error: 'Invalid cursor' }, 400);
+      if (!cur) return c.json({ code: 'VALIDATION_FAILED', message: 'Invalid cursor' }, 400);
       params.push(cur.createdAt, cur.id);
       whereParts.push(`(created_at, id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`);
     }

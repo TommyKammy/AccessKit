@@ -244,3 +244,63 @@ test('D10 Ticket and Project shared HTTP requirements, classification change and
     } finally { await Promise.all([client.close(), server.close()]); }
   }
 });
+
+test('D10 ticket list inputs have the same limits, continuation and errors in A and D', async (t) => {
+  const pool = await openDisposablePool(process.env.DATABASE_URL, 3);
+  const ids: string[] = [];
+  t.after(async () => {
+    try { await pool.query('DELETE FROM audit_outbox WHERE correlation_id=ANY($1::text[])', [ids]); }
+    finally { await pool.end(); }
+  });
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA');
+  const apps = await comparisonApps('current');
+  const opts = { issuer: ISSUER, audience: AUDIENCE, policyVersion: '2026-12.1' };
+  const meter = new Meter();
+  const a = apps.createBaselineApp({ ...opts, pool, publicKey, dlp: meter });
+  const d = apps.createReferenceApp(pool, { ...opts, keyResolver: publicKey, algorithms: ['EdDSA'] }, meter).app;
+  const rows = await pool.query('SELECT id FROM tickets WHERE tenant_id=$1 ORDER BY created_at DESC,id DESC', [manager.tid]);
+  const expectedIds = rows.rows.map(row => row.id);
+  assert.ok(expectedIds.length > 50);
+  const encode = (stamp: string, id = String(TICKETS.alphaA1Read)) =>
+    Buffer.from(JSON.stringify({ t: stamp, id })).toString('base64url');
+  const stamp = '2026-01-01T00:00:00.123456Z';
+  const invalid = ['', 'broken', encode('invalid'), encode(stamp, 'invalid'), encode(stamp) + '!', 'a'.repeat(257)];
+  const limits = [['', 20], ['0', 20], ['-1', 20], ['abc', 20], ['2.5', 20], ['1', 1], ['50', 50], ['51', 50]] as const;
+  for (const [side, app] of [['A', a], ['D', d]] as const) {
+    async function get(query: string) {
+      const id = crypto.randomUUID();
+      ids.push(id);
+      const token = await mintJwt(privateKey, manager, '10m', id);
+      const res = await app.request('/v1/tickets?' + query, { headers: { authorization: 'Bearer ' + token } });
+      const body = await res.json() as { items?: { id: string }[]; nextCursor?: string; code?: string };
+      return { status: res.status, body };
+    }
+    const bad = [];
+    for (const raw of invalid) {
+      const res = await get('cursor=' + raw);
+      bad.push([res.status, res.body.code]);
+    }
+    const audits = await pool.query('SELECT decision FROM audit_outbox WHERE correlation_id=ANY($1::text[])',
+      [ids.slice(-invalid.length)]);
+    const sizes = [];
+    for (const [raw] of limits) {
+      const res = await get('limit=' + raw);
+      sizes.push(res.body.items?.length);
+    }
+    assert.deepEqual({ bad, sizes, audits: audits.rowCount }, {
+      bad: invalid.map(() => [400, 'VALIDATION_FAILED']), sizes: limits.map(([, n]) => n), audits: 0,
+    }, side);
+    let cursor: string | undefined;
+    const actual: string[] = [];
+    do {
+      const res = await get('limit=11' + (cursor ? '&cursor=' + cursor : ''));
+      assert.equal(res.status, 200);
+      assert.ok(res.body.items?.length);
+      actual.push(...res.body.items.map(row => row.id));
+      assert.ok(actual.length <= expectedIds.length);
+      cursor = res.body.nextCursor;
+    } while (cursor);
+    assert.deepEqual(actual, expectedIds, side);
+    assert.equal(meter.calls, 0);
+  }
+});
