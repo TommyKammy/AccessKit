@@ -81,7 +81,7 @@ const handleOf = (route, { who = 'agent', id = 't-1', signal = new AbortControll
 const json = async (r) => JSON.parse(await r.text());
 
 test('the public surface: the builders and closed constants (G1-03d: writeRoute, COMMIT_REJECTIONS)', () => {
-  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
+  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
   assert.deepEqual([...UPSTREAM_USES], ['refused_before_call', 'ok', 'not_found', 'unavailable', 'deadline', 'aborted']);
   assert.equal(Object.isFrozen(UPSTREAM_USES), true);
   assert.equal(MAX_FIXED_BYTES, 64 * 1024);
@@ -601,4 +601,52 @@ test('G04: the request\'s abort reaches the upstream, and an answer after it is 
   // The upstream's connection is closed by the abort: an answer it would send later goes nowhere.
   for (let i = 0; i < 100 && up.sockets.size > 0; i++) await sleep(5);
   assert.equal(up.sockets.size, 0);
+});
+
+// ADR-063. Deliberately inconsistent host selections exercise the check
+// between planning and sealing, independently of the PostgreSQL compiler.
+function listGateway(rows, finish, checkItem = () => true) {
+  const route = facade.listRoute({ path: '/tickets', statuses: ['open', 'closed'],
+    prepare: ({ principal }) => ({
+      ...setupOf(principal), checkItem, finish,
+      select(plan) {
+        assert.equal(plan.principalId, PRINCIPALS[principal].id);
+        return { status: 'ok', rows };
+      },
+    }),
+  });
+  return createGateway({ authenticate, routes: [route] });
+}
+
+test('listRoute refuses disagreement even on lookahead and cannot promote a failure', async () => {
+  const restricted = rowOf('t-2');
+  restricted.resource.attributes.restricted = true;
+  const foreign = rowOf('t-2');
+  foreign.resource.tenantId = 'org-b';
+  const wrongId = rowOf('t-2');
+  wrongId.values.id = 't-3';
+  const wrongStatus = rowOf('t-2');
+  wrongStatus.values.status = 'closed';
+  for (const tail of [[restricted], [foreign], [wrongId], [wrongStatus], [rowOf()], [rowOf('t-0')],
+    [rowOf('t-2'), rowOf('t-3')]]) {
+    const outcomes = [];
+    const gateway = listGateway([rowOf(), ...tail], status => {
+      outcomes.push(status);
+      return { status: 200, nextCursor: 'x'.repeat(43) };
+    });
+    const r = await get(gateway, '/tickets?limit=1&status=open');
+    assert.equal(r.status, 503);
+    assert.deepEqual(Object.keys(await r.json()).sort(), ['code', 'correlationId']);
+    assert.deepEqual(outcomes, [503]);
+  }
+});
+
+test('listRoute requires exactly one valid continuation on nonterminal pages and none at end', async () => {
+  for (const [rows, nextCursor] of [
+    [[rowOf(), rowOf('t-2')], undefined], [[rowOf(), rowOf('t-2')], '"'.repeat(43)], [[rowOf()], 'x'.repeat(43)],
+  ]) {
+    const r = await get(listGateway(rows, status => ({ status, nextCursor })), '/tickets?limit=1');
+    assert.equal(r.status, 503);
+    assert.equal((await r.json()).code, 'unavailable');
+  }
 });

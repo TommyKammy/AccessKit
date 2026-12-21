@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
 import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
 import { parseStrictJson } from '@accesskit/gateway/json';
-import { readRoute } from '@accesskit/facade';
+import { readRoute, listRoute } from '@accesskit/facade';
 import { sha256 } from '../policy.mjs';
 import { openDirectory } from '../directory.mjs';
 import { dlpScanners } from '../dlp.mjs';
@@ -51,9 +51,14 @@ function failure(status, correlationId) {
 // header or use the English detector as a fallback for other corpora.
 export function createTicketDetailHost({ path, identity, provider, corpusLanguage }) {
   if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
+  return createTicketReadHost({ store: openDetailStore(path), directory: openDirectory(path), identity, provider, corpusLanguage });
+}
+
+// The PG composition supplies the same verified principal and protected detail,
+// plus a list adapter. The V2-06 SQLite reference remains detail-only.
+export function createTicketReadHost({ store, directory, identity, provider, corpusLanguage }) {
+  if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
   const fixed = dlpScanners({ output: new URL('../../config/ticket-output.dlp.json', import.meta.url) }).output;
-  const store = openDetailStore(path);
-  const directory = openDirectory(path);
   // Keep the authenticated decision bound to this invocation across Gateway
   // and Facade. Neither the Gateway nor its unchecked result is exposed.
   const requests = new AsyncLocalStorage();
@@ -70,13 +75,13 @@ export function createTicketDetailHost({ path, identity, provider, corpusLanguag
         return { status: 'rejected' };
       }
       const credential = credentialRef(token);
-      if (store.isRevoked(credential) || c.exp * 1000 <= identity.now().getTime()) return { status: 'rejected' };
+      if (await store.isRevoked(credential) || c.exp * 1000 <= identity.now().getTime()) return { status: 'rejected' };
       Object.assign(requests.getStore(), { expires: c.exp * 1000, credential });
       return verified;
     },
     async resolve(verified) {
       const bound = directory.identity(verified);
-      const principal = bound && directory.snapshotOf(bound.principalId, bound.tenantId);
+      const principal = bound && await directory.snapshotOf(bound.principalId, bound.tenantId);
       return principal ? { status: 'authenticated', principal } : { status: 'rejected' };
     },
   });
@@ -88,16 +93,16 @@ export function createTicketDetailHost({ path, identity, provider, corpusLanguag
       const context = Object.freeze({ principal, id, channel: 'http', correlationId, expires: state.expires, credential: state.credential });
       state.context = context;
       let title;
-      function current({ accessEpoch, resourceVersion }) {
-        return !signal.aborted && !store.isRevoked(context.credential) && identity.now().getTime() < context.expires &&
+      async function current({ accessEpoch, resourceVersion }) {
+        return !signal.aborted && !await store.isRevoked(context.credential) && identity.now().getTime() < context.expires &&
           principal.accessEpoch === accessEpoch && state.version === resourceVersion &&
           store.current(principal, id, resourceVersion);
       }
       return {
         compiled: store.compiled, protection: store.protection, principal,
         expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
-        load() {
-          const loaded = store.load(principal, id);
+        async load() {
+          const loaded = await store.load(principal, id);
           state.version = loaded?.resource.version;
           title = loaded?.values.title;
           return loaded;
@@ -105,9 +110,9 @@ export function createTicketDetailHost({ path, identity, provider, corpusLanguag
         // The existing scanner and seal run first. The additional veto can
         // withhold those bytes, never deserialize, replace or augment them.
         async finalCheck(check) {
-          if (!current(check)) return false;
+          if (!await current(check)) return false;
           const result = await checkTitle(provider, title, signal);
-          if (!current(check)) return false;
+          if (!await current(check)) return false;
           state.unavailable = result === 'unavailable';
           state.checked = result === 'clean';
           return state.checked;
@@ -116,11 +121,41 @@ export function createTicketDetailHost({ path, identity, provider, corpusLanguag
       };
     },
   });
-  const gateway = createGateway({ routes: [detail], authenticate });
+  const routes = [detail];
+  if (store.list) routes.push(listRoute({
+    path: '/v1/tickets', statuses: store.statuses,
+    prepare({ principal, correlationId, signal }, query) {
+      const state = requests.getStore();
+      const valid = () => !signal.aborted && identity.now().getTime() < state.expires;
+      state.page = { correlationId };
+      const page = store.list({ principal, correlationId, query, credential: state.credential, valid,
+        rejectCredential() { state.page.rejected = true; } });
+      return {
+        compiled: store.compiled, protection: store.protection, principal,
+        expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
+        select: page.select,
+        async checkItem({ values }) {
+          return valid() && await checkTitle(provider, values.title, signal) === 'clean' && valid();
+        },
+        async finish(status) {
+          const result = await page.finish(status);
+          state.page.confirmed = result.status === 200 && valid();
+          return result;
+        },
+      };
+    },
+  }));
+  const gateway = createGateway({ routes, authenticate });
   const fetch = request => requests.run({}, async () => {
     const state = requests.getStore();
     const response = await gateway.fetch(request);
     const ctx = state.context;
+    if (state.page) {
+      const { correlationId, rejected, confirmed } = state.page;
+      if (rejected || identity.now().getTime() >= state.expires) return failure(401, correlationId);
+      if (request.signal.aborted || (response.status === 200 && !confirmed)) return failure(503, correlationId);
+      return response;
+    }
     if (!ctx) {
       if (response.status === 200) return failure(503, crypto.randomUUID());
       return response;
@@ -131,7 +166,7 @@ export function createTicketDetailHost({ path, identity, provider, corpusLanguag
     if (identity.now().getTime() >= ctx.expires) status = 401;
     if (request.signal.aborted) status = 503;
     try {
-      status = store.finish({ ...ctx, version: state.version }, status);
+      status = await store.finish({ ...ctx, version: state.version }, status);
     } catch {
       return failure(503, ctx.correlationId);
     }
@@ -148,8 +183,8 @@ export function createTicketDetailHost({ path, identity, provider, corpusLanguag
     }),
     async close() {
       if (server.listening) await new Promise(resolve => server.close(resolve));
-      directory.close();
-      store.close();
+      await directory.close();
+      await store.close();
     },
   };
 }

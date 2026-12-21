@@ -70,11 +70,16 @@ export function createDetailDatabase(path, { tenants, principals, tickets }) {
   } finally { db.close(); }
 }
 
-export function openDetailStore(path) {
+export function ticketReadContract() {
   const def = readDocument(config('ticket-detail.generated.json')).value;
   const { compiled, catalog: registered } = activatePolicy(policy, catalog);
   checkContract(def, registered);
   const protection = activateProtection(compiled, config('ticket-read.profile.json'));
+  return { def, compiled, protection };
+}
+
+export function openDetailStore(path) {
+  const { def, compiled, protection } = ticketReadContract();
   const db = openReadWrite(path);
   try {
     const columns = new Map(db.prepare('PRAGMA table_info(tickets)').all().map(c => [c.name, c]));

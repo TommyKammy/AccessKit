@@ -81,7 +81,7 @@ function gatewayOf(o = () => ({}), extra = {}) {
 const commits = (calls) => calls.filter((c) => Array.isArray(c) && c[0] === 'commit');
 
 test('the public surface: writeRoute, and the closed commit rejections', () => {
-  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
+  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
   assert.deepEqual([...COMMIT_REJECTIONS], ['duplicate', 'operation_conflict', 'version_conflict', 'invalid', 'denied', 'stale', 'busy']);
   assert.ok(Object.isFrozen(COMMIT_REJECTIONS));
   const route = writeRoute({ path: '/v1/tickets/:id', prepare: () => undefined });

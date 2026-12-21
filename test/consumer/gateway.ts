@@ -90,7 +90,7 @@ void readArticle; void posting; void redirecting; void UPSTREAM_LIMITS.deadlineM
 // G1-03c: @accesskit/facade (ADR-060 §1-§3, §5) builds the routes createGateway takes; the gateway's
 // metrics hook (§6) has the MetricsPort shape.
 import {
-  fixedRoute, readRoute, upstreamLoad, MAX_FIXED_BYTES, UPSTREAM_USES,
+  fixedRoute, readRoute, listRoute, upstreamLoad, MAX_FIXED_BYTES, UPSTREAM_USES,
   type ReadOutcome, type ReadRequest, type ReadSetup, type UpstreamLoad, type UpstreamUse,
 } from '@accesskit/facade';
 import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
@@ -112,9 +112,17 @@ const read: GatewayRoute<Principal> = readRoute<Principal>({
 });
 // @ts-expect-error the final check is required (INV-11)
 const unchecked: ReadSetup = { compiled, protection, principal: snapshot, expectedAccessEpoch: 'e', load: () => undefined };
+const list: GatewayRoute<Principal> = listRoute<Principal>({
+  path: '/v1/tickets', statuses: ['open'],
+  prepare: () => ({
+    compiled, protection, principal: snapshot, expectedAccessEpoch: snapshot.accessEpoch,
+    select: () => ({ status: 'ok', rows: [] }), checkItem: () => true,
+    finish: status => status === 200 ? { status: 200 } : { status },
+  }),
+});
 const health: GatewayRoute<Principal> = fixedRoute<Principal>({ path: '/v1/health', body: { ok: true } });
 const counted: GatewayMetricsPort = { increment: (name: 'gateway_answer', labels: GatewayAnswerLabels) => void [name, labels.route, labels.status] };
-const composed: Gateway = createGateway({ routes: [read, health], authenticate, metrics: counted });
+const composed: Gateway = createGateway({ routes: [read, list, health], authenticate, metrics: counted });
 void unchecked; void composed; void MAX_FIXED_BYTES; void UPSTREAM_USES; void UNMATCHED_ROUTE;
 
 // G1-03d: writeRoute (ADR-060 §3; contracts/11 §4): the host's transaction answers from a closed set of

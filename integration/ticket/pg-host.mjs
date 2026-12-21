@@ -1,0 +1,182 @@
+// ADR-063. PostgreSQL reference composition for both GET routes. The caller
+// supplies a checked application connection, never the fixture owner.
+import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
+import { checkListResource } from '@accesskit/plan-kysely/list';
+import { checkCursorTable, findCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
+import { ticketReadContract } from '../../examples/reference-host/src/ticket-detail/store.mjs';
+import { createTicketReadHost } from '../../examples/reference-host/src/ticket-detail/host.mjs';
+import { ticketRulesHold } from '../../examples/reference-host/src/write.mjs';
+
+const text = column => ({ column, type: 'string', columnType: 'text' });
+const mapping = {
+  tenantColumn: 'tenant_id', idColumn: 'id',
+  attributes: {
+    ownerId: text('owner_id'), assigneeId: text('assignee_id'), status: text('status'),
+    restricted: { column: 'restricted', type: 'boolean', columnType: 'boolean' },
+  },
+};
+const resource = {
+  table: 'tickets', subjectType: 'Ticket', mapping, versionColumn: 'version',
+  fieldColumns: { id: 'id', title: 'title', status: 'status' },
+  filters: { status: { field: 'status', attribute: 'status' } },
+};
+const columns = ['tenant_id', 'id', 'version', 'owner_id', 'assignee_id', 'restricted', 'title', 'status'];
+const tenant = (db, tenantId, run) => withAuthzContext(db, { 'accesskit.tenant_id': tenantId }, run);
+const epoch = row => 't' + row.policy_epoch + '.p' + row.epoch;
+const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileId, issuer, subject]);
+
+export async function createPgTicketHost({ db, identity, provider, corpusLanguage, bindings }) {
+  const { compiled, protection, def } = ticketReadContract();
+  for (const check of [await checkListResource(db, resource), await checkCursorTable(db),
+    await checkRls(db, ['ticket_readers', 'ticket_policy', 'ticket_decisions'])]) {
+    if (check.status !== 'ok') throw new Error('PostgreSQL Ticket mapping or isolation mismatch');
+  }
+  const identities = new Map();
+  for (const { verified, principalId, tenantId } of bindings) {
+    const key = identityKey(verified);
+    if (identities.has(key)) throw new TypeError('Ambiguous identity');
+    identities.set(key, Object.freeze({ principalId, tenantId }));
+  }
+  const readPrincipal = (tx, id, tid) => tx.selectFrom('ticket_readers as r')
+    .leftJoin('ticket_policy as p', 'r.tenant_id', 'p.tenant_id')
+    .selectAll('r').select(['p.policy_epoch', 'p.policy_digest', 'p.catalog_digest', 'p.contract_version'])
+    .where('r.principal_id', '=', id).where('r.tenant_id', '=', tid).executeTakeFirst();
+  function eligible(row, p) {
+    return row && p.tenantId === compiled.tenantId && row.active && row.member && row.read_scope &&
+      row.kind === 'human' && row.roles.includes('agent') && epoch(row) === p.accessEpoch &&
+      row.policy_digest === compiled.policyRef.digest && row.catalog_digest === compiled.catalogRef.digest &&
+      row.contract_version === def.version;
+  }
+  const directory = {
+    identity: verified => identities.get(identityKey(verified)),
+    snapshotOf: (id, tid) => tenant(db, tid, async tx => {
+      const row = await readPrincipal(tx, id, tid);
+      return row && Object.freeze({ tenantId: tid, id, kind: row.kind, roles: Object.freeze(row.roles),
+        active: row.active, membershipActive: row.member, accessEpoch: epoch(row) });
+    }),
+    close() { identities.clear(); },
+  };
+  const revoked = async (tx, ref) => !!await tx.selectFrom('revoked_credentials')
+    .select('credential_ref').where('credential_ref', '=', ref).executeTakeFirst();
+  const lookup = (tx, p, id) => tx.selectFrom('tickets').select(columns)
+    .where('tenant_id', '=', p.tenantId).where('id', '=', id).executeTakeFirst();
+  function loaded(row) {
+    if (!row || !ticketRulesHold(row)) throw new Error('Invalid Ticket');
+    return {
+      resource: { type: 'Ticket', tenantId: row.tenant_id, id: row.id, version: String(row.version),
+        attributes: attributesOf(row, mapping) },
+      values: Object.fromEntries(def.columns.map(c => [c.name, row[c.column]])),
+    };
+  }
+  async function current(tx, p, id, version) {
+    return eligible(await readPrincipal(tx, p.id, p.tenantId), p) && !!version &&
+      String((await lookup(tx, p, id))?.version) === version;
+  }
+  async function audit(tx, ctx, status, operation) {
+    const result = await tx.insertInto('ticket_decisions').values({
+      correlation_id: ctx.correlationId, tenant_id: ctx.principal.tenantId, principal_id: ctx.principal.id,
+      access_epoch: ctx.principal.accessEpoch, operation, resource_id: ctx.id ?? null,
+      resource_version: ctx.version ?? null, policy_digest: compiled.policyRef.digest, contract_version: def.version,
+      decision: status === 200 ? 'allow' : status >= 500 ? 'error' : 'deny',
+    }).executeTakeFirst();
+    if (result.numInsertedOrUpdatedRows !== 1n) throw new Error('Decision not recorded');
+  }
+
+  function list(ctx) {
+    const { principal: p, query, credential, valid } = ctx;
+    const run = fn => tenant(db, p.tenantId, fn);
+    const allowed = async tx => {
+      if (await revoked(tx, credential)) {
+        ctx.rejectCredential();
+        return false;
+      }
+      return valid() && eligible(await readPrincipal(tx, p.id, p.tenantId), p);
+    };
+    const filterKey = JSON.stringify([def.version, compiled.catalogRef.digest, compiled.catalogRef.revision,
+      'http', query.status ?? null]);
+    const filters = query.status === undefined ? [] : [{ ...resource.filters.status, value: query.status }];
+    let plan, after, selected;
+    async function continuation(tx, handle = query.cursor) {
+      const bound = await findCursor(tx, handle);
+      if (refusalBeforePlan(bound, { tenantId: p.tenantId, principalId: p.id, filterKey }) ||
+          refusalAfterPlan(bound, plan) || bound.sort !== 'id') return undefined;
+      return bound.position;
+    }
+    function readPage(tx) {
+      const page = pageOf(tx.selectFrom('tickets').select(columns), plan, mapping,
+        { filters, after, limit: query.limit + 1 });
+      if (page.status !== 'ok') throw new Error('Unsupported Ticket plan');
+      return page.query.execute();
+    }
+    async function unchanged(tx) {
+      if (query.cursor !== undefined && await continuation(tx) !== after) return false;
+      const fresh = await readPage(tx);
+      return fresh.length === selected.length &&
+        fresh.every((r, i) => r.id === selected[i].id && r.version === selected[i].version);
+    }
+    return {
+      select(given) {
+        plan = given;
+        return run(async tx => {
+          if (!await allowed(tx)) return { status: 'forbidden' };
+          if (query.cursor !== undefined) {
+            after = await continuation(tx);
+            if (after === undefined) return { status: 'invalid_cursor' };
+          }
+          selected = await readPage(tx);
+          return { status: 'ok', rows: selected.map(loaded) };
+        });
+      },
+      // Do not hold a connection during DLP. Re-read the authorized page,
+      // including the lookahead, in the transaction which owns the cursor.
+      finish(requested) {
+        return run(async tx => {
+          let status = requested;
+          if (!await allowed(tx)) status = 403;
+          if (status === 200 && !await unchanged(tx)) status = 503;
+          let nextCursor;
+          if (status === 200 && selected.length > query.limit) {
+            nextCursor = await issueCursor(tx, {
+              tenantId: p.tenantId, principalId: p.id, subjectType: plan.subjectType, action: plan.action,
+              policyDigest: plan.policyRef.digest, policyRevision: plan.policyRef.revision, accessEpoch: plan.accessEpoch,
+              filterKey, sort: 'id', position: selected[query.limit - 1].id,
+            }, { ttlMs: 300000 });
+          }
+          await audit(tx, ctx, status, 'list');
+          // Both inserts may have waited. Verify persistence and freshness
+          // before commit, rolling back both on a late refusal.
+          if (nextCursor && await continuation(tx, nextCursor) !== selected[query.limit - 1].id) {
+            throw new Error('Continuation not recorded');
+          }
+          if (status === 200 && (!await unchanged(tx) || !await allowed(tx))) throw new Error('Stale page');
+          if (!valid()) throw new Error('Page cancelled');
+          return { status, nextCursor };
+        });
+      },
+    };
+  }
+
+  const store = {
+    compiled, protection, list, statuses: def.schema.properties.status.anyOf.map(s => s.const),
+    isRevoked: ref => revoked(db, ref),
+    revoke: ref => db.insertInto('revoked_credentials').values({ credential_ref: ref })
+      .onConflict(c => c.doNothing()).execute(),
+    load: (p, id) => tenant(db, p.tenantId, async tx => {
+      if (!eligible(await readPrincipal(tx, p.id, p.tenantId), p)) return undefined;
+      const row = await lookup(tx, p, id);
+      return row && loaded(row);
+    }),
+    current: (p, id, version) => tenant(db, p.tenantId, tx => current(tx, p, id, version)),
+    finish: (ctx, status) => tenant(db, ctx.principal.tenantId, async tx => {
+      if (await revoked(tx, ctx.credential)) status = 401;
+      if ((status === 200 || status === 503) && !await current(tx, ctx.principal, ctx.id, ctx.version)) status = 404;
+      await audit(tx, ctx, status, 'read');
+      if (status === 200 && (!await current(tx, ctx.principal, ctx.id, ctx.version) || await revoked(tx, ctx.credential))) {
+        throw new Error('Stale detail');
+      }
+      return status;
+    }),
+    close() {}, // the application pool belongs to the host
+  };
+  return createTicketReadHost({ store, directory, identity, provider, corpusLanguage });
+}
