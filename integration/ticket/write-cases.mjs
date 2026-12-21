@@ -350,6 +350,37 @@ export function writeCases(engine, open) {
     });
   }
 
+  scenario('I06: a second short lease defers delivery without consuming an attempt', async f => {
+    assert.equal((await f.read()).status, 200);
+    let at = Date.now(), sent = 0, reclaimed = 0, rotated = false;
+    const options = { now: () => at };
+    const port = {
+      ...f.decisions,
+      async claim(now) {
+        const claim = await f.decisions.claim(now);
+        at += 4600;
+        return claim;
+      },
+      async reclaim(previous, now) {
+        reclaimed++;
+        const claim = await f.decisions.reclaim(previous, now);
+        rotated = claim.token !== previous.token;
+        at += 3500;
+        return claim;
+      },
+    };
+    const sink = { deliver() { sent++; return { status: 'delivered' }; } };
+    assert.equal(await deliverDecision(port, sink, options), 'retry');
+    assert.equal(reclaimed, 1);
+    assert.equal(rotated, true);
+    assert.equal(sent, 0);
+    assert.equal((await f.rows('SELECT * FROM ticket_decision_delivery')).length, 0);
+    at += 1500;
+    assert.equal(await deliverDecision(f.decisions, sink, options), 'delivered');
+    assert.equal(sent, 1);
+    assert.equal(await f.decisions.next(at), undefined);
+  });
+
   scenario('I06: a lost lease is recoverable and only a matching persisted ack is idempotent', async f => {
     assert.equal((await f.read()).status, 200);
     const now = Date.now();
@@ -361,6 +392,7 @@ export function writeCases(engine, open) {
     const owner = await f.decisions.claim(now + 5000);
     assert.equal(owner.row.correlation_id, lost.row.correlation_id);
     assert.notEqual(owner.token, lost.token);
+    assert.equal(await f.decisions.reclaim(lost, now + 5001), undefined);
     const ack = { correlation_id: owner.row.correlation_id, attempt: 1, state: 'delivered',
       recorded_at_ms: now + 5001, next_attempt_ms: null, reason: null };
     assert.equal(await f.decisions.save(ack, lost.token), false);

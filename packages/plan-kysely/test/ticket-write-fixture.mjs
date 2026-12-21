@@ -18,11 +18,13 @@ export async function writePg(provider, identity = testIdentity()) {
   }, suffix);
   const worker = 'ak_worker' + suffix;
   const password = await createRole(owner, worker, 'nosuperuser nobypassrls');
-  const delivery = connect({ database, user: worker, password });
+  const delivery = connect({ database, user: worker, password, max: 2 });
+  const other = connect({ database, user: worker, password });
   const exec = statement => sql.raw(statement).execute(owner);
   let host;
   async function close() {
     await host?.close();
+    await other.destroy();
     await delivery.destroy();
     await db.destroy();
     await owner.destroy();
@@ -45,7 +47,7 @@ export async function writePg(provider, identity = testIdentity()) {
       interleave(phase, fn) { if (phase === 'before') before = fn; else after = fn; },
       base: await host.listen(), close, stop: () => host.close(), token: issue, db, owner,
       exec, rows: async statement => (await exec(statement)).rows,
-      decisions: pgDecisions(delivery, 'org-a'),
+      decisions: pgDecisions(delivery, 'org-a'), otherDecisions: pgDecisions(other, 'org-a'),
       deliver: sink => deliverOnce(delivery, { sink, leaseMs: 5000, deliveryTimeoutMs: 1000, delayMs: 1, maxAttempts: 3 }),
     };
   } catch (e) { await close(); throw e; }

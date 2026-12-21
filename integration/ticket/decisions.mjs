@@ -5,6 +5,12 @@ import { withAuthzContext } from '@accesskit/plan-kysely';
 
 const deliveryMs = 1000;
 const leaseMs = 5000;
+const settlementReserveMs = 1000;
+
+function hasSendWindow(claim, at) {
+  const remaining = claim.expiresMs - at;
+  return remaining >= deliveryMs + settlementReserveMs && remaining <= leaseMs;
+}
 
 export function sqliteDecisions(db, tenantId) {
   function atomic(run) {
@@ -34,7 +40,16 @@ export function sqliteDecisions(db, tenantId) {
         VALUES (?,?,?) ON CONFLICT(correlation_id) DO UPDATE SET token=excluded.token,expires_ms=excluded.expires_ms
         WHERE expires_ms<=?`).run(row.correlation_id, token, now + leaseMs, now);
       if (result.changes !== 1n) throw new Error('Decision lease unavailable');
-      return { row, token };
+      return { row, token, expiresMs: now + leaseMs };
+    }),
+    reclaim: ({ row, token }, now) => atomic(() => {
+      const fresh = crypto.randomUUID();
+      const result = db.prepare(`UPDATE ticket_decision_leases SET token=?, expires_ms=?
+        WHERE correlation_id=? AND token=?
+        AND EXISTS (SELECT 1 FROM ticket_read_decisions WHERE correlation_id=? AND tenant_id=?)`)
+        .run(fresh, now + leaseMs, row.correlation_id, token, row.correlation_id, tenantId);
+      if (result.changes !== 1n) return undefined;
+      return { row, token: fresh, expiresMs: now + leaseMs };
     }),
     save: (outcome, token) => atomic(() => {
       const { correlation_id: id, attempt, state, recorded_at_ms, next_attempt_ms, reason } = outcome;
@@ -89,7 +104,15 @@ export function pgDecisions(db, tenantId) {
         await release(tx, id, lease.token);
         return undefined;
       }
-      return { row, token: lease.token };
+      return { row, token: lease.token, expiresMs: lease.expires_ms };
+    }),
+    reclaim: ({ row, token }, now) => run(async tx => {
+      const lease = { token: crypto.randomUUID(), expires_ms: now + leaseMs };
+      const result = await tx.updateTable('ticket_decision_leases').set(lease)
+        .where('tenant_id', '=', tenantId).where('correlation_id', '=', row.correlation_id)
+        .where('token', '=', token).executeTakeFirst();
+      if (result.numUpdatedRows !== 1n) return undefined;
+      return { row, token: lease.token, expiresMs: lease.expires_ms };
     }),
     save: (outcome, token) => run(async tx => {
       const released = await release(tx, outcome.correlation_id, token);
@@ -145,8 +168,16 @@ async function send(row, sink) {
 // letters. No receipt or committed operation on this stream.
 export async function deliverDecision(port, sink, { now = Date.now, alert = console.warn } = {}) {
   try {
-    const claim = await port.claim(now());
+    let claim = await port.claim(now());
     if (!claim) return 'empty';
+    // The pool, a lock or commit may have consumed the lease before the
+    // sender even starts. Reacquire once with a fresh token only if the
+    // prior token is still present. Never send on a short second lease.
+    const ready = now();
+    if (!hasSendWindow(claim, ready)) {
+      claim = await port.reclaim(claim, ready);
+      if (!claim || !hasSendWindow(claim, now())) return 'retry';
+    }
     const { row, token } = claim;
     const attempt = Number(row.attempt) + 1;
     const result = await send(row, sink);
