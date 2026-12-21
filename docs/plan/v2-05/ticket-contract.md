@@ -54,6 +54,8 @@
 
 ### 更新　PATCH /v1/tickets/{id}
 
+[要求締切](../../measurements/V2-04-08-review-fixes-4.md)はGatewayの認証前から同じ期限を使い、再判定でも延長しない。待ち行列を抜けた後、ロック取得後、更新前およびCOMMITに進む直前に確認する。確定前に締切を検出した場合は503とし、業務更新・受領証・成功監査を残さない。COMMIT開始後の503では、下表の結果不明または確定後の扱いに従い、受領証照会か同じ操作IDの再送で照合する。
+
 入力は`operationId`、`expectedVersion`、`patch`の3キーだけ。前二者は可視ASCII 1〜256文字。版は不透明な文字列として比較する。`patch`は空でないオブジェクトで`title`と`status`のみ許可。外側・内側とも`additionalProperties: false`。`If-Match`による別の版判定を導入しない。
 
 1. [ADR-041](../../adr/ADR-041-operation-receipt-and-audit-outbox.md)の名前空間とfingerprintを維持する。テナント・主体・操作IDをキーに、目的・対象・期待版・変更内容を正規化して照合する。初回確認、ロック下の再確認、取引前の拒否確定前の再確認を行う。同一要求なら元の受領証を使い、別内容なら409 `operation_conflict`。別主体の結果は返さない。

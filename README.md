@@ -24,6 +24,7 @@ V2-04〜08のレビュー結果と修正記録を次にまとめています。
 - [版競合、操作ID照会、並行読取、監査配送、封印後の応答処理](docs/measurements/V2-04-08-review-fixes.md)
 - [一覧カーソルの保存期間、詳細取得の締切、並行配送、停止後の再試行と通知](docs/measurements/V2-04-08-review-fixes-2.md)
 - [同期処理でタイマーが遅れた場合の締切と、DBのロック待ち後の配送リース](docs/measurements/V2-04-08-review-fixes-3.md)
+- [PATCHの待機中・確定前の締切と、確定後の受領証照合](docs/measurements/V2-04-08-review-fixes-4.md)
 
 実ホストの切替と公開は別途判断します。
 
