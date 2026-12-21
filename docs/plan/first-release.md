@@ -10,7 +10,7 @@
 | V2-10 統合アーキテクチャ | [ADR-065](../adr/ADR-065-unified-architecture.md) と[移植対応表](v2-10/migration-map.md)を2026-12-21にPOが提案どおり採択。既存13単位と定義用contract、個別承認のPresidio adapter、移植順と削除条件を決定 |
 | V2-11 公開API | [ADR-066](../adr/ADR-066-public-api.md)と[公開API仕様](v2-11/public-api.md)で入口・型・エラー、ホストの責任、内部専用の機能を定義。[Ticketの5経路を現行tarballで検証](../measurements/V2-11-public-api.md)。2026-12-21にPOが提案どおり採択 |
 | V2-12 実行環境 | [ADR-067](../adr/ADR-067-runtime-support.md) と[検証表](v2-12/runtime-matrix.md)でNode 26.13.0以上の26系、PG 17.12以上の17系、Web標準とホストの境界、CIの組合せを決定。[現行構成の検証](../measurements/V2-12-runtime.md)を実施。2026-12-21にPOが提案どおり採択 |
-| V2-13 対象外の扱い | [ADR-068案](../adr/ADR-068-deferred-mcp-delegation.md) と[保存表](v2-13/deferred-mcp.md)でMCP・委任の試験を選別。[固定履歴の復元と本人HTTPでの拒否](../measurements/V2-13-scope.md)を確認。POの採否待ち。再開前にADR-036と公開範囲を再審査する |
+| V2-13 対象外の扱い | [ADR-068](../adr/ADR-068-deferred-mcp-delegation.md) と[保存表](v2-13/deferred-mcp.md)でMCP・委任の試験を選別。[固定履歴の復元と本人HTTPでの拒否](../measurements/V2-13-scope.md)を確認。2026-12-21にPOが提案どおり採択。再開前にADR-036と公開範囲を再審査する |
 | V2-14 契約生成 | 資源定義と生成器を移植し、ルートだけで生成物と独立した期待表を照合する |
 | V2-15 認可 | 判定を一つに集約。拒否優先、実体評価、一覧SQLとの一致、失効・並行変更を試験する |
 | V2-16 保護 | 構造化マスク、ネスト・配列、封印を移植。未分類・未知項目を拒否し、検査後の内容を変えない |

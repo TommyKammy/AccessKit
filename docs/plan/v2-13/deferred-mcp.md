@@ -1,6 +1,6 @@
 # V2-13　MCP・代理実行の保存表と復元手順
 
-[ADR-068案](../../adr/ADR-068-deferred-mcp-delegation.md)の付属資料。2026-12-21 JST、POの採否待ち。[今回の照合結果](../../measurements/V2-13-scope.md)を別に記録した。
+[ADR-068](../../adr/ADR-068-deferred-mcp-delegation.md)の付属資料。2026-12-21 JST、POが提案どおり採択した。[今回の照合結果](../../measurements/V2-13-scope.md)を別に記録した。
 
 ## 1. 保存先と識別子
 

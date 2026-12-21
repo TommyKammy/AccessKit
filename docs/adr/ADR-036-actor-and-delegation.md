@@ -5,7 +5,7 @@
 - Owner: PO（G0-05 D9。体制ができたら見直す）
 - 関係: 03 §1（AI代理操作は委譲契約の完成まで許可しない）、ADR-014（`principalKinds`）、ADR-033
 
-[ADR-064](ADR-064-first-release-policy.md)でMCP・代理実行を初回から除外した。[ADR-068案](ADR-068-deferred-mcp-delegation.md)は関連試験の保存と再開前の審査を扱う。本ADRの保留と `strict/1` は維持する。
+[ADR-064](ADR-064-first-release-policy.md)でMCP・代理実行を初回から除外した。[ADR-068](ADR-068-deferred-mcp-delegation.md)は関連試験の保存と再開前の審査を扱う。本ADRの保留と `strict/1` は維持する。
 
 ## Context
 

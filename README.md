@@ -32,7 +32,7 @@ V2-04〜08のレビュー結果と修正記録を次にまとめています。
 
 [ADR-067](docs/adr/ADR-067-runtime-support.md) では、統合後の参照構成にNode 26.13.0以降の26系とPostgreSQL 17.12以降の17系を採用しました。[実行環境別の検証表](docs/plan/v2-12/runtime-matrix.md) と[ローカル検証結果](docs/measurements/V2-12-runtime.md) に、Web標準で使う部品とホスト側の検証範囲をまとめました。
 
-初回版はMCPと代理実行を提供しません。[ADR-068案](docs/adr/ADR-068-deferred-mcp-delegation.md) と[保存表](docs/plan/v2-13/deferred-mcp.md) に、本人HTTPに残す試験、旧設計の復元方法、再開前の判断事項をまとめました。
+初回版はMCPと代理実行を提供しません。[ADR-068](docs/adr/ADR-068-deferred-mcp-delegation.md) と[保存表](docs/plan/v2-13/deferred-mcp.md) に、本人HTTPに残す試験、旧設計の復元方法、再開前の判断事項をまとめました。
 
 [ADR-061](docs/adr/ADR-061-staged-v2-integration.md) に沿って、[v2](v2/README.md) は専用のworkspaceとCIで検証します。以下の開発手順は既存製品用です。v2は既存の依存・配布・起動経路に含まれません。[V2-03の検証記録](docs/measurements/V2-03-workspace.md) に同居の確認範囲と保留事項をまとめています。[V2-04の参照比較](docs/measurements/V2-04-reference-comparison.md)ではTicketの行認可・投影・更新・失効の差を確認しました。
 
