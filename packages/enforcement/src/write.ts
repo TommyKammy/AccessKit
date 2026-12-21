@@ -15,7 +15,7 @@
 //                   its transaction and commits the change, its operation result and audit outbox
 //                   together (03 §4), or rejects it
 //   5 response      optional: the committed resource, authorized again for the read profile's
-//                   action, drafted by draftRead, scanned by the response's output scanner if it
+//                   action, drafted by protectRead, scanned by the response's output scanner if it
 //                   has one (stage dlp_output), sealed (04 §4 "結果本文は再認可する"), then the
 //                   final check. A refused response does not undo the commit (04 §4: an output DLP
 //                   failure after the commit is never taken as undoing it).
@@ -36,13 +36,13 @@
 // says that nobody knows (05 §3). Once the result is fixed, its counters go to the plan's
 // MetricsPort (E05); the port cannot change the result.
 import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
-import type { CompiledProtection, FlatDto, ProtectedResponse, ProtectionErrorCode, ProtectionResult, WriteErrorCode, WriteTarget, WriteValidationResult } from '@accesskit/protector-json';
-import { sealDraft, validateWrite } from '@accesskit/protector-json';
+import type { CompiledProtection, FlatDto, ProtectedResponse, ProtectionErrorCode, WriteErrorCode, WriteTarget, WriteValidationResult } from '@accesskit/protector-json';
+import { validateWrite } from '@accesskit/protector-json';
 import type { DlpScanner } from '@accesskit/dlp';
 import type { Allow, Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Refusal, Subject } from './common.js';
-import { authorizeAs, decideAndDraft, finalCheckContextOf, isResourceFor, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
+import { authorizeAs, decideAndProtect, finalCheckContextOf, isResourceFor, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
 import type { DlpBlockReasonCode, DlpRecord, InputDlpReasonCode } from './dlp.js';
-import { newBudget, runDlp, scannerOf, sealWithDlp } from './dlp.js';
+import { newBudget, runDlp, scannerOf } from './dlp.js';
 import type { ConfirmedBy, DecisionRecord, MetricEvent, MetricLabels, MetricsPort, ProtectionRecord } from './evidence.js';
 import { decisionEvents, decisionRecord, meterOf, protectionEvent, protectionRecord } from './evidence.js';
 import type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';
@@ -276,23 +276,15 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
     const loaded = takeLoaded(after, protection.resourceType, command.target.id);
     if (loaded === undefined) return withheld('load', 'RESOURCE_MISMATCH');
     rstage = 'authorize';
-    const r = decideAndDraft(compiled, protection, subject, loaded);
+    const r = decideAndProtect(compiled, protection, subject, loaded, outScanner, signal, budget);
     events.push(...decisionEvents(r.decision));
     rdecision = decisionRecord(r.decision);
-    if (r.drafted === undefined) return withheld('authorize', r.decision.reasonCode);
-    const drafted = r.drafted;
-    let p: ProtectionResult;
-    if (drafted.status !== 'draft') {
-      p = drafted;
-    } else if (outScanner === undefined) {
-      p = sealDraft(drafted.draft); // no await since the decision
-    } else {
-      rstage = 'dlp_output';
-      const out = await sealWithDlp(outScanner, signal, drafted.draft, drafted.fields, budget);
-      rdlp = out.record;
-      if (out.status === 'blocked') return withheld('dlp_output', out.reasonCode);
-      p = out.protected;
-    }
+    if (r.output === undefined) return withheld('authorize', r.decision.reasonCode);
+    if (outScanner !== undefined) rstage = 'dlp_output';
+    const out = await r.output;
+    rdlp = out.record;
+    if (out.status === 'blocked') return withheld('dlp_output', out.reasonCode);
+    const p = out.protected;
     rsealed = protectionRecord(protection, p);
     const blocked = protectionEvent(rsealed);
     if (blocked !== undefined) events.push(blocked);

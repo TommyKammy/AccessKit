@@ -104,4 +104,6 @@ const gateway = createGateway<PrincipalSnapshot>({
 
 ## 6. 利用側から除外するもの
 
-`markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。内部連携を残したまま利用側の入口から除く作業と[現行の検証範囲](../../measurements/V2-11-public-api.md)を区別する。
+`markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。[V2-11時点の検証範囲](../../measurements/V2-11-public-api.md)に続き、[V2-16](../../measurements/V2-16-protection.md)で下書きと封印操作を公開入口から除外した。Gatewayの経路登録はV2-18で扱う。
+
+`protectRead(protection, decision, source)` は従来の同期処理。第4引数に信頼設定で選んだ検査処理を与える場合は `Promise<ProtectionResult>` を返す。検査処理には投影・保護設定を適用した文字列の項目名と値を渡す。戻り値は固定マスク、項目ごとの置換範囲、検査器の版、検出件数に限定する。検査失敗時に同期処理を呼び直さない。必須検査、期限、最終確認を伴うHTTP応答は引き続き強制経路で扱う。

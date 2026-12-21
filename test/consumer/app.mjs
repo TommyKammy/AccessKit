@@ -68,7 +68,7 @@ assert.deepEqual(Object.keys(core).sort(), [
 assert.deepEqual(Object.keys(casl).sort(), ['CASL_VERSION', 'PACKAGE_VERSION', 'PROVIDER_VERSION', 'createCaslProvider']);
 assert.deepEqual(Object.keys(protector).sort(), [
   'MAX_DETECTOR_VERSIONS', 'MAX_MASK_LENGTH', 'MAX_OUTPUT_BYTES', 'PROFILE_ERROR_DETAILS', 'PROJECTION_ERROR_CODES', 'PROTECTION_ERROR_CODES',
-  'WRITE_ERROR_CODES', 'compileProtectionProfile', 'draftRead', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'sealDraft', 'validateWrite', 'writeSchemaOf',
+  'WRITE_ERROR_CODES', 'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'validateWrite', 'writeSchemaOf',
 ]);
 
 assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite', 'listPresenterOf']);
@@ -77,7 +77,7 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/contract/dist/schema.js', '@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/facade/dist/read.js', '@accesskit/facade/dist/fixed.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+for (const deep of ['@accesskit/contract/dist/schema.js', '@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/facade/dist/read.js', '@accesskit/facade/dist/fixed.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js', '@accesskit/protector-json/dist/protect.js', '@accesskit/protector-json/testing']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -111,6 +111,17 @@ for (const c of load('authorization-cases.json').cases) {
     assert.equal(s.status, 'protected', `${c.id} ${JSON.stringify(s)}`);
     const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(s.response.copyBytes()));
     if (d.fields.includes('internalNote')) assert.equal(body.internalNote, '***', c.id);
+    // The installed entry owns the snapshot and seal even with async inspection.
+    const source = { type: c.resource.type, id: c.resource.id, tenantId: c.resource.tenantId, version: c.resource.version, values };
+    const inspected = await protector.protectRead(profile.protection, d, source, async fields => {
+      assert.deepEqual(fields.map(f => f.field).sort(), d.fields.filter(f => f !== 'internalNote').sort());
+      return { mask: '***', redactions: [], detectorVersions: ['test@1'], findingCount: 0 };
+    });
+    assert.equal(inspected.status, 'protected', c.id);
+    assert.deepEqual(inspected.response.copyBytes(), s.response.copyBytes(), c.id);
+    assert.deepEqual(inspected.response.evidence.detectorVersions, ['test@1']);
+    const failed = await protector.protectRead(profile.protection, d, source, async () => undefined);
+    assert.deepEqual(failed, { status: 'error', reasonCode: 'INVALID_DETECTION' });
     sealed++;
     // The same read through the installed enforcement: exactly the same sealed bytes (one core and
     // one protector-json instance shared by all three packages).

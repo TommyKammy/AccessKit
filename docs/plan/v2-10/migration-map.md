@@ -34,7 +34,7 @@ Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照�
 |---|---|---|---|
 | contract | V2-14で定義、分類索引、公開Schema生成をcontractへ。署名検証はidentity-jose、凍結した要求文脈はGatewayとホストへ | JWTから権限を組み立てる経路と二重のJWKS処理を廃止。旧一覧の終端nullや旧PATCH形式を自動継承しない | contract.test.ts。未分類・深さ超過を登録時に拒否し、公開Schemaへのメタ混入0件。Ticketの更新対象と終端形式はADR-063に照合 |
 | authz-casl | V2-15で行・項目判定と一覧の候補選択をcoreに集約。条件照合はprovider-casl、実PGとの照合はplan-kysely | 二つ目の能力評価器・SQLコンパイラを廃止。代理はV2-13で隔離 | provider.test.ts、sql-compiler.test.ts、property.test.ts。NULLと否定、項目拒否、未対応条件、テナント境界を独立モデル・行判定・実PGで照合。delegation.test.tsは再開用 |
-| protect | V2-16で投影・マスク・封印をprotector-jsonへ。V2-17でPresidioを検証用adapterへ移し、配布には個別承認 | 独自の認可指示型への依存、二重の直列化、配布物の `./testing` を廃止 | masks.test.ts、protector.test.ts、presidio.test.ts、presidio.live.test.ts。要素単位の拒否、空配列、未知キー、改変、必須検査失敗時の原文0バイトを確認 |
+| protect | V2-16で[封印をprotector-jsonに集約](../../measurements/V2-16-protection.md)。構造化投影・部分マスクは[ADR-069案](../../adr/ADR-069-structured-read-protection.md)の判断待ち。V2-17でPresidioを検証用adapterへ移し、配布には個別承認 | 独自の認可指示型への依存、二重の直列化、配布物の `./testing` を廃止 | masks.test.ts、protector.test.ts、presidio.test.ts、presidio.live.test.ts。要素単位の拒否、空配列、未知キー、改変、必須検査失敗時の原文0バイトを確認 |
 | enforce | V2-18でHTTPをgateway・facade、共通処理をenforcementへ。V2-19で取引をホスト、成功監査をaudit・audit-kyselyへ | 独自Hono入口、別取引、二重配送を廃止。ShadowとOTelの接続はホスト側に限定 | enforce-read-list.test.ts、enforce-write.test.ts、hono-adapter.test.ts、pg-outbox.live.test.ts、shadow.test.ts。拒否監査、取消、失効、再送の件数と非機密指標を確認 |
 | adapter-mcp | V2-13で設計と合成試験を保留資料に分離 | 初回のexports、実行依存、サンプルの入口から除外。代理入力を本人HTTPとして受けない | mcp-adapter.test.tsとdelegation.test.ts。再開にはADR-036の決定、チャネル固定、本人と代理の権限の積、空権限・多段委任拒否、実JSON-RPCの再検証が必要 |
 

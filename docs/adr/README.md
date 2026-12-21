@@ -72,3 +72,4 @@
 | [066](ADR-066-public-api.md) | 初回リリースの公開APIとホストの責任。HTTPの入口、一覧の使い分け、内部用機能の分離 | accepted（V2-11、2026-12-21、PO決定、提案どおり） | [公開API仕様](../plan/v2-11/public-api.md)・[利用側検証](../measurements/V2-11-public-api.md)・[初回リリース計画](../plan/first-release.md) |
 | [067](ADR-067-runtime-support.md) | 初回リリースの実行環境と検証範囲。Node、Web標準、PostgreSQLとCIの組合せ | accepted（V2-12、2026-12-21、PO決定、提案どおり） | [検証表](../plan/v2-12/runtime-matrix.md)・[実行記録](../measurements/V2-12-runtime.md)・[初回リリース計画](../plan/first-release.md) |
 | [068](ADR-068-deferred-mcp-delegation.md) | MCPと代理実行の隔離、試験の保存と再開条件。ADR-036は保留を維持 | accepted（V2-13、2026-12-21、PO決定、提案どおり） | [保存表・復元手順](../plan/v2-13/deferred-mcp.md)・[検証記録](../measurements/V2-13-scope.md)・[初回リリース計画](../plan/first-release.md) |
+| [069](ADR-069-structured-read-protection.md) | 生成契約を指定した読取で、深さ2と配列、末端単位の開示・検査、部分マスクを扱う | proposed（V2-16、2026-12-21、採否はPO） | [封印の実装と構造化読取の期待例](../measurements/V2-16-protection.md) |

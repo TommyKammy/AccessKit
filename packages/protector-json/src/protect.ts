@@ -6,7 +6,7 @@
 //   sealDraft   optional redactions of the draft's string fields (ranges replaced by a fixed mask)
 //               -> final schema check -> UTF-8 bytes under the byte limit -> a sealed ProtectedResponse
 //
-// protectRead is draftRead then sealDraft with no redaction. The bytes are fixed inside the package;
+// protectRead owns both steps, with optional inspection. The bytes are fixed inside the package;
 // the response hands out a fresh copy on every call and holds no reference to the decision, the
 // source, the DTO or the draft.
 //
@@ -70,34 +70,34 @@ export type ProtectionResult =
 const fail = (status: 'blocked' | 'error', reasonCode: ProtectionErrorCode): ProtectionResult => Object.freeze({ status, reasonCode });
 
 /** A protected read before its seal. Only its profile's identity is visible; its values stay inside the package. */
-export interface ReadDraft {
+interface ReadDraft {
   readonly profileId: string;
   readonly revision: number;
 }
 
 /** A string field of a draft that output DLP may scan: its value after the profile (never a masked or removed field). */
-export interface DraftField {
+interface DraftField {
   readonly field: string;
   readonly text: string;
   /** A write action of the type accepts the field: a redaction in it blocks the seal (REDACT_WRITABLE). */
   readonly writable: boolean;
 }
 
-export type DraftResult =
+type DraftResult =
   | { readonly status: 'draft'; readonly draft: ReadDraft; readonly fields: readonly DraftField[] }
   | { readonly status: 'blocked' | 'error'; readonly reasonCode: ProtectionErrorCode };
 
 /** Ranges of one string field of a draft to replace by the mask: half-open UTF-16 offsets, sorted, not overlapping. */
-export interface DraftRedaction {
+interface Redaction {
   readonly field: string;
   readonly ranges: readonly (readonly [number, number])[];
 }
 
 /** What output DLP found on a draft (ADR-050): the redactions to apply, and the evidence's detector versions and finding count. */
-export interface DraftDetection {
+interface InspectionResult {
   /** The fixed replacement: 1-MAX_MASK_LENGTH UTF-16 units, well-formed. */
   readonly mask: string;
-  readonly redactions: readonly DraftRedaction[];
+  readonly redactions: readonly Redaction[];
   /** `<id>@<version>` of the detectors whose results were used; at most MAX_DETECTOR_VERSIONS, each at most MAX_DETECTOR_VERSION_LENGTH. */
   readonly detectorVersions: readonly string[];
   readonly findingCount: number;
@@ -113,6 +113,19 @@ interface DraftInternal {
   readonly out: Readonly<Record<string, string | number | boolean>>;
   /** The profile removed or masked a field. */
   readonly redacted: boolean;
+}
+
+// Only this module mints the bytes, after validating both the projected data and inspection.
+// The brand never travels on a consumer's mutable copy.
+declare const sealed: unique symbol;
+type SealedJsonBytes = Uint8Array & { readonly [sealed]: true };
+
+function responseOf(bytes: SealedJsonBytes, evidence: Readonly<ProtectionEvidence>): ProtectedResponse {
+  return Object.freeze({
+    contentType: 'application/json',
+    copyBytes: (): Uint8Array => bytes.slice(),
+    evidence,
+  });
 }
 
 const drafts = new WeakMap<ReadDraft, DraftInternal>();
@@ -223,7 +236,7 @@ const splitsPair = (text: string, i: number): boolean => i > 0 && i < text.lengt
  * Seals a draft of draftRead: the detection's redactions (each range of a field replaced by the
  * mask), then the schema check and the UTF-8 bytes. Without a detection, the draft as it is.
  */
-export function sealDraft(draft: ReadDraft, detection?: DraftDetection): ProtectionResult {
+export function sealDraft(draft: ReadDraft, detection?: InspectionResult): ProtectionResult {
   const d = typeof draft === 'object' && draft !== null ? drafts.get(draft) : undefined;
   if (d === undefined) return fail('error', 'INVALID_DRAFT');
   const { internal } = d;
@@ -270,20 +283,32 @@ export function sealDraft(draft: ReadDraft, detection?: DraftDetection): Protect
     detectorVersions: checked?.ok === true ? checked.versions : Object.freeze([]),
     findingCount: checked?.ok === true ? checked.count : 0,
   });
-  const response: ProtectedResponse = Object.freeze({
-    contentType: 'application/json',
-    copyBytes: (): Uint8Array => bytes.slice(),
-    evidence,
-  });
+  const response = responseOf(bytes as SealedJsonBytes, evidence);
   return Object.freeze({ status: 'protected', response });
 }
 
-/**
- * Protects the read that `decision` allows: projection of `source` (the same row the decision was
- * made on), then the profile's remove / mask / block, then the sealed UTF-8 bytes.
- */
-export function protectRead(protection: CompiledProtection, decision: AuthorizationDecision, source: FieldSource): ProtectionResult {
+// The trusted composition receives only the unmasked text fields, never a draft or a seal
+// operation. It can propose ranges against the original strings, never a replacement DTO.
+type Inspect = (fields: readonly { readonly field: string; readonly text: string }[]) => Promise<InspectionResult | undefined>;
+
+async function inspectAndSeal(r: DraftResult, inspect: Inspect): Promise<ProtectionResult> {
+  if (r.status !== 'draft') return r;
+  try {
+    const fields = Object.freeze(r.fields.map(({ field, text }) => Object.freeze({ field, text })));
+    const detection = await inspect(fields);
+    if (detection !== undefined) return sealDraft(r.draft, detection);
+  } catch {
+    // No evidence of successful inspection. Never fall back to the uninspected path.
+  }
+  return fail('error', 'INVALID_DETECTION');
+}
+
+/** Snapshot synchronously. When inspection is requested, seal only after checking its ranges. */
+export function protectRead(protection: CompiledProtection, decision: AuthorizationDecision, source: FieldSource): ProtectionResult;
+export function protectRead(protection: CompiledProtection, decision: AuthorizationDecision, source: FieldSource, inspect: Inspect): Promise<ProtectionResult>;
+export function protectRead(protection: CompiledProtection, decision: AuthorizationDecision, source: FieldSource, inspect?: Inspect): ProtectionResult | Promise<ProtectionResult> {
   const r = draftRead(protection, decision, source);
+  if (arguments.length > 3) return inspectAndSeal(r, inspect as Inspect);
   return r.status === 'draft' ? sealDraft(r.draft) : r;
 }
 

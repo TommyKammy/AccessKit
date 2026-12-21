@@ -111,6 +111,14 @@ export function bytesOf(compiled: CompiledPolicy): Uint8Array | ProtectionErrorC
   const protection: CompiledProtection = c.protection;
   const d = authorize(compiled, request);
   if (d.outcome !== 'allow') return undefined;
+  const inspected = protectRead(protection, d, source, async fields => {
+    const texts: readonly string[] = fields.map(f => f.text);
+    // @ts-expect-error - an inspector cannot edit the snapshot.
+    fields[0]!.text = 'changed';
+    if (texts.length === 0) return undefined;
+    return { mask: '***', redactions: [], detectorVersions: ['test@1'], findingCount: 0 };
+  });
+  void inspected.then(result => result.status);
   const r = protectRead(protection, d, source);
   if (r.status !== 'protected') return r.reasonCode;
   const response: ProtectedResponse = r.response;
@@ -302,3 +310,11 @@ akField(Type.String(), { writable: true });
 // @ts-expect-error The scalar type is preserved.
 const invalidDto: Static<typeof sample.readSchema> = { label: true };
 void [dto, jsonSchema, invalidDto, JwtContextFactory];
+
+// V2-16: the installed public declaration must not expose the intermediate capability.
+// @ts-expect-error - the draft is internal to protector-json.
+import type { ReadDraft } from '@accesskit/protector-json';
+// @ts-expect-error - no public operation can seal a draft.
+import { sealDraft } from '@accesskit/protector-json';
+// @ts-expect-error - no public operation can return a draft.
+import { draftRead } from '@accesskit/protector-json';

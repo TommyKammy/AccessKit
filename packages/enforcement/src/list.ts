@@ -2,11 +2,11 @@
 // INV-09, INV-10, INV-14, INV-16). The presenter a list page hands each allowed row to: the same
 // steps 3-3b of enforceRead, on the decision the page made and the row it made it on:
 //
-//   3  protect      draftRead: projection of exactly the allowed fields of that row and the read
+//   3  protect      protectRead: projection of exactly the allowed fields of that row and the read
 //                   profile's remove / mask / block, copied into a draft
 //   3a output DLP   optional: each string field of the draft scanned by the output scanner; a block
 //                   refuses the row (stage dlp_output), redactions go to the seal
-//   3b seal         sealDraft: schema check, sealed UTF-8 bytes
+//   3b seal         protector-json: schema check, sealed UTF-8 bytes
 //
 // The item is the ProtectedResponse, nothing else (INV-10). The page owns the rest: the decision of
 // each row, the confirmation after its rows (rows, then epoch: INV-11) and the cursor.
@@ -23,11 +23,11 @@
 // that answers outside its contract, or anything else that throws, is HOST_ERROR at its stage; the
 // signal aborted is ABORTED or DEADLINE_EXCEEDED.
 import type { AuthorizationDecision } from '@accesskit/core';
-import type { CompiledProtection, FieldSource, ProtectedResponse, ProtectionErrorCode, ProtectionResult } from '@accesskit/protector-json';
-import { draftRead, protectedSchemaOf, sealDraft } from '@accesskit/protector-json';
+import type { CompiledProtection, FieldSource, ProtectedResponse, ProtectionErrorCode } from '@accesskit/protector-json';
+import { protectedSchemaOf } from '@accesskit/protector-json';
 import type { DlpScanner } from '@accesskit/dlp';
 import type { DlpBlockReasonCode, DlpRecord } from './dlp.js';
-import { newBudget, scannerOf, sealWithDlp } from './dlp.js';
+import { newBudget, scannerOf, protectOutput } from './dlp.js';
 import type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';
 import { checkHalt, Halt, signalOf } from './lifecycle.js';
 
@@ -78,19 +78,12 @@ export function listPresenterOf(plan: ListPresenterPlan): ReadPresenter {
       Object.freeze({ status: 'refuse', stage, reasonCode, ...(record === undefined ? {} : { dlp: record }) });
     try {
       const { decision, source } = input;
-      const drafted = draftRead(protection, decision, source);
-      if (drafted.status !== 'draft') return refuse(drafted.reasonCode);
-      let p: ProtectionResult;
-      if (dlp === undefined) {
-        p = sealDraft(drafted.draft);
-      } else {
-        stage = 'dlp_output';
-        const out = await sealWithDlp(dlp, signal, drafted.draft, drafted.fields, budget);
-        record = out.record;
-        if (out.status === 'blocked') return refuse(out.reasonCode);
-        p = out.protected;
-        stage = 'protect';
-      }
+      if (dlp !== undefined) stage = 'dlp_output';
+      const out = await protectOutput(protection, decision, source, dlp, signal, budget);
+      record = out.record;
+      if (out.status === 'blocked') return refuse(out.reasonCode);
+      stage = 'protect';
+      const p = out.protected;
       if (p.status !== 'protected') return refuse(p.reasonCode);
       checkHalt(signal, true);
       return Object.freeze({ status: 'deliver', item: p.response, ...(record === undefined ? {} : { dlp: record }) });
