@@ -16,11 +16,11 @@ const noBody = async (response, status, code) => {
 };
 export function writeCases(engine, open) {
   const pg = engine === 'PostgreSQL';
-  const scenario = (name, run) => test(engine + ' / ' + name, async t => {
+  const scenario = (name, run, monotonicNow) => test(engine + ' / ' + name, async t => {
     let inspect = clean;
     let offset = 0;
     const f = await open({ anonymizeText: (text, signal) => inspect(text, signal) },
-      { ...testIdentity(), now: () => new Date(Date.now() + offset) });
+      { ...testIdentity(), now: () => new Date(Date.now() + offset) }, monotonicNow);
     t.after(() => f.close());
     const tokens = new Map();
     const auth = async id => {
@@ -423,6 +423,75 @@ export function writeCases(engine, open) {
     await f.check(1, 0);
     f.scan(clean);
     assert.equal((await f.patch()).status, 200);
+    await f.check(2, 1);
+  });
+
+  // Keep the credential valid. Only the monotonic request clock advances,
+  // before the Gateway timer has an opportunity to fire.
+  const timed = (name, run) => {
+    let now = 100;
+    scenario('I03/I07: PATCH deadline ' + name, f => run(f, ms => { now += ms; }), () => now);
+  };
+
+  if (!pg) timed('passes in the SQLite writer queue', async (f, advance) => {
+    const queued = Promise.withResolvers();
+    f.interleave('before', queued.resolve);
+    const writer = f.serialize(async () => {
+      await queued.promise;
+      advance(5000);
+    });
+    let scans = 0;
+    f.scan(text => { scans++; return clean(text); });
+    const request = f.patch();
+    try {
+      await Promise.race([queued.promise, request.then(() => assert.fail('write never queued'))]);
+    } finally { queued.resolve(); }
+    await writer;
+    await noBody(await request, 503, 'unavailable');
+    await f.serialize(() => {});
+    assert.equal(scans, 0);
+    await f.check(1, 0);
+    await noBody(await f.receipt(), 404);
+  });
+
+  if (pg) for (const phase of ['locked', 'saved']) {
+    timed('passes after PostgreSQL phase ' + phase, async (f, advance) => {
+      f.interleave(phase, () => advance(5000));
+      await noBody(await f.patch(), 503, 'unavailable');
+      assert.equal(f.updates(), phase === 'locked' ? 0 : 1);
+      await f.check(1, 0);
+      await noBody(await f.receipt(), 404);
+    });
+  }
+
+  for (const elapsed of [4999, 5000]) {
+    timed('during protection at ' + elapsed + 'ms', async (f, advance) => {
+      f.scan(text => { advance(elapsed); return clean(text); });
+      const response = await f.patch();
+      if (elapsed === 4999) {
+        assert.equal(response.status, 200);
+      } else {
+        await noBody(response, 503, 'unavailable');
+        await f.check(1, 0);
+        await noBody(await f.receipt(), 404);
+        f.scan(clean);
+        assert.equal((await f.patch()).status, 200);
+      }
+      await f.check(2, 1);
+    });
+  }
+
+  timed('passes after COMMIT, receipt and replay remain available', async (f, advance) => {
+    f.interleave('after', () => advance(5000));
+    await noBody(await f.patch(), 503, 'unavailable');
+    await f.check(2, 1);
+    const response = await f.receipt();
+    assert.equal(response.status, 200);
+    const { receipt } = await response.json();
+    assert.equal(receipt.resourceVersion, '2');
+    const replay = await f.patch();
+    assert.equal(replay.status, 200);
+    assert.deepEqual((await replay.json()).receipt, receipt);
     await f.check(2, 1);
   });
 

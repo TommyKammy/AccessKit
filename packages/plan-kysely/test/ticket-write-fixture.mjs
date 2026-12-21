@@ -8,12 +8,19 @@ import { pgDecisions } from '../../../integration/ticket/decisions.mjs';
 import { issue, testIdentity } from '../../../examples/reference-host/test/idp.mjs';
 
 let index = 0;
-export async function writePg(provider, identity = testIdentity()) {
+export async function writePg(provider, identity = testIdentity(), monotonicNow) {
   const suffix = '_write_' + ++index;
-  let before, after, inserted = false;
+  let before, locked, saved, after, inserted = false, updates = 0;
   const { owner, db, database, user } = await openTicketPg(async text => {
     if (before && text.includes('from "tickets"')) { const fn = before; before = undefined; await fn(); }
-    if (text.includes('insert into "operation_receipts"')) inserted = true;
+    if (locked && text.includes('from "tickets"') && text.includes('for update')) {
+      const fn = locked; locked = undefined; await fn();
+    }
+    if (text.includes('update "tickets"')) updates++;
+    if (text.includes('insert into "operation_receipts"')) {
+      inserted = true;
+      if (saved) { const fn = saved; saved = undefined; await fn(); }
+    }
     if (after && inserted && text.toLowerCase() === 'commit') { const fn = after; after = undefined; await fn(); }
   }, suffix);
   const worker = 'ak_worker' + suffix;
@@ -42,9 +49,16 @@ export async function writePg(provider, identity = testIdentity()) {
       GRANT SELECT,INSERT,DELETE,UPDATE(token,expires_ms) ON ticket_decision_leases TO ${worker};
       GRANT SELECT,INSERT ON ticket_decision_delivery TO ${worker};
       UPDATE ticket_readers SET write_scope=true,write_title=true,write_status=true WHERE principal_id='staff'`);
-    host = await createPgTicketHost({ db, identity, provider, bindings, corpusLanguage: 'en', writes: true });
+    host = await createPgTicketHost({ db, identity, provider, bindings, corpusLanguage: 'en', writes: true, monotonicNow });
     return {
-      interleave(phase, fn) { if (phase === 'before') before = fn; else after = fn; },
+      interleave(phase, fn) {
+        if (phase === 'before') before = fn;
+        else if (phase === 'locked') locked = fn;
+        else if (phase === 'saved') saved = fn;
+        else if (phase === 'after') after = fn;
+        else throw new Error('Unknown phase');
+      },
+      updates: () => updates,
       base: await host.listen(), close, stop: () => host.close(), token: issue, db, owner,
       exec, rows: async statement => (await exec(statement)).rows,
       decisions: pgDecisions(delivery, 'org-a'), otherDecisions: pgDecisions(other, 'org-a'),

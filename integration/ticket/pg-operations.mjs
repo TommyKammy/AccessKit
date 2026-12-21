@@ -15,13 +15,14 @@ export async function pgOperations({ db, tenant, lookup, readPrincipal, eligible
       member(await readPrincipal(tx, p.id, p.tenantId)) && !await revoked(tx, credential)),
     writable: (p, credential) => tenant(db, p.tenantId, async tx =>
       canWrite(await readPrincipal(tx, p.id, p.tenantId), p) && !await revoked(tx, credential)),
-    transaction: (p, id, credential, run) => tenant(db, p.tenantId, async tx => {
+    transaction: (p, id, credential, run, { checkRequest, beforeCommit }) => tenant(db, p.tenantId, async tx => {
+      checkRequest();
       await tx.selectFrom('ticket_policy').select('tenant_id').where('tenant_id', '=', p.tenantId).forShare().execute();
       // Serialize all operation IDs of this principal, even across tickets.
       await tx.selectFrom('ticket_readers').select('principal_id').where('tenant_id', '=', p.tenantId)
         .where('principal_id', '=', p.id).forUpdate().execute();
       const grants = () => readPrincipal(tx, p.id, p.tenantId);
-      return run({
+      const result = await run({
         lookup: op => receipt(tx, p, op),
         async lock() {
           const r = await grants();
@@ -49,6 +50,8 @@ export async function pgOperations({ db, tenant, lookup, readPrincipal, eligible
             !await revoked(tx, credential);
         },
       });
+      beforeCommit(result);
+      return result;
     }),
   };
 }

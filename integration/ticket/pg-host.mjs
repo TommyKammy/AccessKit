@@ -26,7 +26,7 @@ const tenant = (db, tenantId, run) => withAuthzContext(db, { 'accesskit.tenant_i
 const epoch = row => 't' + row.policy_epoch + '.p' + row.epoch;
 const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileId, issuer, subject]);
 
-export async function createPgTicketHost({ db, identity, provider, corpusLanguage, bindings, writes = false }) {
+export async function createPgTicketHost({ db, identity, provider, corpusLanguage, bindings, writes = false, monotonicNow }) {
   const { compiled, protection, def } = ticketReadContract();
   for (const check of [await checkListResource(db, resource), await checkCursorTable(db),
     await checkRls(db, ['ticket_readers', 'ticket_policy', 'ticket_decisions'])]) {
@@ -183,5 +183,5 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
     close() {}, // the application pool belongs to the host
   };
   if (writes) store.ops = await pgOperations({ db, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit });
-  return createTicketReadHost({ store, directory, identity, provider, corpusLanguage });
+  return createTicketReadHost({ store, directory, identity, provider, corpusLanguage, monotonicNow });
 }

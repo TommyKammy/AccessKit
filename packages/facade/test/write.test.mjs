@@ -271,6 +271,23 @@ test('the commit\'s rejections answer from the closed table; a stale or denied t
   assert.equal((await patchOf(gone.gateway)).status, 404);
 });
 
+test('PATCH deadline is shared by both preparations after a stale decision', async () => {
+  let now = 10;
+  const { route, requests } = gatewayOf(request => ({
+    commit: async () => {
+      now += request.attempt === 1 ? 4999 : 1;
+      return { status: 'rejected', reason: 'stale' };
+    },
+  }));
+  const gateway = createGateway({ routes: [route], authenticate, monotonicNow: () => now });
+  const response = await patchOf(gateway);
+  assert.equal(response.status, 503);
+  assert.deepEqual(requests.map(r => r.attempt), [1, 2]);
+  assert.equal(requests[0].deadlineExpired, requests[1].deadlineExpired);
+  assert.equal(requests[1].deadlineExpired(), true);
+  assert.equal(requests[1].signal.aborted, false);
+});
+
 test('committed but the receipt not visible now: 404, the commit stands (ADR-041 §4); an outcome of another shape or a throw is 503', async () => {
   const withheld = gatewayOf(() => ({ visible: async () => false }));
   const res = await patchOf(withheld.gateway);

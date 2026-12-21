@@ -7,7 +7,7 @@
 //   1. The Gateway has authenticated the principal, checked the path and read the body as strict JSON
 //      (its 413, 415, 400). Here: a body of another shape is 400 with no host call; an ID longer than 256
 //      characters is 404 with no host call (contracts/11 §1.1).
-//   2. prepare({ principal, id, operationId, expectedVersion, patch, signal, correlationId, attempt }) is
+//   2. prepare({ principal, id, operationId, expectedVersion, patch, signal, correlationId, attempt, deadlineExpired? }) is
 //      the host's: the request's compiled policy, write action, read profile (the response's and a
 //      replayed item's), DLP, principal snapshot and epoch, and the required load, commit, final check,
 //      prior and visible, with the optional refresh, confirm and settled. undefined: 404 (no policy, no
@@ -98,6 +98,9 @@ export interface WriteRequest<P> {
   /** The changes as sent (validated against the decision by enforceWrite, never by the host). */
   readonly patch: JsonObject;
   readonly signal: AbortSignal;
+  /** The Gateway's monotonic check, shared by both attempts. Recheck after
+   * waiting for locks and before committing even if the timer has not run. */
+  readonly deadlineExpired?: () => boolean;
   readonly correlationId: string;
   /** 2 when the write is decided once more: its transaction found the decision stale or denied, or a 400 or 409 was not confirmed. */
   readonly attempt: 1 | 2;
@@ -281,7 +284,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
   }
   const route = `PATCH ${path}`;
 
-  async function handle({ principal, params, body, signal, correlationId }: RouteInput<P>): Promise<RouteAnswer> {
+  async function handle({ principal, params, body, signal, correlationId, deadlineExpired }: RouteInput<P>): Promise<RouteAnswer> {
     const error = (status: 400 | 404 | 409 | 503, code: string): RouteAnswer => ({ status, body: { code, correlationId } });
     const id = params[idParam];
     if (id === undefined || id.length > MAX_ID) return error(404, 'not_found');
@@ -292,6 +295,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
     }
     const request = (attempt: 1 | 2): WriteRequest<P> => Object.freeze({
       principal, id, operationId, expectedVersion, patch: patch as JsonObject, signal, correlationId, attempt,
+      ...(deadlineExpired === undefined ? {} : { deadlineExpired }),
     });
     const prepared = async (attempt: 1 | 2): Promise<WriteSetup | undefined> => {
       let given: unknown;

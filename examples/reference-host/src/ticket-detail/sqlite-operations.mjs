@@ -29,8 +29,9 @@ export function sqliteOperations(path, db, bind, { compiled, def }) {
     queue = next.then(() => {}, () => {});
     return next;
   }
-  function transaction(p, id, credential, run) {
+  function transaction(p, id, credential, run, { checkRequest, beforeCommit }) {
     return serialize(async () => {
+      checkRequest(); // The preceding writer may have outlasted this request.
       const tx = openReadWrite(path);
       const view = bind(tx);
       const lookup = op => receipt(tx, p, op);
@@ -73,6 +74,7 @@ export function sqliteOperations(path, db, bind, { compiled, def }) {
               isDeepStrictEqual(ticket(tx, p, id), row);
           },
         });
+        beforeCommit(result);
         tx.exec('COMMIT');
         return result;
       } finally {

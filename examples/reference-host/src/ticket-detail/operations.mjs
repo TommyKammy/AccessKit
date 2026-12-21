@@ -33,10 +33,10 @@ function records(request, evidence, version, fields, fingerprint) {
 
 export function operationRoutes({ store, requests, identity, checkTitle, inputDlp, dlp }) {
   const { compiled, protection, ops } = store;
-  function context({ principal, operationId, signal, correlationId }) {
+  function context({ principal, operationId, signal, correlationId, deadlineExpired }) {
     const state = requests.getStore();
     state.operation = { correlationId, credential: state.credential };
-    const valid = () => !signal.aborted && identity.now().getTime() < state.expires;
+    const valid = () => !signal.aborted && !deadlineExpired?.() && identity.now().getTime() < state.expires;
     const credential = state.credential;
     const visible = async () => valid() && await ops.visible(principal, credential) && valid();
     const lookup = () => ops.lookup(principal, operationId);
@@ -49,6 +49,7 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
     // Only a version race may be re-authorized. In particular, never repeat
     // a committed field denial or a failed post-update protection check.
     if (attempt === 2 && !state.operation?.versionRace) return undefined;
+    if (typeof request.deadlineExpired !== 'function') throw new Error('Ticket write requires a monotonic deadline');
     const { valid, visible, lookup, credential } = context(request);
     const fingerprint = fingerprintOf(purpose, id, expectedVersion, patch);
     const expectedAccessEpoch = p.accessEpoch;
@@ -85,29 +86,34 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
         const fields = Object.keys(changes).sort();
         if (!fields.length || fields.some(k => k !== 'title' && k !== 'status')) return rejected('invalid');
         let readyToCommit = false;
+        const checkRequest = () => {
+          if (!valid()) throw new Error('Expired request');
+        };
         try {
           const result = await ops.transaction(p, id, credential, async tx => {
-            if (!valid()) throw new Error('Expired request');
+            checkRequest();
             const prior = priorOf(await tx.lookup(operationId), fingerprint);
             if (prior?.status === 'conflict') return rejected('operation_conflict');
             if (prior) {
               replay = true;
               return { ...rejected('duplicate'), receipt: prior.receipt };
             }
+            checkRequest();
             const held = await tx.lock();
+            checkRequest();
             if (!held) return rejected('denied');
             const { before, loaded, allowedFields } = held;
             const decision = authorize(compiled, { principal: p, resource: loaded.resource, action: 'update', expectedAccessEpoch });
             if (decision.outcome !== 'allow' || command.accessEpoch !== expectedAccessEpoch) return rejected('denied');
             if (fields.some(k => !decision.fields.includes(k) || !allowedFields.includes(k))) {
               await tx.deny(request.correlationId, loaded.resource.version);
-              if (!valid()) throw new Error('Expired request');
               return rejected('denied');
             }
             // A second run can confirm the conflict, never apply the command.
             if (attempt === 2 || target.version !== loaded.resource.version || expectedVersion !== target.version) return rejected('version_conflict');
             const intended = { ...before, ...changes, version: typeof before.version === 'bigint' ? before.version + 1n : before.version + 1 };
             if (!ticketRulesHold(intended)) return rejected('invalid');
+            checkRequest();
             const { row, after } = await tx.apply(before, changes);
             if (!isDeepStrictEqual({ ...row }, intended)) throw new Error('Unintended Ticket change');
             const checked = await enforceRead({
@@ -125,8 +131,15 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
             await tx.save(saved);
             if (!await tx.confirm(row) || !valid()) throw new Error('Ticket changed before commit');
             checkedVersion = after.resource.version;
-            readyToCommit = true;
             return { status: 'committed', after, receipt: receiptOf(saved.row) };
+          }, {
+            checkRequest,
+            beforeCommit(result) {
+              // Still inside the transaction: an expired request rolls back.
+              // Only a subsequent COMMIT failure can leave the outcome unknown.
+              checkRequest();
+              readyToCommit = result.status === 'committed';
+            },
           });
           state.operation.versionRace = result.status === 'rejected' && result.reason === 'version_conflict';
           return result;
