@@ -12,7 +12,7 @@
 //    - bundle entry points with esbuild for a neutral platform (no Node built-ins) and check which
 //      modules each bundle pulls in, the gzip budgets (08 §2) and the third-party licenses.
 //
-// Usage: node scripts/package-check.mjs [--keep] [--json <file>] [--ticket-postgres]   (exit 1 on any failure)
+// Usage: node scripts/package-check.mjs [--keep] [--json <file>] [--ticket-postgres] [--offline] [--prepare-lock]
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,71 +21,16 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 import ts from 'typescript';
+import { PACKAGES } from './product-packages.mjs';
+import { consumerLock } from './consumer-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
+const prepare = args.includes('--prepare-lock');
+const offline = args.includes('--offline');
 const keep = args.includes('--keep');
 const ticketPg = args.includes('--ticket-postgres');
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : undefined;
-
-/**
- * Product packages, the runtime dependencies each tarball may declare, and its peers.
- * `runtimePeers`: peers the runtime code imports. @accesskit/core must be one instance per
- * application (its CompiledPolicy registry is module state), so packages that call into it take it
- * as a peer, never as a dependency of their own. `entries`: the dist files every export points at
- * (default: index).
- */
-export const PACKAGES = Object.freeze({
-  contract: { name: '@accesskit/contract', dependencies: { '@sinclair/typebox': '0.34.52' }, peerDependencies: {} },
-  core: { name: '@accesskit/core', dependencies: {}, peerDependencies: {} },
-  'provider-casl': { name: '@accesskit/provider-casl', dependencies: { '@casl/ability': '7.1.3' }, peerDependencies: { '@accesskit/core': '0.0.0' } },
-  'protector-json': { name: '@accesskit/protector-json', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0' }, runtimePeers: ['@accesskit/core'] },
-  enforcement: {
-    name: '@accesskit/enforcement', dependencies: {},
-    // D2-01b: @accesskit/dlp is a peer for its types only (the scanner is the host's object).
-    peerDependencies: { '@accesskit/core': '0.0.0', '@accesskit/dlp': '0.0.0', '@accesskit/protector-json': '0.0.0' }, runtimePeers: ['@accesskit/core', '@accesskit/protector-json'],
-  },
-  // I1-07: the audit port (root) and the Retraced adapter (subpath ./retraced); fetch is injected.
-  audit: { name: '@accesskit/audit', dependencies: {}, peerDependencies: {} },
-  // D2-01: the Detector port, the DLP profile and the scanner; no dependency on the core (ADR-008).
-  dlp: { name: '@accesskit/dlp', dependencies: {}, peerDependencies: {} },
-  // D2-02a: the fixed detectors, one entry each (no root entry: importing ./email must not load the
-  // phone library); @accesskit/dlp for its types only (ADR-051).
-  'dlp-detectors': {
-    name: '@accesskit/dlp-detectors', dependencies: { 'libphonenumber-js': '1.13.17' }, peerDependencies: { '@accesskit/dlp': '0.0.0' }, runtimePeers: [],
-    entries: ['email', 'phone', 'offsets'],
-  },
-  // D2-02b: the Secretlint adapter; @secretlint/core (Node only) and the offsets of dlp-detectors.
-  'dlp-secretlint': {
-    name: '@accesskit/dlp-secretlint', dependencies: { '@accesskit/dlp-detectors': '0.0.0', '@secretlint/core': '14.1.0' }, peerDependencies: { '@accesskit/dlp': '0.0.0' }, runtimePeers: [],
-  },
-  // I3-01a: the Kysely plan adapter; Kysely is the host's instance (a runtime peer), the core is for types (ADR-037).
-  'plan-kysely': {
-    // I3-04b: ./list calls authorize and planAccess, so the core is a runtime peer (one instance, the host's).
-    name: '@accesskit/plan-kysely', dependencies: {}, peerDependencies: { '@accesskit/core': '0.0.0', kysely: '0.29.9' }, runtimePeers: ['kysely', '@accesskit/core'],
-    // I3-04a: the shared cursor store (subpath ./cursor, ADR-055 P1). I3-04b: the list page (./list, P2).
-    entries: ['index', 'cursor', 'list'],
-  },
-  // I3-04c: the audit outbox on PostgreSQL (ADR-057, ADR-055 P3). Kysely is the host's instance; the
-  // audit package validates the events and names the sink port (one instance, the host's).
-  'audit-kysely': {
-    name: '@accesskit/audit-kysely', dependencies: {}, peerDependencies: { '@accesskit/audit': '0.0.0', kysely: '0.29.9' }, runtimePeers: ['kysely', '@accesskit/audit'],
-  },
-  // G1-01b: the jose identity adapter (ADR-058); jose pinned, its own dependency.
-  // G1-01c: ./jwks, the JWKS fetch and cache (the host's fetch).
-  'identity-jose': { name: '@accesskit/identity-jose', dependencies: { jose: '6.2.19' }, peerDependencies: {}, runtimePeers: [], entries: ['index', 'jwks'] },
-  // G1-02b: the limited-API gateway (ADR-059); hono pinned, its own dependency. The Node adapter is
-  // the host's (a devDependency for the package's tests only, ADR-059 decision 2).
-  // G1-02c: @accesskit/identity-jose is a peer for the verification result's type only (ADR-059 §1, §7).
-  // G1-02e: ./json, the strict JSON check on its own (DOC-10 (c)).
-  // G1-03b: ./upstream, the calls to registered upstream endpoints (the host's fetch, ADR-060 §4).
-  // ADR-070: only ./facade imports authorization and enforcement.
-  gateway: {
-    name: '@accesskit/gateway', dependencies: { hono: '4.13.23' },
-    peerDependencies: { '@accesskit/core': '0.0.0', '@accesskit/enforcement': '0.0.0', '@accesskit/identity-jose': '0.0.0', '@accesskit/protector-json': '0.0.0' },
-    runtimePeers: ['@accesskit/core', '@accesskit/enforcement'], entries: ['index', 'json', 'facade/index', 'upstream'],
-  },
-});
 
 /** Third-party schema builder and peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
 export const CONSUMER_DEPENDENCIES = Object.freeze({ kysely: '0.29.9', '@sinclair/typebox': '0.34.52', '@hono/node-server': '2.1.11' });
@@ -244,7 +189,8 @@ const packageOf = (p) => p.split('/').slice(0, p.startsWith('@') ? 2 : 1).join('
 
 const work = mkdtempSync(join(tmpdir(), 'ak-package-check-'));
 const report = { packages: {}, consumer: {}, bundles: {} };
-try {
+async function checkDistribution() {
+  const manifests = new Map();
   // 1. Tarballs.
   const tarballs = join(work, 'tarballs');
   mkdirSync(tarballs);
@@ -260,6 +206,8 @@ try {
       check(entries.includes(`package/dist/${ep}.js`) && entries.includes(`package/dist/${ep}.d.ts`), `${spec.name}: entry point ${ep} missing`);
     }
     const manifest = JSON.parse(run('tar', ['-xzOf', join(tarballs, file), 'package/package.json']));
+    if (manifest.name !== spec.name) throw new Error('Wrong packed name for ' + dir);
+    manifests.set(spec.name, manifest);
     check(!JSON.stringify(manifest).includes('workspace:'), `${spec.name}: workspace: specifier left in the packed package.json`);
     check(JSON.stringify(manifest.dependencies ?? {}) === JSON.stringify(spec.dependencies), `${spec.name}: dependencies ${JSON.stringify(manifest.dependencies ?? {})}`);
     check(JSON.stringify(manifest.peerDependencies ?? {}) === JSON.stringify(spec.peerDependencies), `${spec.name}: peerDependencies ${JSON.stringify(manifest.peerDependencies ?? {})}`);
@@ -290,21 +238,33 @@ try {
     report.packages[spec.name] = { tarball: file, files: entries.length, bytes: readFileSync(join(tarballs, file)).length };
   }
 
-  // 2. An empty consumer outside the workspace.
+  // 2. Install only reviewed locks. Preparing proposals never installs or runs them.
+  if (failures.length) return;
+  const tarballOf = (name) => 'file:../tarballs/' + report.packages[name].tarball;
   const consumer = join(work, 'consumer');
-  mkdirSync(consumer);
-  const tarballOf = (name) => `file:../tarballs/${report.packages[name].tarball}`;
-  writeFileSync(join(consumer, 'package.json'), JSON.stringify({
-    name: 'accesskit-consumer', private: true, type: 'module',
-    dependencies: { ...Object.fromEntries(Object.values(PACKAGES).map(({ name }) => [name, tarballOf(name)])), ...CONSUMER_DEPENDENCIES,
-      ...(ticketPg ? { pg: '8.23.1' } : {}) },
-  }, null, 2));
-  // A product package that depends on another (dlp-secretlint on dlp-detectors) resolves it to the
-  // tarball too, never to a registry.
-  const overrides = Object.values(PACKAGES).map(({ name }) => `  '${name}': ${tarballOf(name)}\n`).join('');
-  writeFileSync(join(consumer, 'pnpm-workspace.yaml'), `minimumReleaseAge: 20160\nonlyBuiltDependencies: []\noverrides:\n${overrides}`);
+  const minimal = join(work, 'gateway-only');
+  function setup(dir, profile, names, external) {
+    mkdirSync(dir);
+    const archives = Object.fromEntries(names.map(name => [name, tarballOf(name)]));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      name: 'accesskit-' + profile, private: true, type: 'module',
+      packageManager: JSON.parse(readFileSync(join(root, 'package.json'))).packageManager,
+      dependencies: { ...archives, ...external },
+    }, null, 2));
+    cpSync(join(root, '.npmrc'), join(dir, '.npmrc'));
+    writeFileSync(join(dir, 'pnpm-workspace.yaml'), JSON.stringify({
+      minimumReleaseAge: 20160, onlyBuiltDependencies: [], ignoreScripts: true, strictPeerDependencies: true,
+      overrides: archives,
+    }));
+    return consumerLock({ root, dir, profile, manifests, run, prepare, offline });
+  }
+  const all = Object.keys(report.packages);
+  report.consumer.gatewayLock = setup(minimal, 'gateway-only', ['@accesskit/gateway', '@accesskit/identity-jose'], {});
+  if (prepare || !ticketPg) report.consumer.lock = setup(consumer, 'standard', all, CONSUMER_DEPENDENCIES);
+  if (prepare || ticketPg) report.consumer.lock = setup(prepare ? join(work, 'postgres') : consumer,
+    'postgres', all, { ...CONSUMER_DEPENDENCIES, pg: '8.23.1' });
+  if (prepare) return;
   for (const f of ['app.mjs', 'structured.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'ticket-http.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
-  run('pnpm', ['install', '--ignore-scripts', '--prefer-offline', '--config.confirmModulesPurge=false'], consumer);
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
 
   // V2-20: generate from the example alone, without the workspace or design
@@ -362,14 +322,6 @@ try {
   }
 
   // A gateway-only installation must not pull in the optional Facade peers.
-  const minimal = join(work, 'gateway-only');
-  mkdirSync(minimal);
-  writeFileSync(join(minimal, 'package.json'), JSON.stringify({
-    name: 'gateway-only', private: true, type: 'module',
-    dependencies: { '@accesskit/gateway': tarballOf('@accesskit/gateway'), '@accesskit/identity-jose': tarballOf('@accesskit/identity-jose') },
-  }));
-  writeFileSync(join(minimal, 'pnpm-workspace.yaml'), 'minimumReleaseAge: 20160\nonlyBuiltDependencies: []\nstrictPeerDependencies: true\n');
-  run('pnpm', ['install', '--ignore-scripts', '--offline'], minimal);
   const tree = readdirSync(join(minimal, 'node_modules/.pnpm'));
   for (const peer of ['core', 'enforcement', 'protector-json']) {
     check(!tree.some(p => p.includes('accesskit+' + peer + '@')), `gateway-only installed ${peer}`);
@@ -422,6 +374,10 @@ try {
       licenses: Object.fromEntries(packages.filter((p) => installed[p]).map((p) => [p, installed[p].license + (installed[p].notice ? ' (NOTICE)' : '')])),
     };
   }
+}
+
+try {
+  await checkDistribution();
 } catch (e) {
   failures.push(`${e.message}\n${e.stdout ?? ''}${e.stderr ?? ''}`);
 } finally {
@@ -429,7 +385,7 @@ try {
   else rmSync(work, { recursive: true, force: true });
 }
 
-const out = JSON.stringify({ ok: failures.length === 0, failures, ...report }, null, 2);
+const out = JSON.stringify({ ok: !prepare && failures.length === 0, prepare, failures, ...report }, null, 2);
 if (jsonOut) writeFileSync(jsonOut, `${out}\n`);
 console.log(out);
 process.exitCode = failures.length === 0 ? 0 : 1;

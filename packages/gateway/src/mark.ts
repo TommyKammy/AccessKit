@@ -11,7 +11,7 @@
  * This module loads nothing at run time (not even the root entry's router): both entries share it.
  */
 // A type-only import: the root entry is not loaded by this module.
-import type { GatewayRoute } from './index.js';
+import type { GatewayRoute } from './route-types.js';
 
 const ROUTE_KEYS: readonly string[] = Object.freeze(['method', 'path', 'body', 'query', 'handle']);
 const marked = new WeakSet<object>();

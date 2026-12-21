@@ -162,3 +162,11 @@ test('ADR-070: keep authorization out of the router and Hono out of composition'
     for (const error of errors) assert.match(error, /Gateway\/Facade boundary/);
   } finally { rmSync(dir, { recursive: true }); }
 });
+
+test('V2-24 includes type cycles, multiline imports and computed module loads', () => {
+  const cycle = { 'a.ts': "export type { T } from './b.js';", 'b.ts': "import type { T } from './a.js';" };
+  assert.match(violations({ src: cycle })[0], /circular/);
+  for (const line of ["import /* type */ 'node:fs';", "type T = import(/* type */ 'foreign').T;", "import(name);"]) {
+    assert.equal(violations({ src: { 'index.ts': line } }).length, 1, line);
+  }
+});

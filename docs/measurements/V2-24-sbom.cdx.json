@@ -1,0 +1,3479 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:9bb5bad8-9447-46ea-b723-d8615bdd4ec1",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-21T10:57:26.691Z",
+    "lifecycles": [
+      {
+        "phase": "pre-build"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "pnpm",
+          "version": "12.23.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "library",
+      "name": "accesskit-workspace",
+      "version": "0.0.0",
+      "purl": "pkg:npm/accesskit-workspace@0.0.0",
+      "bom-ref": "pkg:npm/accesskit-workspace@0.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "audit-kysely",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/audit-kysely@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/audit-kysely@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit audit outbox on PostgreSQL through Kysely (I3-04c, ADR-057, ADR-055 P3): the outbox table, its rules and privileges, the start-up check, the write of an audit event in the host's business transaction (INV-15), and the delivery of one event at a time to an AuditSink of @accesskit/audit: a claim with a lease on the database clock (FOR UPDATE SKIP LOCKED), marks guarded by the claim, the stored event checked against its row before each send, and a deadline on the send. The host keeps the retry delays, the loop and the receipts. The host's Kysely instance and PostgreSQL driver are used.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "audit",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/audit@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/audit@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit audit port (I1-07, ADR-010, ADR-043): the audit event a host delivers from its outbox, its validation, the sink interface with classified delivery results, and a Retraced Publisher API adapter (subpath ./retraced). No runtime dependencies; the host injects fetch and owns timers, retries and the outbox.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "contract",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/contract@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/contract@0.0.0",
+      "group": "@accesskit",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Build-time resource definitions, classification and schema generation for AccessKit.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "core",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/core@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/core@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit pure core: public contract types and constants (no runtime dependencies, no DOM/Node APIs).",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "dlp-detectors",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit fixed DLP detectors (D2-02, ADR-008, ADR-051): in-process, deterministic detectors for the @accesskit/dlp Detector port, one entry each so that a host loads only what it uses. ./email: a hand-written linear scanner (no dependency). ./phone: Japanese phone numbers with libphonenumber-js. ./offsets: range checks and exact code point to UTF-16 conversion for adapters. Offsets are UTF-16 of the scanned text; the only normalization is a 1:1 width fold, so every finding maps back exactly.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "dlp-secretlint",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/dlp-secretlint@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/dlp-secretlint@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit Secretlint adapter (D2-02b, ADR-008, ADR-052): a detector for the @accesskit/dlp Detector port that runs a fixed list of Secretlint's built-in rules (@secretlint/core, pinned) in process. Only rule IDs and UTF-16 ranges leave the adapter, never Secretlint's messages; every range is checked against the scanned text. Node only (@secretlint/core needs Node built-ins); a separate package so that the other detectors stay free of it.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "dlp",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/dlp@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/dlp@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit DLP (D2-01, ADR-008, ADR-049): the Detector port, a validated DLP profile, and the scanner that combines detector results into one effect (block > redact > allow; a required check that fails blocks). No runtime dependencies and no dependency on the authorization core; detectors are injected and the host owns deadlines (AbortSignal).",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "enforcement",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/enforcement@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/enforcement@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit enforcement (E1, ADR-028): composes authorization, projection, protection and the host's read or guarded command in a fixed order, and delivers only sealed bytes; optional input and output DLP with @accesskit/dlp scanners (ADR-050). No runtime dependencies. listPresenterOf (I3-04d, DOC-11) is a list page's presenter: each row through the same protection, output DLP and seal as a read, one DLP budget per request.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "gateway",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/gateway@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/gateway@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit HTTP gateway with Bearer authentication, bounded requests and responses, strict JSON and registered upstreams. The ./facade entry composes enforcement stages into routes. Route registration stays private.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "identity-jose",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/identity-jose@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/identity-jose@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit identity adapter (G1-01b, ADR-058): verifies a server-to-server Bearer access token (JWT) against fixed token profiles with jose (pinned). Asymmetric algorithms only, a required token type that tells access tokens from ID tokens, exp and sub required, no key location taken from the token. The unverified issuer only selects one fixed profile. The result is closed: verified (profile, issuer, subject), rejected (a closed reason) or unavailable; roles and tenants are never read from the token. The time and the key sets are passed in: this entry reads no clock and does no I/O. G1-01c: ./jwks fetches and caches each profile's JWKS (host-injected fetch, https, no redirect, deadline, identity encoding only (G1-01e), byte limit, content type, refetch on an unknown kid with a cooldown, a stale-key window on failure), with the host's time.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "plan-kysely",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/plan-kysely@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/plan-kysely@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit list-plan adapter for PostgreSQL through Kysely (I3-01a, ADR-037): turns a QueryPlan of @accesskit/core into a Kysely expression whose rows are exactly those the per-row authorize allows, and pages it by keyset. Identifiers come only from the host's mapping, every value is a bound parameter, and a plan or mapping it cannot express is refused. The host's Kysely instance and PostgreSQL driver are used; this package executes nothing on its own except the mapping check. The subpath ./cursor (I3-04a, ADR-055) is the list cursors' shared store: a table whose rows hold only the SHA-256 of each handle, under the host's tenant policy. The subpath ./list (I3-04b, ADR-055) is one list page and the confirmation after a decision: the plan's clause, authorize on every row, then the rows and the principal's epoch read again. I3-04d (DOC-11): each allowed row goes to the host's presenter before the confirmation, and the items are only what it returns; filters only on fields it shows, each name once.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "protector-json",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/protector-json@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/protector-json@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit JSON protection: allow-list projection of flat DTOs (D1, ADR-005, ADR-025). No runtime dependencies.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "provider-casl",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/provider-casl@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/provider-casl@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit RuleMatchProvider backed by @casl/ability (public API only, ADR-001/017).",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "reference-host",
+      "group": "@accesskit",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/reference-host@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/reference-host@0.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ability",
+      "version": "7.1.3",
+      "purl": "pkg:npm/%40casl/ability@7.1.3",
+      "bom-ref": "pkg:npm/%40casl/ability@7.1.3",
+      "group": "@casl",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@casl/ability/-/ability-7.1.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e15ec447543baf46def5dc29250b9203df426b393a827144a58a62095d4c092901a0b03270c82ba578ecac5474e8e1c1b5695378628084045740a83ea70ddf6e"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aix-ppc64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/aix-ppc64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/aix-ppc64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5c4c5c3be76f2cabd5b4d4e26d24c17a3d4d0806da1a15a7f56c3564fc7cd2ab1a8613c57bff238163f421c84d7b41771f0914ee7f1e8e11fc6e3a27aa1b7c99"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "android-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/android-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/android-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e587ca79e23ca967c16485febb6c590b76656f73acfe02d2dac6c428cf88e1939cb169874b658bcac09c4190c0151b250d45393a2ab8e207fa3d8375bc6c06e4"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "android-arm",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/android-arm@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/android-arm@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9175e888f55519072721818e79aa2fc0e511a678830694aae00d37aa443e04c42ab461ba1d86a9df19def42d4ed72a384d1deac65097e48aaa997e9f168d8baa"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "android-x64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/android-x64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/android-x64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3b7f3b8ad7bb4b353209ccb72505f83f86cbb4403b6cb2e4c7e7acbdee491e7c987cd4f1715a57668f6385d07495328de38833b442d3754ee74bc36bd7a16cd5"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "darwin-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9f82aa90e42badac4725c82333546fc1b8a07d028828956933bc69f8ab318b2512ad17485e7b7bdd586b3c0c747d5e388607e62152a3c4c37d275b798f249593"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "darwin-x64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/darwin-x64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/darwin-x64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "baaeacb885983f7eeacc675d04a3f0e501103e2e8788b1ac3bb5269297f2698350dc3fab37ac3a59fc07fa7baa7065d6bdac06c31384ae83b86069c587de5acf"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "freebsd-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/freebsd-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/freebsd-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9fe234053491228cbe77a44f2a7115c2a979530049a25cadbd8e2600e204268aca96a80f208f22c7ab25555adf6794e78fb825219be5a3295b07f1093cc5845f"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "freebsd-x64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/freebsd-x64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/freebsd-x64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "efc5c94c992f3ecd24cf6c3ad77d353c98d797883bab726a898319fccff2548ef710706b0914e0921bbda2a1bbbcfaaaf9aff269d116f1a0fe6a02a5939c6b9a"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "linux-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/linux-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/linux-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a56e000b43f78adf1cedda3d315338a79d45cc7cdd33f4d9adeaeeae045c1c9d964dad55435088ab5f319dc7e9049c38a23922659aca5b6c8805604ff768fa52"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "linux-arm",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/linux-arm@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/linux-arm@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5e50e7bb6ab9ca8a9e9acfb16b2eb0480720f430c3ecaf512ca64404e3199b7724369241bce5f6d2d49f6f2f0a7ebae120d0f2bfd57661564a63f4a9a06248f3"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "linux-ia32",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/linux-ia32@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/linux-ia32@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0986e78fbf07b08780f8386050a80509fbcdb131c584c32b8a752b319a435c95ca37c4f75d589367ffb0b47795c44598f1ec12cd314dfa74664b03b6b5968b51"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "linux-loong64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/linux-loong64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/linux-loong64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "6eec2477c9eca61e11f9a8d1bf0d2a3391e36bf4d7428c37a6dcd63b611b1bf72a70890796846b76506d425b21c98193345bdf91f279b693cb5646380edb0f7d"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "linux-mips64el",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/linux-mips64el@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/linux-mips64el@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "655ca46c3ca4ef9d7d57088d6fd2dc8fd9bc5cceafe55f6e28fbeb10c92411e7557b07fed22b6485a869e070e98044578702d1a56172a6c19b1bf27cb3442324"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "linux-ppc64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/linux-ppc64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/linux-ppc64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0805e5f83b5df5452e25df2928a77087a30b9b7314322a8c3e6859ded4d25cfa9fc90def0e5e91e6165d67f918a232b8a1f5ed75f4afd6d16af17cd6c7785e35"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "linux-riscv64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/linux-riscv64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/linux-riscv64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "19e5c27a3e0842d53507e4250d5f16fd146f6f32373bf4adb2cfbf6c25efe25665b3958646dbb66bedc9900de2e2a21494c5e970779b5a917c024261013a30b8"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "linux-s390x",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/linux-s390x@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/linux-s390x@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "dc7d707936193f1b7f58e841caccd06726d2f70e652b3527d450ccb2010285b1d64301d841045f071802719bcf8631df2b22632227afbcc98451ac09add63d0e"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "linux-x64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/linux-x64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/linux-x64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e314d9af5154992a105b85c85a68addedcd0ad44d933e3773f45d5f3144e298179d177c8ef178ef74fb56d9bcdc3122e7d0f610d0551247e588603d517c03f1d"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "netbsd-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/netbsd-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/netbsd-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/netbsd-arm64/-/netbsd-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b120134633de0c1837a5d807a107e8601a1bd752a4d4519af65ba2e51207642a029096bd40a96f977fef2b3daeb02998623b3bca6251ff6367b2a7be1e3b799f"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "netbsd-x64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/netbsd-x64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/netbsd-x64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "96a9f3095fa633480800368a8a188283a89f81f5362f7879137deb35004dd58e0c6951a7cebcb39afbdfed41f1a6ba50744f21a6a2e8949f5197e4a42110e9cb"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "openbsd-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/openbsd-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/openbsd-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/openbsd-arm64/-/openbsd-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "00bdaa2482c7ee5363ac3982403bddc4c7c0508bfc28c3593afaf0010f22f3ffe7b4bf457e584ec8c27c39948c05bf3f0165dedffe6fe52db4cb7cc2a1958aa1"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "openbsd-x64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/openbsd-x64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/openbsd-x64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "42d8ae3f2b5c851c82e2bc142a17b125d40abc3b99ea15a5a22de282a3d03542424b5feff4488edd44ce5d1e80dc5a0ca387e700a6d625da9a23084ece1f2a13"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "openharmony-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/openharmony-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/openharmony-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/openharmony-arm64/-/openharmony-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5a48580e6a538cbbc6952700d6bc234549a197893ca174777086eda969842e053f7457871e51259710ef75670d255f6b6f309ec41e6fcfc82d35ec162e0093ed"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "sunos-x64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/sunos-x64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/sunos-x64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "18f3129133ad327bf653617c8317b8228eaa995b3e60aca9f37d84b6aab1af48459e0997437af3c32b5e966dc6227ed3e15be245495fdec3a004e89376f69fee"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "win32-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/win32-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/win32-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3c886112413db8f06579106b404269527ecc06789b6736c6cd858f998df1f98a1583ff79cdb8c1e02c4f3ce43c979b5860ce2631a0ad845f3fd4321f05043259"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "win32-ia32",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/win32-ia32@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/win32-ia32@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "62625b7d396f53b49d9fd041fb83d1112e2807aa71812dfb30038d8fe841aff7295d2d5a04f297c4d9c36eef900963e3d28f5d832c5eabbf60e9ce4ff0a7ae60"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "win32-x64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/win32-x64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/win32-x64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e5e6e9c6bde758cceb2ffae7508ef9e4992e79ed1b1cbfc6ab459317d96f729bfbdf0029e5ebbc31f0548162bd6e15af6638fbc97f1eb5fffcb48f0d7b2ebde6"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "node-server",
+      "version": "2.1.11",
+      "purl": "pkg:npm/%40hono/node-server@2.1.11",
+      "bom-ref": "pkg:npm/%40hono/node-server@2.1.11",
+      "group": "@hono",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.11.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2b32b3f6f978befaf5be02c76a68fe839ba89dbae3e4dc0074edf2cce4ba71dd878c02d578e81381e64ec80ccdc5e8db91f38e3c872fb9ffd383c975a4414ba2"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.android-arm64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.android-arm64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.android-arm64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.android-arm64/-/exe.android-arm64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a2a66ef721489c4353440f412a23a712a39ca6be5d34c0dbaaec6af73285289cb49c40b7f39570d1ee3096c38094387dd225fde06343e85736d8554bd8ed9299"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.android-x64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.android-x64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.android-x64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.android-x64/-/exe.android-x64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7d04631385a7a3cc9ed25c616069b2a9d71ceadbfeb431a4b449a01737df67b7e5a78046ffce15b5d5e7de2fcee016b380c6cdb8f75b33be5a8fbb836702fb19"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.darwin-arm64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.darwin-arm64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.darwin-arm64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9f2e7e2fdd9faec7f2577fc1df369d610b94e64055f28d935c1e569e1054a09ffd333df615582532bf20d47994734d727ca923a29678ae61751bbbecebc27122"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.darwin-x64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.darwin-x64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.darwin-x64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.darwin-x64/-/exe.darwin-x64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f8c366a49480cdbf7273cd1de65e156d9ff74de87cc6d95a7004d4c93031e9f10b50ad31c268058b4e61ab3835b172dd00f8a3e60708a7cd95beba98e6dccfad"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.freebsd-x64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.freebsd-x64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.freebsd-x64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.freebsd-x64/-/exe.freebsd-x64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0067e4a288dee7c23d861e317520f26423cb2af8eb8eebe590a4cada0b13b63eb07e1553c358f3df7c01d576c446ddbfd287497447e09c13d421d6a54676fb17"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.linux-arm64-musl",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.linux-arm64-musl@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.linux-arm64-musl@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64-musl/-/exe.linux-arm64-musl-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0b4f59ded1673f3ec262269edf6e9d1a525c45434206d949bcc734e12f4cf1828009e6c71f26a6c4222d2c08acbc674755fd416b0b54f6c855d059e08d8c4cc0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.linux-arm64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.linux-arm64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.linux-arm64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "44b6f2f13d0221601b963adb9a3697e92dcf6213079cb6d4a7e20370e999218d7ffb0cbc849a10a6330f66557854920697c9592945edc4970b2765d9d73d9257"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.linux-loong64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.linux-loong64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.linux-loong64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-loong64/-/exe.linux-loong64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5f2b71368283f7f3dcba0c511e6069b51343c5463006d419c016ae27794a5c5277b2a1cf6528e317120c5f81d35909fb16a0959d0945fad6dec23527bd0cf475"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.linux-ppc64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.linux-ppc64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.linux-ppc64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-ppc64/-/exe.linux-ppc64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d61f7e981a5d9a5140e4b5ba7c07dde549cb8076a436412c4b547aee611763527a58b2e765c58526cec26dd7b4043d37e0245351af7d31a20b02e4acd8445fed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.linux-riscv64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.linux-riscv64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.linux-riscv64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-riscv64/-/exe.linux-riscv64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4a53f3d94c54b21231832051293d0f1e7718af6a48a053b17fa591ebc1c29211a60121a58d89586304557de7e0a083cceb4df1e057207bdfc1d59dda22ad5b49"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.linux-s390x",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.linux-s390x@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.linux-s390x@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-s390x/-/exe.linux-s390x-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1e4f23298d22f6c8f228f245602ef596eeccab96a16f9b164f6cc2a8dc73cc10ab8afbc2aafe4655f66eacb1130b94ec4aeb04f53456169ca72e01be89a5e648"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.linux-x64-musl",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.linux-x64-musl@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.linux-x64-musl@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64-musl/-/exe.linux-x64-musl-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "efef5b0f82c1439afeee72e72210e0327bcc9bb6bb71f736f0da20537358d6c334fb4273ecaf88c3165be0124363f00dd6cdc5dba4e06776b3fdb8de0ac8665c"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.linux-x64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.linux-x64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.linux-x64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "beefcdd67509c4b034208ba66f12ffad1ea578603efbe4906345cbfb928f2753b6932bf32682d060bd626cb18eed346ab19f74c1c95ba047612085afaf742c8a"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.netbsd-x64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.netbsd-x64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.netbsd-x64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.netbsd-x64/-/exe.netbsd-x64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "73ce543ed0097cf479fa08574bc506450960c70aafcf63c568f684cc857051d054fb90c1e17da2b8c00c94c5d64ba849fce8ea84a33ab69c3211ce0a933e3416"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.win32-arm64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.win32-arm64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.win32-arm64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.win32-arm64/-/exe.win32-arm64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "971d01f073da5041bfa2f202d0f980e8784c85787ab9dd290165530cdc59bc07c0cee1a6d1133bf12093fe8058f3495b267c00f5a978b1352ba2aa3364af6154"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "exe.win32-x64",
+      "group": "@pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/%40pnpm/exe.win32-x64@12.23.0",
+      "bom-ref": "pkg:npm/%40pnpm/exe.win32-x64@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@pnpm/exe.win32-x64/-/exe.win32-x64-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3a76c1690590730df59b900f14d29c33c91d98ce87ee4f0ca1a3a70369b52ec5801d7ec064a07971d25f3708471817e45117305a4d5b9cc5c176596e8cc88217"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "core",
+      "version": "14.1.0",
+      "purl": "pkg:npm/%40secretlint/core@14.1.0",
+      "bom-ref": "pkg:npm/%40secretlint/core@14.1.0",
+      "group": "@secretlint",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@secretlint/core/-/core-14.1.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2b97e2f7f2dd14a2fd33fb25761206454299ae14563933bf0114aa8231739904be3d7e3223822cde36739bec29417659c6bff90bd1273adacd57441aaed6c4be"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "profiler",
+      "version": "14.1.0",
+      "purl": "pkg:npm/%40secretlint/profiler@14.1.0",
+      "bom-ref": "pkg:npm/%40secretlint/profiler@14.1.0",
+      "group": "@secretlint",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@secretlint/profiler/-/profiler-14.1.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4d689ae2a3725b76944d1e6731c1a1bb7b5ceea14730103d535e8f07fb020aa670bae73cb72be082a44d88faff1543b314266c9c2c0bebdb6ef24e73f8ef6cbd"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "types",
+      "version": "14.1.0",
+      "purl": "pkg:npm/%40secretlint/types@14.1.0",
+      "bom-ref": "pkg:npm/%40secretlint/types@14.1.0",
+      "group": "@secretlint",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@secretlint/types/-/types-14.1.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "678549939ba97cb7da9eb8c36d8c1324dd562be2a66728280a88b592f3dd7d2d4ac8db0b408a82046dc02cd24b415fa1847283d6a0f70df4fe44b0a1687c9719"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "typebox",
+      "version": "0.34.52",
+      "purl": "pkg:npm/%40sinclair/typebox@0.34.52",
+      "bom-ref": "pkg:npm/%40sinclair/typebox@0.34.52",
+      "group": "@sinclair",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@sinclair/typebox/-/typebox-0.34.52.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5e231087baaa565c59cdc543fa490630d18ccdc4eb0cc2d623b4b8c7bcf53240a46c33eb7a4a595c450ad1e66a64532e1d08366b60d939c0c887da39bf71a89f"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "regexp-string-matcher",
+      "version": "2.0.4",
+      "purl": "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+      "bom-ref": "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+      "group": "@textlint",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@textlint/regexp-string-matcher/-/regexp-string-matcher-2.0.4.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c0afd1ad43bf52c7f129afc5961bb6e7cde7d8e9b7f30e03b39ba1e2731e7485fffb02f5b8bf451fcbe02bd60396c3b88cd929e4b6e34e9e570e74137755583e"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "core",
+      "version": "2.0.0",
+      "purl": "pkg:npm/%40ucast/core@2.0.0",
+      "bom-ref": "pkg:npm/%40ucast/core@2.0.0",
+      "group": "@ucast",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/core/-/core-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e17571e8bccf5d91af9d93b98e9dfd726fc6e14beec2f11db6683ef7ee3ece5eae16409c07b50969cbed318781139e862554fdf59ab2e8f8a2edd189ab72b3f5"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "js",
+      "version": "4.0.1",
+      "purl": "pkg:npm/%40ucast/js@4.0.1",
+      "bom-ref": "pkg:npm/%40ucast/js@4.0.1",
+      "group": "@ucast",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/js/-/js-4.0.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f4ee713c1bf0116424d96bceebd121d96241f10963559daf455745bdf9ca8e5670597718c69d65a8b061c17054d40b6e4a00af2a124f91776328982052602641"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mongo2js",
+      "version": "2.0.0",
+      "purl": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "bom-ref": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "group": "@ucast",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/mongo2js/-/mongo2js-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "bcd059cd19ec7cbaff4d2c44a31cfa5ba847439b665ac7c4782d270aae73f117b30b502a211cb771f1e6f001af946b5c9fe71348541c66b7a67ea9f3eb09be9d"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mongo",
+      "version": "3.0.0",
+      "purl": "pkg:npm/%40ucast/mongo@3.0.0",
+      "bom-ref": "pkg:npm/%40ucast/mongo@3.0.0",
+      "group": "@ucast",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/mongo/-/mongo-3.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "930b921fe91d0781824742c6872fcf1039b83c27e5babf3d0252bcda4362603d05bec03c03fa7ed2cc7b9befd1f263050259a5900777557a7bb0cfdc2cb61662"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ajv",
+      "version": "8.20.0",
+      "purl": "pkg:npm/ajv@8.20.0",
+      "bom-ref": "pkg:npm/ajv@8.20.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4e16e58be3a53a3fa230f60505505f2773a60809da4b2367e0cd6fcfd4fa1a46b926df5b6bf1c8479ea3a32eb9b58ea4c7f142179557341f35f58eff194ac118"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "boundary",
+      "version": "2.0.0",
+      "purl": "pkg:npm/boundary@2.0.0",
+      "bom-ref": "pkg:npm/boundary@2.0.0",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/boundary/-/boundary-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ac92a7e68a02f6ef2ad7720c0ab5b4452a77d69c41087137cbd57fb69dd375648b7fc126de9e838b8341a5fcdb2607bd6238c512c0f446d1448edbc72f957210"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "debug",
+      "version": "4.4.3",
+      "purl": "pkg:npm/debug@4.4.3",
+      "bom-ref": "pkg:npm/debug@4.4.3",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "446c305a7c10be455f6af295b76d8518bc3ec5849dcc04709b4aeee83853540dee994e6165cdbc57790ee2cb6062bcab4e52e9baf808f468a28e5b408cd6dca8"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "esbuild",
+      "version": "0.28.2",
+      "purl": "pkg:npm/esbuild@0.28.2",
+      "bom-ref": "pkg:npm/esbuild@0.28.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1ca54b4bc76f208fb1a0a5bd926ab16d12ab9d61177c926bfc56618499a2a880747b4e7740d605a8e068b9330efe4e6c203e0cbc28940afbfc6fd338877db020"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-check",
+      "version": "4.10.3",
+      "purl": "pkg:npm/fast-check@4.10.3",
+      "bom-ref": "pkg:npm/fast-check@4.10.3",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-check/-/fast-check-4.10.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "481694ea7861fac5f16f4e6bd881c029fc6747fd4fbba32ab4761a7b0335058e95e71ccec4e93ee32a163bb59f79ec991b5880ac513afc33bfee22d8314b8e26"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "purl": "pkg:npm/fast-deep-equal@3.1.3",
+      "bom-ref": "pkg:npm/fast-deep-equal@3.1.3",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7f7a90f68432f63d808417bf1fd542f75c0b98a042094fe00ce9ca340606e61b303bb04b2a3d3d1dce4760dcfd70623efb19690c22200da8ad56cd3701347ce1"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "purl": "pkg:npm/fast-uri@3.1.9",
+      "bom-ref": "pkg:npm/fast-uri@3.1.9",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "852ff45addd86b4e37a0a5ecd2c231acca4a4084d784c2c8ad500a2978b8828cc60bdbfb6115959d7219ce334f4ced3633d05dc4b096a8ad7245780dce257225"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "hono",
+      "version": "4.13.23",
+      "purl": "pkg:npm/hono@4.13.23",
+      "bom-ref": "pkg:npm/hono@4.13.23",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/hono/-/hono-4.13.23.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "392f74763edd72c7ed10458239e7fc8d16e71c4e656eb3aad21351aa34b23ec3a768666fbdfa1fd4a4b4e6140d6f89143827c3ab5986dcf987a17dfb0cc9c742"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jose",
+      "version": "6.2.19",
+      "purl": "pkg:npm/jose@6.2.19",
+      "bom-ref": "pkg:npm/jose@6.2.19",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/jose/-/jose-6.2.19.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3674e12b374ae1d253510381a0c0746c5dd79b0e04b5b153a38c7378b6a807072e39d0550d070a077ffce835135a354c5e464e75aa99568d8e53a0e59614bef5"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "purl": "pkg:npm/json-schema-traverse@1.0.0",
+      "bom-ref": "pkg:npm/json-schema-traverse@1.0.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "34cf3f3fd9f75e35e12199f594b86415a0024ce5114178d6855e0103f4673aff31be0aadaa9017f483b89914314b1d51968e2dab37aa6f4b0e96bb9a3b2dddba"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "kysely",
+      "version": "0.29.9",
+      "purl": "pkg:npm/kysely@0.29.9",
+      "bom-ref": "pkg:npm/kysely@0.29.9",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/kysely/-/kysely-0.29.9.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2b8f04aecc02dcc948701a91d2960820497e9fdac8830c60cda3351712873179fb7a0c6bd4d1e3edb09e17df265e5f40dff4282f923b9a8e52fe62d781e0e018"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "libphonenumber-js",
+      "version": "1.13.17",
+      "purl": "pkg:npm/libphonenumber-js@1.13.17",
+      "bom-ref": "pkg:npm/libphonenumber-js@1.13.17",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/libphonenumber-js/-/libphonenumber-js-1.13.17.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "57dd9dc511e1613b0717907a22347caed296eaa2fbc4ab8444f145a99b7b5d097c03e36291bc04ce38711a933e47a2675a368beffc2891649d4c6fdec9802c71"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ms",
+      "version": "2.1.3",
+      "purl": "pkg:npm/ms@2.1.3",
+      "bom-ref": "pkg:npm/ms@2.1.3",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e85973b9b4cb646dc9d9afcd542025784863ceae68c601f268253dc985ef70bb2fa1568726afece715c8ebf5d73fab73ed1f7100eb479d23bfb57b45dd645394"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-cloudflare",
+      "version": "1.4.1",
+      "purl": "pkg:npm/pg-cloudflare@1.4.1",
+      "bom-ref": "pkg:npm/pg-cloudflare@1.4.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-cloudflare/-/pg-cloudflare-1.4.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e8f41bb05599729f44989130cb97064362daf80316a4fe3a9606dbf17f94fd7b07214c1e603342a5eb8a724e51c4bd8c755162ee4adb6c48b99d7e1987b261ad"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-connection-string",
+      "version": "2.14.1",
+      "purl": "pkg:npm/pg-connection-string@2.14.1",
+      "bom-ref": "pkg:npm/pg-connection-string@2.14.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-connection-string/-/pg-connection-string-2.14.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a91de418d3c12e908db73d1ebdb280d18fcc4455f0492753fa94c9bd8a7f6d74dc45e65bbd7d64cc5d08c93735427c6a17b0196ce78184d2fc47999841957f30"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-int8",
+      "version": "1.0.1",
+      "purl": "pkg:npm/pg-int8@1.0.1",
+      "bom-ref": "pkg:npm/pg-int8@1.0.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-int8/-/pg-int8-1.0.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "582b5a6d2eadddcf129290c15256f59233acee5ebac6c19d2a920f66c838c11f81dfebbd500ba6da8752b05f6d9efc60f348786712d6332e294633ac148a90a7"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-pool",
+      "version": "3.14.0",
+      "purl": "pkg:npm/pg-pool@3.14.0",
+      "bom-ref": "pkg:npm/pg-pool@3.14.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-pool/-/pg-pool-3.14.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "80ab4f9057503d4dc392ca2854b8bd2ec8d9c6bb015192296beeda571f8b579a4d8742b33f86657ae776a68f82a27af16ee5c6049e877deafa85d829201a416b"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-protocol",
+      "version": "1.16.1",
+      "purl": "pkg:npm/pg-protocol@1.16.1",
+      "bom-ref": "pkg:npm/pg-protocol@1.16.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-protocol/-/pg-protocol-1.16.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a7d54e14c88707f65b2404deb5b83ef7d3f1b2c4d5490467cae3d243aee6375fb52813a365a67cdd943396d9f13e12704ac0b79f0563275d0354995eadb1732e"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-types",
+      "version": "2.2.0",
+      "purl": "pkg:npm/pg-types@2.2.0",
+      "bom-ref": "pkg:npm/pg-types@2.2.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-types/-/pg-types-2.2.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a9300096b12c97cb383a211063af700ef70c21d40deb0773e688d088ecba61132eca7c5e9ce3743b9a02a4923a96c85ceac720018f2abc9d8e9ffa7e09763418"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg",
+      "version": "8.23.1",
+      "purl": "pkg:npm/pg@8.23.1",
+      "bom-ref": "pkg:npm/pg@8.23.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg/-/pg-8.23.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "68bf7a00700db568cf2c338baa7871fa7829f7e50aec44c453c549ac3086bec4928bf9862dc598b12e877ab83b96668125ee2ec2b7eab1aee04c415a4a2cc3a1"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pgpass",
+      "version": "1.0.5",
+      "purl": "pkg:npm/pgpass@1.0.5",
+      "bom-ref": "pkg:npm/pgpass@1.0.5",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pgpass/-/pgpass-1.0.5.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "15d5bdaff8d066149ea21b35677b08d72c4540d16f31c9e67ee8f85813144f13ab0322cc693704d5a00c0624e56cc35a5ef04242e562d11ee177cb9d0d23fbba"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "picomatch",
+      "version": "4.0.7",
+      "purl": "pkg:npm/picomatch@4.0.7",
+      "bom-ref": "pkg:npm/picomatch@4.0.7",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a9c26ef3c436216a89b030f9dbd24a31dc069bf76f2275b81ef427470887f49b62849bf318eb1c0ed1c4df1d6904a794393cac43c91598b9c9da426eef285c18"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pnpm",
+      "version": "12.23.0",
+      "purl": "pkg:npm/pnpm@12.23.0",
+      "bom-ref": "pkg:npm/pnpm@12.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pnpm/-/pnpm-12.23.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "postgres-array",
+      "version": "2.0.0",
+      "purl": "pkg:npm/postgres-array@2.0.0",
+      "bom-ref": "pkg:npm/postgres-array@2.0.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/postgres-array/-/postgres-array-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "56966b52a53903af5e4325b6739080d63b4b79c0ac37653f6c3e958a5ac50d6ab9fb95081153bb9dacd2dd311c1dfd73b8f60efeca86bd4bd6eb683ce915d9b8"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "postgres-bytea",
+      "version": "1.0.1",
+      "purl": "pkg:npm/postgres-bytea@1.0.1",
+      "bom-ref": "pkg:npm/postgres-bytea@1.0.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/postgres-bytea/-/postgres-bytea-1.0.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e7ee47a979ec64f13ae4825948c919b544404597a57a5da85d410ef2b1fcdd54bf8711f9befd6e1eab8f839c19b3cc8c01f76ff7bd4853e91c3d47338bb35505"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "postgres-date",
+      "version": "1.0.7",
+      "purl": "pkg:npm/postgres-date@1.0.7",
+      "bom-ref": "pkg:npm/postgres-date@1.0.7",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/postgres-date/-/postgres-date-1.0.7.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b2e0e68cb55083bf2730ad94678e788401be3805be1d03d9ea7fbe4cd0d45fe2f4fae5252f2c27a3124a0e8bb9d599becd30a3ac297436ae89f42e613fdbcafd"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "postgres-interval",
+      "version": "1.2.0",
+      "purl": "pkg:npm/postgres-interval@1.2.0",
+      "bom-ref": "pkg:npm/postgres-interval@1.2.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/postgres-interval/-/postgres-interval-1.2.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f5985728cfebc37e74375a2fb961db1b19c687f48d278727c4788cd2bc44e15378d70b20f0ff335a7f61bff6ee2b4d113f85af94ecabfd10438a9b72c556e465"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pure-rand",
+      "version": "8.4.2",
+      "purl": "pkg:npm/pure-rand@8.4.2",
+      "bom-ref": "pkg:npm/pure-rand@8.4.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pure-rand/-/pure-rand-8.4.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "befb8e1a072e3c9022ae51efb90c354eb3a2c3ba6d6885d79886cdba234e63a94d189247e3d3d0d4a8f89ddefcde73dd42141d89c80e8d5236c88ffd043ebf36"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "purl": "pkg:npm/require-from-string@2.0.2",
+      "bom-ref": "pkg:npm/require-from-string@2.0.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5dfd2759ee91b1ece214cbbe029f5b8a251b9a996ae92f7fa7eef0ed85cffc904786b5030d48706bebc0372b9bbaa7d9593bde53ffc36151ac0c6ed128bfef13"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "split2",
+      "version": "4.2.0",
+      "purl": "pkg:npm/split2@4.2.0",
+      "bom-ref": "pkg:npm/split2@4.2.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/split2/-/split2-4.2.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "51c8dc24e5a49eb36417a3cb5fcdea70733a28781528d915eb663c6b9b980d5bfdc9d19057000730aa877498ded554d6a658c6d1662908386b09d00e607e135a"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "structured-source",
+      "version": "4.0.0",
+      "purl": "pkg:npm/structured-source@4.0.0",
+      "bom-ref": "pkg:npm/structured-source@4.0.0",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/structured-source/-/structured-source-4.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a86cd114d2438c589e42497fb15388d9d5231ca4722fd740262da008f1892db247048932387c63ba87292047db2e2a17faa489a6f6d8753e3dfd809d3339cac4"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "typescript",
+      "version": "6.0.3",
+      "purl": "pkg:npm/typescript@6.0.3",
+      "bom-ref": "pkg:npm/typescript@6.0.3",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "cb64efbb14993c3c906a490544f6472859be28a56a222b1d83dfc26709bd7edbca5cb3fc3515a3dfcfce0e335baf8dd2b285ea36e022b047f519d0b1a9671d07"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "xtend",
+      "version": "4.0.2",
+      "purl": "pkg:npm/xtend@4.0.2",
+      "bom-ref": "pkg:npm/xtend@4.0.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/xtend/-/xtend-4.0.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2ca614d620172575200179fd5118e2bbe3168725171ecbdfa7b99cb989bd75250a2b4fc28edad4c050310fcdbf98259bb4bb068c521a774c08b28778ceb4c011"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/%40accesskit/audit-kysely@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/audit@0.0.0",
+        "pkg:npm/kysely@0.29.9"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/audit@0.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/contract@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40sinclair/typebox@0.34.52"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/core@0.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/dlp@0.0.0",
+        "pkg:npm/libphonenumber-js@1.13.17"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/dlp-secretlint@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+        "pkg:npm/%40accesskit/dlp@0.0.0",
+        "pkg:npm/%40secretlint/core@14.1.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/dlp@0.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/enforcement@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/%40accesskit/dlp@0.0.0",
+        "pkg:npm/%40accesskit/protector-json@0.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/gateway@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/%40accesskit/enforcement@0.0.0",
+        "pkg:npm/%40accesskit/identity-jose@0.0.0",
+        "pkg:npm/%40accesskit/protector-json@0.0.0",
+        "pkg:npm/hono@4.13.23"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/identity-jose@0.0.0",
+      "dependsOn": [
+        "pkg:npm/jose@6.2.19"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/plan-kysely@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/kysely@0.29.9"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/protector-json@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/provider-casl@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/%40casl/ability@7.1.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/reference-host@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/audit-kysely@0.0.0",
+        "pkg:npm/%40accesskit/audit@0.0.0",
+        "pkg:npm/%40accesskit/contract@0.0.0",
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+        "pkg:npm/%40accesskit/dlp-secretlint@0.0.0",
+        "pkg:npm/%40accesskit/dlp@0.0.0",
+        "pkg:npm/%40accesskit/enforcement@0.0.0",
+        "pkg:npm/%40accesskit/gateway@0.0.0",
+        "pkg:npm/%40accesskit/identity-jose@0.0.0",
+        "pkg:npm/%40accesskit/plan-kysely@0.0.0",
+        "pkg:npm/%40accesskit/protector-json@0.0.0",
+        "pkg:npm/%40accesskit/provider-casl@0.0.0",
+        "pkg:npm/%40hono/node-server@2.1.11",
+        "pkg:npm/%40sinclair/typebox@0.34.52",
+        "pkg:npm/kysely@0.29.9"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40casl/ability@7.1.3",
+      "dependsOn": [
+        "pkg:npm/%40ucast/mongo2js@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/aix-ppc64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/android-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/android-arm@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/android-x64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/darwin-x64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/freebsd-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/freebsd-x64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-arm@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-ia32@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-loong64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-mips64el@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-ppc64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-riscv64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-s390x@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-x64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/netbsd-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/netbsd-x64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/openbsd-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/openbsd-x64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/openharmony-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/sunos-x64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/win32-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/win32-ia32@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/win32-x64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40hono/node-server@2.1.11",
+      "dependsOn": [
+        "pkg:npm/hono@4.13.23"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.android-arm64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.android-x64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.darwin-arm64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.darwin-x64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.freebsd-x64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.linux-arm64-musl@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.linux-arm64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.linux-loong64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.linux-ppc64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.linux-riscv64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.linux-s390x@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.linux-x64-musl@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.linux-x64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.netbsd-x64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.win32-arm64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40pnpm/exe.win32-x64@12.23.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40secretlint/core@14.1.0",
+      "dependsOn": [
+        "pkg:npm/%40secretlint/profiler@14.1.0",
+        "pkg:npm/%40secretlint/types@14.1.0",
+        "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+        "pkg:npm/debug@4.4.3",
+        "pkg:npm/picomatch@4.0.7",
+        "pkg:npm/structured-source@4.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40secretlint/profiler@14.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40secretlint/types@14.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40sinclair/typebox@0.34.52",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40ucast/core@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40ucast/js@4.0.1",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0",
+        "pkg:npm/%40ucast/js@4.0.1",
+        "pkg:npm/%40ucast/mongo@3.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40ucast/mongo@3.0.0",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/accesskit-workspace@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/audit-kysely@0.0.0",
+        "pkg:npm/%40accesskit/audit@0.0.0",
+        "pkg:npm/%40accesskit/contract@0.0.0",
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+        "pkg:npm/%40accesskit/dlp-secretlint@0.0.0",
+        "pkg:npm/%40accesskit/dlp@0.0.0",
+        "pkg:npm/%40accesskit/enforcement@0.0.0",
+        "pkg:npm/%40accesskit/gateway@0.0.0",
+        "pkg:npm/%40accesskit/identity-jose@0.0.0",
+        "pkg:npm/%40accesskit/plan-kysely@0.0.0",
+        "pkg:npm/%40accesskit/protector-json@0.0.0",
+        "pkg:npm/%40accesskit/provider-casl@0.0.0",
+        "pkg:npm/%40accesskit/reference-host@0.0.0",
+        "pkg:npm/%40casl/ability@7.1.3",
+        "pkg:npm/%40hono/node-server@2.1.11",
+        "pkg:npm/%40secretlint/core@14.1.0",
+        "pkg:npm/%40sinclair/typebox@0.34.52",
+        "pkg:npm/ajv@8.20.0",
+        "pkg:npm/esbuild@0.28.2",
+        "pkg:npm/fast-check@4.10.3",
+        "pkg:npm/hono@4.13.23",
+        "pkg:npm/jose@6.2.19",
+        "pkg:npm/kysely@0.29.9",
+        "pkg:npm/libphonenumber-js@1.13.17",
+        "pkg:npm/pg@8.23.1",
+        "pkg:npm/pnpm@12.23.0",
+        "pkg:npm/typescript@6.0.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/ajv@8.20.0",
+      "dependsOn": [
+        "pkg:npm/fast-deep-equal@3.1.3",
+        "pkg:npm/fast-uri@3.1.9",
+        "pkg:npm/json-schema-traverse@1.0.0",
+        "pkg:npm/require-from-string@2.0.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/boundary@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/debug@4.4.3",
+      "dependsOn": [
+        "pkg:npm/ms@2.1.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/esbuild@0.28.2",
+      "dependsOn": [
+        "pkg:npm/%40esbuild/aix-ppc64@0.28.2",
+        "pkg:npm/%40esbuild/android-arm64@0.28.2",
+        "pkg:npm/%40esbuild/android-arm@0.28.2",
+        "pkg:npm/%40esbuild/android-x64@0.28.2",
+        "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+        "pkg:npm/%40esbuild/darwin-x64@0.28.2",
+        "pkg:npm/%40esbuild/freebsd-arm64@0.28.2",
+        "pkg:npm/%40esbuild/freebsd-x64@0.28.2",
+        "pkg:npm/%40esbuild/linux-arm64@0.28.2",
+        "pkg:npm/%40esbuild/linux-arm@0.28.2",
+        "pkg:npm/%40esbuild/linux-ia32@0.28.2",
+        "pkg:npm/%40esbuild/linux-loong64@0.28.2",
+        "pkg:npm/%40esbuild/linux-mips64el@0.28.2",
+        "pkg:npm/%40esbuild/linux-ppc64@0.28.2",
+        "pkg:npm/%40esbuild/linux-riscv64@0.28.2",
+        "pkg:npm/%40esbuild/linux-s390x@0.28.2",
+        "pkg:npm/%40esbuild/linux-x64@0.28.2",
+        "pkg:npm/%40esbuild/netbsd-arm64@0.28.2",
+        "pkg:npm/%40esbuild/netbsd-x64@0.28.2",
+        "pkg:npm/%40esbuild/openbsd-arm64@0.28.2",
+        "pkg:npm/%40esbuild/openbsd-x64@0.28.2",
+        "pkg:npm/%40esbuild/openharmony-arm64@0.28.2",
+        "pkg:npm/%40esbuild/sunos-x64@0.28.2",
+        "pkg:npm/%40esbuild/win32-arm64@0.28.2",
+        "pkg:npm/%40esbuild/win32-ia32@0.28.2",
+        "pkg:npm/%40esbuild/win32-x64@0.28.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/fast-check@4.10.3",
+      "dependsOn": [
+        "pkg:npm/pure-rand@8.4.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/fast-deep-equal@3.1.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/fast-uri@3.1.9",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/hono@4.13.23",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/jose@6.2.19",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/json-schema-traverse@1.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/kysely@0.29.9",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/libphonenumber-js@1.13.17",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/ms@2.1.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-cloudflare@1.4.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-connection-string@2.14.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-int8@1.0.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-pool@3.14.0",
+      "dependsOn": [
+        "pkg:npm/pg@8.23.1"
+      ]
+    },
+    {
+      "ref": "pkg:npm/pg-protocol@1.16.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-types@2.2.0",
+      "dependsOn": [
+        "pkg:npm/pg-int8@1.0.1",
+        "pkg:npm/postgres-array@2.0.0",
+        "pkg:npm/postgres-bytea@1.0.1",
+        "pkg:npm/postgres-date@1.0.7",
+        "pkg:npm/postgres-interval@1.2.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/pg@8.23.1",
+      "dependsOn": [
+        "pkg:npm/pg-cloudflare@1.4.1",
+        "pkg:npm/pg-connection-string@2.14.1",
+        "pkg:npm/pg-pool@3.14.0",
+        "pkg:npm/pg-protocol@1.16.1",
+        "pkg:npm/pg-types@2.2.0",
+        "pkg:npm/pgpass@1.0.5"
+      ]
+    },
+    {
+      "ref": "pkg:npm/pgpass@1.0.5",
+      "dependsOn": [
+        "pkg:npm/split2@4.2.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/picomatch@4.0.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pnpm@12.23.0",
+      "dependsOn": [
+        "pkg:npm/%40pnpm/exe.android-arm64@12.23.0",
+        "pkg:npm/%40pnpm/exe.android-x64@12.23.0",
+        "pkg:npm/%40pnpm/exe.darwin-arm64@12.23.0",
+        "pkg:npm/%40pnpm/exe.darwin-x64@12.23.0",
+        "pkg:npm/%40pnpm/exe.freebsd-x64@12.23.0",
+        "pkg:npm/%40pnpm/exe.linux-arm64@12.23.0",
+        "pkg:npm/%40pnpm/exe.linux-arm64-musl@12.23.0",
+        "pkg:npm/%40pnpm/exe.linux-loong64@12.23.0",
+        "pkg:npm/%40pnpm/exe.linux-ppc64@12.23.0",
+        "pkg:npm/%40pnpm/exe.linux-riscv64@12.23.0",
+        "pkg:npm/%40pnpm/exe.linux-s390x@12.23.0",
+        "pkg:npm/%40pnpm/exe.linux-x64@12.23.0",
+        "pkg:npm/%40pnpm/exe.linux-x64-musl@12.23.0",
+        "pkg:npm/%40pnpm/exe.netbsd-x64@12.23.0",
+        "pkg:npm/%40pnpm/exe.win32-arm64@12.23.0",
+        "pkg:npm/%40pnpm/exe.win32-x64@12.23.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/postgres-array@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/postgres-bytea@1.0.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/postgres-date@1.0.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/postgres-interval@1.2.0",
+      "dependsOn": [
+        "pkg:npm/xtend@4.0.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/pure-rand@8.4.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/require-from-string@2.0.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/split2@4.2.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/structured-source@4.0.0",
+      "dependsOn": [
+        "pkg:npm/boundary@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/typescript@6.0.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/xtend@4.0.2",
+      "dependsOn": []
+    }
+  ]
+}

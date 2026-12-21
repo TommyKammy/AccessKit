@@ -54,11 +54,11 @@ V2-04〜08のレビュー結果と修正記録を次にまとめています。
 
 [V2-17のDLP検証](docs/measurements/V2-17-dlp.md) では、ルートの `pnpm run test:presidio` で専用のローカル環境を起動し、実サービスの起動直後、検出、障害時の応答を確認します。[検証用アダプター](docs/plan/v2-17/dlp.md) は配布対象外です。Presidio連携の対象は検証済みの英語に限ります。
 
-[ADR-061](docs/adr/ADR-061-staged-v2-integration.md) に沿って、[v2](v2/README.md) は専用のworkspaceとCIで検証します。以下の開発手順は既存製品用です。v2は既存の依存・配布・起動経路に含まれません。[V2-03の検証記録](docs/measurements/V2-03-workspace.md) に同居の確認範囲と保留事項をまとめています。[V2-04の参照比較](docs/measurements/V2-04-reference-comparison.md)ではTicketの行認可・投影・更新・失効の差を確認しました。
+[ADR-061](docs/adr/ADR-061-staged-v2-integration.md) に沿って、[v2](v2/README.md) は専用のworkspaceとCIで検証します。[V2-24](docs/plan/v2-24/workspace.md)で製品13単位と参照ホストの開発をルートに集約しました。以下の手順はこの統合版用です。移植元のv2は比較用に残し、製品の依存・配布・起動経路から分離しています。[V2-03の検証記録](docs/measurements/V2-03-workspace.md) に同居の確認範囲と保留事項をまとめています。[V2-04の参照比較](docs/measurements/V2-04-reference-comparison.md)ではTicketの行認可・投影・更新・失効の差を確認しました。
 
 ## 開発
 
-Node 26.13.0以上の26系、pnpm 12.23.0。依存のlifecycle scriptは実行しない（ADR-019）。
+Node 26.13.0以上の26系、pnpm 12.23.0。依存のlifecycle scriptは実行しない（ADR-019）。実tarballの配布試験は[審査済みの利用側lock](docs/measurements/V2-24-workspace.md)を使う。更新は[再審査手順](docs/plan/v2-24/workspace.md)に従う。
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts

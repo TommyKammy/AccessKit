@@ -517,7 +517,7 @@ test('the public surface: closed constants, and no Hono type in the declarations
   assert.deepEqual(Object.values(ERROR_CODES), ['bad_request', 'unauthenticated', 'not_found', 'method_not_allowed', 'payload_too_large', 'uri_too_long', 'unsupported_media_type', 'internal_error', 'unavailable']);
   assert.deepEqual({ ...GATEWAY_LIMITS }, { maxUrlBytes: 2048, maxBodyBytes: MiB, maxBodyChunks: 4096, maxResponseBytes: MiB, deadlineMs: 5000, maxDepth: 16, maxNodes: 10000, maxConcurrent: 64 });
   for (const c of [METHODS, ANSWER_STATUSES, GATEWAY_EVENT_KINDS, ERROR_CODES, GATEWAY_LIMITS]) assert.equal(Object.isFrozen(c), true);
-  const dts = ['index', 'route', 'mark', 'json', 'body', 'bearer', 'upstream'].map((f) => readFileSync(new URL(`../dist/${f}.d.ts`, import.meta.url), 'utf8')).join('\n');
+  const dts = ['index', 'route', 'route-types', 'mark', 'json', 'body', 'bearer', 'upstream'].map((f) => readFileSync(new URL(`../dist/${f}.d.ts`, import.meta.url), 'utf8')).join('\n');
   assert.equal(/hono/i.test(dts), false);
 });
 
