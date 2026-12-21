@@ -1,0 +1,55 @@
+# 既存AccessKitへの段階統合計画
+
+**[ADR-062](../../../docs/adr/ADR-062-one-accesskit.md)に基づき、v1にv2を統合し、一つのAccessKitとして提供する。** 統合先は [TommyKammy/AccessKit](https://github.com/TommyKammy/AccessKit) の `main`。最初の到達点は、v1の保証を比較できる状態に保ったまま、同じリポジトリ内でv2を独立してビルド・検証できる状態とする。[ADR-002](../adr/ADR-002-pause-performance-tuning.md) の性能最適化の保留を維持する。
+
+## 既存側での採択と審査状況
+
+[ADR-061](../../../docs/adr/ADR-061-staged-v2-integration.md)を同居と参照比較の決定の正本とする。[V2-01の選別](../../../docs/measurements/V2-01-intake.md)、[V2-02の再審査](../../../docs/measurements/V2-02-dependencies.md)、[V2-03の同居検証](../../../docs/measurements/V2-03-workspace.md)を順に記録した。今後のv2変更はこのリポジトリの `v2/` で行い、元の候補は出所照合用に保存する。
+
+| 本計画 | 既存側のADR-061 | 扱い |
+|---|---|---|
+| 1　方針と対応表 | 決定本文と責務別の比較条件 | 採択済み |
+| 2　同居と検証 | Decision 1 | V2-03で独立workspaceとCIを追加。[PR #104](https://github.com/TommyKammy/AccessKit/pull/104)でリモートCIを検証 |
+| 3　参照ホストでの比較 | Decision 2 | 同居の受入後、合成データで実施 |
+| 実ホスト以降 | Decision 3 | 今回の採択範囲外。対象・期間は別途指定 |
+
+### V2-02の是正結果
+
+[依存再審査と互換性試験](../../../docs/measurements/V2-02-dependencies.md)でV2-01のnpm依存に関する保留を解消した。既存側の `docs/measurements/V2-02-dependencies.md` に更新後の審査表、SBOM、移設先一覧を記録した。既存の参照アプリとv2の両方で `@hono/node-server` 2.1.11を確認した。
+
+V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録選別、使い捨て環境の分離を行った。依存審査の合格と同居・製品の受入は別々に記録する。前候補の独立レビューはNO-GO。新候補の総合判定は未実施で、実ホスト観測と日本語・混在文の提供保留が残る。
+
+## 統合の起点
+
+- 確認時点の `origin/main` は [ab926d798ab0892f7f16d496b88c6391dfbd9f20](https://github.com/TommyKammy/AccessKit/commit/ab926d798ab0892f7f16d496b88c6391dfbd9f20)。[Option Dの比較基点](../background/v2-review-and-decision-background.md#どの時点を比較したか) からPR #103が加わった。[RV-08](https://github.com/TommyKammy/AccessKit/blob/ab926d798ab0892f7f16d496b88c6391dfbd9f20/docs/measurements/RV-08-gateway-close.md) で、Gatewayが本文を読む前に拒否し、未読の本文が残り得る場合に接続を閉じるようになった。統合後もこの挙動と試験を保持する。
+- V2-03着手時の `origin/main` はこの基点と一致した。[移設元の一覧](../../../docs/measurements/V2-02-files.csv)にある153件を照合した。統合前にも差分を再確認する。
+
+## 変更の分け方
+
+各段階を既存側の「1 Issue = 1 delta」に沿って分割し、差分ごとに受入結果と残課題を記録する。push、PR作成、外部接続、公開はそれぞれ明示指示を受けて行う。
+
+| 順序 | 変更案 | 次に進む条件 |
+|---|---|---|
+| 1　方針と対応表 | 既存側のADR-061でv2の配置、保守責任、互換性、撤回方法を定めた。既存のADR-001・002、凍結済み `docs/plan/v0.1/` は保持する | POが方針を採択済み。Gateway、委任、一覧、投影、監査配送、失効、DLPについて、既存側に残す責務とv2で再検証する期待値を明記 |
+| 2　同居と検証 | ルートの製品workspaceの外に `v2/` を設け、5パッケージ、参照例、試験、計測器を移す。v2のADRは `v2/docs/adr/` に置き、既存側のADRから参照する | 下記の分離を確認。既存CIが通り、v2を独立検証できる。失敗・不足を含めて候補を識別でき、既存の公開API・配布物・既定経路に変更がない |
+| 3　参照ホストでの比較 | 同じ入力・同じ状態で既存判定とv2の判定、行と項目の差を比較する。書込と通常監査の実行主体は既存側に限定する | 既存の応答bytes、更新、監査への影響がなく、全差分を説明でき、観測欠損・評価エラーが各0件。比較停止後も既存経路だけで動作することを試験 |
+
+## 同居後の開発順序
+
+以下は実装計画。各段階で採用するAPI、パッケージ構成、実行環境は個別の設計判断として残す。
+
+| 作業 | 成果物と完了条件 |
+|---|---|
+| V2-04　保証の比較 | Ticketの詳細・一覧・PATCHを合成データ、同じ権限版、独立した期待表で照合する。判定、行・項目、失効、監査と障害時の差を分類する。v1固有の受領証・配送とv2固有の委任・配列投影は別に試験し、比較対象外を合格に数えない |
+| V2-05　統合契約の設計 | 操作ごとにv1とv2の保証、採用する契約、責任を持つ実装、置換・廃止候補、回帰試験を対応付ける。APIの破壊的変更と安全性への影響を分けて審査する。Node・Web標準の境界、依存方向、配布案も示す |
+| V2-06以降　操作ごとの統合 | 詳細、一覧、PATCHの順に一つずつ統合する。認可・保護・監査と失敗時の挙動を実DB等で確認する。実装の重複は代替経路の試験と撤回手順を確認後に整理する。MCP・委任の採用条件は別途審査する |
+| 構成の整理 | 単一の製品契約・配布範囲に対し依存とCIを再編する。必要な実行環境ごとの検査、固定依存、SBOM、利用側試験を残す。恒久的なv1互換層は前提としない |
+
+## 同居時に守る境界
+
+- **ビルドと依存**　既存13パッケージはNode 26以上、v2の5パッケージはNode 22.12以上で別々に検証する。双方ともpnpm 12.23.0を使用し、workspace、lockfile、TypeScript設定、依存境界検査を分ける。[既存側のADR-019](https://github.com/TommyKammy/AccessKit/blob/ab926d798ab0892f7f16d496b88c6391dfbd9f20/docs/adr/ADR-019-supply-chain-install-policy.md)に従い、外部依存の版の固定、公開後14日の待機設定、依存審査、SBOM、lifecycle scriptの禁止を維持する。v2の製品コードは旧版に依存させず、既存製品にもv2を自動で組み込まない。
+- **CIと証拠**　[既存CI](../../../.github/workflows/ci.yml)と[v2専用CI](../../../.github/workflows/accesskit-v2.yml)は独立して実行する。[候補識別処理](../../scripts/candidate.ts)はリポジトリ相対のパスで実効workflowとv2入力を検証コピーに収録する。旧測定値は新候補の合格証拠に流用しない。
+- **代理実行**　[既存側のADR-036](https://github.com/TommyKammy/AccessKit/blob/ab926d798ab0892f7f16d496b88c6391dfbd9f20/docs/adr/ADR-036-actor-and-delegation.md)は保留中。隔離したv2の合成試験で扱い、既存製品での代理実行を有効にしない。
+- **撤回**　同居段階ではv2追加分と専用CIを独立して取り消せるようにする。参照比較で副作用や欠損があれば比較を止める。既存の公開名、入口、データ、監査配送を維持する。
+
+リポジトリ内の同居はWeek 6の進級を意味しない。実ホスト観測は[対象・期間の指定と運用合意](d03-host-contract.md#4-d11のpo判断票)を待つ。二重強制、切替、旧版の終了、パッケージ公開は[ADR-001](../adr/ADR-001-why-accesskit-v2-over-raw-casl.md)と[段階移行計画](option-d.md#段階移行)に従って個別に判断する。

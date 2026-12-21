@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "packages/*/test/**/*.ts",
+    "test/gate/**/*.ts",
+    "test/scripts/**/*.ts",
+    "scripts/**/*.ts"
+  ]
+}
