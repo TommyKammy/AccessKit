@@ -127,6 +127,31 @@ export function writeCases(engine, open) {
     await f.check(3, 2);
   });
 
+  scenario('I05/I07: competing operation sees a confirmed version conflict on its first response', async f => {
+    const entered = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    f.scan(async text => {
+      entered.resolve();
+      await resume.promise;
+      return clean(text);
+    });
+    const first = f.patch();
+    await Promise.race([entered.promise, first.then(() => assert.fail('first write did not wait for scan'))]);
+    // B has its original row snapshot. Only now allow A to commit.
+    f.interleave('before', resume.resolve);
+    const second = f.patch({ ...change, operationId: 'op-2', patch: { status: 'closed' } });
+    assert.equal((await first).status, 200);
+    await noBody(await second, 409, 'version_conflict');
+    await noBody(await f.receipt('op-2'), 404);
+    await f.check(2, 1);
+  });
+
+  scenario('I05: a concurrent change of visibility withholds the conflict', async f => {
+    f.interleave('before', () => f.exec("UPDATE tickets SET restricted=true,version=version+1 WHERE id='ticket-1'"));
+    await noBody(await f.patch(), 404);
+    await f.check(2, 0);
+  });
+
   scenario('I05/I06: field denial commits only a decision and delivery survives shutdown', async f => {
     await f.limitFields();
     await noBody(await f.patch({ ...change, expectedVersion: 'old' }), 404);

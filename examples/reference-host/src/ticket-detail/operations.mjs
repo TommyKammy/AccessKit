@@ -45,13 +45,13 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
 
   function prepare(request) {
     const { principal: p, id, operationId, patch, expectedVersion, signal, attempt } = request;
+    const state = requests.getStore();
+    // Only a version race may be re-authorized. In particular, never repeat
+    // a committed field denial or a failed post-update protection check.
+    if (attempt === 2 && !state.operation?.versionRace) return undefined;
     const { valid, visible, lookup, credential } = context(request);
     const fingerprint = fingerprintOf(purpose, id, expectedVersion, patch);
     const expectedAccessEpoch = p.accessEpoch;
-    const state = requests.getStore();
-    // The authenticated snapshot stays fixed for this request. Never repeat
-    // a final refusal (in particular, a committed field-denial decision).
-    if (attempt !== 1) return undefined;
     let replay = false;
     let checkedVersion;
     let title;
@@ -86,7 +86,7 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
         if (!fields.length || fields.some(k => k !== 'title' && k !== 'status')) return rejected('invalid');
         let readyToCommit = false;
         try {
-          return await ops.transaction(p, id, credential, async tx => {
+          const result = await ops.transaction(p, id, credential, async tx => {
             if (!valid()) throw new Error('Expired request');
             const prior = priorOf(await tx.lookup(operationId), fingerprint);
             if (prior?.status === 'conflict') return rejected('operation_conflict');
@@ -104,7 +104,8 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
               if (!valid()) throw new Error('Expired request');
               return rejected('denied');
             }
-            if (target.version !== loaded.resource.version || expectedVersion !== target.version) return rejected('version_conflict');
+            // A second run can confirm the conflict, never apply the command.
+            if (attempt === 2 || target.version !== loaded.resource.version || expectedVersion !== target.version) return rejected('version_conflict');
             const intended = { ...before, ...changes, version: typeof before.version === 'bigint' ? before.version + 1n : before.version + 1 };
             if (!ticketRulesHold(intended)) return rejected('invalid');
             const { row, after } = await tx.apply(before, changes);
@@ -127,6 +128,8 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
             readyToCommit = true;
             return { status: 'committed', after, receipt: receiptOf(saved.row) };
           });
+          state.operation.versionRace = result.status === 'rejected' && result.reason === 'version_conflict';
+          return result;
         } catch (error) {
           if (error instanceof Withhold) return rejected('denied');
           // A failed COMMIT may already have taken effect. Never retry here.
