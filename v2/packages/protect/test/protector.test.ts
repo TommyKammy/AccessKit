@@ -358,3 +358,42 @@ for (const scope of ['child', 'principal-child', 'actor-child'] as const) {
     assert.deepEqual(parseProtectedJson(list.value), { items: [expected], nextCursor: null });
   });
 }
+
+for (const mode of ['read', 'list']) {
+  it(mode + ' never evaluates getters for excluded fields or array items', async () => {
+    const plain = akField(Type.String(), { sensitivity: 'INTERNAL' });
+    const secret = akField(Type.String(), { sensitivity: 'RESTRICTED' });
+    const removed = akField(Type.String(), { sensitivity: 'INTERNAL', mask: 'remove' });
+    const group = Type.Object({ label: plain, summary: plain, secret, removed });
+    const contract = defineResourceContract({
+      ...TestTicketContract,
+      readSchema: Type.Object({ summary: plain, details: group, rows: Type.Array(group), private: Type.Array(secret) }),
+    });
+    let excluded = 0;
+    let visible = 0;
+    function unloaded(): never { excluded++; throw new Error('lazy field must not load'); }
+    const data = {
+      get label() { visible++; return 'ok'; },
+      get summary() { return unloaded(); },
+      get secret() { return unloaded(); },
+      get removed() { return unloaded(); },
+    };
+    const items = Object.defineProperty([], '0', { get: unloaded });
+    const record = { get summary() { return unloaded(); }, details: data, rows: [data], private: items };
+    const directive = makeDirective({
+      allowedFields: new Set(['details.label', 'rows', 'private']),
+      deniedPaths: new Set(['rows[].summary']), stripRestricted: true,
+    });
+    const protector = new JsonProtector();
+    const result = mode === 'read' ? await protector.protectRead(contract, record, directive)
+      : await protector.protectList(contract, [{ record, directive }], null, 1);
+    assert.ok(result.ok);
+    assert.equal(excluded, 0);
+    assert.equal(visible, 2);
+    const expected = { details: { label: 'ok' }, rows: [{ label: 'ok' }], private: [] };
+    assert.deepEqual(parseProtectedJson(result.value), mode === 'read' ? expected : { items: [expected], nextCursor: null });
+    for (const key of ['summary', 'details.summary', 'rows[].summary', 'rows[].secret', 'rows[].removed', 'private[]']) {
+      assert.ok(result.value.evidence.redactedFields.includes(key), key);
+    }
+  });
+}

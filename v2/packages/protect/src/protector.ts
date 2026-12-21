@@ -256,17 +256,21 @@ function projectRootRecord(
     }
   }
 
-  // Use the indexer's path convention for every object child and array item.
-  // Writers only reference the projected output, never the caller's record.
-  function project(schema: TSchema, path: string, raw: unknown, inherited: boolean, write: (value: unknown) => void): void {
+  // Decide before touching a DTO getter or reading an array element.
+  function access(path: string, inherited: boolean): 'grant' | 'traverse' | 'omit' {
     const meta = contract.index.fields.get(path)?.meta;
     const granted = inherited || directive.allowedFields.has(path);
     if ((!granted && !traversal.has(path)) || directive.deniedPaths?.has(path) ||
-        (meta?.sensitivity === 'RESTRICTED' && directive.stripRestricted)) {
+        (meta?.sensitivity === 'RESTRICTED' && directive.stripRestricted) ||
+        (meta?.mask === 'remove' && !directive.allowRawPii)) {
       acc.redactedFields.add(path);
-      return;
+      return 'omit';
     }
+    return granted ? 'grant' : 'traverse';
+  }
 
+  function project(schema: TSchema, path: string, raw: unknown, granted: boolean, write: (value: unknown) => void): void {
+    const meta = contract.index.fields.get(path)?.meta;
     const value = raw instanceof Date && Number.isFinite(raw.getTime()) ? raw.toISOString() : raw;
     if (schema.type !== 'object' && schema.type !== 'array' && !matchesScalar(schema, value)) {
       if (value !== undefined) acc.redactedFields.add(path);
@@ -287,6 +291,8 @@ function projectRootRecord(
 
       const itemSchema = schema.items as TSchema;
       const itemPath = path + '[]';
+      const itemAccess = access(itemPath, granted);
+      if (itemAccess === 'omit') return;
       const filter = arrayItemFilters?.[path];
       for (const item of value) {
         if (itemSchema.type === 'object') {
@@ -299,7 +305,7 @@ function projectRootRecord(
         // Omitted elements take no slot. Pending DLP results reserve their index
         // immediately so filtering and asynchronous completion cannot reorder items.
         const index = items.length;
-        project(itemSchema, itemPath, item, granted, projected => { items[index] = projected; });
+        project(itemSchema, itemPath, item, itemAccess === 'grant', projected => { items[index] = projected; });
       }
       return;
     }
@@ -326,7 +332,9 @@ function projectRootRecord(
     const out: Record<string, unknown> = {};
     for (const [key, child] of Object.entries<TSchema>(schema.properties)) {
       const path = prefix ? prefix + '.' + key : key;
-      project(child, path, source[key], inherited, projected => { out[key] = projected; });
+      const childAccess = access(path, inherited);
+      if (childAccess === 'omit') continue;
+      project(child, path, source[key], childAccess === 'grant', projected => { out[key] = projected; });
     }
     return out;
   }
