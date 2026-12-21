@@ -67,6 +67,10 @@ export function createDetailDatabase(path, { tenants, principals, tickets }) {
         decision TEXT NOT NULL CHECK (decision IN ('allow','deny','error')),
         recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       ) STRICT;
+      CREATE TABLE ticket_decision_leases (
+        correlation_id TEXT PRIMARY KEY REFERENCES ticket_read_decisions(correlation_id),
+        token TEXT NOT NULL, expires_ms INTEGER NOT NULL
+      ) STRICT;
       CREATE TABLE ticket_decision_delivery (
         correlation_id TEXT NOT NULL REFERENCES ticket_read_decisions(correlation_id),
         attempt INTEGER NOT NULL CHECK (attempt BETWEEN 1 AND 12),

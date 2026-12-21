@@ -21,6 +21,14 @@ ALTER TABLE operation_receipts FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON operation_receipts USING (tenant_id=current_setting('accesskit.tenant_id',true))
   WITH CHECK (tenant_id=current_setting('accesskit.tenant_id',true));
 ALTER TABLE ticket_decisions ADD UNIQUE (tenant_id, correlation_id);
+CREATE TABLE ticket_decision_leases (
+  correlation_id text PRIMARY KEY, tenant_id text NOT NULL, token text NOT NULL, expires_ms bigint NOT NULL,
+  FOREIGN KEY (tenant_id, correlation_id) REFERENCES ticket_decisions(tenant_id, correlation_id)
+);
+ALTER TABLE ticket_decision_leases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ticket_decision_leases FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON ticket_decision_leases USING (tenant_id=current_setting('accesskit.tenant_id',true))
+  WITH CHECK (tenant_id=current_setting('accesskit.tenant_id',true));
 CREATE TABLE ticket_decision_delivery (
   correlation_id text NOT NULL, tenant_id text NOT NULL,
   FOREIGN KEY (tenant_id, correlation_id) REFERENCES ticket_decisions(tenant_id, correlation_id),

@@ -37,6 +37,7 @@ export async function writePg(provider, identity = testIdentity()) {
       GRANT UPDATE (lock_only) ON ticket_policy,ticket_readers TO ${user};
       GRANT SELECT,INSERT ON operation_receipts TO ${user};
       GRANT SELECT ON ticket_decisions TO ${worker};
+      GRANT SELECT,INSERT,DELETE,UPDATE(token,expires_ms) ON ticket_decision_leases TO ${worker};
       GRANT SELECT,INSERT ON ticket_decision_delivery TO ${worker};
       UPDATE ticket_readers SET write_scope=true,write_title=true,write_status=true WHERE principal_id='staff'`);
     host = await createPgTicketHost({ db, identity, provider, bindings, corpusLanguage: 'en', writes: true });

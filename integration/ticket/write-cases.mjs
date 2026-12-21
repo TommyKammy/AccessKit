@@ -291,16 +291,59 @@ export function writeCases(engine, open) {
     assert.equal((await f.rows("SELECT * FROM ticket_decision_delivery WHERE state='delivered'")).length, 1);
   });
 
-  scenario('I06: concurrent acknowledgements recognize only a matching saved delivery', async f => {
+  for (const first of ['delivered', 'retry']) {
+    scenario('I06: only one sender can deliver a pending decision, first result ' + first, async f => {
+      assert.equal((await f.read()).status, 200);
+      const entered = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const ids = [];
+      let at = Date.now();
+      const options = { now: () => at };
+      const pending = deliverDecision(f.decisions, { async deliver(e) {
+        ids.push(e.eventId);
+        entered.resolve();
+        await release.promise;
+        return { status: first, reason: 'network' };
+      } }, options);
+      await Promise.race([entered.promise, pending.then(() => assert.fail('first delivery did not start'))]);
+      const competing = await deliverDecision(f.decisions, { deliver(e) {
+        ids.push(e.eventId);
+        return { status: first === 'delivered' ? 'retry' : 'delivered' };
+      } }, options);
+      release.resolve();
+      assert.equal(await pending, first);
+      assert.equal(competing, 'empty');
+      assert.equal(ids.length, 1);
+      at += 3600000;
+      const success = { deliver(e) { ids.push(e.eventId); return { status: 'delivered' }; } };
+      if (first === 'retry') assert.equal(await deliverDecision(f.decisions, success, options), 'delivered');
+      assert.equal(await deliverDecision(f.decisions, success, options), 'empty');
+      assert.equal(new Set(ids).size, 1);
+      assert.equal(ids.length, first === 'retry' ? 2 : 1);
+      assert.equal((await f.rows("SELECT * FROM ticket_decision_delivery WHERE state='delivered'")).length, 1);
+      assert.equal((await f.rows('SELECT * FROM ticket_decision_leases')).length, 0);
+    });
+  }
+
+  scenario('I06: a lost lease is recoverable and only a matching persisted ack is idempotent', async f => {
     assert.equal((await f.read()).status, 200);
-    const sink = { deliver: () => ({ status: 'delivered' }) };
-    const race = { async deliver() {
-      assert.equal(await deliverDecision(f.decisions, sink), 'delivered');
-      return { status: 'delivered' };
-    } };
-    assert.equal(await deliverDecision(f.decisions, race), 'delivered');
+    const now = Date.now();
+    const claims = await Promise.all([f.decisions.claim(now), f.decisions.claim(now)]);
+    const winners = claims.filter(Boolean);
+    assert.equal(winners.length, 1);
+    const [lost] = winners;
+    assert.equal(await f.decisions.claim(now + 4999), undefined);
+    const owner = await f.decisions.claim(now + 5000);
+    assert.equal(owner.row.correlation_id, lost.row.correlation_id);
+    assert.notEqual(owner.token, lost.token);
+    const ack = { correlation_id: owner.row.correlation_id, attempt: 1, state: 'delivered',
+      recorded_at_ms: now + 5001, next_attempt_ms: null, reason: null };
+    assert.equal(await f.decisions.save(ack, lost.token), false);
+    assert.equal(await f.decisions.save(ack, owner.token), true);
+    assert.equal(await f.decisions.save(ack, owner.token), true);
+    assert.equal(await f.decisions.save({ ...ack, attempt: 2 }, lost.token), false);
     assert.equal((await f.rows('SELECT * FROM ticket_decision_delivery')).length, 1);
-    assert.equal(await deliverDecision(f.decisions, sink), 'empty');
+    assert.equal(await f.decisions.next(now + 10000), undefined);
   });
 
   for (const table of ['operation_receipts','audit_outbox',pg ? 'ticket_decisions' : 'ticket_read_decisions']) {
