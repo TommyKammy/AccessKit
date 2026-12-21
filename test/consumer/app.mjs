@@ -2,12 +2,13 @@
 // It imports the packages the way an application does, from the installed tarballs, and runs the
 // frozen fixtures through them. Usage: node app.mjs <fixtures-dir>   (exit 1 on any failure)
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { checkStructuredConsumer } from './structured.mjs';
 import { ticketGateway } from './ticket-http.ts';
-import { Type } from '@sinclair/typebox';
+import { Kind, Type } from '@sinclair/typebox';
 import * as contract from '@accesskit/contract';
 import * as core from '@accesskit/core';
 import * as casl from '@accesskit/provider-casl';
@@ -52,12 +53,50 @@ assert.deepEqual(Object.keys(contract).sort(), ['akField', 'defineResourceContra
 const resource = contract.defineResourceContract({
   name: 'Ticket', version: '1', tenantColumn: 'tenant_id', versionColumn: 'version',
   fieldMappings: [{ id: 'id', path: 'id', column: 'id' }],
-  readSchema: Type.Object({ id: contract.akField(Type.String(), { sensitivity: 'INTERNAL' }) }),
+  readSchema: Type.Object({ id: contract.akField(Type.String({ minLength: 1, pattern: '^.$' }), { sensitivity: 'INTERNAL' }) }),
 });
 assert.deepEqual(resource.readFields, ['id']);
 await checkStructuredConsumer();
 assert.deepEqual(resource.publicSchemas.read, contract.stripAkMeta(resource.readSchema));
 assert.equal(JSON.stringify(resource.publicSchemas).includes('x-ak'), false);
+
+// R-07/R-08: a second installed copy must understand the first one's validation tree.
+const idNode = resource.readSchema.properties.id;
+assert.equal(idNode[Kind], 'Intersect');
+assert.equal(idNode.type, undefined);
+assert.equal(idNode.allOf[1].flags, 'u');
+const nested = mkdtempSync(join(process.cwd(), 'second-'));
+try {
+  cpSync(dirname(resolveHere('@accesskit/contract/package.json')), join(nested, 'node_modules/@accesskit/contract'),
+    { recursive: true, filter: path => basename(path) !== 'node_modules' });
+  const entry = createRequire(join(nested, 'app.mjs')).resolve('@accesskit/contract');
+  const second = await import(pathToFileURL(entry));
+  assert.notEqual(second.stripAkMeta, contract.stripAkMeta);
+  assert.deepEqual(second.stripAkMeta(resource.readSchema), resource.publicSchemas.read);
+  const partial = second.stripAkMeta(Type.Partial(resource.readSchema));
+  assert.equal(partial.required, undefined);
+  assert.deepEqual(partial.properties.id, { type: 'string', minLength: 1, pattern: '^.$' });
+  const redefined = second.defineResourceContract({
+    name: 'Ticket', version: '2', tenantColumn: 'tenant_id', versionColumn: 'version',
+    fieldMappings: [{ id: 'id', path: 'id', column: 'id' }],
+    readSchema: Type.Partial(resource.readSchema),
+  });
+  assert.deepEqual(redefined.publicSchemas.read, partial);
+  assert.deepEqual(redefined.readProtection.schema.properties.id, resource.readProtection.schema.properties.id);
+  assert.deepEqual(contract.stripAkMeta(redefined.readSchema), partial);
+
+  // R-11: a second installation also checks bounds on a previously unbounded string.
+  const plain = contract.defineResourceContract({
+    name: 'Code', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',
+    fieldMappings: [{ id: 'code', path: 'code', column: 'code' }],
+    readSchema: Type.Object({ code: contract.akField(Type.String(), { sensitivity: 'PUBLIC' }) }),
+  });
+  const code = plain.readSchema.properties.code;
+  assert.throws(() => second.stripAkMeta(Type.Object({ code: { ...code, minLength: 3, maxLength: 1 } })), TypeError);
+  assert.deepEqual(second.stripAkMeta({ ...code, maxLength: 0 }), { type: 'string', maxLength: 0 });
+} finally {
+  rmSync(nested, { recursive: true, force: true });
+}
 
 // V2-13: strict/1 has no delegated principal kind or MCP entry point.
 assert.equal(core.SEMANTICS_VERSION, 'strict/1');

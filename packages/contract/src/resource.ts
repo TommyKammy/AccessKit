@@ -1,5 +1,9 @@
-import { Kind, OptionalKind, Type, type TObject, type TProperties, type TSchema } from '@sinclair/typebox';
-import { check, copy, keys, normalize, scalarType, stripAkMeta, type AkFieldMeta, type FieldType } from './schema.js';
+import {
+  Kind, OptionalKind, ReadonlyKind, Type, type TArray, type TIntersect, type TObject,
+  type TOptional, type TProperties, type TReadonly, type TReadonlyOptional,
+  type TRegExp, type TSchema, type TString, type TUnion,
+} from '@sinclair/typebox';
+import { check, copy, keys, normalize, restoreString, scalarType, stripAkMeta, validationString, type AkFieldMeta, type FieldType } from './schema.js';
 
 export interface FieldMapping {
   readonly path: string;
@@ -21,6 +25,32 @@ export interface CompiledField extends FieldMapping {
   readonly type: FieldType;
 }
 
+// Type.String does not encode its options in TString. Model both validation
+// shapes at every depth while keeping the property modifiers used by Static.
+type ValidationObject<P extends TProperties> = TObject<{ [K in keyof P]: ValidationNode<P[K]> }>;
+type ValidationNode<T extends TSchema> =
+  T extends TReadonlyOptional<infer S> ? TReadonlyOptional<ValidationShape<S>> :
+  T extends TOptional<infer S> ? TOptional<ValidationShape<S>> :
+  T extends TReadonly<infer S> ? TReadonly<ValidationShape<S>> :
+  ValidationShape<T>;
+
+// Explicitly exclude keys from the other branch. TypeBox's open option bag
+// would otherwise turn a missing property into any before narrowing by Kind.
+type PatternCheck = TIntersect<[TString, TRegExp]>;
+type ValidationString =
+  | (TString & { allOf?: never; unevaluatedProperties?: never })
+  | (PatternCheck & {
+      type?: never; pattern?: never; minLength?: never; maxLength?: never;
+      format?: never; contentEncoding?: never; contentMediaType?: never;
+    });
+type ValidationShape<T extends TSchema> = (
+  T extends TString | PatternCheck ? ValidationString :
+  T extends TObject<infer P> ? ValidationObject<P> :
+  T extends TArray<infer Item> ? TArray<ValidationNode<Item>> :
+  T extends TUnion<infer Members> ? TUnion<{ [K in keyof Members]: ValidationNode<Members[K]> }> :
+  T
+) & (T extends { readonly 'x-ak': infer Meta } ? { readonly 'x-ak': Meta } : unknown);
+
 export interface CompiledResourceContract<T extends TObject> {
   readonly name: string;
   readonly version: string;
@@ -38,7 +68,7 @@ export interface CompiledResourceContract<T extends TObject> {
     readonly schema: Readonly<Record<string, unknown>>;
     readonly index: Readonly<Record<string, CompiledField>>;
   };
-  readonly readSchema: T;
+  readonly readSchema: ValidationObject<T['properties']>;
   readonly patchSchema: TObject;
   readonly listEnvelopeSchema: TObject;
   readonly publicSchemas: Readonly<Record<'read' | 'patch' | 'list', Record<string, unknown>>>;
@@ -95,6 +125,26 @@ function freeze<T>(value: T): T {
   return value;
 }
 
+// JSON Schema counts code points. TypeBox checks minLength/maxLength in UTF-16 units.
+// Adapt only the TypeBox validation tree, keeping ordinary bounds for JSON and protection.
+function forTypeBox(node: TSchema): TSchema {
+  switch (node[Kind]) {
+    case 'Object':
+      return { ...node, properties: Object.fromEntries(Object.entries<TSchema>(node.properties)
+        .map(([key, child]) => [key, forTypeBox(child)])) };
+    case 'Array': return { ...node, items: forTypeBox(node.items) };
+    case 'Union': return { ...node, anyOf: node.anyOf.map(forTypeBox) };
+    case 'String': return validationString(node);
+    default: return node;
+  }
+}
+
+function boundedScalar(node: TSchema): TSchema {
+  return node[Kind] === 'Integer'
+    ? { minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER, ...node }
+    : { ...node };
+}
+
 interface Branch {
   internal: TSchema;
   visible?: TSchema;
@@ -113,7 +163,10 @@ export function defineResourceContract<T extends TObject>(
   const writeProps: TProperties = {};
 
   // Walk both trees together. A parent never supplies classification or a grant to a leaf.
-  function visit(node: TSchema, path: string, depth: number, writable: boolean, hidden: boolean): Branch {
+  function visit(input: TSchema, path: string, depth: number, writable: boolean, hidden: boolean): Branch {
+    // Re-enter through the same scalar checks as a fresh definition, including union members.
+    const node = input[Kind] === 'Union' && Array.isArray(input.anyOf)
+      ? { ...input, anyOf: input.anyOf.map(restoreString) } : restoreString(input);
     const item = path.endsWith('[]');
     const meta = Object.hasOwn(node, 'x-ak') ? normalize(node['x-ak']) : undefined;
     if (item) check(!node[OptionalKind], 'Optional array element at ' + path);
@@ -131,14 +184,17 @@ export function defineResourceContract<T extends TObject>(
       // A removed parent also removes its descendants from the projection ceiling.
       const effective = hidden ? { ...meta, mask: 'remove' as const } : meta;
       leaves.push({ ...mapping, type, meta: effective });
-      const internal: TSchema = { ...node, 'x-ak': effective };
-      if (node[Kind] === 'Union') internal.anyOf = node.anyOf.map((member: TSchema) => ({ ...member }));
+      const internal: TSchema = { ...boundedScalar(node), 'x-ak': effective };
+      if (node[Kind] === 'Union') internal.anyOf = node.anyOf.map(boundedScalar);
       return hidden ? { internal } : { internal, visible: internal };
     }
     check(!meta?.freeText && (!meta || meta.mask === 'none' || meta.mask === 'remove'),
       'Unsupported container protection at ' + path);
     const options = meta ? { 'x-ak': meta } : {};
-    const wrap = (child: TSchema) => node[OptionalKind] ? Type.Optional(child) : child;
+    const wrap = (child: TSchema) => {
+      const value = node[ReadonlyKind] ? Type.Readonly(child) : child;
+      return node[OptionalKind] ? Type.Optional(value) : value;
+    };
     if (node[Kind] === 'Array') {
       keys(node, ['type', 'items', 'x-ak', 'minItems', 'maxItems']);
       check(!item && node.type === 'array', 'Unsupported array at ' + path);
@@ -188,6 +244,7 @@ export function defineResourceContract<T extends TObject>(
   const list = (schema: TSchema) => Type.Object({
     items: Type.Array(schema), nextCursor: Type.Optional(Type.String({ minLength: 1 })),
   }, { additionalProperties: false });
+  const readSchema = forTypeBox(internal) as ValidationObject<T['properties']>;
   const index = Object.fromEntries(leaves.map(field => [field.path, field]));
   return freeze({
     name, version, tenantColumn, versionColumn, index,
@@ -196,7 +253,7 @@ export function defineResourceContract<T extends TObject>(
     readFields: fields.map(field => field.id),
     writeFields: fields.filter(field => field.meta.writable).map(field => field.id),
     writableKeys: Object.keys(writeProps),
-    readSchema: internal as T, patchSchema, listEnvelopeSchema: list(internal),
+    readSchema, patchSchema: forTypeBox(patchSchema) as TObject, listEnvelopeSchema: list(readSchema),
     publicSchemas: { read: stripAkMeta(visible), patch: stripAkMeta(patchSchema), list: stripAkMeta(list(visible)) },
   });
 }

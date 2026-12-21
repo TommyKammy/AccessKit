@@ -63,3 +63,60 @@ test('timing evidence: wrong candidate, incomplete samples or unverifiable condi
   assert.equal(checkMeasurements(partial, candidate).decision, 'NO-GO');
   assert.equal(checkMeasurements(null, candidate).decision, 'INCOMPLETE');
 });
+
+test('R-03: match each inspection to its HTTP request, preserving known failures', () => {
+  for (const route of ['list', 'detail', 'patch']) {
+    const report = fixture();
+    const live = report.series.findLast(s => s.route === route);
+    const run = () => checkMeasurements(report, candidate);
+    live.dlpMs.fill(300);
+    assert.equal(run().decision, 'GO');
+    live.dlpMs.fill(301);
+    assert.equal(run().decision, 'INCOMPLETE');
+    // A single slow request leaves p95 unchanged. Only the list combines ten calls.
+    live.dlpMs.fill(20);
+    live.dlpMs[0] = 301;
+    live.ms[0] = 310;
+    assert.equal(run().decision, route === 'list' ? 'GO' : 'NO-GO');
+    live.dlpMs[0] = 20;
+    live.ms[0] = 19;
+    assert.equal(run().decision, 'INCOMPLETE');
+    live.ms[1] = live.ms[2] = 301;
+    assert.equal(run().decision, 'NO-GO');
+    assert.ok(run().missing.length);
+  }
+});
+
+test('R-06: incomplete samples retain a known single-call deadline failure at another index', () => {
+  for (const resource of ['Project', 'Ticket']) for (const route of ['detail', 'patch', 'list']) {
+    for (const missing of ['ms', 'dlpMs']) for (const gap of ['null', 'truncated', 'hole']) {
+      const report = fixture();
+      const live = report.series.findLast(s => s.resource === resource && s.route === route);
+      const key = [live.pair, live.arm, resource, route].join('/');
+      const index = gap === 'truncated' ? 0 : 24;
+      live.ms[index] = 310;
+      live.dlpMs[index] = 301;
+      if (gap === 'truncated') live[missing].pop();
+      if (gap === 'null') live[missing][0] = null;
+      if (gap === 'hole') delete live[missing][0];
+      const result = checkMeasurements(report, candidate);
+      assert.deepEqual(result.missing, [key]);
+      assert.deepEqual(result.failed, route === 'list' ? [] : [key]);
+      assert.equal(result.decision, route === 'list' ? 'INCOMPLETE' : 'NO-GO');
+    }
+  }
+});
+
+test('R-06: a deadline failure requires finite, consistent timings from the same request', () => {
+  for (const [ms, dlp] of [[null, 301], ['310', 301], [Infinity, 301], [300, 301],
+    [310, '301'], [310, null], [310, NaN], [310, 300]]) {
+    const report = fixture();
+    const live = report.series.at(-1);
+    live.ms[0] = ms;
+    live.dlpMs[0] = dlp;
+    live.dlpMs[24] = null;
+    const result = checkMeasurements(report, candidate);
+    assert.equal(result.decision, 'INCOMPLETE');
+    assert.deepEqual(result.failed, []);
+  }
+});

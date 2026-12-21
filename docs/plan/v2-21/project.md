@@ -12,7 +12,7 @@
 | 応答 | id、title、status | id、name、部分マスク済みのcontact_email。変更前だけbilling_codeを含む |
 | PATCH | title、status | name。変更前だけbilling_codeも候補。変更後は混在する要求全体を拒否 |
 | 認証と更新 | 本人の所属と権限版、行版を再確認 | 同じ。読取にはread_scope、更新にはread_scopeとwrite_scopeの両方が必要 |
-| 監査 | 決定監査と成功outbox | 同じ分離に加え、開示時のマスク・除外項目と、機密化した項目への更新拒否を項目名で記録 |
+| 監査 | 決定監査と成功outbox | 同じ分離に加え、開示時のマスク・除外項目と、機密化した項目への更新拒否を項目名で記録。空一覧の成功は `allow` とし、実際の開示がないので `masked_fields` と `removed_fields` は両方とも空配列にする |
 
 `GET /v1/projects`、`GET /v1/projects/:id`、`PATCH /v1/projects/:id` と受領証照会2経路を、Ticketとは別のホストとDBで実行する。IDはテキスト順で、継続には不透明なcursorを使う。Projectはstatusフィルターを提供しない。旧例のUUID形式、版の数値入力、MCP・代理実行の互換性は対象外。
 

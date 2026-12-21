@@ -62,6 +62,23 @@ const gateway = createGateway<PrincipalSnapshot>({
 | `defineResourceContract<T extends TObject>(definition: ResourceContractDefinition<T>): CompiledResourceContract<T>` | `name`, `version`, `readSchema`, `tenantColumn`, `versionColumn`, `fieldMappings` を受け、分類索引、投影・書込上限、catalog項目、内部検証用と公開用のSchemaを生成。未分類、未知・重複対応、予約キー衝突、深さ2＋配列の上限超過では生成エラーにして起動を止める |
 | `stripAkMeta<T extends TSchema>(schema: T): Record<string, unknown>` | 公開用のコピーから `x-ak` を再帰除去。非公開項目はコピーの元に含めない。分類情報の除去だけで開示許可を作らない |
 
+`CompiledResourceContract<T>.readSchema` は検証用に変換したTypeBoxの型を返す。`Static<typeof contract.readSchema>` でDTOを取得できる。`Type.String` のオプションは入力の型から判別できないため、生成後の文字列ノードは `TString` または `TIntersect<[TString, TRegExp]>`。`.type` を常に `'string'` と仮定していたコードは、項目型の取得に `contract.index[path].type` を使う。検証ノード自体を見る場合は `@sinclair/typebox` の `Kind` で `node[Kind]` を判別する。`pattern`、`minLength`、`maxLength`、`allOf` は判別前に存在を仮定できない。公開する文字列制約は `publicSchemas` から取得する。[派生Schemaの扱い](../v2-14/contract.md)も参照。
+
+汎用関数の引数を `Static<T>`、戻り値を `Static<typeof c.readSchema>` とすると、TypeScriptは任意の `T` に対して両者が一致することを証明できず、`return dto` でTS2322になる。コンパイル済み契約を扱う関数では、引数と戻り値のDTO型を同じ `readSchema` から取得する。[配布物の型試験](../../../test/consumer/app.ts)では、文字列項目に数値を渡すと型エラーになることも確認する。
+
+```ts
+import type { CompiledResourceContract } from '@accesskit/contract';
+import type { Static, TObject } from '@sinclair/typebox';
+
+function asRead<T extends TObject>(
+  c: CompiledResourceContract<T>, dto: Static<typeof c.readSchema>,
+): Static<typeof c.readSchema> {
+  return dto;
+}
+```
+
+この例は型の移行だけを示す。受け取った値の検証、認可、保護は各処理で行う。
+
 生成物を実行側へデータとして渡す。Ticketの更新前提は文字列、一覧終端は `nextCursor` 省略とする。旧版の整数用 `patchRequiredFields`、終端のnull、チャネル別の代理設定、`JwtContextFactory` は移植しない。`@accesskit/dlp-presidio` は個別承認を条件とする別案で、D3の審査まで公開関数を確定しない。未配布でも必須検査の免除にはならない。
 
 ## 3. 起動から要求処理まで
@@ -111,4 +128,14 @@ const gateway = createGateway<PrincipalSnapshot>({
 
 [構造化読取](../v2-16/protection.md)は `compileProtectionProfile` の第3引数で `structured: { version, contract: resource.readProtection }` を指定する。開示する自由記述の必須検査がない場合は封印しない。
 
-`protectRead(protection, decision, source)` は従来の同期処理。第4引数に信頼設定で選んだ検査処理を与える場合は `Promise<ProtectionResult>` を返す。検査処理には投影・保護設定を適用した文字列の項目名と値を渡す。戻り値は固定マスク、項目ごとの置換範囲、検査器の版、検出件数に限定する。検査失敗時に同期処理を呼び直さない。必須検査、期限、最終確認を伴うHTTP応答は引き続き強制経路で扱う。
+`protectRead(protection, decision, source)` は従来の同期処理。第4引数に信頼設定で選んだ検査処理を与える場合は `Promise<ProtectionResult>` を返す。検査処理には投影・保護設定を適用した文字列の項目名と値を渡す。構造化読取では追加の第2引数 `requiresDetector?: boolean` で、実際に開示する自由記述の有無を渡す。引数が1つだけの既存の検査処理はそのまま使える。`false` でもprofileで必須とした検査器は省略できない。戻り値は固定マスク、項目ごとの置換範囲、検査器の版、検出件数に限定する。検査失敗時に同期処理を呼び直さない。必須検査、期限、最終確認を伴うHTTP応答は引き続き強制経路で扱う。
+
+### 既存の検査関数を渡す場合
+
+`async function inspect(fields, locale = 'en')` のように別用途の第2引数がある関数は、次のように1引数の関数で包む。直接渡すとTypeScriptのstrict設定では型が一致せず、JavaScriptでは構造化読取の真偽値が `locale` に入り既定値が使われない。
+
+```ts
+const result = await protectRead(protection, decision, source, fields => inspect(fields));
+```
+
+この例では `locale` に既定値が使われる。検査の要否は引き続き開示対象と信頼済みの設定に従う。[配布物の型試験](../../../test/consumer/app.ts)で直接指定とラッパーの両方を確認する。

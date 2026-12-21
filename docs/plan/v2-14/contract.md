@@ -31,6 +31,26 @@ pnpm test
 | `readSchema`、`listEnvelopeSchema`、`patchSchema` | 内部の分類付き検証用。各オブジェクトを閉じ、更新要求は外側の包みも検証する |
 | `publicSchemas.read / list / patch` | `remove` の項目、空になる親、不要な必須名、分類を除いたJSON Schema。DB列や認可条件を付け足さない |
 
+### 文字列の境界
+
+文字列の `minLength` と `maxLength` はUnicodeコードポイント数。たとえば `📕a` は2文字として扱う。公開JSON Schemaと構造化読取の設定には長さの制約を残し、内部のTypeBox検証用にはサロゲートペアを1文字として数えるパターンを生成する。管理者指定の `pattern` は、文字列であることを確認したうえで公開SchemaのAjvと同じUnicodeモード（`u`）で照合する。たとえば `^..-[0-9]+$` と上限5文字の組合せでは `📕A-12` を許可し、`📕-123` は拒否する。文字列以外は暗黙変換しない。
+
+`pattern` 付き項目の検証ノードは `[Kind] === 'Intersect'` で、文字列と正規表現の積になる。`pattern` なしでは `[Kind] === 'String'` になる。`readSchema` の型はオブジェクト、配列、nullableな共用体の内側まで両方の可能性を表し、`Static` の文字列型と省略可否を維持する。項目型には `index`、外部向け制約には `publicSchemas` を使う。
+
+`stripAkMeta` は元の `minLength`、`maxLength`、`pattern` を復元して分類を除く。`Type.Partial` や `Type.Required` の適用後も派生先の必須項目を維持する。同じ版の `@accesskit/contract` を別々に読み込んだ場合も、検証ノードに付けた共通のシンボルから文字列制約を取得する。内部SchemaのJSON化ではシンボルが失われるため、変換はシリアライズ前に行う。構造化読取で管理者指定の正規表現を実行しない制約は維持する。
+
+#### 派生Schemaの扱い
+
+生成済みの `readSchema` に `Type.Partial` や `Type.Required` を適用して別の契約を定義すると、各項目の元の文字列制約を復元し、現在の `x-ak` と必須指定を使って再検証する。`readProtection.schema` には分類を残し、`stripAkMeta` では除去する。
+
+管理者指定の `pattern` がない文字列のコピーに `minLength` や `maxLength` を追加すると、元の制約と追加した制約の両方を満たす範囲になる。上限5に上限1を加えると1、上限8を加えると5になる。派生後の検証には `defineResourceContract` で再生成した `readSchema` を使う。コピーに直接追加した長さをTypeBoxで検証するとUTF-16単位になる。
+
+元が無制約の `Type.String()` でも、追加した長さの上下限は0以上の安全な整数で、下限が上限以下であることを両入口で確認する。範囲が空になる変更、内部の長さ判定用 `pattern` や `allOf` の書換え、`Intersect` への長さの直接追加は `defineResourceContract` と `stripAkMeta` がTypeErrorで拒否する。制約を広げる場合や管理者指定の正規表現を変える場合は、元の定義で `akField(Type.String({ maxLength: 8 }), meta)` のように文字列項目を作り直して契約を再生成する。
+
+### 整数の境界
+
+整数で省略した下限・上限はそれぞれ `Number.MIN_SAFE_INTEGER` と `Number.MAX_SAFE_INTEGER`。unionの各候補、一覧の各要素、変更可能な項目のPATCHにも適用する。既存の定義は再生成し、範囲外の整数を送る利用側は値の表現を見直す。[境界の照合試験](../../../test/contracts/v2-16-structure.test.mjs)で内部・公開・保護の結果を比較する。
+
 ### 構造と対応
 
 `fieldMappings` の各要素は `{ path, id, column }`。たとえば `entries[].body` は全要素の本文を示し、項目ID `body` とDB列 `lines` に対応する。項目IDとパスはそれぞれ一意。最上位の同じJSON値に属する末端は同じ列に対応させ、異なる最上位キーで列を共有しない。DBのテナント列・版列は分離する。未知・欠落・重複した対応、予約名、未分類、開いたオブジェクト、未対応の型は拒否する。

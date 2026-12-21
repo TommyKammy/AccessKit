@@ -313,13 +313,18 @@ export function sealDraft(draft: ReadDraft, detection?: InspectionResult): Prote
 
 // The trusted composition receives only the unmasked text fields, never a draft or a seal
 // operation. It can propose ranges against the original strings, never a replacement DTO.
-type Inspect = (fields: readonly { readonly field: string; readonly text: string }[]) => Promise<InspectionResult | undefined>;
+type Inspect = (
+  fields: readonly { readonly field: string; readonly text: string }[],
+  /** Present for structured reads only, derived from the actual projected strings. */
+  requiresDetector?: boolean,
+) => Promise<InspectionResult | undefined>;
 
 async function inspectAndSeal(r: DraftResult, inspect: Inspect): Promise<ProtectionResult> {
   if (r.status !== 'draft') return r;
   try {
     const fields = Object.freeze(r.fields.map(({ field, text }) => Object.freeze({ field, text })));
-    const detection = await inspect(fields);
+    const structured = drafts.get(r.draft)?.structured;
+    const detection = structured ? await inspect(fields, structured.mandatory) : await inspect(fields);
     if (detection !== undefined) return sealDraft(r.draft, detection);
   } catch {
     // No evidence of successful inspection. Never fall back to the uninspected path.

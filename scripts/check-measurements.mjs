@@ -7,8 +7,9 @@ import { readFileSync } from 'node:fs';
 const routes = ['list', 'detail', 'patch'];
 const orders = ['AD', 'DA', 'AD'];
 const p95 = values => values.toSorted((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
+const duration = n => Number.isFinite(n) && n > 0;
 const samples = (values, count) => Array.isArray(values) && values.length === count &&
-  Array.from(values).every(n => Number.isFinite(n) && n > 0);
+  Array.from(values).every(duration);
 
 export function checkMeasurements(report, candidate) {
   const missing = [], failed = [], deltas = [], live = [];
@@ -50,14 +51,32 @@ export function checkMeasurements(report, candidate) {
     const [warmup, count] = probe ? [3, 25] : [30, 300];
     const requests = warmup + count;
     const calls = requests * (row.route === 'list' ? (probe ? 10 : 20) : 1);
+    const validHttp = samples(row.ms, count);
+    // Check each pair in place. Missing samples cannot erase a known deadline
+    // failure elsewhere in this series, or shift which requests are compared.
+    let inconsistent = false;
+    let overDeadline = false;
+    if (probe) {
+      const http = Array.isArray(row.ms) ? row.ms : [];
+      const dlp = Array.isArray(row.dlpMs) ? row.dlpMs : [];
+      inconsistent = dlp.length !== count;
+      for (let j = 0; j < count; j++) {
+        if (!duration(http[j]) || !duration(dlp[j]) || dlp[j] > http[j]) {
+          inconsistent = true;
+          continue;
+        }
+        // A list interval spans ten calls, each with its own deadline.
+        if (row.route !== 'list' && dlp[j] > 300) overDeadline = true;
+      }
+    }
     if (row.warmup !== warmup || row.attempts !== count || row.audits !== requests ||
-        !Array.isArray(row.errors) || !samples(row.ms, count) ||
+        !Array.isArray(row.errors) || !validHttp ||
         row.analyzer !== calls || row.realPresidio !== true ||
-        (probe && !samples(row.dlpMs, count))) missing.push(key);
-    if (samples(row.ms, count)) {
-      const ms = p95(row.ms);
+        inconsistent) missing.push(key);
+    const ms = validHttp ? p95(row.ms) : undefined;
+    if (overDeadline || (ms !== undefined && row.arm !== 'A' && ms > 300)) failed.push(key);
+    if (ms !== undefined) {
       if (probe) live.push({ key, ms });
-      if (row.arm !== 'A' && ms > 300) failed.push(key);
       // A duplicate cannot erase a known budget violation.
       const prior = seen.get(key) ?? ms;
       seen.set(key, row.arm === 'A' ? Math.min(prior, ms) : Math.max(prior, ms));

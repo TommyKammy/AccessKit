@@ -123,9 +123,12 @@ export type DlpRun =
  * against each scan. Throws a Halt if the signal aborts, a TypeError (or what the scanner throws) if
  * the scanner answers outside its contract; the caller makes either a refusal at its DLP stage.
  */
-export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, values: readonly ScanValue[], budget: DlpBudget, structured = false): Promise<DlpRun> {
+export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, values: readonly ScanValue[], budget: DlpBudget, requiresDetector?: boolean): Promise<DlpRun> {
   const { profile } = scanner;
   const order = profile.detectors.map((d) => `${d.id}@${d.version}`);
+  // For structured output, always verify every required detector. Only visible
+  // free text additionally requires that the profile include at least one.
+  const required = requiresDetector === undefined ? undefined : profile.detectors.filter(d => d.required);
   const used = new Set<string>();
   const skipped = new Set<string>();
   const redactions: Redaction[] = [];
@@ -154,9 +157,8 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
     if (typeof evidence !== 'object' || evidence === null) throw new TypeError('result');
     const e = evidence as { detectorVersions?: unknown; skipped?: unknown; findingCount?: unknown; redactedRanges?: unknown };
     const versions = strings(e.detectorVersions, order.length);
-    if (structured && status !== 'blocked') {
-      const required = profile.detectors.filter(d => d.required);
-      if (!required.length || required.some(d => !versions.includes(d.id + '@' + d.version))) {
+    if (required && status !== 'blocked') {
+      if ((requiresDetector && !required.length) || required.some(d => !versions.includes(d.id + '@' + d.version))) {
         return block('DETECTOR_FAILED');
       }
     }
@@ -203,9 +205,10 @@ export async function protectOutput(
 ): Promise<OutputSealed> {
   if (scanner === undefined) return { status: 'sealed', protected: protectRead(protection, decision, source), record: undefined };
   const inspection: { run?: DlpRun; failure?: unknown } = {};
-  const result = await protectRead(protection, decision, source, async (fields) => {
+  const result = await protectRead(protection, decision, source, async (fields, mandatory) => {
     try {
-      const run = await runDlp(scanner, signal, fields, budget, protection.structured);
+      // An older structured protector without the flag retains the stricter requirement.
+      const run = await runDlp(scanner, signal, fields, budget, protection.structured ? mandatory ?? true : undefined);
       inspection.run = run;
       if (run.status === 'blocked') return undefined;
       return {

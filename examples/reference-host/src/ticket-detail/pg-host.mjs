@@ -88,12 +88,12 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
     return eligible(await readPrincipal(tx, p.id, p.tenantId), p) && !!version &&
       String((await lookup(tx, p, id))?.version) === version;
   }
-  async function audit(tx, ctx, status, operation) {
+  async function audit(tx, ctx, status, operation, hasItems = false) {
     const result = await tx.insertInto(decisions).values({
       correlation_id: ctx.correlationId, tenant_id: ctx.principal.tenantId, principal_id: ctx.principal.id,
       access_epoch: ctx.principal.accessEpoch, operation, resource_id: ctx.id ?? null,
       resource_version: ctx.version ?? null, policy_digest: compiled.policyRef.digest, contract_version: def.version,
-      ...model.auditFields?.(ctx, status, operation),
+      ...model.auditFields?.(ctx, status, operation, hasItems),
       decision: status === 200 ? 'allow' : status >= 500 ? 'error' : 'deny',
     }).executeTakeFirst();
     if (result.numInsertedOrUpdatedRows !== 1n) throw new Error('Decision not recorded');
@@ -161,7 +161,7 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
               filterKey, sort: 'id', position: selected[query.limit - 1].id,
             }, { ttlMs: 300000 });
           }
-          await audit(tx, ctx, status, 'list');
+          await audit(tx, ctx, status, 'list', status === 200 && selected.length > 0);
           // Both inserts may have waited. Verify persistence and freshness
           // before commit, rolling back both on a late refusal.
           if (nextCursor && await continuation(tx, nextCursor) !== selected[query.limit - 1].id) {

@@ -345,3 +345,115 @@ test('V2-16: profile removal and blocking apply by ID, never by the JSON parent'
   assert.deepEqual(decode(result.response).entries, [{ email: '[fixed]', phone: '***-****-4567', name: '***' }, { name: '***' }]);
   assert.equal((await read([{ field: 'tag', effect: 'block' }])).reasonCode, 'BLOCKED_FIELD');
 });
+
+function scalarContact(schema, freeText = false) {
+  const definition = defineResourceContract({
+    name: 'Contact', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',
+    readSchema: Type.Object({ label: akField(schema, { sensitivity: 'INTERNAL', writable: true, freeText }) }),
+    fieldMappings: [{ path: 'label', id: 'label', column: 'label' }],
+  });
+  const { compiled } = compile(definition.readFields, definition);
+  const decision = authorize(compiled, { principal, resource, action: 'read', expectedAccessEpoch: '1' });
+  const setup = compileProtectionProfile(compiled, profile, { structured: { version: '1', contract: definition.readProtection } });
+  assert.equal(setup.status, 'ok');
+  return { definition, compiled, decision, protection: setup.protection };
+}
+
+test('R-01: internal, public and structured validation agree on Unicode and safe integer bounds', () => {
+  for (const [schema, cases] of [
+    [Type.String({ maxLength: 2 }), [['📕a', true], ['📕📕', true], ['📕ab', false], ['', true]]],
+    [Type.Union([Type.String({ minLength: 2 }), Type.Null()]), [['📕', false], ['📕a', true], [null, true]]],
+    [Type.Integer(), [[2 ** 53, false], [-(2 ** 53), false], [Number.MAX_SAFE_INTEGER, true], [Number.MIN_SAFE_INTEGER, true]]],
+    [Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]), [[0, false], [1, true], [2 ** 53, false], [null, true]]],
+    [Type.Integer({ maximum: -1 }), [[0, false], [-1, true], [-(2 ** 53), false]]],
+  ]) {
+    const { definition: c, decision, protection } = scalarContact(schema);
+    const checks = [
+      [c.readSchema, c.publicSchemas.read, row => row],
+      [c.listEnvelopeSchema, c.publicSchemas.list, row => ({ items: [row] })],
+      [c.patchSchema, c.publicSchemas.patch, row => ({ operationId: 'op', expectedVersion: '1', patch: row })],
+    ].map(([internal, external, wrap]) => [internal, new Ajv().compile(external), wrap]);
+    for (const [label, accept] of cases) {
+      for (const [internal, validate, wrap] of checks) {
+        const input = wrap({ label });
+        assert.equal(Value.Check(internal, input), accept);
+        assert.equal(validate(input), accept);
+      }
+      const result = protectRead(protection, decision, source({ label }));
+      if (accept) assert.deepEqual(decode(result.response), { label });
+      else assert.equal(result.reasonCode, 'INVALID_SOURCE');
+    }
+  }
+});
+
+test('R-10: deriving a contract preserves classification and structured protection', () => {
+  const { definition: first } = scalarContact(Type.String({ maxLength: 5 }));
+  const label = { ...first.readSchema.properties.label, maxLength: 1 };
+  const definition = defineResourceContract({
+    name: 'Contact', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',
+    readSchema: Type.Partial(Type.Object({ label })),
+    fieldMappings: [{ path: 'label', id: 'label', column: 'label' }],
+  });
+  const { compiled } = compile(definition.readFields, definition);
+  const decision = authorize(compiled, { principal, resource, action: 'read', expectedAccessEpoch: '1' });
+  const setup = compileProtectionProfile(compiled, profile, { structured: { version: '1', contract: definition.readProtection } });
+  assert.equal(setup.status, 'ok');
+  for (const row of [{}, { label: '📕' }]) {
+    assert.deepEqual(decode(protectRead(setup.protection, decision, source(row)).response), row);
+  }
+  assert.equal(protectRead(setup.protection, decision, source({ label: 'AB' })).reasonCode, 'INVALID_SOURCE');
+});
+
+test('R-02: optional scans follow the visible free-text requirement on detail and list', async () => {
+  const signal = new AbortController().signal;
+  for (const freeText of [false, true]) {
+    const { compiled, decision, protection } = scalarContact(Type.String(), freeText);
+    for (const [required, fails] of [[undefined, false], [false, false], [false, true], [true, false], [true, true]]) {
+      const calls = [];
+      const values = { label: fails ? 'last' : 'ok' };
+      const dlp = required === undefined ? undefined : scanner(calls, fails, required);
+      const detail = await enforceRead({ compiled, protection, resourceId: 'one', principal, expectedAccessEpoch: '1',
+        signal, dlp, load: () => ({ resource, values }) });
+      const item = await listPresenterOf({ protection, dlp, signal }).present({ decision, source: source(values) });
+      const allow = required ? !fails : !freeText;
+      assert.equal(detail.status, allow ? 'deliver' : 'refused');
+      assert.equal(item.status, allow ? 'deliver' : 'refuse');
+      if (!allow) {
+        assert.ok(!('response' in detail) && !('item' in item));
+        continue;
+      }
+      assert.deepEqual(decode(detail.response), values);
+      assert.deepEqual(decode(item.item), values);
+      if (dlp) {
+        assert.deepEqual(calls, [values.label, values.label]);
+        for (const record of [detail.evidence.dlp, item.dlp]) {
+          assert.deepEqual(record.skipped, fails ? ['text'] : []);
+          assert.deepEqual(record.detectorVersions, fails ? [] : ['text@1']);
+        }
+      }
+    }
+  }
+});
+
+test('R-02: mixed profile keeps required evidence and reports an optional failure', async () => {
+  const { compiled, protection } = scalarContact(Type.String(), true);
+  const detectors = [{ id: 'base', version: '1', required: true }, { id: 'extra', version: '1', required: false }];
+  const result = compileDlpProfile({ profileId: 'mixed', revision: 1, direction: 'output', detectors,
+    classifications: { 'contact.phone': 'redact' }, mask: '[MASK]' });
+  assert.equal(result.status, 'ok');
+  for (const failed of ['base', 'extra']) {
+    const dlp = createScanner(result.profile, detectors.map(({ id, version }) => ({ id, version, port: {
+      async detect() { return id === failed ? { status: 'error', code: 'down' } : { status: 'ok', findings: [] }; },
+    } })));
+    const detail = await enforceRead({ compiled, protection, resourceId: 'one', principal, expectedAccessEpoch: '1',
+      signal: new AbortController().signal, dlp, load: () => ({ resource, values: { label: 'ok' } }) });
+    if (failed === 'base') {
+      assert.equal(detail.status, 'refused');
+      assert.equal(detail.reasonCode, 'DETECTOR_FAILED');
+    } else {
+      assert.equal(detail.status, 'deliver');
+      assert.deepEqual(detail.evidence.dlp.detectorVersions, ['base@1']);
+      assert.deepEqual(detail.evidence.dlp.skipped, ['extra']);
+    }
+  }
+});

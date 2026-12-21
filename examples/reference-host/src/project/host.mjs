@@ -25,8 +25,9 @@ export async function createPgProjectHost(options, settings = projectSettings())
     resource, columns: ['tenant_id', 'version', 'owner_id', 'archived', ...Object.values(resource.fieldColumns)],
     readers: 'project_readers', policies: 'project_policy', decisions: 'project_decisions',
     roles: ['agent', 'manager'], statuses: [], allowedFields: () => writable, removed,
-    auditFields(ctx, status) {
-      return { masked_fields: status === 200 ? masked : [], removed_fields: status === 200 ? removed : [],
+    auditFields(ctx, status, operation, hasItems) {
+      const disclosed = status === 200 && (operation === 'read' || (operation === 'list' && hasItems));
+      return { masked_fields: disclosed ? masked : [], removed_fields: disclosed ? removed : [],
         denied_fields: ctx.denied ?? [] };
     },
   });

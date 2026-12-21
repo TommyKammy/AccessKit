@@ -16,6 +16,7 @@ export async function projectCases({ owner, writer, worker, previous }) {
   await installProject(owner, 'project_writer', 'project_worker');
   await owner.insertInto('project_policy').values({ tenant_id: 'org-a', ...policy(old) }).execute();
   await sql`INSERT INTO project_readers (tenant_id,principal_id,active,member,kind,roles,read_scope,write_scope) VALUES
+    ('org-a','empty',true,true,'human','{agent}',true,true),
     ('org-a','alex',true,true,'human','{agent}',true,true),
     ('org-a','chief',true,true,'human','{manager}',true,true),
     ('org-a','reader',true,true,'human','{manager}',true,false),
@@ -27,7 +28,7 @@ export async function projectCases({ owner, writer, worker, previous }) {
     ('org-a','d','alex',false,'Delta','dana@example.test','DD-1004'),
     ('org-b','e','alex',false,'Elsewhere','eric@example.test','EE-1005')`.execute(owner);
   const db = writer(), delivery = worker();
-  const subjects = ['alex','chief','reader','writer'];
+  const subjects = ['alex','chief','reader','writer','empty'];
   const bindings = subjects.map(id => ({ principalId: id, tenantId: 'org-a',
     verified: { profileId: PROFILE_ID, issuer: ISSUER, subject: id } }));
   const tokens = Object.fromEntries(await Promise.all(subjects.map(async id =>
@@ -66,6 +67,7 @@ export async function projectCases({ owner, writer, worker, previous }) {
     FROM projects WHERE tenant_id='org-a' AND id='a'`.execute(owner)).rows[0];
   try {
     const first = await start(old);
+    assert.deepEqual(await first('projects', 200, 'empty'), { items: [] });
     assert.deepEqual(await first('projects/a', 200), before);
     const page = await first('projects?limit=1', 200);
     assert.deepEqual(page.items, [before]);
@@ -83,6 +85,7 @@ export async function projectCases({ owner, writer, worker, previous }) {
     assert.deepEqual(await state(), saved);
 
     const get = await start();
+    assert.deepEqual(await get('projects', 200, 'empty'), { items: [] });
     await get('projects?cursor=' + encodeURIComponent(page.nextCursor), 400);
     for (const who of ['alex','chief']) {
       assert.deepEqual(await get('projects/a', 200, who), atlas);
@@ -138,9 +141,14 @@ export async function projectCases({ owner, writer, worker, previous }) {
     assert.ok(inspected.length > 0 && inspected.every(text => ['Atlas','Beacon','Delta','Orion'].includes(text)));
 
     const audits = await owner.selectFrom('project_decisions').selectAll().execute();
+    const empty = audits.filter(r => r.principal_id === 'empty');
+    assert.deepEqual(empty.map(r => r.contract_version).sort(), ['project/1', 'project/2']);
+    for (const row of empty) {
+      assert.deepEqual([row.operation, row.decision, row.masked_fields, row.removed_fields], ['list', 'allow', [], []]);
+    }
     for (const operation of ['read', 'list']) {
       for (const version of ['project/1','project/2']) {
-        const allows = audits.filter(r => r.operation === operation && r.contract_version === version && r.decision === 'allow');
+        const allows = audits.filter(r => r.principal_id !== 'empty' && r.operation === operation && r.contract_version === version && r.decision === 'allow');
         assert.ok(allows.length);
         for (const row of allows) {
           assert.deepEqual(row.masked_fields, ['contact_email']);
