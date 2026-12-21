@@ -45,4 +45,4 @@ macOS arm64、pnpm 12.23.0。両workspaceで`pnpm install --offline --ignore-scr
 | v2結合 | Pythonのスクリプト試験5件、`pnpm run test:startup:matrix`は5条件とも初回200。`pnpm exec tsx scripts/with-fixtures.ts test:live test:gate`でPG 16・実Presidioの結合24件とGate 7件が合格。省略0。固定58件、生成2,000件 |
 | 静的確認 | `git diff --check`、凍結パック29件のSHA-256照合が合格 |
 
-独立再レビュー、障害注入リストの全実行、GitHub Actions、外部監査受信先、実ホスト観測・切替・公開は未実施。[ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)に従い性能追求を保留し、Week 6の再判定は行っていない。
+独立再レビュー、障害注入リストの全実行、GitHub Actions、外部監査受信先、実ホスト観測・切替・公開は未実施。[ADR-002](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md)に従い性能追求を保留し、Week 6の再判定は行っていない。

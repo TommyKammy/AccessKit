@@ -48,10 +48,10 @@ Node・PGの下限は試験した組合せから定めた。運用には審査�
 
 ## 3. 移植中のCIから引き継ぐもの
 
-| 現行workflow | 現在の組合せ | 置換前に必要な証拠 |
+| 移植時のworkflow | 移植時の組合せ | 置換前に必要な証拠 |
 |---|---|---|
 | [CI](../../../.github/workflows/ci.yml) | Node 26.13.0、PG 17.12、ルートlock、通常・夜間 | 型・境界・生成物、実PG、利用側、性能・メモリとDLP予算、監査を引き継ぐ。V2-17で[実Presidioの起動5条件と障害試験](../../measurements/V2-17-dlp.md)を追加 |
-| [AccessKit v2](../../../.github/workflows/accesskit-v2.yml) | 独立checkout、Node 22.12.0、TS 5.9.3、PG 16.16、Presidio、workerd、v2専用lock | 生成・判定・障害・Gate・起動試験をルートで再現する。PG 16の結果だけでPG 17を合格にしない。MCPと代理実行の保存・再開条件はV2-13で整理 |
-| [Ticket参照比較](../../../.github/workflows/reference-comparison.yml) | v2を22.12.0でビルド後、26.13.0でルートのビルドと比較・結合試験を実行。実Presidioを使う詳細試験はSQLite、一覧・更新試験はPG 17 | 仕様差と障害の期待値を保存。統合後は生成器を含む単一workspaceでTicket全経路と第2資源を検証。PG 17の詳細経路はV2-17の起動試験でも実HTTPと実Presidioを組み合わせて照合 |
+| [AccessKit v2](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/accesskit-v2.yml) | 独立checkout、Node 22.12.0、TS 5.9.3、PG 16.16、Presidio、workerd、v2専用lock | 生成・判定・障害・Gate・起動試験をルートで再現する。PG 16の結果だけでPG 17を合格にしない。MCPと代理実行の保存・再開条件はV2-13で整理 |
+| [Ticket参照比較](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/reference-comparison.yml) | v2を22.12.0でビルド後、26.13.0でルートのビルドと比較・結合試験を実行。実Presidioを使う詳細試験はSQLite、一覧・更新試験はPG 17 | 仕様差と障害の期待値を保存。統合後は生成器を含む単一workspaceでTicket全経路と第2資源を検証。PG 17の詳細経路はV2-17の起動試験でも実HTTPと実Presidioを組み合わせて照合 |
 
-V2-22・23で保証と試験を対応付け、[V2-24で設定と製品lockを統合](../v2-24/workspace.md)した。[利用側3構成の実行結果](../../measurements/V2-24-workspace.md)を基に、[V2-25の対応表](../v2-25/ci.md)と[検証結果](../../measurements/V2-25-ci.md)に各検査の統合先と保留理由を記録した。V2-26で旧経路を除いた後、V2-27で新規チェックアウトから再実行する。移植中は現在の3本を維持する。
+V2-22・23で保証と試験を対応付け、[V2-24で設定と製品lockを統合](../v2-24/workspace.md)した。[利用側3構成の実行結果](../../measurements/V2-24-workspace.md)を基に、[V2-25の対応表](../v2-25/ci.md)と[検証結果](../../measurements/V2-25-ci.md)に各検査の統合先と保留理由を記録した。[V2-26](../../measurements/V2-26-cleanup.md)で旧2本を撤去し、統合CIに集約した。

@@ -1,3 +1,5 @@
+// Historical synthetic fixture only. Never import this listener from a reference host runtime.
+// The current Ticket entry is src/ticket-detail/pg-host.mjs.
 // I0 reference host: GET /v1/tickets/:id (and, since I1-02, the list GET /v1/tickets) on a loopback-only Node HTTP server
 // (contracts/11 §4: "Hono導入前のI0/I1ではNodeの最小loopback hostでも可").
 //
@@ -126,7 +128,7 @@ import { createServer } from 'node:http';
 import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
 import { readRoute, writeRoute } from '@accesskit/gateway/facade';
 import { getRequestListener } from '@hono/node-server';
-import { canonical, fingerprintOf, receiptOf } from './operation.mjs';
+import { canonical, fingerprintOf, receiptOf } from '../src/operation.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { authorize, planAccess } from '@accesskit/core';
 import { enforceRead, enforceWrite } from '@accesskit/enforcement';
@@ -142,12 +144,12 @@ import { protectedSchemaOf } from '@accesskit/protector-json';
 //   - an update: in the transaction's re-check, on the transaction's snapshot and row (write.mjs).
 // A difference between the two decisions is logged (`shadow_diff`: type, resource and principal
 // IDs, action, AccessKit's outcome or reason code, the host's outcome; never a value) for review.
-import { ACTIVATE_PURPOSE, PAP_ACTIVATE, PAP_PUBLISH, PUBLISH_PURPOSE, sameRef } from './pap.mjs';
+import { ACTIVATE_PURPOSE, PAP_ACTIVATE, PAP_PUBLISH, PUBLISH_PURPOSE, sameRef } from '../src/pap.mjs';
 import { parseStrictJson } from '@accesskit/gateway/json';
-import { sha256 } from './policy.mjs';
-import { countingLog } from './metrics.mjs';
-import { checkResource, ticketResource } from './resources.mjs';
-import { checkUpstreamResource } from './upstream.mjs';
+import { sha256 } from '../src/policy.mjs';
+import { countingLog } from '../src/metrics.mjs';
+import { checkResource, ticketResource } from '../src/resources.mjs';
+import { checkUpstreamResource } from '../src/upstream.mjs';
 
 const OPERATION = /^\/v1\/operations\/([^/?#]+)$/;
 // I1-06: the PAP routes (only with a PAP).
@@ -348,8 +350,8 @@ async function readActivateBody(req, signal) {
  * @param {object} deps
  * @param {Map<string, import('@accesskit/core').CompiledPolicy>} deps.policies tenantId -> compiled
  * @param {Map<string, import('@accesskit/protector-json').CompiledProtection>} deps.protections tenantId -> read profile
- * @param {ReturnType<typeof import('./db.mjs').openTicketStore>} deps.store
- * @param {ReturnType<typeof import('./directory.mjs').createDirectory>} deps.directory
+ * @param {ReturnType<typeof import('../src/db.mjs').openTicketStore>} deps.store
+ * @param {ReturnType<typeof import('../src/directory.mjs').createDirectory>} deps.directory
  * @param {(entry: object) => void} [deps.log] structured host log (no request values)
  * @param {number} [deps.deadlineMs] the deadline of one request (E1-02)
  * @param {import('@accesskit/enforcement').MetricsPort} [deps.metrics] operational counters (E1-03, ADR-018)
@@ -357,10 +359,10 @@ async function readActivateBody(req, signal) {
  * @param {() => number} [deps.now] the clock of cursor expiry (I1-03; ms since the epoch)
  * @param {number} [deps.cursorTtlMs] how long a cursor lives (I1-03; 5 minutes, 04 §5)
  * @param {number} [deps.maxCursors] the most cursors kept at once (I1-03; the oldest go first)
- * @param {ReturnType<typeof import('./write.mjs').openTicketWriter>} [deps.writer] the update
+ * @param {ReturnType<typeof import('../src/write.mjs').openTicketWriter>} [deps.writer] the update
  *   transaction (I1-04); without it PATCH is not offered (405)
- * @param {{ source: ReturnType<typeof import('./pap.mjs').openPolicySource>,
- *   admin: ReturnType<typeof import('./pap.mjs').openPolicyAdmin> }} [deps.pap] the PAP (I1-06);
+ * @param {{ source: ReturnType<typeof import('../src/pap.mjs').openPolicySource>,
+ *   admin: ReturnType<typeof import('../src/pap.mjs').openPolicyAdmin> }} [deps.pap] the PAP (I1-06);
  *   without it the PAP routes are not offered (404). `policies` and `protections` are then usually
  *   the source's live views.
  * @param {{ increment: Function, gauge?: Function }} [deps.hostMetrics] I1-08d: the host's own counters

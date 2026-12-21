@@ -32,7 +32,7 @@ bash integration/ticket/live.sh
 bash comparison/v2-04/run.sh
 ```
 
-[実HTTPと一時PG 17の試験](../../packages/plan-kysely/test/ticket-http.pg.mjs)は22件。検査器の応答と競合の時点を制御した。[実Presidioの試験](../../integration/ticket/live-list.sh)では英語のPERSON検出を使い、通常2件の200、2件目で検出した場合の503、analyzer停止時の503を確認した。分析5回、匿名化1回、決定記録は許可1件・エラー2件。詳細の実Presidio試験も通常、検出、制限行、停止の4件を再確認した。
+[実HTTPと一時PG 17の試験](../../packages/plan-kysely/test/ticket-http.pg.mjs)は22件。検査器の応答と競合の時点を制御した。[実Presidioの試験](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/integration/ticket/live-list.sh)では英語のPERSON検出を使い、通常2件の200、2件目で検出した場合の503、analyzer停止時の503を確認した。分析5回、匿名化1回、決定記録は許可1件・エラー2件。詳細の実Presidio試験も通常、検出、制限行、停止の4件を再確認した。
 
 | 実行条件 | 結果 |
 |---|---|

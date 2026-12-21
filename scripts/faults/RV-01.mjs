@@ -4,7 +4,7 @@
 // epoch, the row and the permission before the versions and the rules) on SQLite and PostgreSQL.
 
 const WRITE = "packages/gateway/src/facade/write.ts";
-const HOST = "examples/reference-host/src/host.mjs";
+const HOST = "examples/reference-host/test/fixture-host.mjs";
 const TX = "examples/reference-host/src/write.mjs";
 const PG = "packages/plan-kysely/test/pg-host.mjs";
 const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway", "packages/plan-kysely"] };

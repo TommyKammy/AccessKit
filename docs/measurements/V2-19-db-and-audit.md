@@ -35,7 +35,7 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0、PostgreSQL 17.12。`git archive` で
 | `pnpm run test:presidio` | 起動5条件で一覧と詳細は全て200。検出・陰性各3件、応答不正・期限超過・実停止各2件、監査8件が一致 |
 | `integration/ticket/` の `build.sh`、`live.sh`、`live-list.sh`、`live-write.sh` | 生成物照合、実サービス3経路に合格 |
 
-[実PresidioとPATCH](../../integration/ticket/live-write.sh)では、確定後にAnalyzerを止めた。次のPATCHは503で全取消。停止したままHTTPと接続プールを作り直し、最初の操作の照会と再送で同じ受領証だけを返した。行版2、成功outbox・受領証は各1件。合成受信側に配送後、さらに再起動して配送済みイベントが送られないことを確認した。
+[実PresidioとPATCH](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/integration/ticket/live-write.sh)では、確定後にAnalyzerを止めた。次のPATCHは503で全取消。停止したままHTTPと接続プールを作り直し、最初の操作の照会と再送で同じ受領証だけを返した。行版2、成功outbox・受領証は各1件。合成受信側に配送後、さらに再起動して配送済みイベントが送られないことを確認した。
 
 作業ツリーで実行した標準の `pnpm run bench` と `pnpm run bench:dlp` は各3回とも予算内だった。追加の性能追求は保留し、旧Week 6の判定は維持した。
 

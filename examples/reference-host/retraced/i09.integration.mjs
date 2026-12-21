@@ -22,7 +22,7 @@ import { Database } from 'node:sqlite';
 import { createRetracedSink, retracedEventOf, retracedTargetIdOf } from '@accesskit/audit/retraced';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from '../test/fixture-host.mjs';
 import { openTicketWriter } from '../src/write.mjs';
 import { openPolicyAdmin, openPolicySource } from '../src/pap.mjs';
 import { readDocument } from '../src/policy.mjs';

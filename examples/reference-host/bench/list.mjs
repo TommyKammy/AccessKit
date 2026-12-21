@@ -95,7 +95,7 @@ async function child() {
   const { createDatabase, openTicketStore } = await import('../src/db.mjs');
   const { openDirectory, principalRecords } = await import('../src/directory.mjs');
   const { activatePolicy, activateProtection, readDocument } = await import('../src/policy.mjs');
-  const { createHost } = await import('../src/host.mjs');
+  const { createHost } = await import('../test/fixture-host.mjs');
   const { ticketResource } = await import('../src/resources.mjs');
   const { openPolicySource } = await import('../src/pap.mjs');
   const { openProjectStore, projectResource, PROJECT } = await import('../src/projects.mjs');

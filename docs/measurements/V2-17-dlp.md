@@ -25,7 +25,7 @@ V2-16の `c0a4c48` を基点に、[検査契約とD3の配布判断](../plan/v2-
 - [実サービス試験](../../integration/presidio/live.mjs)では英語の人名・メール・電話を各1件検出し、種別と原文上の範囲が一致した。各検査で同じ陰性例1件も確認した。これは限定した接続試験で、言語全体の精度評価には足りない。
 - AnalyzerとAnonymizerで実HTTP 200を確認した直後に、各1件の不正な応答と各1件の応答停止を注入した。別に実コンテナの停止も各1件検証した。6件ともTicket詳細は503で、応答は公開コードと相関IDに限られた。固定検査の拒否1件、正常1件を含む決定監査8件が一致した。
 - 外部検査が必須ならサービス停止で拒否した。明示的な任意profileでは省略を記録して固定メール検査を適用した。外部検査不要のprofileでは外部呼出し0件で同じ置換を確認した。[オフライン試験](../../test/dlp/presidio.test.mjs)では、中断を無視する通信、本文読取りの停止、必須・任意の時間切れ、指標、UTF-16位置換算、不正な範囲や置換、HTTP・JSON・サイズ違反を確認した。
-- [Ticket詳細](../../integration/ticket/live.sh)で制限行・検出の拒否と停止時503、[一覧](../../integration/ticket/live-list.sh)で2件目の拒否とカーソル発行なし、[PATCH](../../integration/ticket/live-write.sh)で停止時の全取消、成功時の受領証・outbox各1件、再送時の受領証単独を確認した。
+- [Ticket詳細](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/integration/ticket/live.sh)で制限行・検出の拒否と停止時503、[一覧](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/integration/ticket/live-list.sh)で2件目の拒否とカーソル発行なし、[PATCH](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/integration/ticket/live-write.sh)で停止時の全取消、成功時の受領証・outbox各1件、再送時の受領証単独を確認した。
 
 ## 検出範囲の留保
 
@@ -55,4 +55,4 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0、PostgreSQL 17.12。`git archive` で
 
 作業ツリーでは `pnpm run bench` と `pnpm run bench:dlp` が既存予算に各3回合格した。凍結仕様29件のハッシュも一致した。旧 `v2/` はNode 22.12.0で型検査、単体123件合格（集計上の省略1件）、配布検査、専用PG 16と実Presidioによるlive 24件・gate 7件合格（省略0）。旧経路の合格数をルートに加算しない。
 
-[ルートCI](../../.github/workflows/ci.yml)に `test:presidio` を追加し、[参照比較](../../.github/workflows/reference-comparison.yml)にTicketの実サービス3経路を維持した。GitHub Actionsでの実行、独立レビュー、実ホスト接続、公開は未実施。
+[ルートCI](../../.github/workflows/ci.yml)に `test:presidio` を追加し、[参照比較](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/reference-comparison.yml)にTicketの実サービス3経路を維持した。GitHub Actionsでの実行、独立レビュー、実ホスト接続、公開は未実施。

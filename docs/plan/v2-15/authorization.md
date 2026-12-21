@@ -24,8 +24,8 @@ Ticketは担当者が本人で制限行でないことが必要。読取は `id,
 
 | 移植元の試験 | 初回製品での対応 |
 |---|---|
-| [provider.test.ts](../../../v2/packages/authz-casl/test/provider.test.ts) | テナントをまたぐ許可を拒否する。項目ごとの上限と混在PATCHの原子拒否を[共通HTTP試験](../../../test/integration/write-cases.mjs)で確認する。マスク・検査の実行はV2-16・17で扱う |
-| [sql-compiler.test.ts](../../../v2/packages/authz-casl/test/sql-compiler.test.ts) | [ADR-038](../../adr/ADR-038-query-plan-contract.md)に従い、NULLの属性は欠落として扱う。必須属性のNULLは否定条件を評価する前に除外する。項目制限を独立した行の拒否に変換しない |
-| [property.test.ts](../../../v2/packages/authz-casl/test/property.test.ts) | [独立した期待値と実PGの試験](../../../packages/plan-kysely/test/ticket-authorization.pg.mjs)でテナント、NULLと否定、許可項目、バインド、ページ境界を照合する。[未対応条件の試験](../../../test/contracts/v2-15-authorization.test.mjs)で旧演算子の混入を拒否する |
+| [provider.test.ts](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/packages/authz-casl/test/provider.test.ts) | テナントをまたぐ許可を拒否する。項目ごとの上限と混在PATCHの原子拒否を[共通HTTP試験](../../../test/integration/write-cases.mjs)で確認する。マスク・検査の実行はV2-16・17で扱う |
+| [sql-compiler.test.ts](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/packages/authz-casl/test/sql-compiler.test.ts) | [ADR-038](../../adr/ADR-038-query-plan-contract.md)に従い、NULLの属性は欠落として扱う。必須属性のNULLは否定条件を評価する前に除外する。項目制限を独立した行の拒否に変換しない |
+| [property.test.ts](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/packages/authz-casl/test/property.test.ts) | [独立した期待値と実PGの試験](../../../packages/plan-kysely/test/ticket-authorization.pg.mjs)でテナント、NULLと否定、許可項目、バインド、ページ境界を照合する。[未対応条件の試験](../../../test/contracts/v2-15-authorization.test.mjs)で旧演算子の混入を拒否する |
 
 旧CASLの規則順による上書き、項目指定の `cannot`、独自のSQLコンパイラは持ち込まない。条件は `eq / in / eqPrincipalId` に限定する。明示的な条件なしのgrantは `strict/1` の既存規則を維持し、Ticketでは担当条件を必須とする。旧代理評価とMCPは[ADR-068の保存対象](../v2-13/deferred-mcp.md)。旧workspaceの削除はV2-26で別に判定する。

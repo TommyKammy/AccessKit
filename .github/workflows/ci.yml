@@ -1,5 +1,4 @@
-# V2-25 / ADR-067. The product jobs must also work after the migration sources
-# are removed. Their separate workflows remain active during the transition.
+# ADR-067. Verify the entire checkout and reject retired deployment paths.
 name: CI
 
 on:
@@ -38,12 +37,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/v2/
-            !/comparison/v2-04/
-            !/integration/ticket/
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:
           cache: false
@@ -56,6 +49,9 @@ jobs:
           test ! -e v2
           test ! -e comparison/v2-04
           test ! -e integration/ticket
+          test ! -e examples/reference-host/src/host.mjs
+          test ! -e .github/workflows/accesskit-v2.yml
+          test ! -e .github/workflows/reference-comparison.yml
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(node -v)" = v26.13.0
           test "$(pnpm --version)" = 12.23.0

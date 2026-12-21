@@ -16,7 +16,7 @@
 | R-04・I07 | [照会契約](../plan/v2-05/ticket-contract.md)に固定パスのクエリを追加。例は`GET /v1/operations?operationId=job%3A100`。既存パスと同じ認証・可視性判定を使う。全可視ASCII、ドット、256文字、二重復号の防止、応答喪失、別主体・別テナント、追加・重複キーを確認。アクセスログにクエリ値を残さないこと |
 | R-05・I03/I06 | SQLiteは同一ホスト内でPATCHと詳細の最終決定監査を一つの非同期待ち行列に入れる。行版、権限、資格、期限と中断を待機後に確認。別行のGETが200で監査1件、待機中の資格失効時は401で本文なし。別プロセスのロック競合は対象外 |
 | R-06・INV-10/11 | [Facade](../../packages/gateway/src/facade/response.ts)が保護済みitemと検査済みのcursorまたは受領証から最終応答を組み立て、凍結した応答の同一性と長さを非公開のWeakMapに記録する。[Gateway](../../packages/gateway/src/index.ts)は登録長を一度だけ取り出し、上限と実長・ETagを検査する。詳細・一覧・更新・再送・照会の本文が`JSON.parse`に渡らないこと、複製の改変が波及しないこと、包みを含む上限を確認。通常のbytesは従来のUTF-8とJSONの検査を維持 |
-| C-01 | [比較用CI](../../.github/workflows/reference-comparison.yml)で一時PG 17の固定digestを事前取得し、詳細・一覧・PATCHの実Presidio試験を順に実行する設定を追加 |
+| C-01 | [比較用CI](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/reference-comparison.yml)で一時PG 17の固定digestを事前取得し、詳細・一覧・PATCHの実Presidio試験を順に実行する設定を追加 |
 
 ## 運用上の前提
 
@@ -37,4 +37,4 @@ macOS arm64、pnpm 12.23.0。両workspaceとも`pnpm install --offline --ignore-
 | v2結合 | `python3 -B -m unittest discover -s test/scripts -p 'test_*.py'`で5件、`pnpm run test:startup:matrix`で起動5条件とも初回200。`pnpm exec tsx scripts/with-fixtures.ts test:live test:gate`で一時PG 16・実Presidioの結合24件とGate 7件が合格、省略0。固定58件と生成2,000件 |
 | 静的確認 | `git diff --check`、凍結パック29件のSHA-256、比較workflowのYAML・実行順・PGのdigest一致を確認。変更に伴いG1-02b/d/e・03c/dの既存障害注入スクリプトの置換箇所を追従し、150箇所の一意性を確認。障害注入の全通しは未実施 |
 
-GitHub Actions、外部の監査受信先、実ホスト、二重強制、切替・公開は未実施。性能は[ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)に従い保留し、Week 6の判定は更新していない。
+GitHub Actions、外部の監査受信先、実ホスト、二重強制、切替・公開は未実施。性能は[ADR-002](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md)に従い保留し、Week 6の判定は更新していない。

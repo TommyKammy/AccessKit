@@ -111,7 +111,7 @@ for (const waitMs of [4600, 5200]) {
 
 // Recreate HTTP and worker connections against the same disposable database.
 // The owner's connection observes committed rows and injects fixture faults only.
-async function recoveryHost(t, inspect) {
+async function recoveryHost(t, inspect, operationId = 'resume:1') {
   const scans = [];
   const f = await writePg({ anonymizeText(text, signal) {
     scans.push(text);
@@ -121,7 +121,6 @@ async function recoveryHost(t, inspect) {
   t.after(() => f.close());
   const token = await f.token('staff');
   const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
-  const operationId = 'resume:1';
   const patch = (title = 'Saved once', op = operationId, version = '1', signal) =>
     fetch(f.base + '/v1/tickets/ticket-1', {
       method: 'PATCH', headers, signal,
@@ -354,5 +353,64 @@ test('V2-19: worker startup refuses a disabled outbox guard or disabled decision
   await f.restart();
   const sent = await f.deliver({ deliver: () => ({ status: 'delivered' }) });
   assert.deepEqual(sent, { eventId: pending[0].event_id, attempt: 1, result: 'delivered' });
+  await check(2, 1);
+});
+
+test('V2-26: withdraw all Ticket routes, drain the write, retire cursors and continue delivery', async t => {
+  const { f, token, patch, receipt, check } = await recoveryHost(t, undefined, 'withdraw-1');
+  const headers = { authorization: 'Bearer ' + token };
+  const get = path => fetch(f.base + '/v1/' + path, { headers });
+  const list = () => get('tickets?limit=1');
+  const detail = () => get('tickets/ticket-1');
+  const lookup = () => get('operations/withdraw-1');
+  assert.equal((await detail()).status, 200);
+  const { nextCursor } = await (await list()).json();
+  assert.ok(nextCursor);
+  const resume = () => get('tickets?limit=1&cursor=' + encodeURIComponent(nextCursor));
+  assert.equal((await resume()).status, 200);
+
+  // Stop accepting connections before COMMIT. Draining the active HTTP request
+  // must not block its transaction, so only await close after reading the reply.
+  let draining;
+  f.interleave('saved', () => { draining = f.stop(); });
+  const saved = await patch();
+  assert.equal(saved.status, 200);
+  const { receipt: committed } = await saved.json();
+  assert.equal(committed.operationId, 'withdraw-1');
+  assert.ok(draining);
+  await draining;
+  for (const request of [detail, list, patch, lookup, receipt]) {
+    await assert.rejects(request(), error => error.cause?.code === 'ECONNREFUSED');
+  }
+  await check(2, 1);
+  const [pending] = await f.rows('SELECT event_id, delivered_at FROM audit_outbox');
+  assert.equal(pending.delivered_at, null);
+  // Explicit maintenance step on this disposable tenant after all issuers stop.
+  // A routine restart alone is not a withdrawal.
+  const retired = await f.rows("DELETE FROM list_cursors WHERE tenant_id='org-a' AND subject_type='Ticket' RETURNING 1");
+  assert.equal(retired.length, 1);
+  const sent = [];
+  const sink = { deliver(event) { sent.push(event.eventId); return { status: 'delivered' }; } };
+  assert.equal((await f.deliver(sink)).result, 'delivered');
+  assert.deepEqual(sent, [pending.event_id]);
+
+  await f.restart();
+  const stale = await resume();
+  assert.equal(stale.status, 400);
+  assert.equal((await stale.json()).code, 'invalid_cursor');
+  assert.equal((await detail()).status, 200);
+  assert.equal((await list()).status, 200);
+  for (const request of [lookup, receipt]) {
+    const response = await request();
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { receipt: committed });
+  }
+  const replay = await patch();
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), {
+    receipt: committed, item: { id: 'ticket-1', status: 'open', title: 'Saved once' },
+  });
+  assert.equal(f.updates(), 1);
+  assert.equal(await f.deliver(sink), undefined);
   await check(2, 1);
 });

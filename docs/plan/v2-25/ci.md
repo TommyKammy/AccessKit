@@ -6,7 +6,7 @@
 
 [CI](../../../.github/workflows/ci.yml)はPR、mainへのpush、手動実行、毎日18時17分UTCに実行する。手動実行の `nightly` を選ぶと夜間と同じ件数になる。Linux x64、Ubuntu 24.04、Node 26.13.0、pnpm 12.23.0。最低版と採用版が同一のためバージョンの組合せは1通り。更新で異なる場合は検証表第2節に従って両版を追加する。
 
-各ジョブは `v2/`、`comparison/v2-04/`、`integration/ticket/` を除外してcheckoutし、3パスの不在とコミットを確認する。Actionsは既存のコミットで固定、権限はcontentsの読取だけ。製品・利用側のlockとworkflowのSHA-256を記録し、凍結インストールする。ジョブ間で作業ディレクトリ、依存キャッシュ、DB、ビルド出力を共有しない。
+各製品ジョブは全体をcheckoutし、旧3パス、旧ホスト入口、専用workflow 2本の不在とコミットを確認する。Actionsは既存のコミットで固定、権限はcontentsの読取だけ。製品・利用側のlockとworkflowのSHA-256を記録し、凍結インストールする。ジョブ間で作業ディレクトリ、依存キャッシュ、DB、ビルド出力を共有しない。
 
 | ジョブ | 検査と判定 |
 |---|---|
@@ -33,12 +33,14 @@
 | 移植元 | 移植先・保留理由 |
 |---|---|
 | 従来のCI | 同じ4イベント、通常・夜間の設定と旧チェック名を維持。従来の検査を上記6ジョブに配分。新規の利用側比較とWeb試験をdistributionに追加 |
-| [AccessKit v2](../../../.github/workflows/accesskit-v2.yml)の型・単体・配布・監査 | unit、distribution、audit。Node 22と旧5パッケージの試験は移植元の再現用。MCP・委任は[ADR-068の再開条件](../v2-13/deferred-mcp.md)で別管理 |
+| [AccessKit v2](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/accesskit-v2.yml)の型・単体・配布・監査 | unit、distribution、audit。Node 22と旧5パッケージの試験は移植元の再現用。MCP・委任は[ADR-068の再開条件](../v2-13/deferred-mcp.md)で別管理 |
 | 同integration | servicesとpostgres。PG 16の隔離マーカー・DDLは旧DB固有。製品側では使い捨てPG 17、RLS、使い捨てサービス、初回応答、障害注入、監査と生成Gateを使う。英語を超える言語の保証は追加しない |
-| [Ticket参照比較](../../../.github/workflows/reference-comparison.yml) | 旧2ビルド比較は履歴再現用。[固定期待値・障害・観測の集計](../../../test/gate/reference.test.mjs)をunit、本人HTTPの実判定をpostgres、生成と実検査をservicesに移す。旧版の意図的な挙動差は[保証照合表](../v2-22/guarantees.md)に残す |
+| [Ticket参照比較](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/reference-comparison.yml) | 旧2ビルド比較は履歴再現用。[固定期待値・障害・観測の集計](../../../test/gate/reference.test.mjs)をunit、本人HTTPの実判定をpostgres、生成と実検査をservicesに移す。旧版の意図的な挙動差は[保証照合表](../v2-22/guarantees.md)に残す |
 
 `AK_SEED=20261203`、`AK_RUNS=2000`（夜間は `20000`）。unitとpostgresは追加で `20261220` と `500` を指定する。各propertyは[既存の倍率](../../../test/support/runs.mjs)を使う。本人HTTPの生成Gateは最低2,000件。旧試験と新試験の件数は加算しない。
 
 ## V2-26への引渡し
 
-この段階では旧2本と旧入口を維持する。GitHub上の同一候補で統合版全ジョブ、独立v2、Ticket参照比較の履歴・省略・失敗と通常／夜間の設定を照合する。未検証や失敗があれば旧検査を削除しない。置換確認後に固定履歴からの復元、撤回、旧構成を除いた新規checkoutを確認する。CIの通過だけでは公開、実ホスト観測、正式性能比較の判定を変更しない。
+V2-25時点では旧2本と旧入口を維持した。GitHub上の同一候補で統合版全ジョブ、独立v2、Ticket参照比較の履歴・省略・失敗と通常／夜間の設定を照合する。未検証や失敗があれば旧検査を削除しない。置換確認後に固定履歴からの復元、撤回、旧構成を除いた新規checkoutを確認する。CIの通過だけでは公開、実ホスト観測、正式性能比較の判定を変更しない。
+
+[V2-26の確認結果](../../measurements/V2-26-cleanup.md)にGitHubでの置換確認、固定履歴との差、M1〜M7の引継ぎ、撤回と削除後の試験を記録した。

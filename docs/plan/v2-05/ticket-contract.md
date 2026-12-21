@@ -27,7 +27,7 @@
 | tenant、所有者、担当者、制限区分、版 | サーバー管理。識別子・版はINTERNAL、制限区分はRESTRICTED | 本文と一般変更から除外。版はETag・更新前提・受領証で扱う |
 | 内部メモ、顧客メール、説明、優先度、コメント | 内部メモはRESTRICTED、メールはPII。その他も今回の読取Schemaに登録しない | マスク済みでも出さない。戻すには分類、権限、DLP、監査、回帰試験を追加する |
 
-[v2のResourceContract](../../../v2/packages/contract/src/resource.ts)を基に、[V2-14の定義用パッケージ](../v2-14/contract.md)で[Ticketの資源定義](../../../examples/reference-host/config/ticket-contract.mjs)を記述する。内部の行、認可属性、保護対象DTO、HTTPの包みを別々に定義する。DB列を列挙して必要な属性とDTOに写し、DTOに未知の項目を受け取ったら全体を拒否する。実際の開示・変更集合は一致したgrantの和集合とactionの上限の積から禁止項目を除き、資源定義の上限を越えない。readの許可をupdateに転用しない。
+[v2のResourceContract](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/packages/contract/src/resource.ts)を基に、[V2-14の定義用パッケージ](../v2-14/contract.md)で[Ticketの資源定義](../../../examples/reference-host/config/ticket-contract.mjs)を記述する。内部の行、認可属性、保護対象DTO、HTTPの包みを別々に定義する。DB列を列挙して必要な属性とDTOに写し、DTOに未知の項目を受け取ったら全体を拒否する。実際の開示・変更集合は一致したgrantの和集合とactionの上限の積から禁止項目を除き、資源定義の上限を越えない。readの許可をupdateに転用しない。
 
 すべての出力leafを`akField`で分類し、未分類、重複マッピング、書込対象と予約キーの衝突、生成結果とcatalogの不一致は起動時に拒否する。項目を追加する場合も最大深度2＋配列を上限とする。公開Schemaは`stripAkMeta`を通す。現行v2の`patchRequiredFields`は整数用、`listEnvelopeSchema`は終端nullなので、下記の文字列の更新前提とcursor省略は専用の外部Schemaで表す。DB版や`operationId`を一般の書込フィールドに混ぜない。
 
@@ -114,8 +114,8 @@
 
 | 段階 | 主な責任者、残作業 | 回帰試験と次へ進む条件 |
 |---|---|---|
-| V2-06 詳細 | ホスト担当が担当者・制限区分の正本、版、scopes、決定監査を準備。契約担当が分類・catalogの整合と生成を実装。Facade担当が実体認可と1回の投影・封印を結合 | A02・A04・A07・D01〜03・E02・G03〜06。実HTTP・一時DBで上表の詳細と失効、DLP障害、更新競合、監査停止、未読本文を検査。既存の[Gateway試験](../../../examples/reference-host/test/gateway.test.mjs)と[v2の鮮度試験](../../../v2/test/gate/d09-freshness.live.test.ts)を維持 |
+| V2-06 詳細 | ホスト担当が担当者・制限区分の正本、版、scopes、決定監査を準備。契約担当が分類・catalogの整合と生成を実装。Facade担当が実体認可と1回の投影・封印を結合 | A02・A04・A07・D01〜03・E02・G03〜06。実HTTP・一時DBで上表の詳細と失効、DLP障害、更新競合、監査停止、未読本文を検査。既存の[Gateway試験](../../../examples/reference-host/test/gateway.test.mjs)と[v2の鮮度試験](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/test/gate/d09-freshness.live.test.ts)を維持 |
 | V2-07 一覧 | Facade・DB担当が一覧経路、事前認可、フィルター、cursor保存、ページ全体の保護を実装 | I02・I04・I10。詳細で許可した集合と全ページの連結を同一状態で照合し、項目bytesも一致させる。実PGでNULL・境界行・失効・途中障害を検査。[cursor試験](../../../examples/reference-host/test/cursor.test.mjs)を維持 |
-| V2-08 PATCH・照会 | ホスト・監査担当が単一取引、受領証照合、拒否監査、再送と配送を結合。Facade担当が照会経路を登録 | I03・I05〜07・L01・L02。SQLiteとPGで業務行・受領証・各イベントの内容と件数を検査。[操作試験](../../../examples/reference-host/test/operation.test.mjs)・[監査試験](../../../examples/reference-host/test/audit.test.mjs)・[v2の原子性試験](../../../v2/test/gate/d08.live.test.ts)を維持 |
+| V2-08 PATCH・照会 | ホスト・監査担当が単一取引、受領証照合、拒否監査、再送と配送を結合。Facade担当が照会経路を登録 | I03・I05〜07・L01・L02。SQLiteとPGで業務行・受領証・各イベントの内容と件数を検査。[操作試験](../../../examples/reference-host/test/operation.test.mjs)・[監査試験](../../../examples/reference-host/test/audit.test.mjs)・[v2の原子性試験](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/test/gate/d08.live.test.ts)を維持 |
 
 各操作の撤回試験で、従来経路に戻せない場合の停止、受領証の照合、監査配送の継続を確認してから重複実装を削除する。フルロールの対応、委任、MCP、配列、他資源、実ホスト、正式な性能判定はこの表の合格に数えない。

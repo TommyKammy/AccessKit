@@ -34,6 +34,6 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0、PostgreSQL 17.12。旧 `v2/` を除�
 
 作業ツリーで標準の `pnpm run bench` と `pnpm run bench:dlp` は各3回とも予算内。追加の性能追求の保留と旧Week 6の判定は維持した。
 
-旧workspaceはNode 22.12.0、seed 20261220、通常500回、gate 2,000回の設定で型・配布検査、単体123件合格（省略1件）、専用PG 16と実Presidioのlive 24件・gate 7件合格（省略0）。[旧参照比較](../../comparison/v2-04/run.sh)の19件は一致9件、既知の差10件。凍結仕様29件のハッシュが一致した。
+旧workspaceはNode 22.12.0、seed 20261220、通常500回、gate 2,000回の設定で型・配布検査、単体123件合格（省略1件）、専用PG 16と実Presidioのlive 24件・gate 7件合格（省略0）。[旧参照比較](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/comparison/v2-04/run.sh)の19件は一致9件、既知の差10件。凍結仕様29件のハッシュが一致した。
 
 旧D10の管理者による機密項目の原文参照・更新は[ADR-069](../adr/ADR-069-structured-read-protection.md)に合わせ、両方とも許可しない。旧例と同等の権限を再現したとは扱わない。実ホスト、外部の監査受信先、MCP、代理、GitHub Actions、独立レビュー、公開は検証対象外。V2-22で保証の対応を照合する。

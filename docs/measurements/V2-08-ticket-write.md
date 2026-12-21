@@ -44,7 +44,7 @@ bash comparison/v2-04/run.sh
 |---|---|
 | ルートで`AK_SEED=20261203 AK_RUNS=2000 pnpm test` | 型・生成物・境界と808件合格。新しいSQLite試験19件を含む。省略0 |
 | 同条件で`pnpm run test:postgres`、`pnpm run package:check` | 一時PG 17で132件合格。新しい19件を含む。省略0。実tarball利用側の型・実行・依存検査合格 |
-| [PGと実Presidio](../../integration/ticket/live-write.sh) | PERSON検出による取消、通常確定、analyzer停止中の取消、確定済み操作の受領証だけの再送が合格。分析4回、匿名化1回。詳細・一覧の実Presidio回帰も合格 |
+| [PGと実Presidio](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/integration/ticket/live-write.sh) | PERSON検出による取消、通常確定、analyzer停止中の取消、確定済み操作の受領証だけの再送が合格。分析4回、匿名化1回。詳細・一覧の実Presidio回帰も合格 |
 | V2-04比較 | 元の19件で一致9件・差分10件、停止後3件を再現 |
 | v2で`pnpm run typecheck`、`pnpm run test:unit`、`pnpm run package:check` | 5パッケージの境界・型、単体123件、Node・workerdで合格。単体集計で省略した1件は結合で実施 |
 | v2で`python3 -B -m unittest discover -s test/scripts -p 'test_*.py'`、`pnpm run test:startup:matrix` | 準備確認5件、起動・再起動5条件で初回200 |

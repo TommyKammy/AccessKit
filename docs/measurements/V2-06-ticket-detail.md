@@ -27,7 +27,7 @@
 
 ## 実Presidioと障害注入
 
-[実サービス試験](../../integration/ticket/live.sh)は新しいComposeプロジェクトを作り、実際のループバック接続先を再確認する。英語の合成件名に対する`PERSON`の検出を指定した。通常200、氏名検出404、制限行404、専用Analyzer停止後503。停止前のAnalyzer呼出し2回、Anonymizer呼出し1回。決定監査は順にallow、deny、deny、error。別の[回帰試験](../../examples/reference-host/test/ticket-detail.test.mjs)で既存の連絡先検出による非開示、検査障害、期限を無視するproviderも検査した。
+[実サービス試験](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/integration/ticket/live.sh)は新しいComposeプロジェクトを作り、実際のループバック接続先を再確認する。英語の合成件名に対する`PERSON`の検出を指定した。通常200、氏名検出404、制限行404、専用Analyzer停止後503。停止前のAnalyzer呼出し2回、Anonymizer呼出し1回。決定監査は順にallow、deny、deny、error。別の[回帰試験](../../examples/reference-host/test/ticket-detail.test.mjs)で既存の連絡先検出による非開示、検査障害、期限を無視するproviderも検査した。
 
 この検証で使用した英語コーパスの指定はホストの構成であり、自動言語判定ではない。日本語・混在文の提供保留を継続する。運用環境での検出精度、外部の監査配送、一覧・PATCHの統合は未検証。
 
@@ -41,7 +41,7 @@ node --test examples/reference-host/test/ticket-detail.test.mjs
 bash integration/ticket/live.sh
 ```
 
-`build.sh`は既定で生成差分の検査だけを行う。資源定義を変更したときは`bash integration/ticket/build.sh --write`で再生成する。ルートの`pnpm test`に詳細試験を、[比較用CI](../../.github/workflows/reference-comparison.yml)に生成検査と実Presidioの試験を加えた。リモート実行は未実施。
+`build.sh`は既定で生成差分の検査だけを行う。資源定義を変更したときは`bash integration/ticket/build.sh --write`で再生成する。ルートの`pnpm test`に詳細試験を、[比較用CI](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/reference-comparison.yml)に生成検査と実Presidioの試験を加えた。リモート実行は未実施。
 
 ## ローカル検証結果
 

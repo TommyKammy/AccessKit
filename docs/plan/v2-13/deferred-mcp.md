@@ -88,3 +88,5 @@ pnpm exec tsx scripts/with-fixtures.ts test:live test:gate
 - リポジトリのルートで、削除直前の候補に対して `git diff "$rev" HEAD -- v2 "$workflow"` を確認する。M1〜M7に関係する変更があれば、その変更も含む到達可能なコミットを追加で固定し、識別子・手順・結果を同時に更新する。元の復元記録は残す。
 - 各行に移植先の試験ID、結果、保留部分を対応付ける。本人HTTPの代替試験がない行は削除不可。旧版のMCP成功試験だけをスキップして本人HTTPの合格としない。
 - 実行用workspaceを消した後もこの文書、固定履歴、検証記録、[ADR-036](../../adr/ADR-036-actor-and-delegation.md)を参照できることを確認する。復元用の依存を通常のCIや公開物に混ぜない。
+
+[V2-26の確認結果](../../measurements/V2-26-cleanup.md)にGitHubでの置換確認、固定履歴との差、M1〜M7の引継ぎ、撤回と削除後の試験を記録した。

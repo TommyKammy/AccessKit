@@ -1,11 +1,11 @@
 // G1-02d (docs/measurements/G1-02d-gateway-ticket-get.md): faults in the reference host's Gateway route
-// (examples/reference-host/src/host.mjs: the dispatch, the authenticator, the request's caller, the
+// (examples/reference-host/test/fixture-host.mjs: the dispatch, the authenticator, the request's caller, the
 // answer, the log), its identity bindings (directory.mjs), its use of @accesskit/gateway/json for request
 // bodies and stored policy documents (host.mjs, policy.mjs), and the Gateway's deadline reason
 // (packages/gateway/src/index.ts, TypeScript: the first stage builds it, and `after` builds the restored
 // source again). Each must fail the reference host's tests over real loopback HTTP or the Gateway's own.
 
-const HOST = "examples/reference-host/src/host.mjs";
+const HOST = "examples/reference-host/test/fixture-host.mjs";
 const DIRECTORY = "examples/reference-host/src/directory.mjs";
 const POLICY = "examples/reference-host/src/policy.mjs";
 const GATEWAY = "packages/gateway/src/index.ts";

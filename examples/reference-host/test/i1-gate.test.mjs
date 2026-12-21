@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { createDatabase, openReadWrite, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection, readDocument } from '../src/policy.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from './fixture-host.mjs';
 import { openPolicySource } from '../src/pap.mjs';
 import { openProjectStore, openProjectWriter, projectResource } from '../src/projects.mjs';
 import { openProjectMembershipAuthorization } from '../src/host-authz.mjs';

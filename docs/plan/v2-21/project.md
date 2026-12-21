@@ -4,7 +4,7 @@
 
 ## 参照した規則と適用範囲
 
-[旧D10の比較例](../../../v2/docs/plan/d10-scope.md)から、本人担当の判定、同じテナントの管理者、読取と更新の権限分離、連絡先と請求コードを採った。旧例にあった原文権限付き管理者の例外は引き継がない。[ADR-069](../../adr/ADR-069-structured-read-protection.md)により、`RESTRICTED` は全員の開示・更新候補から外す。`pii:read_raw` をトークンで申告してもメールのマスクを解除しない。以前の[Workspace/Project](../../adr/ADR-044-workspace-project-fixture-and-membership-revocation.md)の所属管理や旧セッションの比較試験は維持する。
+[旧D10の比較例](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/d10-scope.md)から、本人担当の判定、同じテナントの管理者、読取と更新の権限分離、連絡先と請求コードを採った。旧例にあった原文権限付き管理者の例外は引き継がない。[ADR-069](../../adr/ADR-069-structured-read-protection.md)により、`RESTRICTED` は全員の開示・更新候補から外す。`pii:read_raw` をトークンで申告してもメールのマスクを解除しない。以前の[Workspace/Project](../../adr/ADR-044-workspace-project-fixture-and-membership-revocation.md)の所属管理や旧セッションの比較試験は維持する。
 
 | 条件 | Ticket | 今回のProject |
 |---|---|---|

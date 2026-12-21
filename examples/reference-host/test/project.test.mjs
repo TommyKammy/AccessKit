@@ -18,7 +18,7 @@ import { createCaslProvider } from '@accesskit/provider-casl';
 import { validateAuditEvent } from '@accesskit/audit';
 import { createDatabase } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from './fixture-host.mjs';
 import { openMembershipAdmin } from '../src/membership.mjs';
 import { openPolicyAdmin, openPolicySource } from '../src/pap.mjs';
 import { readDocument } from '../src/policy.mjs';

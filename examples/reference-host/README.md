@@ -48,4 +48,4 @@ pnpm run package:check -- --ticket-postgres
 | 更新 | `PATCH /v1/tickets/:id` | 項目権限と期待版を確認し、業務行、受領証、成功監査を同時に確定 |
 | 受領証照会 | `GET /v1/operations/:id` と `GET /v1/operations?operationId=…` | どちらも受領証だけを返す。再送でも同一の操作を二重に確定しない |
 
-SQLiteの比較用実装と旧セッション経路は別の試験で使う。統合経路からの転送先にはしない。実データ、実際のID基盤や監査基盤を接続しない。
+旧セッション経路は[回帰試験用のホスト](test/fixture-host.mjs)に隔離した。PAP・所属管理・監査配送などの試験で使用し、統合経路には登録しない。[撤回時](../../docs/measurements/V2-26-cleanup.md)は対象の受付を止め、受領証と監査配送を維持する。実データ、実際のID基盤や監査基盤を接続しない。

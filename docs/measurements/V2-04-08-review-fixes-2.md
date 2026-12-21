@@ -35,4 +35,4 @@ macOS arm64、pnpm 12.23.0。両workspaceで`pnpm install --offline --ignore-scr
 
 初回のルート試験は827件合格、1件失敗。R-07のSQL変更で[障害注入リスト](../../scripts/faults/I3-04a.mjs)が旧構文を参照していた。異なる値のdigestを保存する障害の置換先を`INSERT … SELECT`に合わせ、全体試験を再実行した。上表は修正後の結果。
 
-GitHub Actions、実ホスト観測、二重強制、切替・公開は未実施。[ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)に従い、性能追求とWeek 6の再判定は保留。従来のG3とNO-GO判定を維持する。
+GitHub Actions、実ホスト観測、二重強制、切替・公開は未実施。[ADR-002](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md)に従い、性能追求とWeek 6の再判定は保留。従来のG3とNO-GO判定を維持する。

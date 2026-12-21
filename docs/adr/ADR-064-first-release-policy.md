@@ -38,10 +38,10 @@
 | 判断 | 必要な証拠と権限 |
 |---|---|
 | 統合製品の初回公開 | 第4節を同一の公開候補で満たし、POが公開対象と版を明示して承認する。新規導入向けPreviewの判定に実ホスト観測を要求しない |
-| v2 Option DのWeek 6進級 | [v2 ADR-001](../../v2/docs/adr/ADR-001-why-accesskit-v2-over-raw-casl.md) の共通前提とG1〜G5を維持する。既存側のGateway G1とは別の判定。統合製品の公開や合成比較を進級の証拠に代用しない |
+| v2 Option DのWeek 6進級 | [v2 ADR-001](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-001-why-accesskit-v2-over-raw-casl.md) の共通前提とG1〜G5を維持する。既存側のGateway G1とは別の判定。統合製品の公開や合成比較を進級の証拠に代用しない |
 | 業務ホストへの導入 | 対象・期間はPOが別途指定する。実ホスト観測、負荷・復旧評価、[ShadowからDualへの移行](ADR-054-shadow-evaluation-and-dual-enforcement.md)、切替はそれぞれ従来の条件で判断する |
 
-[v2 ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md) の旧候補は詳細のp95増分が +5.702667 msでG3の上限 +5 msを超え、G5の実ホスト観測も未実施。**当時のNO-GO、判定規約、追加最適化の保留を維持する。** 統合製品の公開判定をWeek 6の進級から分ける。適用する性能基準を変える場合は測定前に別ADRでPOが決定し、測定手順・自動判定・試験・文書を揃える。
+[v2 ADR-002](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md) の旧候補は詳細のp95増分が +5.702667 msでG3の上限 +5 msを超え、G5の実ホスト観測も未実施。**当時のNO-GO、判定規約、追加最適化の保留を維持する。** 統合製品の公開判定をWeek 6の進級から分ける。適用する性能基準を変える場合は測定前に別ADRでPOが決定し、測定手順・自動判定・試験・文書を揃える。
 
 ## 4. 公開候補の受入条件
 
@@ -52,7 +52,7 @@
 | 構成と再利用 | 第2節の整理を完了。Ticketと第2資源を公開APIで構成し、製品本体を変更せずに分類変更が開示・更新・監査に伝わることを示す |
 | 契約と保護 | [INV-01〜19](../plan/v0.1/docs/12_Security_Invariants.md)、[受入ID](../plan/v0.1/planning/acceptance-matrix.csv)、v2から継承する保証を試験に対応付ける。固定ケース、生成2,000件以上、障害注入を独立した期待値と照合し、誤許可・越境・権限外更新・未検査原文の配送が各0件。正当な許可も確認する |
 | 結合と復旧 | 合成データ、実HTTP、使い捨ての実DB、実Presidioで正常時と障害時を検証。失効・期限切れ時の応答、cursorと決定監査、更新取消、確定後の応答喪失、再送、監査配送の復旧をDBの記録まで照合する |
-| 性能と検査予算 | [品質・受入基準](../plan/v0.1/docs/08_Quality_and_Acceptance.md) と採択済みの性能・メモリ・DLP予算を満たす。[D03](../../v2/docs/plan/d03-measurement-protocol.md) に照らし、統合後の経路と同等の条件を測定前に固定する。共通HTTPの一覧・詳細・PATCHごとにp95増分は交互3組・単発とも +5 ms以内。DLP必須の各経路は実Presidioで正常応答p95を300 ms以内、検査のタイムアウトを300 msとする。比較不能・未測定を合格にしない |
+| 性能と検査予算 | [品質・受入基準](../plan/v0.1/docs/08_Quality_and_Acceptance.md) と採択済みの性能・メモリ・DLP予算を満たす。[D03](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/d03-measurement-protocol.md) に照らし、統合後の経路と同等の条件を測定前に固定する。共通HTTPの一覧・詳細・PATCHごとにp95増分は交互3組・単発とも +5 ms以内。DLP必須の各経路は実Presidioで正常応答p95を300 ms以内、検査のタイムアウトを300 msとする。比較不能・未測定を合格にしない |
 | 配布 | 公開名の衝突、exports、型、peer範囲（Kyselyを含む）、[依存審査](ADR-019-supply-chain-install-policy.md)、SBOM、ライセンス・NOTICEを確認する。空の利用側に実tarballを導入し、型・実行・bundle・Quickstartを確認。内部API・試験用封印関数・合成データを公開しない |
 | レビューと説明 | [DOC-16](../measurements/DOC-16-independent-review-plan.md) に従い実装から独立したレビューを行う。P0・P1は修正後に同じレビュアーが再確認し、POが解消を確認する。P2はPOが1件ずつ修正か制限の明記かを決める。README、API、セキュリティ窓口、運用・復旧手順を整備し、[DOC-17の残件](../measurements/DOC-17-review-findings.md)、対象外・未検証・残余リスクをrelease noteに反映する |
 

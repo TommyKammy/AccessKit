@@ -26,7 +26,7 @@ import { compileProtectionProfile, protectRead } from '@accesskit/protector-json
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy } from '../src/policy.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from './fixture-host.mjs';
 import { fieldSourceOf, resourceOf } from '../src/snapshot.mjs';
 import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
 // G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.

@@ -1,13 +1,13 @@
 // D2-03c (docs/measurements/D2-03c-dlp-stop-gate.md): faults in how a stopped detector is handled on
 // the three paths of ADR-008 (必須・任意・不要): the scanner's combination and its checks of a
 // detector's answer (packages/dlp/src/scan.ts), and the reference host's choice of a type's DLP
-// (examples/reference-host/src/host.mjs). The only test stage is the stop-injection tests over the
+// (examples/reference-host/test/fixture-host.mjs). The only test stage is the stop-injection tests over the
 // host's routes (examples/reference-host/test/dlp-stop.test.mjs), not the scanner's own unit tests:
 // each fault must be caught there. The scanner is TypeScript: the first stage builds it, and `after`
 // builds the restored source again.
 
 const SCAN = "packages/dlp/src/scan.ts";
-const HOST = "examples/reference-host/src/host.mjs";
+const HOST = "examples/reference-host/test/fixture-host.mjs";
 const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/dlp"] };
 const OK_EMPTY = "{ status: 'ok', findings: [], count: 0 }";
 

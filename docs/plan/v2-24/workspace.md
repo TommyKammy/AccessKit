@@ -7,7 +7,7 @@
 - [ルートのworkspace](../../../pnpm-workspace.yaml)は開発用ルート、[製品13単位](../../../scripts/product-packages.mjs)、非公開の [reference-host](../../../examples/reference-host/package.json) で構成する。開発と参照ホストはNode `>=26.13.0 <27`。配布物の版・engines・privateの変更はREL-01〜03で行う。
 - インストールには[製品lock](../../../pnpm-lock.yaml)を使う。pnpm 12.23.0とTypeScript 6.0.3を固定し、`pnpm run build` は [ルートのproject references](../../../tsconfig.json) から13単位をビルドする。参照ホストの生成結果は `pnpm run check:generated` で照合する。
 - `pnpm run check:boundaries` は [pnpmの実効設定と構成](../../../scripts/check-workspace.mjs)、各manifest、TypeScriptの参照、[ソースのimportと循環](../../../scripts/check-boundaries.mjs)を検査する。製品の直接依存・peerと配布検査は同じ一覧を使う。開発専用依存は実行時の許可に加えない。Gateway本体とFacadeの分離、非公開登録、型のみの依存、生成物とbundleの制約を維持する。
-- `poc/g0/` は凍結した別環境。`v2/` は移植元の比較と再現のため旧lockと独立CIを維持する。旧版のCASL、jose、MCP SDK、テスト用workerdを製品に追加しない。[V2-25](../v2-25/ci.md)でworkerdをルートの開発専用依存に加え、製品lockと利用側3構成の審査値を更新した。撤回確認と重複削除はV2-26で行う。
+- `poc/g0/` は凍結した別環境。`v2/` は移植元の比較と再現のため旧lockと独立CIを維持していた。旧版のCASL、jose、MCP SDK、テスト用workerdを製品に追加しない。[V2-25](../v2-25/ci.md)でworkerdをルートの開発専用依存に加え、製品lockと利用側3構成の審査値を更新した。[V2-26](../../measurements/V2-26-cleanup.md)で旧workspaceと独立CIを固定履歴に移した。
 
 ## 2. 実tarballの検証
 

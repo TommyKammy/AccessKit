@@ -42,6 +42,6 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0、PostgreSQL 17.12。ルートの試�
 
 作業ツリーで標準の `pnpm run bench` と `pnpm run bench:dlp` は各3回とも予算内。旧Week 6の判定と追加の性能追求の保留を維持した。
 
-凍結仕様29件のハッシュが一致した。旧workspaceはNode 22.12.0、seed 20261220、通常500回、gate 2,000回の設定で型・配布検査、単体123件合格（省略1件）、専用PG 16と実Presidioでlive 24件・gate 7件合格（省略0）。[旧参照比較](../../comparison/v2-04/run.sh)は19件中9件一致、意図した差10件。差の解消や初回公開の合格には数えない。
+凍結仕様29件のハッシュが一致した。旧workspaceはNode 22.12.0、seed 20261220、通常500回、gate 2,000回の設定で型・配布検査、単体123件合格（省略1件）、専用PG 16と実Presidioでlive 24件・gate 7件合格（省略0）。[旧参照比較](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/comparison/v2-04/run.sh)は19件中9件一致、意図した差10件。差の解消や初回公開の合格には数えない。
 
 実ホストへの接続、運用DBの移行、GitHub Actionsの実行、独立レビュー、公開は今回の検証対象外。第2資源での再利用と分類変更の伝播はV2-21で確認する。
