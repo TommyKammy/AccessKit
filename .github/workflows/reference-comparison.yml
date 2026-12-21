@@ -43,7 +43,13 @@ jobs:
           pnpm run build
       - name: Compare synthetic Ticket requests
         run: bash comparison/v2-04/run.sh
+      - name: Prepare pinned PostgreSQL 17 for disposable integrated tests
+        run: docker pull postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
       - name: Verify generated Ticket contract and integrated detail with local Presidio
         run: |
           bash integration/ticket/build.sh
           bash integration/ticket/live.sh
+      - name: Verify integrated list with PostgreSQL and local Presidio
+        run: bash integration/ticket/live-list.sh
+      - name: Verify integrated PATCH with PostgreSQL and local Presidio
+        run: bash integration/ticket/live-write.sh
