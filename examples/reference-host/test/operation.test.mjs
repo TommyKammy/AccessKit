@@ -14,7 +14,7 @@ import { Database } from 'node:sqlite';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from './fixture-host.mjs';
 import { openTicketWriter } from '../src/write.mjs';
 import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
 

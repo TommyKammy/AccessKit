@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { Database } from 'node:sqlite';
 import { createDatabase } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from './fixture-host.mjs';
 import { openProjectMembershipAuthorization } from '../src/host-authz.mjs';
 import { openPolicySource } from '../src/pap.mjs';
 import { readDocument } from '../src/policy.mjs';

@@ -1,5 +1,7 @@
 # V2-03 | v2の独立workspaceとCI分離
 
+> **移植時点の記録**　このページのパスと実行手順は旧構成用です。現行のチェックアウトから入力143件を照合するには [履歴の確認手順](../history/README.md) を使います。現在の検証は [開発・検証ガイド](../README.md) を参照してください。
+
 2026-12-20 JST。対象は[ADR-061](../adr/ADR-061-staged-v2-integration.md)の段階1。**同居に必要なローカル検証に合格した。** [PR #104](https://github.com/TommyKammy/AccessKit/pull/104)の初回CIでv2の2ジョブが失敗した。2026-12-21に修正後の候補をマージした。マージ後のmainは[既存CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792563)と[v2 CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792559)の全5ジョブが成功した。既存製品のAPI・配布対象・既定経路、[INV-01〜19](../plan/v0.1/docs/12_Security_Invariants.md)は変更していない。
 
 ## 入力と出所
@@ -10,22 +12,22 @@
 |---|---|
 | [V2-02の移設元](V2-02-dependencies.md) | `947e1de37c1145ad74fa8923ac9e82bd835f2bffd5a2c5102cc5cac8260128a8` |
 | [V2-03の候補入力143件](V2-03-inputs.sha256) | `16eb5bf6429bba45c7cdd56e71fc093f181a7f210f2c08a63d4bd3ec6e896662` |
-| [既存lockfile](../../pnpm-lock.yaml) | `30291262f32ed97d012c2c843c22a01fb862a250cf05cbacf4ed9bef621e224a` |
-| [v2 lockfile](../../v2/pnpm-lock.yaml) | `5c8d9b779c58109d21d112cfdeb68fd72d4d9418c4b9cd27cc0fdd2b4d6485ad` |
-| [既存CI](../../.github/workflows/ci.yml) | `c83768c7cf06713f8c049045c0b5fd81dbf380005ea1c740d6273930beb10b02` |
-| [v2専用CI](../../.github/workflows/accesskit-v2.yml) | `d93573e7cc2c3d9c6944baa897699b8fe4522bf507739b9113bb5a4b82cdf00a` |
+| [既存lockfile](https://github.com/TommyKammy/AccessKit/blob/e35bfe8eca8f51d578731d7ff16960611267d0d8/pnpm-lock.yaml) | `30291262f32ed97d012c2c843c22a01fb862a250cf05cbacf4ed9bef621e224a` |
+| [v2 lockfile](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/pnpm-lock.yaml) | `5c8d9b779c58109d21d112cfdeb68fd72d4d9418c4b9cd27cc0fdd2b4d6485ad` |
+| [既存CI](https://github.com/TommyKammy/AccessKit/blob/e35bfe8eca8f51d578731d7ff16960611267d0d8/.github/workflows/ci.yml) | `c83768c7cf06713f8c049045c0b5fd81dbf380005ea1c740d6273930beb10b02` |
+| [v2専用CI](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/accesskit-v2.yml) | `d93573e7cc2c3d9c6944baa897699b8fe4522bf507739b9113bb5a4b82cdf00a` |
 
-[選別一覧](V2-02-files.csv)の全153件を移設前後に元ファイルのSHA-256で照合した。今後は[このリポジトリのv2](../../v2/README.md)を正本とする。元の候補と原票は出所照合用に保管する。
+[選別一覧](V2-02-files.csv)の全153件を移設前後に元ファイルのSHA-256で照合した。今後は[このリポジトリのv2](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/README.md)を正本とする。元の候補と原票は出所照合用に保管する。
 
 - 維持予定130件のうち初回移設時は128件が同一。CI修正で配布物試験と起動診断の4件も変更した。`.gitignore` は生の結果を除外し、Presidioの実試験は実行時だけ接続先を解決するよう変更した。
 - 調整対象10件に環境分離と候補識別を反映した。CI 1件を移設した。文書12件のうち10件は公開用に編集し、`CLAUDE.md` とD10の比較範囲はそのまま使った。旧測定原票、依存ディレクトリ、生成物、端末設定は持ち込んでいない。
-- [使い捨て環境のランナー](../../v2/scripts/with-fixtures.ts)と[検証コピーの試験](../../v2/test/scripts/candidate.test.ts)を新設した。計155件のうち文書12件を除く143件が識別対象。リポジトリ直下で `shasum -a 256 -c docs/measurements/V2-03-inputs.sha256` を実行し、一覧自体のSHA-256も上表と照合できる。
+- [使い捨て環境のランナー](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/scripts/with-fixtures.ts)と[検証コピーの試験](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/test/scripts/candidate.test.ts)を新設した。計155件のうち文書12件を除く143件が識別対象。リポジトリ直下で `shasum -a 256 -c docs/measurements/V2-03-inputs.sha256` を実行し、一覧自体のSHA-256も上表と照合できる。
 - 依存差分なし。V2-02の[審査表](V2-02-dependencies.csv)と[SBOM](V2-02-candidate.cdx.json)を維持した。両側ともpnpm 12.23.0、公開後14日の待機、依存スクリプト禁止を継続する。
 
 ## 分離の確認
 
 1. `pnpm -r list --depth -1 --json` で、既存はルートと13パッケージ・参照例1件、v2は専用ルートと5パッケージ・参照例2件。共通のパッケージ名は0件。既存の製品・参照例・スクリプト・CI・設定・lockfileにGit差分なし。凍結パックのMANIFESTは29件一致、`poc/g0/` も不変。
-2. 既存のみを基点から展開した空環境と、[候補識別処理](../../v2/scripts/candidate.ts)で取り出したv2のみの空環境で、それぞれ `pnpm install --offline --frozen-lockfile --ignore-scripts` とビルドに成功。実ツリーと検証コピーで143件一致。検証コピーには実効workflowが入り、その変更で候補が変わる。欠落時は停止し、既存側CIの変更だけでは候補が変わらない。
+2. 既存のみを基点から展開した空環境と、[候補識別処理](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/scripts/candidate.ts)で取り出したv2のみの空環境で、それぞれ `pnpm install --offline --frozen-lockfile --ignore-scripts` とビルドに成功。実ツリーと検証コピーで143件一致。検証コピーには実効workflowが入り、その変更で候補が変わる。欠落時は停止し、既存側CIの変更だけでは候補が変わらない。
 3. v2 CIはGitのsparse checkoutで `v2/` と専用workflowだけを取得し、ルートのmanifest・lockfile・依存があれば停止する。既存CIと同じ3つのActionを同一コミットに固定した。読取専用、認証情報の永続化なし、キャッシュ無効、専用の同時実行グループ、成果物の外部配布なし。YAML、設定値、各runのシェル構文、Gitの取得パターンをローカルで確認した。
 4. PostgreSQLとPresidioは毎回固有のComposeプロジェクトで起動する。動的なloopbackポート、一時パスワード、tmpfs、専用クラスターマーカーを使用。起動完了後にポートを照合する。別サービスへの差替えを拒否し、無印の実クラスタに対するDDL・seed・接続を拒否した。検証終了後に専用環境を破棄した。
 
@@ -43,7 +45,7 @@ macOS arm64、Docker 28.4.0、Compose 5.1.1。CIの通常PR相当の条件で実
 | v2実サービス | `test:live` 21件合格、スキップ0。PostgreSQL 16.16で固定17・本人150・委任150の計317件を照合。実Presidio、TX・監査、参照ホストを含む |
 | v2 Gate | `test:gate` 7件合格、スキップ0。固定58件、生成2,000件（許可57、拒否1,899、DLP障害44）、契約変更の伝播を確認 |
 
-[実行手順](../../v2/README.md#開発と検証)に従い、初回移設候補の実サービス試験はDockerからファイルを読み取れる空の検証コピーで行った。作業途中の別の一時領域では初期化SQLがディレクトリとしてマウントされ、PostgreSQLが起動せず起動試験と結合試験を中止した。この試行は合格数に含めていない。マーカーや起動待ち条件は維持した。
+[実行手順](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/README.md#開発と検証)に従い、初回移設候補の実サービス試験はDockerからファイルを読み取れる空の検証コピーで行った。作業途中の別の一時領域では初期化SQLがディレクトリとしてマウントされ、PostgreSQLが起動せず起動試験と結合試験を中止した。この試行は合格数に含めていない。マーカーや起動待ち条件は維持した。
 
 ## PR #104の初回CIと修正
 
@@ -115,7 +117,7 @@ v2参照実装だけを変更した中間候補では、CASL基準側が3桁で�
 
 固定イメージのAnalyzerをネットワークから隔離し、合成文を使って初回処理時のPythonモジュール読込みを確認した。従来のメール単独の準備確認では電話番号の地域データが読み込まれず、後続の電話番号を含む文で初めて読み込まれた。新しい準備確認の合成文では地域データ29モジュールが読み込まれ、続けて試した電話番号を含む別の文での追加読込みは0件だった。これは初期化が業務要求に残る経路の確認であり、当時のCIの遅延原因を特定したものではない。
 
-[準備確認](../../v2/scripts/presidio_readiness.py)は、メール・電話の両方の検出位置と、別に指定した2範囲の匿名化結果をサービスごとに検査する。[D03の手順](../../v2/docs/plan/d03-measurement-protocol.md)に従い、各1ワーカー、各5秒ごとのGETとPOST、実要求は初回1回、DLP期限300 msを維持した。業務処理、依存、イメージ、CI設定は変更していない。候補入力143件の変更は準備確認とその回帰試験の2件。
+[準備確認](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/scripts/presidio_readiness.py)は、メール・電話の両方の検出位置と、別に指定した2範囲の匿名化結果をサービスごとに検査する。[D03の手順](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/d03-measurement-protocol.md)に従い、各1ワーカー、各5秒ごとのGETとPOST、実要求は初回1回、DLP期限300 msを維持した。業務処理、依存、イメージ、CI設定は変更していない。候補入力143件の変更は準備確認とその回帰試験の2件。
 
 | ローカルの起動条件 | 初回HTTP | DLP区間（ms） | 変換一致件数 |
 |---|---|---:|---:|
@@ -138,6 +140,6 @@ v2参照実装だけを変更した中間候補では、CASL基準側が3桁で�
 
 ## 受入の境界と次の作業
 
-[ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)の保留を継続する。移設前の特権HTTP詳細のp95増分 +5.702667 msはG3上限を超え、当時の判定はNO-GO。今回の修正後の正式性能比較・Week 6総合判定は未実施。実ホスト観測は対象と期間の指定待ち。日本語・混在文の氏名検出も未解決である。
+[ADR-002](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md)の保留を継続する。移設前の特権HTTP詳細のp95増分 +5.702667 msはG3上限を超え、当時の判定はNO-GO。今回の修正後の正式性能比較・Week 6総合判定は未実施。実ホスト観測は対象と期間の指定待ち。日本語・混在文の氏名検出も未解決である。
 
 ADR-061の段階2で行った合成データの比較、既存応答・更新・監査への影響、比較停止の検証は[V2-04](V2-04-reference-comparison.md)に記録した。今回のv2内の参照試験はこの比較に算入しない。実ホスト接続、二重強制、切替、公開は個別に判断する。

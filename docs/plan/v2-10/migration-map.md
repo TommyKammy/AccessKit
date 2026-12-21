@@ -47,10 +47,12 @@ Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照�
 | `v2/test/gate/`、`v2/db/`、Compose・試験用スクリプト | `test/gate/` と `test/integration/` へ。分類変更の伝播、既存列の取得、固定ケースと生成2,000件以上、監査障害、起動5条件を適用経路別に照合。使い捨てDBの識別・隔離とローカルPresidioを維持する |
 | `v2/scripts/`、`v2/test/scripts/`、`v2/test/consumer/` | 候補識別、集計、依存境界、実tarball検証をルートのscriptsと試験に移す。旧判定を再現する測定器・lockは履歴で識別可能にする。別のconsumer lockは再審査後に置換。Nodeとworkerdを対象別に検証 |
 | 両workspaceの設定と `.github/workflows/` | ルートの製品workspace・lock・TypeScript設定に集約。既存CI、v2 CI、Ticket比較の各検査を対応付け、必要な検査が移植先で作動してから旧ジョブを消す。環境ごとのジョブ分割は維持可能 |
-| `v2/docs/`、README、作業規約 | 現行手順と不変条件はルートへ。旧ADR・測定・レビューは版と出典を保ち、同番号のルートADRと混同しないよう保存する。旧結果のリンクと凍結パックのmanifestを検査する |
+| `v2/docs/`、README、作業規約 | 現行手順と不変条件はルートへ。旧ADR・測定・レビューは版と出典を保ち、同番号のルートADRと混同しないよう保存する。[V2-27](../../history/README.md)で旧結果のリンクと凍結パックのmanifestを照合 |
 
 ## 4. V2-22で確認する削除可否
 
-各移植作業でこの表に対応する実装先、試験ファイル、候補SHA、合否・省略、未解決差と撤回結果を記録する。[初回リリース計画](../first-release.md)に沿い、移植元と移植先を別々に検証する。V2-22で[既知の差と残る責務](../v2-22/guarantees.md)を整理した。[旧配置の退避試験](../../measurements/V2-22-guarantees.md)では共通更新試験の直接参照が残った。[V2-23の退避試験](../../measurements/V2-23-migration.md)で直接参照の解消を確認した。[V2-24](../v2-24/workspace.md)で依存境界・ビルド・製品lockを集約し、[実tarballの3構成を再審査](../../measurements/V2-24-workspace.md)した。V2-25のCI置換とV2-26の撤回試験後に削除可否を再確認する。
+各移植作業でこの表に対応する実装先、試験ファイル、候補SHA、合否・省略、未解決差と撤回結果を記録する。[初回リリース計画](../first-release.md)に沿い、移植元と移植先を別々に検証する。V2-22で[既知の差と残る責務](../v2-22/guarantees.md)を整理した。[旧配置の退避試験](../../measurements/V2-22-guarantees.md)では共通更新試験の直接参照が残った。[V2-23の退避試験](../../measurements/V2-23-migration.md)で直接参照の解消を確認した。[V2-24](../v2-24/workspace.md)で依存境界・ビルド・製品lockを集約し、[実tarballの3構成を再審査](../../measurements/V2-24-workspace.md)した。V2-25のCI置換とV2-26の撤回試験を経て旧構成を削除した。
 
 件数と挙動の両方を照合する。統合後に同じ権限上限・失効・監査を守り、意図的に変更した挙動は[採択済みの契約](../v2-05/ticket-contract.md)に一致することを示す。未移植の必須試験、旧経路への実行依存、未解決の差、撤回不能があれば削除を保留する。対象外の保留理由は欠落した試験の代用にしない。
+
+[V2-26の確認結果](../../measurements/V2-26-cleanup.md)にGitHubでの置換確認、固定履歴との差、M1〜M7の引継ぎ、撤回と削除後の試験を記録した。

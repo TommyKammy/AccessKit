@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from './fixture-host.mjs';
 import { forGateway, gatewayToken, testIdentity } from './idp.mjs';
 // G1-02d: a GET under /v1/tickets/ is the Gateway's: the session's principal sends a bearer token (JWT) there.
 const bearerOf = async (method, path, token) => (forGateway(method, path) ? gatewayToken(directory, token) : token);

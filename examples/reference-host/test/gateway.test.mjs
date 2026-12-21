@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from './fixture-host.mjs';
 import { ticketResource } from '../src/resources.mjs';
 import { ISSUER, PROFILE_ID, issue, strangerKey, testIdentity, tokenFor } from './idp.mjs';
 

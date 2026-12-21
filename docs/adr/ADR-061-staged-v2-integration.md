@@ -94,6 +94,6 @@ Shadowでは既存側だけが応答、業務更新、受領証、監査、curso
 
 2026-12-20、[V2-02](../measurements/V2-02-dependencies.md)で移設前のv2のnpm依存を是正し、再審査に合格した。同居と参照比較の受入は未実施。
 
-2026-12-20、[V2-03](../measurements/V2-03-workspace.md)で[v2専用workspace](../../v2/README.md)と[専用CI](../../.github/workflows/accesskit-v2.yml)を追加した。ローカル検証の結果とリモートCIの実行状態を分けて記録する。同居の受入後に合成データで参照比較を行う。製品判定は[v2 ADR-001](../../v2/docs/adr/ADR-001-why-accesskit-v2-over-raw-casl.md)、追加の性能最適化の保留は[v2 ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)に従う。
+2026-12-20、[V2-03](../measurements/V2-03-workspace.md)で[v2専用workspace](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/README.md)と[専用CI](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/accesskit-v2.yml)を追加した。ローカル検証の結果とリモートCIの実行状態を分けて記録する。同居の受入後に合成データで参照比較を行う。製品判定は[v2 ADR-001](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-001-why-accesskit-v2-over-raw-casl.md)、追加の性能最適化の保留は[v2 ADR-002](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md)に従う。
 
 2026-12-21、[PR #104](https://github.com/TommyKammy/AccessKit/pull/104)をマージし、mainの既存CIとv2専用CIが成功した。[V2-04](../measurements/V2-04-reference-comparison.md)でTicketの合成比較を実施した。制限行、担当者、開示項目、一覧、失効と更新の差は[ADR-062](ADR-062-one-accesskit.md)に基づくV2-05の設計事項とする。実ホスト以降の判断は変更しない。

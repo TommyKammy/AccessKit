@@ -6,7 +6,7 @@
 
 | 確認対象 | 根拠と結果 |
 |---|---|
-| 定義の不変条件 | [移植元の定義試験](../../v2/packages/contract/test/contract.test.ts)から分類、構造上限、union、閉じた置換、公開メタ除去を選別。[ルートの試験](../../packages/contract/test/contract.test.mjs)で未分類・未対応・対応不備を拒否し、分類変更時の索引と公開・書込上限の連動を確認 |
+| 定義の不変条件 | [移植元の定義試験](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/packages/contract/test/contract.test.ts)から分類、構造上限、union、閉じた置換、公開メタ除去を選別。[ルートの試験](../../packages/contract/test/contract.test.mjs)で未分類・未対応・対応不備を拒否し、分類変更時の索引と公開・書込上限の連動を確認 |
 | Ticket | [ADR-063の表](../plan/v2-05/ticket-contract.md)と[手書きの期待値](../../test/contracts/v2-14-ticket.test.mjs)で読取3項目、変更2項目、列、自由記述、状態、更新前提、cursor省略を照合。手書きのcatalogと一致 |
 | 文字数 | 最初の試験で補助平面の文字200個をTypeBoxだけが拒否した。`maxLength` によるUTF-16単位の判定を、サロゲートペアを1文字として数える制約に置換。内部のTypeBoxと公開用のAjvで200文字の許可、201文字と制御文字の拒否が一致 |
 | 構造化データ | [別資源の期待値](../../test/contracts/v2-14-structure.test.mjs)で項目IDとパス、必須・省略、空配列、末尾要素の欠落・未知キー、隠す枝と検査対象を照合。ネスト・配列の実行時認可と保護はV2-15・16に残る |

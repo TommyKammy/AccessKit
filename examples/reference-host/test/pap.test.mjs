@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { Database } from 'node:sqlite';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from './fixture-host.mjs';
 import { openTicketWriter } from '../src/write.mjs';
 import { openPolicyAdmin, openPolicySource } from '../src/pap.mjs';
 import { readDocument } from '../src/policy.mjs';

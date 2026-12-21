@@ -4,7 +4,7 @@
 
 ## 何を確認したか
 
-[契約試験](../../test/contracts/v2-05-ticket.test.mjs)で[合成catalog](../../examples/reference-host/config/ticket-catalog.json)と[ポリシー](../../examples/reference-host/config/ticket-policy.json)を参照ホストの既存ローダーからコンパイルし、実際のCASL providerと既存の公開APIを使った。以下の7件をルートの`pnpm test`にも含めた。
+[契約試験](https://github.com/TommyKammy/AccessKit/blob/3ff841fe61f0a304736687cdfad99e08eeef790e/test/contracts/v2-05-ticket.test.mjs)で[合成catalog](https://github.com/TommyKammy/AccessKit/blob/3ff841fe61f0a304736687cdfad99e08eeef790e/docs/plan/v2-05/catalog.example.json)と[ポリシー](https://github.com/TommyKammy/AccessKit/blob/3ff841fe61f0a304736687cdfad99e08eeef790e/docs/plan/v2-05/policy.example.json)を参照ホストの既存ローダーからコンパイルし、実際のCASL providerと既存の公開APIを使った。以下の7件をルートの`pnpm test`にも含めた。
 
 | 検査 | 件数 | 結果 |
 |---|---:|---|
@@ -29,4 +29,4 @@
 | v2 | `AK_SEED=20261220 AK_RUNS=500 AK_GATE_RUNS=2000 pnpm exec tsx scripts/with-fixtures.ts test:live test:gate` | 使い捨てPG 16と実Presidio。結合24件、Gate 7件、skip 0。行集合317件、固定58件、生成2,000件 |
 | 凍結パック | `shasum -a 256 -c MANIFEST.sha256` | 29件一致 |
 
-試験は合成データのみ。製品実装、公開API、依存、lockfile、CI設定は変更していない。V2-04の再実行は変更前の比較結果の再現性を検査している。[新契約の期待表](../plan/v2-05/ticket-contract.md)に対する実HTTP・DB・配送の一貫検証はV2-06以降で行う。実ホストと期間の指定、二重強制、切替、公開は別判断。[ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)の性能保留、移設前のG3未達とNO-GO、日本語・混在文の提供保留を維持する。
+試験は合成データのみ。製品実装、公開API、依存、lockfile、CI設定は変更していない。V2-04の再実行は変更前の比較結果の再現性を検査している。[新契約の期待表](../plan/v2-05/ticket-contract.md)に対する実HTTP・DB・配送の一貫検証はV2-06以降で行う。実ホストと期間の指定、二重強制、切替、公開は別判断。[ADR-002](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md)の性能保留、移設前のG3未達とNO-GO、日本語・混在文の提供保留を維持する。

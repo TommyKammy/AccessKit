@@ -12,7 +12,7 @@ macOS arm64、pnpm 12.23.0。両workspaceで `pnpm install --offline --frozen-lo
 | ルートlock SHA-256 | `30291262f32ed97d012c2c843c22a01fb862a250cf05cbacf4ed9bef621e224a` |
 | v2 | Node 22.12.0、TS 5.9.3、5単位とも `>=22.12.0`。候補入力 `16eb5bf6429bba45c7cdd56e71fc093f181a7f210f2c08a63d4bd3ec6e896662` |
 | v2 lock SHA-256 | `5c8d9b779c58109d21d112cfdeb68fd72d4d9418c4b9cd27cc0fdd2b4d6485ad` |
-| PG | [ルート専用ランナー](../../packages/plan-kysely/test/run-postgres.mjs)の17.12と、[v2のCompose](../../v2/docker-compose.yml)の16.16。後者は `SHOW server_version` でも確認 |
+| PG | [ルート専用ランナー](../../packages/plan-kysely/test/run-postgres.mjs)の17.12と、[v2のCompose](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docker-compose.yml)の16.16。後者は `SHOW server_version` でも確認 |
 
 導入後の直接依存のmanifestではKysely 0.29.9と `@secretlint/core` 14.1.0がNode 22以上、`@hono/node-server` 2.1.11が20以上、`pg` 8.23.1が16以上を指定している。これらは個別の下限である。CASLはルート7.1.3とv2の6.8.4、joseは6.2.19と6.3.0で違いがあり、移植時の依存再審査と意味論の照合が必要。検証表の分類は既存13単位、生成用1単位、条件付き1単位に対応する。
 

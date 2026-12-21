@@ -1,6 +1,0 @@
-packages:
-  - "packages/*"
-  - "examples/*"
-# ADR-019 applies to the v2 workspace and its isolated tarball consumer.
-minimumReleaseAge: 20160
-onlyBuiltDependencies: []

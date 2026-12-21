@@ -1,5 +1,7 @@
 # V2-22　初回版で引き継ぐ保証と削除条件
 
+[現行の試験手順](../../README.md) · [V2-26 の撤去判定](../../measurements/V2-26-cleanup.md) · [旧資料の照合](../../history/README.md)。下表の保留・未移植は各記録時点の状態を表す。
+
 2026-12-21 JST、候補 `78298f4`。[ADR-064](../../adr/ADR-064-first-release-policy.md)と[移植対応表](../v2-10/migration-map.md)に基づき、[移植元・移植先の実行記録](../../measurements/V2-22-guarantees.md)を次の表に対応付けた。**比較19件の差10件はすべて採択済みの仕様で説明できた。旧資産の削除は全行で保留する。** この時点で更新試験は旧配置の共通ファイルを必要とした。第4節に当時の再判定条件を示す。
 
 **V2-23追記**　[移植先と再現手順](../v2-23/migration.md)にV07・12・13・15〜17の対応を追加した。[退避して再実行](../../measurements/V2-23-migration.md)し、共通更新試験の直接参照の解消を確認した。下表の件数と保留事項はV2-22時点の記録。移設したリンクは現在の配置を指す。
@@ -27,7 +29,7 @@
 | A11 | INV-07 | [core/authorize](../../../packages/core/src/authorize.ts) | [core/authorize](../../../packages/core/test/authorize.test.mjs)<br>[v2-15-authorization](../../../test/contracts/v2-15-authorization.test.mjs) | U | 優先順位と理由を照合。未知roleと未登録属性・操作を区別 |
 | A12 | INV-18 INV-19 | [core/compile](../../../packages/core/src/compile.ts)<br>[core/authorize](../../../packages/core/src/authorize.ts) | [core/compile-policy](../../../packages/core/test/compile-policy.test.mjs)<br>[core/authorize](../../../packages/core/test/authorize.test.mjs) | U | 不変の参照・provider版に束縛し同一入力で決定的 |
 | Q03 | INV-19 | [scripts/package-check](../../../scripts/package-check.mjs)<br>[scripts/check-boundaries](../../../scripts/check-boundaries.mjs) | [check-boundaries](../../../test/scripts/check-boundaries.test.mjs)<br>[consumer/app](../../../test/consumer/app.mjs) | U K | coreの外部依存なし。実tarball・型・未使用機能の非混入 |
-| I00 | — | [host/host](../../../examples/reference-host/src/host.mjs) | [host/host](../../../examples/reference-host/test/host.test.mjs)<br>[host/gateway](../../../examples/reference-host/test/gateway.test.mjs) | U H | 参照GETでcoreとproviderを結合。過去の設計判断は履歴を保存 |
+| I00 | — | [host/host](../../../examples/reference-host/test/fixture-host.mjs) | [host/host](../../../examples/reference-host/test/host.test.mjs)<br>[host/gateway](../../../examples/reference-host/test/gateway.test.mjs) | U H | 参照GETでcoreとproviderを結合。過去の設計判断は履歴を保存 |
 | D01 | INV-09 | [protector-json/project](../../../packages/protector-json/src/project.ts) | [protector-json/project](../../../packages/protector-json/test/project.test.mjs)<br>[projection.property](../../../test/property/projection.property.test.mjs) | U | 登録かつ許可した値だけ新しい木に投影 |
 | D02 | INV-09 | [protector-json/structured-read](../../../packages/protector-json/src/structured-read.ts) | [protector-json/draft](../../../packages/protector-json/test/draft.test.mjs)<br>[v2-16-structure](../../../test/contracts/v2-16-structure.test.mjs) | U | 未知・型・Unicode不正を拒否。生成契約だけ配列・深さ2を追加 |
 | D03 | INV-10 | [protector-json/protect](../../../packages/protector-json/src/protect.ts) | [protector-json/protect](../../../packages/protector-json/test/protect.test.mjs)<br>[protection.property](../../../test/property/protection.property.test.mjs) | U | raw参照の変更を確定後のbytesに反映しない |
@@ -66,9 +68,9 @@
 
 ## 2. 旧v2の保証
 
-[Option D](../../../v2/docs/plan/option-d.md)のD番号は第1節のD01〜04と別の体系。[脅威モデル](../../../v2/docs/security/THREAT_MODEL.md)のT番号、[代理・MCPの保存表](../v2-13/deferred-mcp.md)のM番号を併記した。旧試験欄は `v2/packages/*/test/` と `v2/test/{gate,scripts}/` のファイル名。全36ファイル（TypeScript 35、Python 1）の実行根拠は検証記録の旧版欄。右側では本人HTTPで成立する部分と移植待ちの部分を区別する。
+[Option D](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/option-d.md)のD番号は第1節のD01〜04と別の体系。[脅威モデル](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/security/THREAT_MODEL.md)のT番号、[代理・MCPの保存表](../v2-13/deferred-mcp.md)のM番号を併記した。旧試験欄は `v2/packages/*/test/` と `v2/test/{gate,scripts}/` のファイル名。全36ファイル（TypeScript 35、Python 1）の実行根拠は検証記録の旧版欄。右側では本人HTTPで成立する部分と移植待ちの部分を区別する。
 
-[旧作業規約](../../../v2/AGENTS.md) §3との対応は、1 封印＝V05・08・09、2 単一定義＝V02・05・13、3 資格＝V02・04、4 委任＝V03・04、5 SQL＝V03、6 DLP＝V06・07、7 取引と監査＝V08〜11・16、8 依存＝V01。製品の依存方向は[ADR-065](../../adr/ADR-065-unified-architecture.md)と[ADR-070](../../adr/ADR-070-private-route-registration.md)に従う。
+[旧作業規約](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/AGENTS.md) §3との対応は、1 封印＝V05・08・09、2 単一定義＝V02・05・13、3 資格＝V02・04、4 委任＝V03・04、5 SQL＝V03、6 DLP＝V06・07、7 取引と監査＝V08〜11・16、8 依存＝V01。製品の依存方向は[ADR-065](../../adr/ADR-065-unified-architecture.md)と[ADR-070](../../adr/ADR-070-private-route-registration.md)に従う。
 
 | 行 | 出典 | 旧試験 | 統合先 | 試験・利用側 | 証拠 | 判断と残件 |
 |---|---|---|---|---|---|---|
@@ -117,8 +119,8 @@
 | ルートの製品13単位・参照ホスト | 維持。旧セッションの同一操作だけをV2-26で閉じる。PAP、所属管理、旧Workspace/Project、監査配送の固有試験は維持 |
 | `integration/ticket/` | V2-23で[共通更新試験](../../../test/integration/write-cases.mjs)と4本のスクリプトの期待値を移す。SQLite・PG双方のimportを変更し、旧ディレクトリを外して再実行する |
 | `comparison/v2-04/`、旧例・DB | V2-23で第3節の19件、比較不能・記録欠落、V12〜13・16の固定・生成・実列・障害注入を独立な期待値とともに保存する。本人分だけで生成2,000件以上、正当な許可あり、誤許可・越境・権限外更新・未検査原文配送が各0件を要求 |
-| 旧5パッケージ、試験基盤・測定器 | V2-23でV01〜17の試験と集計、起動5条件、基準CASL、D03の手順・候補・lock・三状態判定を再現可能にする。[D03](../../../v2/docs/plan/d03-measurement-protocol.md)の正式比較は公開候補で行う。追加最適化は保留。固定履歴からの復元だけで本人HTTPの移植済みとはしない |
+| 旧5パッケージ、試験基盤・測定器 | V2-23でV01〜17の試験と集計、起動5条件、基準CASL、D03の手順・候補・lock・三状態判定を再現可能にする。[D03](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/d03-measurement-protocol.md)の正式比較は公開候補で行う。追加最適化は保留。固定履歴からの復元だけで本人HTTPの移植済みとはしない |
 | 両workspace、利用側lock、3本のCI | V2-24で依存再審査と設定統合。V2-25で[実行環境別の検査](../v2-12/runtime-matrix.md)を移す。Nodeとworkerdの同じ利用例、実PG・実Presidio、配布・性能・メモリ・夜間検査の証拠を揃える |
-| 旧文書、規約、保留資料 | V2-26で固定履歴との差・復元、撤回と新規checkoutを検証。削除と同時にリンクと本表の検査元を保存先へ変更。V2-27で旧ADRの出典・測定記録・凍結manifestを確認 |
+| 旧文書、規約、保留資料 | V2-26で固定履歴との差・復元、撤回と新規checkoutを検証。削除と同時にリンクと本表の検査元を保存先へ変更。[V2-27](../../measurements/V2-27-guides.md)で旧ADRの出典・測定記録・凍結manifestを確認 |
 
-移植中の照合にはルートで `node docs/plan/v2-22/check.mjs` を使う。両workspaceが揃ったときだけ実行する。対応漏れ・重複・リンク切れを検出する補助であり、挙動の正しさは各試験で確かめる。
+[V2-26の判定と撤回結果](../../measurements/V2-26-cleanup.md)に基づき、移植元の照合先を固定した。履歴のあるルートで `node docs/plan/v2-22/check.mjs` を実行すると、削除前のコミットから試験一覧・脅威・計画を読み、現在の表と照合する。通常の製品試験はGit履歴を必要としない。対応漏れ・重複・リンク切れを検出する補助であり、挙動の正しさは各試験で確かめる。

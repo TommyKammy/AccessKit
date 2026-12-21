@@ -6,22 +6,11 @@
 
 ## 実行して確認する
 
-リポジトリのルートでNode 26.13.0とpnpm 12.23.0を使う。最初の3コマンドはDocker不要。
-
-```bash
-pnpm install --frozen-lockfile --ignore-scripts
-pnpm run check:generated
-pnpm run package:check
-```
+[ルートの手順](../../README.md)で依存を導入し、通常の試験と配布検査を実行する。オフラインの場合は[開発・検証ガイド](../../docs/README.md)の第1節を使う。
 
 [配布検査](../../scripts/package-check.mjs)はworkspaceの外に作った利用環境に製品のtarballを導入し、TicketとProjectの生成物を作り直して保存版とバイト単位で比較する。生成スクリプトと資源定義を一時環境から取り除き、残った設定と製品の公開入口だけで契約を有効化する。
 
-実HTTPを確認する場合はDockerで[CI](../../.github/workflows/ci.yml)と同じ固定イメージを用意する。次のコマンドは専用の一時PostgreSQLを作り、終了時に削除する。接続先の指定は不要。
-
-```bash
-docker pull postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-pnpm run package:check -- --ticket-postgres
-```
+実HTTPの確認には[開発・検証ガイド](../../docs/README.md)の第2節で固定イメージを確認し、第3節の `--ticket-postgres` 付きの配布検査を行う。専用の一時PostgreSQLを使い、接続先を指定しない。
 
 [利用例と試験](../../test/consumer/ticket.mjs)では、合成の署名鍵と実際のJWT検証器を使う。外部の追加検査と監査受信先は試験用。実Presidioの停止時の挙動は[別の連携試験](../../test/integration/live-write.sh)で確認する。
 
@@ -48,4 +37,4 @@ pnpm run package:check -- --ticket-postgres
 | 更新 | `PATCH /v1/tickets/:id` | 項目権限と期待版を確認し、業務行、受領証、成功監査を同時に確定 |
 | 受領証照会 | `GET /v1/operations/:id` と `GET /v1/operations?operationId=…` | どちらも受領証だけを返す。再送でも同一の操作を二重に確定しない |
 
-SQLiteの比較用実装と旧セッション経路は別の試験で使う。統合経路からの転送先にはしない。実データ、実際のID基盤や監査基盤を接続しない。
+旧セッション経路は[回帰試験用のホスト](test/fixture-host.mjs)に隔離した。PAP・所属管理・監査配送などの試験で使用し、統合経路には登録しない。[撤回時](../../docs/measurements/V2-26-cleanup.md)は対象の受付を止め、受領証と監査配送を維持する。実データ、実際のID基盤や監査基盤を接続しない。

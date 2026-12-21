@@ -2,7 +2,7 @@
 
 - 状態　accepted（2026-12-20、PO決定）
 - 決定範囲　製品の統合方針。個別のAPI、実装の採否、配布構成、公開日は未決定
-- 関連　[ADR-061](ADR-061-staged-v2-integration.md)・[v2の設計判断](../../v2/docs/adr/ADR-001-why-accesskit-v2-over-raw-casl.md)・[開発計画](../../v2/docs/plan/upstream-integration.md)
+- 関連　[ADR-061](ADR-061-staged-v2-integration.md)・[v2の設計判断](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-001-why-accesskit-v2-over-raw-casl.md)・[開発計画](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/upstream-integration.md)
 
 ## 決定
 
@@ -16,10 +16,10 @@
 - **認可と保護**　ホストが確定する権限と失効、mandatory deny、テナント分離、一覧の絞込みとcursor、入力・出力のDLPを維持する。v2のネスト・配列投影、本人と代理の権限の積、保護済み応答を独立した期待値で検証する。代理実行の有効化は別の決定に従う。
 - **書込と監査**　業務更新、受領証、監査outbox、再送、配送の各保証を確認する。成功時と障害時の業務行・受領証・監査を実DBで検査する。比較のために業務更新や通常監査を二重に行わない。
 
-API名や引数の変更と、認可・開示・監査の意味の変更を区別する。[INV-01〜19](../plan/v0.1/docs/12_Security_Invariants.md) と [v2の不変条件](../../v2/AGENTS.md)を維持する。契約変更は影響、理由、置換先、試験を記録し、該当ADRと契約・fixtureを先に整える。未確認の差や保証の欠落がある経路は統合済みに数えない。
+API名や引数の変更と、認可・開示・監査の意味の変更を区別する。[INV-01〜19](../plan/v0.1/docs/12_Security_Invariants.md) と [v2の不変条件](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/AGENTS.md)を維持する。契約変更は影響、理由、置換先、試験を記録し、該当ADRと契約・fixtureを先に整える。未確認の差や保証の欠落がある経路は統合済みに数えない。
 
 ## 完了条件と撤回
 
 統合対象ごとに、採用する契約、判定の責任を持つ実装、回帰試験、依存と配布対象を一つの対応表に残す。両側の独立した期待値を満たし、意図した差が説明され、同じ操作を二つの製品経路で保守する必要がなくなった時点で重複を整理する。新経路に問題があれば当該差分を戻せるようにし、試験と比較記録を残す。
 
-製品内部の統合と、業務ホストへの導入は別の判断とする。実ホスト観測の対象・期間、二重強制、切替、公開には従来の判断が必要である。v2のWeek 6判定、[追加最適化の保留](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)、日本語・混在文の提供保留を変更しない。
+製品内部の統合と、業務ホストへの導入は別の判断とする。実ホスト観測の対象・期間、二重強制、切替、公開には従来の判断が必要である。v2のWeek 6判定、[追加最適化の保留](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md)、日本語・混在文の提供保留を変更しない。

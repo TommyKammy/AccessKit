@@ -17,7 +17,7 @@ Node 26.13.0、PG 17、ルートlockのSHA-256は `3d0f4eed53eaa773e7e5ede65fe12
 | B | `pnpm run bench`、`pnpm run bench:dlp` | 標準予算は各3回、失敗0。D03の正式比較・G3判定には使わない |
 | F | `pnpm run eval:dlp` | 123件（固定63、変形24、陰性36）。固定基準の失敗0。評価出力のresidual 23件、falsePositives 9件を残す |
 | S | `pnpm run sbom:workspace -- <出力ファイル>` | CycloneDXのcomponents 57件。供給網再審査はV2-24、公開物の再作成はREL-06 |
-| H | 参照のみ | [G0の採否](G0-05-gate-report.md)、[I0の縦切り](I0-01-reference-host.md)、[実Retraced](I1-09-retraced-real.md)、[旧判定](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)を保存。今回の実行件数には含めない |
+| H | 参照のみ | [G0の採否](G0-05-gate-report.md)、[I0の縦切り](I0-01-reference-host.md)、[実Retraced](I1-09-retraced-real.md)、[旧判定](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md)を保存。今回の実行件数には含めない |
 | X | 初回対象外 | INV-20とO01〜04、X01の製品化、M1〜7の代理・MCP部分は[対象外の扱い](../plan/v2-22/guarantees.md)に従う |
 
 ## 移植元
@@ -33,7 +33,7 @@ Node 26.13.0、PG 17、ルートlockのSHA-256は `3d0f4eed53eaa773e7e5ede65fe12
 | `pnpm exec tsx scripts/with-fixtures.ts test:live test:gate` のlive | 24件合格、省略0。実PG行集合は固定17・本人150・代理150。実outbox、実Presidio、起動、期限、障害、復旧、合成Shadowを含む |
 | 同じ環境のgate | 7件合格、省略0。固定58、生成2,000（許可57、拒否1,899、DLP失敗44）。実列の取得は登録前後とも77、開示は0→22、監査は各14件 |
 
-[旧起動確認試験](../../v2/test/scripts/test_presidio_readiness.py)はメール・電話の範囲、置換の完全性、停止を検査する。[統合先](../../integration/presidio/readiness.py)はさらにPERSONだけを指定して1人分の範囲を要求する。一時コピーで旧試験の正常応答にこの3回目の呼出しと範囲8〜21の応答を追加し、要求内容も照合した。未検出、別種、開始・終了のずれ、閾値未満、重複、欠落、timeoutを拒否する1試験を追加して6件合格。応答を差し替えた補助試験で、実サービスの件数には含めない。V2-23で常設する。
+[旧起動確認試験](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/test/scripts/test_presidio_readiness.py)はメール・電話の範囲、置換の完全性、停止を検査する。[統合先](../../integration/presidio/readiness.py)はさらにPERSONだけを指定して1人分の範囲を要求する。一時コピーで旧試験の正常応答にこの3回目の呼出しと範囲8〜21の応答を追加し、要求内容も照合した。未検出、別種、開始・終了のずれ、閾値未満、重複、欠落、timeoutを拒否する1試験を追加して6件合格。応答を差し替えた補助試験で、実サービスの件数には含めない。V2-23で常設する。
 
 旧Gateには代理が含まれる。統合側のProjectの生成は実体判定と項目権限の試験である。いずれもV2-23の本人HTTP生成数に加算しない。旧workerdの成功を統合側の互換性確認に使わない。
 

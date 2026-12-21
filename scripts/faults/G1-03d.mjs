@@ -7,7 +7,7 @@
 
 const GW = "packages/gateway/src/index.ts";
 const WRITE = "packages/gateway/src/facade/write.ts";
-const HOST = "examples/reference-host/src/host.mjs";
+const HOST = "examples/reference-host/test/fixture-host.mjs";
 const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway"] };
 const test = (name, ...files) => ({ name, argv: ["node", "--test", "--test-timeout=30000", ...files] });
 

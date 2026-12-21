@@ -13,7 +13,7 @@ import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection, readDocument } from '../src/policy.mjs';
 import { testIdentity, tokenFor } from './idp.mjs';
-import { createHost } from '../src/host.mjs';
+import { createHost } from './fixture-host.mjs';
 import { resourceOf } from '../src/snapshot.mjs';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/plan/v0.1/fixtures');

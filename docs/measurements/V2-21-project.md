@@ -4,9 +4,9 @@
 
 ## 確かめたこと
 
-[独立した期待表](../../test/contracts/v2-21-project.test.mjs)で、請求コードを `INTERNAL` とした変更前と `RESTRICTED` とした変更後を比較した。生成器が期待値を書き換えることはない。追加の2,000ケースでは、役割、所属、本人担当、アーカイブ、別テナント、権限版、更新項目の組合せを両版の実体判定・項目検査と照合した。HTTPの件数や旧Gateの合格件数には加算しない。
+[独立した期待表](https://github.com/TommyKammy/AccessKit/blob/78298f40632ee59c9f49e6f47fab7b96985e6b1f/test/contracts/v2-21-project.test.mjs)で、請求コードを `INTERNAL` とした変更前と `RESTRICTED` とした変更後を比較した。生成器が期待値を書き換えることはない。追加の2,000ケースでは、役割、所属、本人担当、アーカイブ、別テナント、権限版、更新項目の組合せを両版の実体判定・項目検査と照合した。HTTPの件数や旧Gateの合格件数には加算しない。
 
-[共通の実HTTP試験](../../examples/reference-host/test/project-cases.mjs)を[workspaceの一時DB](../../packages/plan-kysely/test/project.pg.mjs)と[配布物の利用側](../../test/consumer/ticket.mjs)で実行した。各試験内では同じDBを使い、旧版での更新後に、詳細の追加検査中に有効な版を切り替えた。行・受領証・成功監査・旧cursorを残して確認した。
+[共通の実HTTP試験](https://github.com/TommyKammy/AccessKit/blob/78298f40632ee59c9f49e6f47fab7b96985e6b1f/examples/reference-host/test/project-cases.mjs)を[workspaceの一時DB](https://github.com/TommyKammy/AccessKit/blob/78298f40632ee59c9f49e6f47fab7b96985e6b1f/packages/plan-kysely/test/project.pg.mjs)と[配布物の利用側](https://github.com/TommyKammy/AccessKit/blob/78298f40632ee59c9f49e6f47fab7b96985e6b1f/test/consumer/ticket.mjs)で実行した。各試験内では同じDBを使い、旧版での更新後に、詳細の追加検査中に有効な版を切り替えた。行・受領証・成功監査・旧cursorを残して確認した。
 
 | 試験 | 観測した結果 |
 |---|---|
@@ -18,7 +18,7 @@
 | 成功監査 | 追加検査停止と成功outboxの障害でそれぞれ更新を取り消した。復旧後の名称更新で行版3、受領証と成功イベントは各2件。請求コードの保存値は変更前の確定値のまま。配送した2件のポリシー参照と変更項目は各版に一致し、3回目の取得は対象なし |
 | 値の保護 | 詳細・一覧の許可記録でマスク対象は両版ともcontact_email。除外対象は変更後のみbilling_code。拒否監査では既知の対象項目名だけを記録。監査記録と配送イベントに名称、メール原文、請求コードの合成値がないことを照合 |
 
-[配布検査](../../scripts/package-check.mjs)は実tarballから両資源を生成し、保存版とのバイト一致を確認した。定義と生成スクリプトを一時環境から除去し、実行中にcontract・TypeBoxが読み込まれないことも検査した。旧版のProject設定は比較用の一時データ。TicketとProjectは同じクラスタの別DBで動かした。
+[配布検査](https://github.com/TommyKammy/AccessKit/blob/78298f40632ee59c9f49e6f47fab7b96985e6b1f/scripts/package-check.mjs)は実tarballから両資源を生成し、保存版とのバイト一致を確認した。定義と生成スクリプトを一時環境から除去し、実行中にcontract・TypeBoxが読み込まれないことも検査した。旧版のProject設定は比較用の一時データ。TicketとProjectは同じクラスタの別DBで動かした。
 
 ## 条件と結果
 
@@ -29,11 +29,11 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0、PostgreSQL 17.12。旧 `v2/` を除�
 | `pnpm run test` | 生成物、依存境界、型、887件合格、省略0。Projectの追加4件を含む |
 | `pnpm run test:postgres` | 178件合格、省略0。Projectの追加1件を含む |
 | `pnpm run package:check` と `pnpm run package:check -- --ticket-postgres` | 13 tarball、型、25 bundleに合格。後者で両資源の実HTTPと監査配送を実行 |
-| `pnpm run test:presidio` | Ticketの起動5条件で一覧・詳細が全て200。陽性・陰性各3件、応答不正・期限・停止各2件、監査8件が一致。[Project](../../integration/presidio/project.mjs)は一覧のマスク、人名検出時の404、Analyzer停止時の503を確認。行版1、受領証と成功outboxは各0件 |
+| `pnpm run test:presidio` | Ticketの起動5条件で一覧・詳細が全て200。陽性・陰性各3件、応答不正・期限・停止各2件、監査8件が一致。[Project](https://github.com/TommyKammy/AccessKit/blob/78298f40632ee59c9f49e6f47fab7b96985e6b1f/integration/presidio/project.mjs)は一覧のマスク、人名検出時の404、Analyzer停止時の503を確認。行版1、受領証と成功outboxは各0件 |
 | `integration/ticket/` の `build.sh`、`live.sh`、`live-list.sh`、`live-write.sh` | 生成物照合、詳細、一覧、更新、停止、再起動と配送に合格 |
 
 作業ツリーで標準の `pnpm run bench` と `pnpm run bench:dlp` は各3回とも予算内。追加の性能追求の保留と旧Week 6の判定は維持した。
 
-旧workspaceはNode 22.12.0、seed 20261220、通常500回、gate 2,000回の設定で型・配布検査、単体123件合格（省略1件）、専用PG 16と実Presidioのlive 24件・gate 7件合格（省略0）。[旧参照比較](../../comparison/v2-04/run.sh)の19件は一致9件、既知の差10件。凍結仕様29件のハッシュが一致した。
+旧workspaceはNode 22.12.0、seed 20261220、通常500回、gate 2,000回の設定で型・配布検査、単体123件合格（省略1件）、専用PG 16と実Presidioのlive 24件・gate 7件合格（省略0）。[旧参照比較](https://github.com/TommyKammy/AccessKit/blob/78298f40632ee59c9f49e6f47fab7b96985e6b1f/comparison/v2-04/run.sh)の19件は一致9件、既知の差10件。凍結仕様29件のハッシュが一致した。
 
 旧D10の管理者による機密項目の原文参照・更新は[ADR-069](../adr/ADR-069-structured-read-protection.md)に合わせ、両方とも許可しない。旧例と同等の権限を再現したとは扱わない。実ホスト、外部の監査受信先、MCP、代理、GitHub Actions、独立レビュー、公開は検証対象外。V2-22で保証の対応を照合する。

@@ -4,11 +4,11 @@
 
 ## 比較の起点と方法
 
-[PR #104](https://github.com/TommyKammy/AccessKit/pull/104)のマージ [30c28f1](https://github.com/TommyKammy/AccessKit/commit/30c28f12d4eab028107ff5a0336305cbb803cca6) とレビュー対象 [3ffe772](https://github.com/TommyKammy/AccessKit/commit/3ffe77219425eb8dd236f62bd2b4f41276e78285) のGit treeは同一。マージ後の[既存CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792563)と[v2 CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792559)は全5ジョブ成功。今回の[比較用CI](../../.github/workflows/reference-comparison.yml)は別ジョブを持つ独立workflowで、上記5ジョブに含めない。
+[PR #104](https://github.com/TommyKammy/AccessKit/pull/104)のマージ [30c28f1](https://github.com/TommyKammy/AccessKit/commit/30c28f12d4eab028107ff5a0336305cbb803cca6) とレビュー対象 [3ffe772](https://github.com/TommyKammy/AccessKit/commit/3ffe77219425eb8dd236f62bd2b4f41276e78285) のGit treeは同一。マージ後の[既存CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792563)と[v2 CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792559)は全5ジョブ成功。今回の[比較用CI](https://github.com/TommyKammy/AccessKit/blob/93af48dc21e5381c8bd1bd279fc294cb6d81b356/.github/workflows/reference-comparison.yml#L44-L45)は別ジョブを持つ独立workflowで、上記5ジョブに含めない。
 
-- [期待表](../../test/gate/reference.mjs)は両実装から独立。テナント内に本人担当の通常行2件、他担当の通常行1件、本人担当の制限行1件、別テナントに1件を置く。存在しない行も照合する。v1の所有者をv2の担当者、優先度2をmediumに対応させた。これは合成試験用の仮定。v1の制限フラグはv2に対応列がなく、v2固有の項目には固定値を使う。
-- [v1側](../../comparison/v2-04/legacy.mjs)は区間ごとに一時SQLiteとループバックの参照ホストを開く。Gatewayの詳細・更新は署名済みトークン、一覧はホスト発行のセッションを使う。v1のディレクトリから同じ主体・所属・役割を取り、v2のagentには読取・更新scopeを与える。発行時の権限版をJWTの識別子に対応付け、`isCurrent`で照合する。役割取消区間では両側の資格情報を発行した後、同じディレクトリで権限版を進める。
-- [比較側](../../comparison/v2-04/compare.mjs)は要求ごとにSQLite全行とPGの対応列、コメント、監査を検査し、先にPGの`REPEATABLE READ READ ONLY`スナップショットを固定する。単独実行の一時DBで前後の状態と権限版を再確認する。異種DB間の分散トランザクションを仮定しない。v2は[読取専用評価](../../v2/scripts/shadow-ticket.ts)のみ。PATCHは更新前の入力・版・認可まで。動的な受領証・cursor・応答はv1だけが作る。v2が算出する次ページ位置は比較にのみ使う。
+- [期待表](https://github.com/TommyKammy/AccessKit/blob/93af48dc21e5381c8bd1bd279fc294cb6d81b356/comparison/v2-04/cases.mjs)は両実装から独立。テナント内に本人担当の通常行2件、他担当の通常行1件、本人担当の制限行1件、別テナントに1件を置く。存在しない行も照合する。v1の所有者をv2の担当者、優先度2をmediumに対応させた。これは合成試験用の仮定。v1の制限フラグはv2に対応列がなく、v2固有の項目には固定値を使う。
+- [v1側](https://github.com/TommyKammy/AccessKit/blob/93af48dc21e5381c8bd1bd279fc294cb6d81b356/comparison/v2-04/legacy.mjs)は区間ごとに一時SQLiteとループバックの参照ホストを開く。Gatewayの詳細・更新は署名済みトークン、一覧はホスト発行のセッションを使う。v1のディレクトリから同じ主体・所属・役割を取り、v2のagentには読取・更新scopeを与える。発行時の権限版をJWTの識別子に対応付け、`isCurrent`で照合する。役割取消区間では両側の資格情報を発行した後、同じディレクトリで権限版を進める。
+- [比較側](https://github.com/TommyKammy/AccessKit/blob/93af48dc21e5381c8bd1bd279fc294cb6d81b356/comparison/v2-04/compare.mjs)は要求ごとにSQLite全行とPGの対応列、コメント、監査を検査し、先にPGの`REPEATABLE READ READ ONLY`スナップショットを固定する。単独実行の一時DBで前後の状態と権限版を再確認する。異種DB間の分散トランザクションを仮定しない。v2は[読取専用評価](https://github.com/TommyKammy/AccessKit/blob/93af48dc21e5381c8bd1bd279fc294cb6d81b356/v2/scripts/shadow-ticket.ts)のみ。PATCHは更新前の入力・版・認可まで。動的な受領証・cursor・応答はv1だけが作る。v2が算出する次ページ位置は比較にのみ使う。
 - 既存サーバーの受付数を操作別に数え、ShadowWindowの終了値と照合する。比較前に退避したv1の実HTTP応答とラッパーの返却値をstatus、headers、本文全バイトで比較する。v1の成功本文、エラー形式、ETag、cursor形状とv2の保護済み本文は別の期待値でも照合する。比較ログは集計だけを出力する。
 
 ## 正常区間
@@ -46,9 +46,9 @@
 
 ## 別試験と適用外
 
-- **v1**　[一覧とcursorの束縛](../../examples/reference-host/test/cursor.test.mjs)、受領証・監査の保存失敗時の503と全取消、再送、配送失敗後の再試行、Gatewayの経路と応答確定、入力・出力DLPは既存試験で確認した。比較でv1の入口を変更していない。
+- **v1**　[一覧とcursorの束縛](https://github.com/TommyKammy/AccessKit/blob/93af48dc21e5381c8bd1bd279fc294cb6d81b356/examples/reference-host/test/cursor.test.mjs)、受領証・監査の保存失敗時の503と全取消、再送、配送失敗後の再試行、Gatewayの経路と応答確定、入力・出力DLPは既存試験で確認した。比較でv1の入口を変更していない。
 - **v2**　本人と代理の権限の積、配列要素の投影、代理MCP、PGでの行集合317件、更新と監査の同一取引、項目拒否の監査だけの確定、DLP・監査障害時のロールバックを独立に検証した。v1の業務操作の受領証とv2の監査配送の再送は別の保証。代理実行をv1で有効にしていない。
-- **DLP**　比較では説明を空、コメントを空配列とし、外部呼出し0件。実Presidioで起動直後の初回一覧200を確認した。別の[障害注入試験](../../v2/test/gate/d07-routes.ts)で必須経路の原文返却0バイトと特権HTTPのDLP呼出し0件を確認した。言語別試験の説明・公開コメント合計は下表。`raw`は期待した文字列が残った件数で、検出漏れと重複し得る。過検出は余分な検出範囲の数。日本語・混在文の提供保留を継続する。
+- **DLP**　比較では説明を空、コメントを空配列とし、外部呼出し0件。実Presidioで起動直後の初回一覧200を確認した。別の[障害注入試験](https://github.com/TommyKammy/AccessKit/blob/93af48dc21e5381c8bd1bd279fc294cb6d81b356/v2/test/gate/d07-routes.ts)で必須経路の原文返却0バイトと特権HTTPのDLP呼出し0件を確認した。言語別試験の説明・公開コメント合計は下表。`raw`は期待した文字列が残った件数で、検出漏れと重複し得る。過検出は余分な検出範囲の数。日本語・混在文の提供保留を継続する。
 
 | 言語 | 正解 | 検出漏れ | 過検出 | raw | 処理失敗・省略 |
 |---|---:|---:|---:|---:|---:|
@@ -56,7 +56,7 @@
 | 日本語 | 38 | 40 | 22 | 20 | 0 |
 | 混在 | 60 | 20 | 56 | 10 | 0 |
 
-v2のHTTP入口を通した応答全体、実ホストでの並行更新、異なるロール全般、非空の自由記述、委任・配列のv1との同等性は比較対象外。実ホストと期間は別途指定。二重強制、切替、公開は行わない。[ADR-002](../../v2/docs/adr/ADR-002-pause-performance-tuning.md)により性能追求は保留中。移設前のG3超過とNO-GOは維持し、今回の比較ではWeek 6を再判定していない。
+v2のHTTP入口を通した応答全体、実ホストでの並行更新、異なるロール全般、非空の自由記述、委任・配列のv1との同等性は比較対象外。実ホストと期間は別途指定。二重強制、切替、公開は行わない。[ADR-002](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/adr/ADR-002-pause-performance-tuning.md)により性能追求は保留中。移設前のG3超過とNO-GOは維持し、今回の比較ではWeek 6を再判定していない。
 
 ## 再現手順と実行結果
 
