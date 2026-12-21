@@ -1,6 +1,6 @@
 # 開発・検証ガイド
 
-[概要](../README.md) · [Quickstart](quickstart.md) · [参照ホスト](../examples/reference-host/README.md) · [初回リリース計画](plan/first-release.md) · [過去の検証記録](history/README.md)
+[概要](../README.md) · [Quickstart](quickstart.md) · [APIガイド](api/README.md) · [Ticket HTTP API](api/ticket.md) · [参照ホスト](../examples/reference-host/README.md) · [初回リリース計画](plan/first-release.md) · [過去の検証記録](history/README.md)
 
 ## 1. 新規チェックアウトで始める
 
@@ -53,7 +53,7 @@ node scripts/check-distribution.mjs "$reports/standard.json" "$reports/postgres.
 pnpm run sbom:workspace -- "$reports/workspace.cdx.json"
 ```
 
-[照合処理](../scripts/check-distribution.mjs)は13配布物と利用側3構成を照合します。標準と PG 付きの両方で、他の試験ファイルを置く前に [Quickstart](quickstart.md) の型検査、許可・拒否、設定エラーを確認します。両方の JSON で `consumer.quickstart` が `ok` であることが必要です。PG 付きでは Ticket と Project の実 HTTP、分類変更、監査配送まで検証します。SBOM はローカル導入分です。配布版の確定は REL-06 で行います。
+[照合処理](../scripts/check-distribution.mjs)は13配布物と利用側3構成を照合します。標準と PG 付きの両方で、他の試験ファイルを置く前に [Quickstart](quickstart.md) の型検査、許可・拒否、設定エラーと自由文の置換を確認します。両方の JSON で `consumer.quickstart` が `ok` であることが必要です。PG 付きでは Ticket と Project の実 HTTP、分類変更、監査配送まで検証し、[Ticket HTTP API](api/ticket.md) のJSON例も実際の要求・応答と照合します。SBOM はローカル導入分です。配布版の確定は REL-06 で行います。
 
 ## 4. CI と同じ条件を選ぶ
 

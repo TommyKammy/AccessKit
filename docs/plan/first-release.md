@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[ADR-071](../adr/ADR-071-preview-export-boundaries.md)に従い、[REL-02](../measurements/REL-02-boundaries.md)で保留2入口を除外し、13単位・20入口を確認した。[REL-03](../measurements/REL-03-quickstart.md)で空環境からの導入と設定失敗を再現した。次はREL-04の利用者向けAPI文書を整える。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
+**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[ADR-071](../adr/ADR-071-preview-export-boundaries.md)に従い、[REL-02](../measurements/REL-02-boundaries.md)で保留2入口を除外し、13単位・20入口を確認した。[REL-03](../measurements/REL-03-quickstart.md)で空環境からの導入と設定失敗を再現した。[REL-04](../measurements/REL-04-api.md)で利用者向けAPI文書と実例を照合した。次はREL-05のセキュリティ文書を整える。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
 
 2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。REL の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[当時の統合計画](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/upstream-integration.md)に記録した。
 
@@ -42,7 +42,8 @@
 | REL-01 配布仕様 | [13単位の名前、版、Node範囲、入口とpeer](rel-01/distribution.md)を定め、公開防止を維持して[実tarballと利用側3構成を検証](../measurements/REL-01-distribution.md) |
 | REL-02 公開境界 | [廃止2入口の実行・型の解決拒否と20入口の照合](../measurements/REL-02-boundaries.md)。梱包内容、内部API、試験用機能、合成データの混入を検査 |
 | REL-03 導入 | [Quickstart](../quickstart.md)で実tarballを空の利用側に導入し、許可・拒否・設定失敗・再導入を[検証](../measurements/REL-03-quickstart.md) |
-| REL-04〜05 API・セキュリティ文書 | 利用例、認証・認可の責任分界、保護の限界、対応言語、障害時動作、報告窓口を公開資料にまとめる |
+| REL-04 API文書 | [APIガイド](../api/README.md)と[Ticket HTTP API](../api/ticket.md)で利用例と認証・認可の責任分担を示し、[配布物で検証](../measurements/REL-04-api.md) |
+| REL-05 セキュリティ文書 | 保護の限界、対応言語、障害時動作、報告窓口を公開資料にまとめる |
 | REL-06 依存と権利表示 | [ADR-019](../adr/ADR-019-supply-chain-install-policy.md) の固定版・14日ルール・lifecycle script禁止を維持。配布対象からSBOMを再作成し、NOTICE、著作権表示、Apache依存の条件、名前の衝突を照合する |
 | REL-07〜08 公開手順と運用 | [現行の公開防止検査](../../scripts/package-check.mjs)から公開許可リストへの変更を審査。対象外を非公開に保ち、公開前の中止、誤配布時の告知・修正版、監査配送の復旧手順を用意する |
 | REL-09〜11 候補検証 | 検証開始時に候補と依存を固定し、回帰試験、実tarballの利用側試験、正式な性能・障害試験の結果をADR-064第4節に対応付ける |

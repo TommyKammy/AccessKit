@@ -94,29 +94,50 @@ async function exercise() {
     });
     const base = await app.listen();
     const headers = { authorization: 'Bearer ' + await issue('staff') };
-    async function request(path, status, body) {
+    const examples = JSON.parse(readFileSync(new URL('./ticket-examples.json', import.meta.url)));
+    assert.equal(examples.length, 4);
+    const [detailExample, listExample, patchExample, resultExample] = examples;
+    async function request(path, status, body, etag = null) {
       const response = await fetch(base + '/v1/' + path, body ? { method: 'PATCH',
         headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) } : { headers });
       assert.equal(response.status, status, path);
       assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.equal(response.headers.get('etag'), etag, path);
       const result = await response.json();
       if (status !== 200) assert.deepEqual(Object.keys(result).sort(), ['code', 'correlationId']);
       return result;
     }
     const item = { id: 'one', title: 'Repair', status: 'open' };
-    assert.deepEqual(await request('tickets/one', 200), item);
+    assert.deepEqual(detailExample, item);
+    assert.deepEqual(listExample, { items: [item] });
+    assert.deepEqual(await request('tickets/one', 200, undefined, '"1"'), item);
     assert.deepEqual(await request('tickets', 200), { items: [item] });
-    for (const key of ['two', 'three', 'four']) await request('tickets/' + key, 404);
+    assert.equal((await request('tickets?limit=0', 400)).code, 'bad_request');
+    for (const key of ['two', 'three', 'four']) {
+      assert.equal((await request('tickets/' + key, 404)).code, 'not_found');
+    }
     await request('tickets/one', 404, { operationId: 'blocked', expectedVersion: '1', patch: { title: 'Denied' } });
     const update = { operationId: 'change', expectedVersion: '1', patch: { status: 'resolved' } };
-    const result = await request('tickets/one', 200, update);
+    assert.deepEqual(patchExample, update);
+    const result = await request('tickets/one', 200, update, '"2"');
+    // The published example uses a fixed UTC time. Everything else must match on the wire.
+    const iso = value => assert.equal(new Date(value).toISOString(), value);
+    iso(result.receipt.committedAt);
+    iso(resultExample.receipt.committedAt);
+    assert.deepEqual(result, { ...resultExample, receipt: {
+      ...resultExample.receipt, committedAt: result.receipt.committedAt,
+    } });
     assert.deepEqual(result.item, { ...item, status: 'resolved' });
     assert.equal(result.receipt.resourceVersion, '2');
     for (const path of ['operations/change', 'operations?operationId=change']) {
       assert.deepEqual(await request(path, 200), { receipt: result.receipt });
     }
     assert.deepEqual(inspected, ['Repair', 'Repair', 'Repair']);
-    assert.deepEqual((await request('tickets/one', 200, update)).receipt, result.receipt);
+    assert.deepEqual((await request('tickets/one', 200, update, '"2"')).receipt, result.receipt);
+    assert.equal((await request('tickets/one', 409, { ...update, patch: { status: 'closed' } })).code,
+      'operation_conflict');
+    assert.equal((await request('tickets/one', 409, { ...update, operationId: 'stale' })).code,
+      'version_conflict');
     const rows = await owner.selectFrom('operation_receipts').selectAll().execute();
     assert.equal(rows.length, 1);
     const sent = [];

@@ -9,11 +9,11 @@ export function checkQuickstart(root, consumer, run) {
   if (realpathSync(consumer).startsWith(realpathSync(root) + sep)) {
     throw new Error('Quickstart requires a temporary directory outside the workspace. Check TMPDIR.');
   }
-  for (const name of ['contact.ts', 'run.mjs']) {
+  for (const name of ['contact.ts', 'run.mjs', 'scan.ts']) {
     cpSync(join(root, 'examples/quickstart', name), join(consumer, name));
   }
   run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'),
-    '--noEmit', '--strict', '--module', 'nodenext', '--target', 'es2023', 'contact.ts'], consumer);
+    '--noEmit', '--strict', '--module', 'nodenext', '--target', 'es2023', 'contact.ts', 'scan.ts'], consumer);
   const launch = (...args) => spawnSync(process.execPath, ['run.mjs', ...args], { cwd: consumer, encoding: 'utf8' });
   const normal = launch();
   if (normal.status !== 0 || normal.stdout !== expected || normal.stderr !== '') {
@@ -22,6 +22,10 @@ export function checkQuickstart(root, consumer, run) {
   const invalid = launch('--invalid-policy');
   if (invalid.status !== 1 || invalid.stdout !== '' || invalid.stderr !== 'POLICY_SETUP_FAILED\n') {
     throw new Error('Quickstart: invalid policy must stop before any output');
+  }
+  const scan = spawnSync(process.execPath, ['scan.ts'], { cwd: consumer, encoding: 'utf8' });
+  if (scan.status !== 0 || scan.stdout !== 'Contact [MASK]\n' || scan.stderr !== '') {
+    throw new Error('Quickstart: unexpected email scan result');
   }
   return normal.stdout;
 }

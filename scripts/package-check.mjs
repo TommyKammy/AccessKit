@@ -314,6 +314,10 @@ async function checkDistribution() {
   }
   cpSync(join(root, 'test/consumer/ticket.mjs'), join(consumer, 'ticket.mjs'));
   if (ticketPg) {
+    // Pass only the four JSON examples. The guide cannot select requests or provide executable code.
+    const guide = readFileSync(join(root, 'docs/api/ticket.md'), 'utf8');
+    const examples = [...guide.matchAll(/^```json\n([\s\S]*?)^```$/gm)].map(m => JSON.parse(m[1]));
+    writeFileSync(join(consumer, 'ticket-examples.json'), JSON.stringify(examples));
     for (const f of ['idp.mjs', 'project-cases.mjs']) cpSync(join(example, 'test', f), join(host, 'test', f));
     run(process.execPath, [join(root, 'packages/plan-kysely/test/run-postgres.mjs'),
       '--run', 'ticket.mjs', '--postgres'], consumer);

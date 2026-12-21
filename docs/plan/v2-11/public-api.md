@@ -2,6 +2,8 @@
 
 [ADR-066](../../adr/ADR-066-public-api.md)の付属資料。2026-12-21にPOが提案どおり採択した。対象は[ADR-065](../../adr/ADR-065-unified-architecture.md)の統合製品。以下は利用者が直接importする名前を定めるものであり、npmで導入可能な版を示すものではない。
 
+初めて組み込むときは[APIガイド](../../api/README.md)、クライアントからの利用には[Ticket HTTP API](../../api/ticket.md)を参照してください。
+
 ## 1. 最小の組込み
 
 [Quickstart](../../quickstart.md)は契約、認可、応答の保護を手元で確認する例です。HTTPの組込みには次の参照ホストを使用します。

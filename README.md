@@ -23,9 +23,13 @@ Quickstart OK
 
 [Quickstart の詳細](docs/quickstart.md)にオフライン手順、設定ミスの再現、別ディレクトリへの再導入をまとめました。型・契約・配布試験と実サービスの起動手順は[開発・検証ガイド](docs/README.md)にあります。
 
+## アプリに組み込む
+
+[APIガイド](docs/api/README.md)に13パッケージ・20入口の使い分け、認証・認可の責任分担、Gatewayへの登録例をまとめました。Quickstart の作業先で `node scan.ts` を実行すると、自由文に含まれるメールの置換を確認できます。
+
 ## Ticket の動作を確認する
 
-[参照ホスト](examples/reference-host/README.md)は合成データを使います。本人の Bearer 資格をホストが検証し、Gateway と `@accesskit/gateway/facade` が次の処理をつなぎます。
+[Ticket HTTP API](docs/api/ticket.md)では、1件のチケットを読み、状態を更新して受領証を照会する例を示します。[参照ホスト](examples/reference-host/README.md)は合成データを使います。本人の Bearer 資格をホストが検証し、Gateway と `@accesskit/gateway/facade` が次の処理をつなぎます。
 
 | 操作 | 確認できること |
 |---|---|

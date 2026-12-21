@@ -70,7 +70,7 @@ node run.mjs --invalid-policy
   demo=$(mktemp -d)
   mkdir "$demo/consumer"
   cp -R ../tarballs "$demo/"
-  cp .npmrc package.json pnpm-workspace.yaml pnpm-lock.yaml contact.ts run.mjs "$demo/consumer/"
+  cp .npmrc package.json pnpm-workspace.yaml pnpm-lock.yaml contact.ts run.mjs scan.ts "$demo/consumer/"
   cd "$demo/consumer"
   pnpm install --offline --frozen-lockfile --ignore-scripts
   node run.mjs
@@ -80,8 +80,12 @@ node run.mjs --invalid-policy
 
 同じ2行と新しい作業先が表示されます。lock と設定は `../tarballs/` を相対参照します。保管する場合は `consumer/` と `tarballs/` を一緒に移してください。不要になったら、編集内容を確認してから作成した一時ディレクトリだけを削除します。
 
+## 次の例に進む
+
+同じ `consumer/` で `node scan.ts` を実行すると、自由文に含まれる合成メールが置き換わり、`Contact [MASK]` と表示されます。[APIガイド](api/README.md)で項目ごとのマスクとの違いを確認できます。
+
 ## 実際の API に組み込む前に
 
-この例が使うのは contract、core、provider-casl、protector-json と TypeBox です。生成と実行を1プロセスで示しています。固定した本人・所属・ポリシー参照は説明用です。クライアントの値をそのまま主体や権限に使わないでください。
+連絡先の読取例は contract、core、provider-casl、protector-json と TypeBox を使います。自由文の例は dlp と dlp-detectors のメール検査器を使います。生成と実行を1プロセスで示しています。固定した本人・所属・ポリシー参照は説明用です。クライアントの値をそのまま主体や権限に使わないでください。
 
-HTTP での本人確認、権限の再確認、必須の自由文検査、監査・取引はこの例の範囲外です。実際の API には [Gateway と Facade の組込み例](plan/v2-11/public-api.md)、[Ticket 参照ホスト](../examples/reference-host/README.md)、[実サービスの検証手順](README.md)を参照してください。
+HTTP での本人確認、権限の再確認、読取と必須検査の連携、監査・取引はこの2例の範囲外です。実際の API には [Gateway と Facade の組込み例](api/README.md#http-api-を登録する)、[Ticket 参照ホスト](../examples/reference-host/README.md)、[実サービスの検証手順](README.md)を参照してください。
