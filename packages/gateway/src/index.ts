@@ -154,6 +154,8 @@ export interface RouteInput<P> {
   readonly body: JsonValue | undefined;
   /** Aborts at the deadline or when the client goes away; the answer is then discarded. */
   readonly signal: AbortSignal;
+  /** Recheck before committing when synchronous work can delay the timer. */
+  readonly deadlineExpired?: () => boolean;
   readonly correlationId: string;
 }
 
@@ -202,6 +204,8 @@ export interface GatewayMetricsPort {
 }
 
 export interface GatewayOptions<P> {
+  /** Host monotonic milliseconds for synchronous deadline checks in addition to the timer. */
+  readonly monotonicNow?: () => number;
   /** Routes built by @accesskit/facade (marked by @accesskit/gateway/route); any other is a TypeError. */
   readonly routes: readonly GatewayRoute<P>[];
   /** Every route authenticates first; it sees the request's headers only. */
@@ -480,6 +484,8 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
   const log = options.log;
   if (log !== undefined && !isFn(log)) throw new TypeError('log must be a function');
   const limits = compileLimits(options.limits);
+  const clock = options.monotonicNow;
+  if (clock !== undefined && !isFn(clock)) throw new TypeError('monotonicNow must be a function');
   const metrics = options.metrics;
   if (metrics !== undefined && (typeof metrics !== 'object' || metrics === null || !isFn(metrics.increment))) {
     throw new TypeError('metrics must be { increment(name, labels) }');
@@ -516,18 +522,41 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
    * before its deadline leaves no timer, and its signal never aborts afterwards.
    */
   async function run(route: Compiled<P>, request: Request, p: Pending): Promise<Response> {
+    // The timer interrupts pending work. A monotonic check also catches a
+    // writer releasing its queue in a microtask before the timer can run.
+    let deadlineExpired: (() => boolean) | undefined;
+    if (clock !== undefined) {
+      let last: number;
+      try { last = clock(); } catch { return failure(503, p.correlationId, CLOSE); }
+      if (!Number.isFinite(last)) return failure(503, p.correlationId, CLOSE);
+      const end = last + limits.deadlineMs;
+      if (!Number.isFinite(end) || end <= last) return failure(503, p.correlationId, CLOSE);
+      deadlineExpired = () => {
+        try {
+          const now = clock();
+          if (Number.isFinite(now) && now >= last && now < end) {
+            last = now;
+            return false;
+          }
+        } catch { /* The deadline cannot be confirmed. */ }
+        last = end;
+        return true;
+      };
+    }
     const deadline = new AbortController();
     // G1-02d: the deadline's reason is a TimeoutError, so a handler can tell it from the client going
     // away (an AbortError): @accesskit/enforcement reports it as DEADLINE_EXCEEDED, not ABORTED.
     const timer = setTimeout(() => deadline.abort(new DOMException('The request deadline passed', 'TimeoutError')), limits.deadlineMs);
     try {
-      return await steps(route, request, p, AbortSignal.any([request.signal, deadline.signal]));
+      const result = await steps(route, request, p, AbortSignal.any([request.signal, deadline.signal]), deadlineExpired);
+      if (!deadlineExpired?.()) return result;
+      return failure(503, p.correlationId, result.headers.get('connection') === 'close' ? CLOSE : undefined);
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async function steps(route: Compiled<P>, request: Request, p: Pending, signal: AbortSignal): Promise<Response> {
+  async function steps(route: Compiled<P>, request: Request, p: Pending, signal: AbortSignal, deadlineExpired?: () => boolean): Promise<Response> {
     const id = p.correlationId;
     const headers = request.headers;
 
@@ -576,7 +605,9 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
       body = parsed.value;
     }
 
+    if (deadlineExpired?.()) return failure(503, id);
     const input: RouteInput<P> = Object.freeze({
+      ...(deadlineExpired === undefined ? {} : { deadlineExpired }),
       principal: auth.principal, params: p.params, query: Object.freeze(query), body, signal, correlationId: id,
     });
     let answer: unknown;

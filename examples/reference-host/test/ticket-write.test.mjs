@@ -14,7 +14,7 @@ import { tokenFor, testIdentity } from './idp.mjs';
 import { deliverDecision, sqliteDecisions } from '../../../integration/ticket/decisions.mjs';
 import { writeCases } from '../../../integration/ticket/write-cases.mjs';
 
-async function open(provider, identity) {
+async function open(provider, identity, monotonicNow) {
   const dir = mkdtempSync(join(tmpdir(), 'ak-write-'));
   const path = join(dir, 'ticket.sqlite');
   seed(path);
@@ -29,7 +29,7 @@ async function open(provider, identity) {
     if (after) { const fn = after; after = undefined; await fn(); }
     return result;
   };
-  const host = createTicketReadHost({ store, directory: openDirectory(path), identity, provider, corpusLanguage: 'en' });
+  const host = createTicketReadHost({ store, directory: openDirectory(path), identity, provider, monotonicNow, corpusLanguage: 'en' });
   let stopped;
   const stop = () => stopped ??= host.close();
   return {
@@ -108,4 +108,32 @@ test('I06: a standalone worker persists a retry when the receiver ignores cancel
     deliver(event) { id = event.eventId; return { status: 'delivered' }; },
   }, { now: () => Number(attempt.next_attempt_ms) }), 'delivered');
   assert.equal(id, 'decision.' + attempt.correlation_id);
+});
+
+test('I03: an expired detail cannot commit allow when the queued writer finishes before the timer runs', async t => {
+  let tick = 100;
+  const scanned = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const f = await open({ anonymizeText(text) {
+    scanned.resolve();
+    return { ok: true, value: { anonymizedText: text, entitiesDetected: 0 } };
+  } }, testIdentity(), () => tick);
+  t.after(async () => { release.resolve(); await f.close(); });
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const held = f.serialize(async () => {
+    await release.promise;
+    // Synchronous work crosses the deadline. The timer has not had a turn.
+    tick += 5000;
+  });
+  const request = fetch(f.base + '/v1/tickets/ticket-4', { headers });
+  await Promise.race([scanned.promise, request.then(() => assert.fail('scan did not start'))]);
+  await new Promise(resolve => setImmediate(resolve));
+  release.resolve();
+  await held;
+  const response = await request;
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('etag'), null);
+  assert.deepEqual(Object.keys(await response.json()).sort(), ['code', 'correlationId']);
+  await f.serialize(() => {});
+  assert.deepEqual(f.rows('SELECT decision FROM ticket_read_decisions').map(r => r.decision), ['error']);
 });

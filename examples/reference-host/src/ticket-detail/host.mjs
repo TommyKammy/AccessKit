@@ -63,7 +63,7 @@ export function createTicketWriteHost({ path, identity, provider, corpusLanguage
 
 // The PG composition supplies the same verified principal and protected detail,
 // plus a list adapter. The V2-06 SQLite reference remains detail-only.
-export function createTicketReadHost({ store, directory, identity, provider, corpusLanguage }) {
+export function createTicketReadHost({ store, directory, identity, provider, corpusLanguage, monotonicNow = () => performance.now() }) {
   if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
   const fixed = dlpScanners({ output: new URL('../../config/ticket-output.dlp.json', import.meta.url) }).output;
   // Keep the authenticated decision bound to this invocation across Gateway
@@ -95,11 +95,11 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
 
   const detail = readRoute({
     path: '/v1/tickets/:id',
-    prepare({ id, principal, signal, correlationId }) {
+    prepare({ id, principal, signal, correlationId, deadlineExpired }) {
       const state = requests.getStore();
-      const context = Object.freeze({ principal, id, channel: 'http', correlationId, signal, expires: state.expires, credential: state.credential });
+      const context = Object.freeze({ principal, id, channel: 'http', correlationId, signal, deadlineExpired, expires: state.expires, credential: state.credential });
       state.context = context;
-      const requestStatus = code => signal.aborted ? 503 : identity.now().getTime() >= context.expires ? 401 : code;
+      const requestStatus = code => signal.aborted || deadlineExpired() ? 503 : identity.now().getTime() >= context.expires ? 401 : code;
       // A cancelled finalCheck may still own a queued transaction. Join that
       // transaction on refusal instead of auditing twice or freeing its slot.
       let recording;
@@ -114,7 +114,7 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
       }
       let title;
       async function current({ accessEpoch, resourceVersion }) {
-        return !signal.aborted && !await store.isRevoked(context.credential) && identity.now().getTime() < context.expires &&
+        return !signal.aborted && !deadlineExpired() && !await store.isRevoked(context.credential) && identity.now().getTime() < context.expires &&
           principal.accessEpoch === accessEpoch && state.version === resourceVersion &&
           store.current(principal, id, resourceVersion);
       }
@@ -175,7 +175,7 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
     inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
     checkTitle: (text, signal) => checkTitle(provider, text, signal),
   }));
-  const gateway = createGateway({ routes, authenticate });
+  const gateway = createGateway({ routes, authenticate, monotonicNow });
   const fetch = request => requests.run({}, async () => {
     const state = requests.getStore();
     const response = await gateway.fetch(request);
@@ -202,7 +202,7 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
       if (response.status === 200) return failure(503, crypto.randomUUID());
       return response;
     }
-    if (ctx.signal.aborted) return failure(503, ctx.correlationId);
+    if (ctx.signal.aborted || ctx.deadlineExpired()) return failure(503, ctx.correlationId);
     if (identity.now().getTime() >= ctx.expires || state.detailStatus === 401) return failure(401, ctx.correlationId);
     if (state.detailStatus === 404) return failure(404, ctx.correlationId);
     if (response.status !== 200 || state.detailStatus !== 200) return failure(503, ctx.correlationId);

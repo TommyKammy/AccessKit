@@ -194,15 +194,17 @@ function bindStore(db, { def, compiled, protection }) {
 
     // A short synchronous transaction serializes the last revision check and the
     // decision audit. No detector or network work under the SQLite writer lock.
-    function finish({ correlationId, principal: p, id, version, credential }, status) {
+    function finish({ correlationId, principal: p, id, version, credential, requestStatus }, status) {
       db.exec('BEGIN IMMEDIATE');
       try {
         if (isRevoked(credential)) status = 401;
         if ((status === 200 || status === 503) && !current(p, id, version)) status = 404;
+        status = requestStatus(status);
         const decision = status === 200 ? 'allow' : status === 404 ? 'deny' : 'error';
         const result = record.run(correlationId, p.tenantId, p.id, id, version ?? null, p.accessEpoch,
           compiled.policyRef.digest, def.version, decision);
         if (result.changes !== 1n) throw new Error('Decision not recorded');
+        if (status === 200 && requestStatus(status) !== 200) throw new Error('Stale detail');
         db.exec('COMMIT');
         return status;
       } catch (e) {

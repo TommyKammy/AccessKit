@@ -75,6 +75,8 @@ export interface ReadRequest<P> {
   /** The path parameter: one canonical segment, at most 256 characters. */
   readonly id: string;
   readonly signal: AbortSignal;
+  /** Uses the Gateway start time, including authentication and queueing. */
+  readonly deadlineExpired?: () => boolean;
   readonly correlationId: string;
 }
 
@@ -252,13 +254,15 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
   }
   const route = `GET ${path}`;
 
-  async function handle({ principal, params, signal, correlationId }: RouteInput<P>): Promise<RouteAnswer> {
+  async function handle({ principal, params, signal, correlationId, deadlineExpired }: RouteInput<P>): Promise<RouteAnswer> {
     const notFound: RouteAnswer = { status: 404, body: { code: NOT_FOUND, correlationId } };
     const id = params[idParam];
     if (id === undefined || id.length > MAX_ID) return notFound;
     let given: unknown;
     try {
-      given = await prepare.call(options, Object.freeze({ principal, id, signal, correlationId }));
+      given = await prepare.call(options, Object.freeze({
+        principal, id, signal, correlationId, ...(deadlineExpired === undefined ? {} : { deadlineExpired }),
+      }));
     } catch {
       throw HOST_ERROR;
     }
