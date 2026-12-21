@@ -4,7 +4,7 @@
 
 [第2資源のProject](../../docs/plan/v2-21/project.md)は [createPgProjectHost](src/project/host.mjs) から起動する。DBの表、許可条件、開示・更新項目はTicketと異なる。本人認証、認可した一覧、取引と再送は共通の処理を使う。
 
-[APIガイド](../../docs/api/README.md)にはホスト側の実装範囲を、[Ticket HTTP API](../../docs/api/ticket.md)には要求・応答と結果不明時の照会手順をまとめた。
+[APIガイド](../../docs/api/README.md)にはホスト側の実装範囲を、[セキュリティガイド](../../docs/security-guide.md)には検査の限界と障害時の動作を、[Ticket HTTP API](../../docs/api/ticket.md)には要求・応答と結果不明時の照会手順をまとめた。
 
 ## 実行して確認する
 

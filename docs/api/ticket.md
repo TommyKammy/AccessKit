@@ -1,6 +1,6 @@
 # Ticket HTTP API　読取から更新結果の確認まで
 
-[APIガイド](README.md) ・ [参照ホスト](../../examples/reference-host/README.md) ・ [Quickstart](../quickstart.md)
+[APIガイド](README.md) ・ [参照ホスト](../../examples/reference-host/README.md) ・ [Quickstart](../quickstart.md) ・ [保護の限界と障害対応](../security-guide.md)
 
 ここでは、ホストが Ticket 用に登録した5経路を呼びます。担当者が自分のチケット `one` を読み、状態を `open` から `resolved` に変える例です。合成データを使い、時刻は説明用に固定しています。
 

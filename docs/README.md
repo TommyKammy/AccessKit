@@ -1,6 +1,6 @@
 # 開発・検証ガイド
 
-[概要](../README.md) · [Quickstart](quickstart.md) · [APIガイド](api/README.md) · [Ticket HTTP API](api/ticket.md) · [参照ホスト](../examples/reference-host/README.md) · [初回リリース計画](plan/first-release.md) · [過去の検証記録](history/README.md)
+[概要](../README.md) · [Quickstart](quickstart.md) · [APIガイド](api/README.md) · [Ticket HTTP API](api/ticket.md) · [保護の限界と障害対応](security-guide.md) · [セキュリティ報告](../SECURITY.md) · [参照ホスト](../examples/reference-host/README.md) · [初回リリース計画](plan/first-release.md) · [過去の検証記録](history/README.md)
 
 ## 1. 新規チェックアウトで始める
 

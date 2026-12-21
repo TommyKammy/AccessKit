@@ -39,6 +39,8 @@ Quickstart OK
 
 必須の検査が完了しなければ原文を返しません。Presidio の検証範囲は英語の合成例です。日本語・混在文の自由文検査、MCP、代理実行は初回の対象外です。
 
+[保護の限界と障害時の動作](docs/security-guide.md)を組込み前に確認してください。問題を見つけた場合は、公開の場に詳細を書かず、[セキュリティ報告の案内](SECURITY.md)を参照してください。
+
 ## 次に読む資料
 
 - [組込みの型と実装例](test/consumer/ticket-http.ts)と[公開 API の設計](docs/plan/v2-11/public-api.md)
