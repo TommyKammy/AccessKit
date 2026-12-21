@@ -1,6 +1,6 @@
 # V2-08　Ticket更新と受領証照会の統合（2026-12-21 JST）
 
-[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)と[統合契約](../plan/v2-05/ticket-contract.md)に基づき、[V2-07](V2-07-ticket-list.md)の続きとして`PATCH /v1/tickets/{id}`と`GET /v1/operations/{id}`を実装した。対象は英語の合成データを使う本人のHTTP操作。SQLiteとPostgreSQLで[同じ19ケース](../../integration/ticket/write-cases.mjs)を実行した。
+[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)と[統合契約](../plan/v2-05/ticket-contract.md)に基づき、[V2-07](V2-07-ticket-list.md)の続きとして`PATCH /v1/tickets/{id}`と`GET /v1/operations/{id}`を実装した。対象は英語の合成データを使う本人のHTTP操作。SQLiteとPostgreSQLで[同じ19ケース](../../test/integration/write-cases.mjs)を実行した。
 
 > この記録は初回候補 `1363edd` のもの。版競合・決定監査・操作ID単独の照会・SQLiteの並行処理・封印とCIの現行動作は[累積レビュー対応記録](V2-04-08-review-fixes.md)を参照。
 
@@ -20,15 +20,15 @@
 
 ## 実装と運用の境界
 
-1. [統合ホスト](../../examples/reference-host/src/ticket-detail/host.mjs)のSQLiteは`createTicketWriteHost`、[PGホスト](../../integration/ticket/pg-host.mjs)は`writes: true`で明示的に有効化する。GatewayのBearer認証と共通の[Facade](../../packages/facade/src/write.ts)を使う。受領証照会は呼出元のテナント・主体に限定し、取得後に所属と資格を確認する。照会用のパスにはGatewayが受理する単一の正規パス要素を使う。パスにできない可視ASCIIの操作IDは、同じPATCHの再送で照合する。
+1. [統合ホスト](../../examples/reference-host/src/ticket-detail/host.mjs)のSQLiteは`createTicketWriteHost`、[PGホスト](../../examples/reference-host/src/ticket-detail/pg-host.mjs)は`writes: true`で明示的に有効化する。GatewayのBearer認証と共通の[Facade](../../packages/gateway/src/facade/write.ts)を使う。受領証照会は呼出元のテナント・主体に限定し、取得後に所属と資格を確認する。照会用のパスにはGatewayが受理する単一の正規パス要素を使う。パスにできない可視ASCIIの操作IDは、同じPATCHの再送で照合する。
 2. [操作の照合](../../examples/reference-host/src/operation.mjs)は[ADR-041](../adr/ADR-041-operation-receipt-and-audit-outbox.md)の名前空間と既存の正規化関数を共有する。初回・取引内・取引前の拒否時に照合する。確定結果が不明な場合は自動で再更新せず、同じIDの照会または同内容の再送に委ねる。
 3. [共通処理](../../examples/reference-host/src/ticket-detail/operations.mjs)は読取と書込の両scopeを要求する。合成ホストでは`tickets:write`に対する項目別の追加制限を設定できる。制限はgrantを狭める方向にのみ働く。生成済みのcatalogと`strict/1`で実体と項目を再確認し、変更列を`title`・`status`に限定する。更新行の全列と版を照合し、同じread権限・投影・必須検査・追加検査を通してから受領証と成功イベントを保存する。応答では現在の開示可否を再確認し、過去の本文を保存・再生しない。
-4. [SQLite](../../examples/reference-host/src/ticket-detail/sqlite-operations.mjs)は専用接続で`BEGIN IMMEDIATE`を実行し、同一ホスト内の書込を直列化する。[PG](../../integration/ticket/pg-operations.mjs)はテナントごとのRLS下でポリシー、主体、対象行の順でロックする。主体行のロックにより異なる対象への同一操作IDも直列化する。テスト用PGロールにはロック待ち2秒・文実行4秒の期限を設定した。両方式とも検査中は書込ロックを保持する。運用負荷での待ち時間は未評価。
-5. 成功イベントには変更値を含めず、操作ID、判定、変更項目名、確定版を記録する。成功outboxは既存のSQLite配送処理と`@accesskit/audit-kysely`を利用する。[決定監査](../../integration/ticket/decisions.mjs)は読取・一覧・項目拒否の行を独立して保存し、配送済みの印を別表に追記する。失敗時は同じイベントIDで次回に再試行する。少なくとも1回の配送を想定し、受信側でIDを重複排除する。試験ではローカルの受信先で再送を観測した。外部受信先の動作・常駐配送・滞留監視は未検証。
+4. [SQLite](../../examples/reference-host/src/ticket-detail/sqlite-operations.mjs)は専用接続で`BEGIN IMMEDIATE`を実行し、同一ホスト内の書込を直列化する。[PG](../../examples/reference-host/src/ticket-detail/pg-operations.mjs)はテナントごとのRLS下でポリシー、主体、対象行の順でロックする。主体行のロックにより異なる対象への同一操作IDも直列化する。テスト用PGロールにはロック待ち2秒・文実行4秒の期限を設定した。両方式とも検査中は書込ロックを保持する。運用負荷での待ち時間は未評価。
+5. 成功イベントには変更値を含めず、操作ID、判定、変更項目名、確定版を記録する。成功outboxは既存のSQLite配送処理と`@accesskit/audit-kysely`を利用する。[決定監査](../../examples/reference-host/src/ticket-detail/decisions.mjs)は読取・一覧・項目拒否の行を独立して保存し、配送済みの印を別表に追記する。失敗時は同じイベントIDで次回に再試行する。少なくとも1回の配送を想定し、受信側でIDを重複排除する。試験ではローカルの受信先で再送を観測した。外部受信先の動作・常駐配送・滞留監視は未検証。
 
 ## 再現と回帰試験
 
-ルートはNode 26.13.0、`v2/`はNode 22.12.0。両方でpnpm 12.23.0を使い、`pnpm install --offline --ignore-scripts --frozen-lockfile`とビルドを実施。外部依存・lockの変更なし。一時DB用の[PG追加DDL](../../integration/ticket/pg-write.sql)と[初期化手順](../../packages/plan-kysely/test/ticket-write-fixture.mjs)は合成環境専用。
+ルートはNode 26.13.0、`v2/`はNode 22.12.0。両方でpnpm 12.23.0を使い、`pnpm install --offline --ignore-scripts --frozen-lockfile`とビルドを実施。外部依存・lockの変更なし。一時DB用の[PG追加DDL](../../examples/reference-host/db/ticket/pg-write.sql)と[初期化手順](../../packages/plan-kysely/test/ticket-write-fixture.mjs)は合成環境専用。
 
 ```sh
 node --test examples/reference-host/test/ticket-write.test.mjs

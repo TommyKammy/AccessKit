@@ -7,5 +7,5 @@
     "types": []
   },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../identity-jose" }]
+  "references": [{ "path": "../identity-jose" }, { "path": "../core" }, { "path": "../protector-json" }, { "path": "../enforcement" }]
 }

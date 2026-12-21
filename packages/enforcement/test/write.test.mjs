@@ -170,3 +170,28 @@ test('never throws: a throwing plan or input is a refusal before any commit', as
   const throwing = new Proxy(planOf().plan, { get: (t, k) => { if (k === 'compiled') throw new Error('trap'); return t[k]; } });
   assert.deepEqual(bare(await enforceWrite(throwing)), { status: 'refused', stage: 'load', reasonCode: 'HOST_ERROR', staleRetry: false });
 });
+
+test('V2-18: a staged item cannot escape on rollback, unknown commit, repeated preparation, substitution or stale visibility', async () => {
+  for (const mode of ['rollback', 'unknown', 'twice', 'replace', 'version', 'stale', 'missing', 'pending', 'copy']) {
+    const { plan, calls } = planOf();
+    if (mode === 'stale') plan.respond.finalCheck = () => 'stale';
+    if (mode === 'missing') delete plan.respond.finalCheck;
+    let verdict;
+    plan.commit = async (_command, _context, prepare) => {
+      const row = after();
+      const pending = prepare(row);
+      if (mode === 'pending') return { status: 'committed', after: row };
+      verdict = await pending;
+      if (mode === 'rollback') return { status: 'rejected' };
+      if (mode === 'unknown') throw new Error('unknown');
+      if (mode === 'twice') verdict = await prepare(row);
+      if (mode === 'version') row.resource.version = '9';
+      return { status: 'committed', after: mode === 'replace' ? after() : row, prepared: mode === 'copy' ? { ...verdict } : verdict };
+    };
+    const r = await enforceWrite(plan);
+    if (mode !== 'pending') assert.equal(verdict.status, ['missing','twice'].includes(mode) ? 'refused' : 'ready', mode);
+    assert.equal(r.status, mode === 'rollback' ? 'rejected' : mode === 'unknown' ? 'commit_unknown' : 'committed', mode);
+    assert.equal(r.response, undefined, mode);
+    assert.deepEqual(calls, ['load'], mode);
+  }
+});

@@ -34,14 +34,15 @@
  * The strict JSON check is also exported on its own, as @accesskit/gateway/json (DOC-10 (c)).
  *
  * G1-03c (ADR-060 §2, §6):
- *   - Every route must carry the mark of @accesskit/gateway/route (markRoute), which only the
- *     stage-composing layer (@accesskit/facade) applies; an unmarked route is a TypeError at construction.
+ *   - Every route must carry a private mark (ADR-070), which only the
+ *     stage-composing layer (@accesskit/gateway/facade) applies; an unmarked route is a TypeError at construction.
  *   - The optional `metrics` port gets one counter per answer, after the answer is made:
  *     gateway_answer { route, status }, the route's registered pattern (or "unmatched" before a route
  *     is known) and the status as a string. No ID, path or value; a port that throws or rejects changes
  *     nothing.
  */
 import { Hono } from 'hono';
+import type { AnswerStatus, AuthResult, GatewayRoute, RouteInput } from './route-types.js';
 import { readBody } from './body.js';
 import { parseStrictJson, type JsonValue } from './json.js';
 import { isMarked, takeSealedLength } from './mark.js';
@@ -58,6 +59,7 @@ import {
   type QueryRule,
 } from './route.js';
 
+export type { AnswerStatus, AuthResult, GatewayRoute, RouteAnswer, RouteInput } from './route-types.js';
 export type { GatewayMethod, JsonValue, QueryRule };
 export { METHODS };
 export { bearerToken, createBearerAuthenticator } from './bearer.js';
@@ -128,8 +130,6 @@ export const ERROR_CODES: {
 } as const);
 type ErrorStatus = keyof typeof ERROR_CODES;
 
-/** The statuses a handler may answer with. */
-export type AnswerStatus = 200 | 201 | 400 | 403 | 404 | 409 | 412 | 422 | 428 | 503;
 export const ANSWER_STATUSES: readonly AnswerStatus[] = Object.freeze([200, 201, 400, 403, 404, 409, 412, 422, 428, 503] as const);
 
 /** What the host's log may receive: a closed kind and the route's registered pattern. */
@@ -141,50 +141,12 @@ export interface GatewayEvent {
   readonly route: string;
 }
 
-export type AuthResult<P> =
-  | { readonly status: 'authenticated'; readonly principal: P }
-  | { readonly status: 'rejected' }
-  | { readonly status: 'unavailable' };
-
-export interface RouteInput<P> {
-  readonly principal: P;
-  readonly params: Readonly<Record<string, string>>;
-  readonly query: Readonly<Record<string, string>>;
-  /** The parsed JSON body of a JSON route; undefined for a route without a body. */
-  readonly body: JsonValue | undefined;
-  /** Aborts at the deadline or when the client goes away; the answer is then discarded. */
-  readonly signal: AbortSignal;
-  /** Recheck before committing when synchronous work can delay the timer. */
-  readonly deadlineExpired?: () => boolean;
-  readonly correlationId: string;
-}
-
-/**
- * An answer: a JSON value or JSON bytes. `etag`, if the key is present, must be 1 to 256 visible ASCII characters
- * other than '"', and the status 200 or 201 (else 500); it is sent as a strong ETag: "<etag>". The gateway never reads
- * If-Match or If-None-Match (DOC-10 (b)).
- */
-export type RouteAnswer =
-  | { readonly status: AnswerStatus; readonly body: JsonValue; readonly etag?: string }
-  | { readonly status: AnswerStatus; readonly bytes: Uint8Array; readonly etag?: string };
-
 /**
  * An answer's etag: 1 to 256 visible ASCII characters other than '"' (RFC 9110 etagc, DOC-10 (b)). Not
  * exported: a shared RegExp could be changed by its holder (RegExp.prototype.compile).
  */
 const ETAG_VALUE = /^[\x21\x23-\x7e]{1,256}$/;
 const ETAG_STATUSES: readonly AnswerStatus[] = Object.freeze([200, 201] as const);
-
-export interface GatewayRoute<P> {
-  readonly method: GatewayMethod;
-  /** Fixed segments and ":name" segments, e.g. "/v1/tickets/:id". */
-  readonly path: string;
-  /** "none" (the default; required for GET and DELETE) or "json". */
-  readonly body?: 'none' | 'json';
-  /** The query keys this route accepts. Any other key is 400. */
-  readonly query?: Readonly<Record<string, QueryRule>>;
-  handle(input: RouteInput<P>): Promise<RouteAnswer>;
-}
 
 /** The route label of an answer made before any route matched (bad URL, 404, 405, 414). */
 export const UNMATCHED_ROUTE = 'unmatched';
@@ -206,7 +168,7 @@ export interface GatewayMetricsPort {
 export interface GatewayOptions<P> {
   /** Host monotonic milliseconds for synchronous deadline checks in addition to the timer. */
   readonly monotonicNow?: () => number;
-  /** Routes built by @accesskit/facade (marked by @accesskit/gateway/route); any other is a TypeError. */
+  /** Routes built by @accesskit/gateway/facade; any other is a TypeError. */
   readonly routes: readonly GatewayRoute<P>[];
   /** Every route authenticates first; it sees the request's headers only. */
   authenticate(headers: Headers, signal: AbortSignal): Promise<AuthResult<P>>;
@@ -298,7 +260,7 @@ function compileRoutes<P>(given: unknown): readonly Compiled<P>[] {
   const routes = given.map((r: unknown): Compiled<P> => {
     if (!isPlain(r)) throw new TypeError('a route must be a plain object');
     // ADR-060 §2: only a route the stage-composing layer built (and marked) is registered.
-    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit/facade (it carries no mark of @accesskit/gateway/route)');
+    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit/gateway/facade');
     const method = r.method;
     if (typeof method !== 'string' || !(METHODS as readonly string[]).includes(method)) throw new TypeError(`a route's method must be one of ${METHODS.join(', ')}`);
     const parts = compilePath(r.path);

@@ -2,9 +2,14 @@
 // It imports the packages the way an application does, from the installed tarballs, and runs the
 // frozen fixtures through them. Usage: node app.mjs <fixtures-dir>   (exit 1 on any failure)
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { checkStructuredConsumer } from './structured.mjs';
+import { ticketGateway } from './ticket-http.ts';
+import { Kind, Type } from '@sinclair/typebox';
+import * as contract from '@accesskit/contract';
 import * as core from '@accesskit/core';
 import * as casl from '@accesskit/provider-casl';
 import * as protector from '@accesskit/protector-json';
@@ -24,7 +29,7 @@ import * as identityJose from '@accesskit/identity-jose';
 import * as identityJwks from '@accesskit/identity-jose/jwks';
 import * as gateway from '@accesskit/gateway';
 import * as gatewayJson from '@accesskit/gateway/json';
-import * as facade from '@accesskit/facade';
+import * as facade from '@accesskit/gateway/facade';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
@@ -39,11 +44,64 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/route', '@accesskit/gateway/upstream', '@accesskit/facade', 'kysely']) {
+for (const name of ['@accesskit/contract', '@sinclair/typebox', '@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/audit/retraced', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/upstream', '@accesskit/gateway/facade', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
 
+assert.deepEqual(Object.keys(contract).sort(), ['akField', 'defineResourceContract', 'stripAkMeta']);
+const resource = contract.defineResourceContract({
+  name: 'Ticket', version: '1', tenantColumn: 'tenant_id', versionColumn: 'version',
+  fieldMappings: [{ id: 'id', path: 'id', column: 'id' }],
+  readSchema: Type.Object({ id: contract.akField(Type.String({ minLength: 1, pattern: '^.$' }), { sensitivity: 'INTERNAL' }) }),
+});
+assert.deepEqual(resource.readFields, ['id']);
+await checkStructuredConsumer();
+assert.deepEqual(resource.publicSchemas.read, contract.stripAkMeta(resource.readSchema));
+assert.equal(JSON.stringify(resource.publicSchemas).includes('x-ak'), false);
+
+// R-07/R-08: a second installed copy must understand the first one's validation tree.
+const idNode = resource.readSchema.properties.id;
+assert.equal(idNode[Kind], 'Intersect');
+assert.equal(idNode.type, undefined);
+assert.equal(idNode.allOf[1].flags, 'u');
+const nested = mkdtempSync(join(process.cwd(), 'second-'));
+try {
+  cpSync(dirname(resolveHere('@accesskit/contract/package.json')), join(nested, 'node_modules/@accesskit/contract'),
+    { recursive: true, filter: path => basename(path) !== 'node_modules' });
+  const entry = createRequire(join(nested, 'app.mjs')).resolve('@accesskit/contract');
+  const second = await import(pathToFileURL(entry));
+  assert.notEqual(second.stripAkMeta, contract.stripAkMeta);
+  assert.deepEqual(second.stripAkMeta(resource.readSchema), resource.publicSchemas.read);
+  const partial = second.stripAkMeta(Type.Partial(resource.readSchema));
+  assert.equal(partial.required, undefined);
+  assert.deepEqual(partial.properties.id, { type: 'string', minLength: 1, pattern: '^.$' });
+  const redefined = second.defineResourceContract({
+    name: 'Ticket', version: '2', tenantColumn: 'tenant_id', versionColumn: 'version',
+    fieldMappings: [{ id: 'id', path: 'id', column: 'id' }],
+    readSchema: Type.Partial(resource.readSchema),
+  });
+  assert.deepEqual(redefined.publicSchemas.read, partial);
+  assert.deepEqual(redefined.readProtection.schema.properties.id, resource.readProtection.schema.properties.id);
+  assert.deepEqual(contract.stripAkMeta(redefined.readSchema), partial);
+
+  // R-11: a second installation also checks bounds on a previously unbounded string.
+  const plain = contract.defineResourceContract({
+    name: 'Code', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',
+    fieldMappings: [{ id: 'code', path: 'code', column: 'code' }],
+    readSchema: Type.Object({ code: contract.akField(Type.String(), { sensitivity: 'PUBLIC' }) }),
+  });
+  const code = plain.readSchema.properties.code;
+  assert.throws(() => second.stripAkMeta(Type.Object({ code: { ...code, minLength: 3, maxLength: 1 } })), TypeError);
+  assert.deepEqual(second.stripAkMeta({ ...code, maxLength: 0 }), { type: 'string', maxLength: 0 });
+} finally {
+  rmSync(nested, { recursive: true, force: true });
+}
+
+// V2-13: strict/1 has no delegated principal kind or MCP entry point.
+assert.equal(core.SEMANTICS_VERSION, 'strict/1');
+assert.deepEqual(core.PRINCIPAL_KINDS, ['human', 'service']);
+assert.throws(() => resolveHere('@accesskit/adapter-mcp'), { code: 'MODULE_NOT_FOUND' });
 assert.deepEqual(Object.keys(core).sort(), [
   'ATTRIBUTE_TYPES', 'CATALOG_VERSION', 'CONDITION_OPS', 'PRINCIPAL_KINDS', 'REASON_CODES', 'SCHEMA_VERSION', 'SEMANTICS_VERSION',
   'authorize', 'compilePolicy', 'describeAction', 'planAccess',
@@ -51,7 +109,7 @@ assert.deepEqual(Object.keys(core).sort(), [
 assert.deepEqual(Object.keys(casl).sort(), ['CASL_VERSION', 'PACKAGE_VERSION', 'PROVIDER_VERSION', 'createCaslProvider']);
 assert.deepEqual(Object.keys(protector).sort(), [
   'MAX_DETECTOR_VERSIONS', 'MAX_MASK_LENGTH', 'MAX_OUTPUT_BYTES', 'PROFILE_ERROR_DETAILS', 'PROJECTION_ERROR_CODES', 'PROTECTION_ERROR_CODES',
-  'WRITE_ERROR_CODES', 'compileProtectionProfile', 'draftRead', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'sealDraft', 'validateWrite', 'writeSchemaOf',
+  'WRITE_ERROR_CODES', 'compileProtectionProfile', 'outputSchemaOf', 'projectRead', 'protectRead', 'protectedSchemaOf', 'validateWrite', 'writeSchemaOf',
 ]);
 
 assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', 'METRIC_NAMES', 'createOwner', 'enforceRead', 'enforceWrite', 'listPresenterOf']);
@@ -60,7 +118,8 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 assert.deepEqual(Object.keys(retraced).sort(), ['DEFAULT_CRUD', 'RETRACED_API', 'createRetracedSink', 'retracedEventOf', 'retracedTargetIdOf']);
 
-for (const deep of ['@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/facade/dist/read.js', '@accesskit/facade/dist/fixed.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js']) {
+await assert.rejects(import('@accesskit/facade'), { code: 'ERR_MODULE_NOT_FOUND' });
+for (const deep of ['@accesskit/contract/dist/schema.js', '@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/gateway/route', '@accesskit/gateway/dist/facade/read.js', '@accesskit/gateway/dist/facade/fixed.js', '@accesskit/gateway/dist/facade/response.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js', '@accesskit/protector-json/dist/protect.js', '@accesskit/protector-json/testing']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -94,6 +153,17 @@ for (const c of load('authorization-cases.json').cases) {
     assert.equal(s.status, 'protected', `${c.id} ${JSON.stringify(s)}`);
     const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(s.response.copyBytes()));
     if (d.fields.includes('internalNote')) assert.equal(body.internalNote, '***', c.id);
+    // The installed entry owns the snapshot and seal even with async inspection.
+    const source = { type: c.resource.type, id: c.resource.id, tenantId: c.resource.tenantId, version: c.resource.version, values };
+    const inspected = await protector.protectRead(profile.protection, d, source, async fields => {
+      assert.deepEqual(fields.map(f => f.field).sort(), d.fields.filter(f => f !== 'internalNote').sort());
+      return { mask: '***', redactions: [], detectorVersions: ['test@1'], findingCount: 0 };
+    });
+    assert.equal(inspected.status, 'protected', c.id);
+    assert.deepEqual(inspected.response.copyBytes(), s.response.copyBytes(), c.id);
+    assert.deepEqual(inspected.response.evidence.detectorVersions, ['test@1']);
+    const failed = await protector.protectRead(profile.protection, d, source, async () => undefined);
+    assert.deepEqual(failed, { status: 'error', reasonCode: 'INVALID_DETECTION' });
     sealed++;
     // The same read through the installed enforcement: exactly the same sealed bytes (one core and
     // one protector-json instance shared by all three packages).
@@ -329,11 +399,15 @@ assert.deepEqual(asked, [[`${idp}/jwks`, 'manual', 'identity']]);
 assert.deepEqual([...identityJwks.JWKS_OUTCOMES], ['ok', 'timeout', 'too_large', 'bad_status', 'encoding', 'bad_type', 'bad_json', 'bad_key', 'network']);
 
 // G1-02b: the gateway with Hono from its own dependency, through fetch(Request) only (no server).
-// G1-03c: its routes are built by the installed @accesskit/facade (ADR-060 §2); an unmarked one is refused.
+// G1-03c: its routes are built by the installed @accesskit/gateway/facade (ADR-060 §2); an unmarked one is refused.
 assert.deepEqual(Object.keys(gateway).sort(), ['ANSWER_STATUSES', 'ERROR_CODES', 'GATEWAY_EVENT_KINDS', 'GATEWAY_LIMITS', 'METHODS', 'UNMATCHED_ROUTE', 'bearerToken', 'createBearerAuthenticator', 'createGateway']);
 assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'receiptRoute', 'upstreamLoad', 'writeRoute']);
 const okAuth = async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' });
 assert.throws(() => gateway.createGateway({ routes: [{ method: 'GET', path: '/v1/raw', handle: async () => ({ status: 200, body: {} }) }], authenticate: okAuth }), TypeError);
+const original = facade.fixedRoute({ path: '/v1/health', body: { ok: true } });
+for (const copy of [{ ...original }, { ...original, handle: async () => ({ status: 200, body: {} }) }]) {
+  assert.throws(() => gateway.createGateway({ routes: [copy], authenticate: okAuth }), TypeError);
+}
 const answers = [];
 const committedChanges = [];
 const allowedUpdate = load('authorization-cases.json').cases.find((c) => c.action === 'update' && c.expected.outcome === 'allow' && c.resource.id === allowedRead.resource.id);
@@ -419,5 +493,70 @@ assert.deepEqual(await meOk.json(), { authenticated: true });
 assert.equal((await me(`Basic ${input}.${sig}`)).status, 401);
 assert.equal((await me(`Bearer ${input}.${sig}x`)).status, 401);
 assert.equal(asked.length, 1);
+
+// V2-11: exercise the typed five-route composition with synthetic host state.
+// Unknown resources have no write setup. Neither lookup may disclose a
+// receipt when the host's final visibility check fails.
+const principal = Object.freeze({ ...allowedRead.principal, roles: Object.freeze([...allowedRead.principal.roles]) });
+const receipt = Object.freeze({
+  operationId: 'op-1', purpose: 'update', status: 'committed', resourceType: 'Ticket',
+  resourceId: allowedRead.resource.id, resourceVersion: 'v-next', committedAt: '2026-01-01T00:00:00Z',
+});
+let receiptVisible = true;
+const prepared = [];
+const ticketApp = ticketGateway({
+  identity: {
+    verify: (token, now, signal) => jwksVerifier.verify(token, now, signal),
+    now: () => new Date(1900000002000),
+    resolve: async ({ profileId, issuer, subject }) => profileId === 'idp' && issuer === idp && subject === 'svc-1'
+      ? { status: 'authenticated', principal } : { status: 'rejected' },
+  },
+  monotonicNow: () => performance.now(),
+  detail({ deadlineExpired }) { prepared.push(['detail', deadlineExpired()]); return undefined; },
+  write({ deadlineExpired }) { prepared.push(['write', deadlineExpired()]); return undefined; },
+  list({ principal: reader, deadlineExpired }) {
+    prepared.push(['list', deadlineExpired()]);
+    return {
+      compiled: r.compiled, protection: profile.protection, principal: reader, expectedAccessEpoch: reader.accessEpoch,
+      select: () => ({ status: 'ok', rows: [] }), checkItem: () => false,
+      finish: status => ({ status: deadlineExpired() ? 503 : status }),
+    };
+  },
+  receipt({ principal: reader, operationId }) {
+    return {
+      lookup: () => reader.id === principal.id && reader.tenantId === principal.tenantId &&
+        operationId === receipt.operationId ? receipt : undefined,
+      visible: () => receiptVisible,
+    };
+  },
+});
+const ticketFetch = (path, init) => ticketApp.fetch(new Request('http://consumer.test/v1/' + path, {
+  headers: { authorization: `Bearer ${input}.${sig}`, 'content-type': 'application/json' }, ...init,
+}));
+assert.equal((await ticketFetch('tickets', { headers: {} })).status, 401);
+assert.equal((await ticketFetch('tickets/unknown')).status, 404);
+const ticketList = await ticketFetch('tickets');
+assert.equal(ticketList.status, 200);
+assert.deepEqual(await ticketList.json(), { items: [] });
+assert.equal((await ticketFetch('tickets/unknown', {
+  method: 'PATCH', body: JSON.stringify({ operationId: 'op-2', expectedVersion: '1', patch: { title: 'new' } }),
+})).status, 404);
+assert.deepEqual(prepared, [['detail', false], ['list', false], ['write', false]]);
+const lookups = ['operations/op-1', 'operations?operationId=op-1'];
+for (const path of lookups) {
+  const response = await ticketFetch(path);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { receipt });
+}
+receiptVisible = false;
+for (const path of lookups) {
+  const response = await ticketFetch(path);
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const error = await response.json();
+  assert.deepEqual(Object.keys(error).sort(), ['code', 'correlationId']);
+  assert.equal(error.code, 'not_found');
+}
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));

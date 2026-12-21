@@ -1,0 +1,9 @@
+[
+  ["mask_email", "alex@example.test", "a***@example.test"],
+  ["mask_email", "a@example.test", "***"],
+  ["mask_email", "invalid", "***"],
+  ["mask_phone_last4", "555-123-4567", "***-****-4567"],
+  ["mask_phone_last4", "123", "***"],
+  ["redact_fixed", "One", "***"],
+  ["redact_fixed", "Two", "***"]
+]

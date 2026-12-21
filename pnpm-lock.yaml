@@ -191,6 +191,9 @@ importers:
       '@accesskit/audit-kysely':
         specifier: workspace:*
         version: link:packages/audit-kysely
+      '@accesskit/contract':
+        specifier: workspace:*
+        version: link:packages/contract
       '@accesskit/core':
         specifier: workspace:*
         version: link:packages/core
@@ -215,6 +218,9 @@ importers:
       '@accesskit/provider-casl':
         specifier: workspace:*
         version: link:packages/provider-casl
+      '@sinclair/typebox':
+        specifier: 0.34.52
+        version: 0.34.52
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -227,12 +233,18 @@ importers:
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+      workerd:
+        specifier: 1.20261203.1
+        version: 1.20261203.1
 
   examples/reference-host:
     dependencies:
       '@accesskit/audit':
         specifier: workspace:*
         version: link:../../packages/audit
+      '@accesskit/audit-kysely':
+        specifier: workspace:*
+        version: link:../../packages/audit-kysely
       '@accesskit/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -248,15 +260,15 @@ importers:
       '@accesskit/enforcement':
         specifier: workspace:*
         version: link:../../packages/enforcement
-      '@accesskit/facade':
-        specifier: workspace:*
-        version: link:../../packages/facade
       '@accesskit/gateway':
         specifier: workspace:*
         version: link:../../packages/gateway
       '@accesskit/identity-jose':
         specifier: workspace:*
         version: link:../../packages/identity-jose
+      '@accesskit/plan-kysely':
+        specifier: workspace:*
+        version: link:../../packages/plan-kysely
       '@accesskit/protector-json':
         specifier: workspace:*
         version: link:../../packages/protector-json
@@ -266,6 +278,16 @@ importers:
       '@hono/node-server':
         specifier: 2.1.11
         version: 2.1.11(hono@4.13.23)
+      kysely:
+        specifier: 0.29.9
+        version: 0.29.9
+    devDependencies:
+      '@accesskit/contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
+      '@sinclair/typebox':
+        specifier: 0.34.52
+        version: 0.34.52
 
   packages/audit: {}
 
@@ -277,6 +299,12 @@ importers:
       kysely:
         specifier: 0.29.9
         version: 0.29.9
+
+  packages/contract:
+    dependencies:
+      '@sinclair/typebox':
+        specifier: 0.34.52
+        version: 0.34.52
 
   packages/core: {}
 
@@ -317,7 +345,11 @@ importers:
         specifier: workspace:*
         version: link:../protector-json
 
-  packages/facade:
+  packages/gateway:
+    dependencies:
+      hono:
+        specifier: 4.13.23
+        version: 4.13.23
     devDependencies:
       '@accesskit/core':
         specifier: workspace:*
@@ -328,25 +360,12 @@ importers:
       '@accesskit/enforcement':
         specifier: workspace:*
         version: link:../enforcement
-      '@accesskit/gateway':
-        specifier: workspace:*
-        version: link:../gateway
       '@accesskit/identity-jose':
         specifier: workspace:*
         version: link:../identity-jose
       '@accesskit/protector-json':
         specifier: workspace:*
         version: link:../protector-json
-
-  packages/gateway:
-    dependencies:
-      hono:
-        specifier: 4.13.23
-        version: 4.13.23
-    devDependencies:
-      '@accesskit/identity-jose':
-        specifier: workspace:*
-        version: link:../identity-jose
       '@hono/node-server':
         specifier: 2.1.11
         version: 2.1.11(hono@4.13.23)
@@ -389,6 +408,36 @@ packages:
 
   '@casl/ability@7.1.3':
     resolution: {integrity: sha512-4V7ER1Q7r0be9dwpJQuSA99Cazk6gnFEpYpiCV1MCSkBoLAycMgrpXjsrFR06OHBtWlTeGKAhARXQKg+pw3fbg==}
+
+  '@cloudflare/workerd-darwin-64@1.20261203.1':
+    resolution: {integrity: sha512-Fnzz5tu3EecxZbbiK5gEmHHBB7P2elVu52J8CiJcErHjXC3Dcw1ttsT/KOcaab0Ahu67wCmspr9+SeKSZVU5jA==}
+    engines: {node: '>=16'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@cloudflare/workerd-darwin-arm64@1.20261203.1':
+    resolution: {integrity: sha512-vo7FUVyEwu/LJkWQr6VKT4GrVg60LjFx0abKlrJgjmyw26tQsxqIMCmTZ/RmM7cdtsV0P3IndR6qwo5vsEuVnQ==}
+    engines: {node: '>=16'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@cloudflare/workerd-linux-64@1.20261203.1':
+    resolution: {integrity: sha512-HrQXjSuLzo3pC5N3ACkpXUcwwlq9BAmhr3dO4GVkKdn+IvQzQ7s6WWzTjt8Wv4ONdHAarxEijShs9L0uPOZ0TA==}
+    engines: {node: '>=16'}
+    cpu: [x64]
+    os: [linux]
+
+  '@cloudflare/workerd-linux-arm64@1.20261203.1':
+    resolution: {integrity: sha512-4YguRJiFVKIh/m05E+jukccpw8LrB3ug/SfD20BzRNDDqb/WwUbOkT2DrXh8DpztlAhAf72ff1q9NdUlpDvi0A==}
+    engines: {node: '>=16'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@cloudflare/workerd-windows-64@1.20261203.1':
+    resolution: {integrity: sha512-CAWQIeInbesMRimI8mMdu7vMQF3/qSawVH0TWXX86yPb8z1hX/EY260GmtaD1FPKC/n6b06qmrSAPQCaFaL+lw==}
+    engines: {node: '>=16'}
+    cpu: [x64]
+    os: [win32]
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -564,6 +613,9 @@ packages:
     resolution: {integrity: sha512-Z4VJk5upfLfanrjDbYwTJN1WK+KmZygoCoi1kvPdfS1KyNsLQIqCBG3ALNJLQV+hhHKD1qD3DfT+RLChaHyXGQ==}
     engines: {node: '>=22.0.0'}
 
+  '@sinclair/typebox@0.34.52':
+    resolution: {integrity: sha512-XiMQh7qqVlxZzcVD+kkGMNGMzcTrDMLWI7S4x7z1MkCkbDPrekpZXEUK0eZqZFMuHQg2a2DZOcDIh9o5v3Gonw==}
+
   '@textlint/regexp-string-matcher@2.0.4':
     resolution: {integrity: sha512-wK/RrUO/UsfxKa/Flhu2583n2Om38w4Ds5uh4nMedIX/+wL1uL9FH8vgK9YDlsO4jNkp5LbjTp5XDnQTd1VYPg==}
 
@@ -702,6 +754,11 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  workerd@1.20261203.1:
+    resolution: {integrity: sha512-ZsKPZTy0ImjXNXWBwZTcLF6G/yVbAjoZj6s5EH7VDf2I/VH2+Vj8P0WcFrmS3l7u46T2/XT2gAmZ7innMRpc8g==}
+    engines: {node: '>=16'}
+    hasBin: true
+
   xtend@4.0.2:
     resolution: {integrity: sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ==}
     engines: {node: '>=0.4'}
@@ -711,6 +768,21 @@ snapshots:
   '@casl/ability@7.1.3':
     dependencies:
       '@ucast/mongo2js': 2.0.0
+
+  '@cloudflare/workerd-darwin-64@1.20261203.1':
+    optional: true
+
+  '@cloudflare/workerd-darwin-arm64@1.20261203.1':
+    optional: true
+
+  '@cloudflare/workerd-linux-64@1.20261203.1':
+    optional: true
+
+  '@cloudflare/workerd-linux-arm64@1.20261203.1':
+    optional: true
+
+  '@cloudflare/workerd-windows-64@1.20261203.1':
+    optional: true
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true
@@ -808,6 +880,8 @@ snapshots:
   '@secretlint/profiler@14.1.0': {}
 
   '@secretlint/types@14.1.0': {}
+
+  '@sinclair/typebox@0.34.52': {}
 
   '@textlint/regexp-string-matcher@2.0.4': {}
 
@@ -947,5 +1021,13 @@ snapshots:
       boundary: 2.0.0
 
   typescript@6.0.3: {}
+
+  workerd@1.20261203.1:
+    optionalDependencies:
+      '@cloudflare/workerd-darwin-64': 1.20261203.1
+      '@cloudflare/workerd-darwin-arm64': 1.20261203.1
+      '@cloudflare/workerd-linux-64': 1.20261203.1
+      '@cloudflare/workerd-linux-arm64': 1.20261203.1
+      '@cloudflare/workerd-windows-64': 1.20261203.1
 
   xtend@4.0.2: {}

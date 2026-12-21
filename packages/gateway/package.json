@@ -2,7 +2,7 @@
   "name": "@accesskit/gateway",
   "version": "0.0.0",
   "private": true,
-  "description": "AccessKit limited-API gateway (G1-02b, ADR-059). Fixed routes on Hono (pinned), exposed only as fetch(Request): Promise<Response>; no Hono types leave the package. Paths are checked undecoded and must be canonical; a registered path with another method is 405 (HEAD included). Every route authenticates through the host's function first. Request bodies are bounded by declared and read bytes, chunk count and a deadline; Content-Type and Content-Encoding are allow-listed; JSON is fatal UTF-8, JSON.parse, and one scan for duplicate keys, depth and nodes. Answers are buffered with closed headers; errors carry a closed code and a correlation ID only. G1-02c: createBearerAuthenticator builds authenticate from exactly one Authorization: Bearer header, the host's token verifier (ADR-058) and its principal resolver; a limit on concurrent requests holds each place until the host functions it started settle. G1-02e: the request's deadline timer is cleared once the answer is made; an answer's size is checked before it is copied or decoded; 200 and 201 answers may carry a closed etag (ETag); error codes follow the reference host (401 unauthenticated, 500 internal_error); ./json exports the strict JSON check without Hono (DOC-10). G1-03b: ./upstream calls registered upstream endpoints only (ADR-060 §4): a fixed origin (https, or http marked internal), GET, a fixed path pattern whose parameters are single canonical segments, no query; Accept, Accept-Encoding: identity, a fixed User-Agent and the host's Authorization only; redirect manual; a status table, identity encoding only, the registered content type, declared and read bytes and chunks, a deadline raced with the caller's signal, strict JSON; a closed result, never thrown. fetch is injected, no Hono. G1-03c (ADR-060 §2, §6): createGateway takes only routes carrying the mark of ./route (markRoute, applied by @accesskit/facade; an unmarked route is a TypeError), and an optional metrics port counts each answer as gateway_answer { route, status } (the registered pattern, or unmatched).",
+  "description": "AccessKit HTTP gateway with Bearer authentication, bounded requests and responses, strict JSON and registered upstreams. The ./facade entry composes enforcement stages into routes. Route registration stays private.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -18,15 +18,15 @@
       "types": "./dist/json.d.ts",
       "default": "./dist/json.js"
     },
-    "./route": {
-      "types": "./dist/mark.d.ts",
-      "default": "./dist/mark.js"
-    },
     "./upstream": {
       "types": "./dist/upstream.d.ts",
       "default": "./dist/upstream.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./facade": {
+      "types": "./dist/facade/index.d.ts",
+      "default": "./dist/facade/index.js"
+    }
   },
   "files": [
     "dist"
@@ -35,10 +35,28 @@
     "hono": "4.13.23"
   },
   "peerDependencies": {
-    "@accesskit/identity-jose": "workspace:*"
+    "@accesskit/core": "workspace:*",
+    "@accesskit/enforcement": "workspace:*",
+    "@accesskit/identity-jose": "workspace:*",
+    "@accesskit/protector-json": "workspace:*"
   },
   "devDependencies": {
+    "@accesskit/core": "workspace:*",
+    "@accesskit/dlp": "workspace:*",
+    "@accesskit/enforcement": "workspace:*",
     "@accesskit/identity-jose": "workspace:*",
+    "@accesskit/protector-json": "workspace:*",
     "@hono/node-server": "2.1.11"
+  },
+  "peerDependenciesMeta": {
+    "@accesskit/core": {
+      "optional": true
+    },
+    "@accesskit/enforcement": {
+      "optional": true
+    },
+    "@accesskit/protector-json": {
+      "optional": true
+    }
   }
 }

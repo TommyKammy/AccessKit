@@ -15,7 +15,7 @@
  * Nothing here reads a clock, the network or the token's claims: the result of verify is closed.
  */
 import type { VerifyResult } from '@accesskit/identity-jose';
-import type { AuthResult } from './index.js';
+import type { AuthResult } from './route-types.js';
 
 /** What a verified token says, and all that resolve receives. */
 export interface VerifiedIdentity {

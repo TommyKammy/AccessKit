@@ -1,4 +1,4 @@
 {
   "files": [],
-  "references": [{ "path": "./packages/core" }, { "path": "./packages/provider-casl" }, { "path": "./packages/protector-json" }, { "path": "./packages/enforcement" }, { "path": "./packages/audit" }, { "path": "./packages/dlp" }, { "path": "./packages/dlp-detectors" }, { "path": "./packages/dlp-secretlint" }, { "path": "./packages/plan-kysely" }, { "path": "./packages/audit-kysely" }, { "path": "./packages/identity-jose" }, { "path": "./packages/gateway" }, { "path": "./packages/facade" }]
+  "references": [{ "path": "./packages/contract" }, { "path": "./packages/core" }, { "path": "./packages/provider-casl" }, { "path": "./packages/protector-json" }, { "path": "./packages/enforcement" }, { "path": "./packages/audit" }, { "path": "./packages/dlp" }, { "path": "./packages/dlp-detectors" }, { "path": "./packages/dlp-secretlint" }, { "path": "./packages/plan-kysely" }, { "path": "./packages/audit-kysely" }, { "path": "./packages/identity-jose" }, { "path": "./packages/gateway" }]
 }

@@ -111,6 +111,23 @@ export function bytesOf(compiled: CompiledPolicy): Uint8Array | ProtectionErrorC
   const protection: CompiledProtection = c.protection;
   const d = authorize(compiled, request);
   if (d.outcome !== 'allow') return undefined;
+  const inspected = protectRead(protection, d, source, async fields => {
+    const texts: readonly string[] = fields.map(f => f.text);
+    // @ts-expect-error - an inspector cannot edit the snapshot.
+    fields[0]!.text = 'changed';
+    if (texts.length === 0) return undefined;
+    return { mask: '***', redactions: [], detectorVersions: ['test@1'], findingCount: 0 };
+  });
+  void inspected.then(result => result.status);
+  // C-01: keep an inspector's unrelated optional argument at its own default.
+  type Inspect = Parameters<typeof protectRead>[3];
+  const inspect = async (fields: Parameters<Inspect>[0], locale = 'en') =>
+    fields.length && locale === 'en'
+      ? { mask: '***', redactions: [], detectorVersions: ['test@1'], findingCount: 0 }
+      : undefined;
+  // @ts-expect-error The optional second argument of the callback is a boolean.
+  protectRead(protection, d, source, inspect);
+  void protectRead(protection, d, source, fields => inspect(fields));
   const r = protectRead(protection, d, source);
   if (r.status !== 'protected') return r.reasonCode;
   const response: ProtectedResponse = r.response;
@@ -284,3 +301,120 @@ export function groupsOf(compiled: CompiledPolicy, principal: PrincipalSnapshot)
   plan.anyGrant.push([]);
   return plan.anyGrant.length + plan.noDeny.length;
 }
+
+// V2-14: the compiled schema retains the author's DTO type.
+import { Kind, Type, type Static, type TObject } from '@sinclair/typebox';
+import { akField, defineResourceContract, stripAkMeta, type CompiledResourceContract } from '@accesskit/contract';
+// @ts-expect-error Authentication is outside the definition surface.
+import { JwtContextFactory } from '@accesskit/contract';
+const sample = defineResourceContract({
+  name: 'Example', version: '1', tenantColumn: 'tenant_id', versionColumn: 'version',
+  fieldMappings: [{ id: 'label', path: 'label', column: 'label' }],
+  readSchema: Type.Object({ label: akField(Type.String(), { sensitivity: 'PUBLIC' }) }),
+});
+compileProtectionProfile({} as CompiledPolicy, { profileId: 'contacts', revision: 1, resourceType: 'Example', action: 'read', rules: [] },
+  { structured: { version: '1', contract: sample.readProtection } });
+const dto: Static<typeof sample.readSchema> = { label: 'text' };
+const jsonSchema: Record<string, unknown> = stripAkMeta(sample.readSchema);
+// @ts-expect-error Classification is mandatory.
+akField(Type.String(), { writable: true });
+// @ts-expect-error The scalar type is preserved.
+const invalidDto: Static<typeof sample.readSchema> = { label: true };
+void [dto, jsonSchema, invalidDto, JwtContextFactory];
+
+// R-05: validation of Unicode patterns preserves the original optional string DTO.
+const codeContract = defineResourceContract({
+  name: 'Code', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',
+  fieldMappings: [{ id: 'code', path: 'code', column: 'code' }],
+  readSchema: Type.Object({ code: Type.Optional(akField(Type.String({ pattern: '^..-[0-9]+$', maxLength: 5 }),
+    { sensitivity: 'INTERNAL', writable: true })) }),
+});
+type Code = Static<typeof codeContract.readSchema>;
+const examples: Code[] = [{}, { code: '📕A-12' }];
+// @ts-expect-error Pattern matching does not coerce a numeric code to a string.
+const numericCode: Code = { code: 123 };
+void [examples, numericCode];
+
+// R-07: a validation node need not be a native TypeBox string.
+const codeNode = codeContract.readSchema.properties.code;
+// @ts-expect-error A Unicode pattern produces an intersection without a string type tag.
+const stringTag: 'string' = codeNode.type;
+// @ts-expect-error Type.String options are not encoded in TString.
+const stringKind: 'String' = codeNode[Kind];
+if (codeNode[Kind] === 'String') {
+  const tag: 'string' = codeNode.type;
+  void tag;
+} else {
+  const kind: 'Intersect' = codeNode[Kind];
+  const flags: string = codeNode.allOf[1].flags;
+  void [kind, flags];
+}
+// R-09: TypeBox's open option bag must not turn absent keys into any.
+// @ts-expect-error The original pattern may be represented by an intersection.
+const pattern: string = codeNode.pattern;
+// @ts-expect-error Bounds are not guaranteed on the validation node.
+const minimum: number = codeNode.minLength;
+// @ts-expect-error Bounds are not guaranteed on the validation node.
+const maximum: number = codeNode.maxLength;
+// @ts-expect-error Plain strings have no allOf.
+const parts: readonly unknown[] = sample.readSchema.properties.label.allOf;
+if (codeNode[Kind] === 'String') {
+  const absent: undefined = codeNode.allOf;
+  const check: string | undefined = codeNode.pattern;
+  void [absent, check];
+} else {
+  const absent: undefined = codeNode.pattern;
+  const flags: string = codeNode.allOf[1].flags;
+  void [absent, flags];
+}
+void [pattern, minimum, maximum, parts];
+
+// C-02: generic helpers can take their DTO type from the compiled contract.
+function asRead<T extends TObject>(
+  c: CompiledResourceContract<T>, dto: Static<typeof c.readSchema>,
+): Static<typeof c.readSchema> {
+  return dto;
+}
+const typedCode: Code = asRead(codeContract, { code: 'AB-12' });
+// @ts-expect-error The generic helper still rejects a numeric code.
+asRead(codeContract, { code: 1 });
+void typedCode;
+
+const requiredCode = Type.Required(codeContract.readSchema);
+// @ts-expect-error Type.Required restores the required property.
+const absentCode: Static<typeof requiredCode> = {};
+const labelContract = defineResourceContract({
+  name: 'Labels', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',
+  fieldMappings: [
+    { path: 'group.labels[]', id: 'label', column: 'group' },
+    { path: 'note', id: 'note', column: 'note' },
+  ],
+  readSchema: Type.Object({
+    group: Type.Object({
+      labels: Type.Array(akField(Type.Union([Type.String({ pattern: '^.$' }), Type.Null()]),
+        { sensitivity: 'PUBLIC' })),
+    }),
+    note: Type.ReadonlyOptional(akField(Type.String({ maxLength: 1 }), { sensitivity: 'PUBLIC' })),
+  }),
+});
+const labels = labelContract.readSchema.properties.group.properties.labels.items;
+// @ts-expect-error Nested union members also use the compiled validation type.
+const memberKind: 'String' = labels.anyOf[0][Kind];
+type Labels = Static<typeof labelContract.readSchema>;
+const validLabels: Labels = { group: { labels: ['📕', null] } };
+// @ts-expect-error An array element still has to be a string or null.
+const invalidLabels: Labels = { group: { labels: [123] } };
+const requiredLabels = Type.Required(labelContract.readSchema);
+// @ts-expect-error Type.Required also removes optionality from readonly properties.
+const missingNote: Static<typeof requiredLabels> = { group: { labels: [] } };
+// @ts-expect-error Compiling the schema preserves the readonly property.
+validLabels.note = 'a';
+void [stringTag, stringKind, absentCode, memberKind, invalidLabels, missingNote, codeNode['x-ak'].sensitivity];
+
+// V2-16: the installed public declaration must not expose the intermediate capability.
+// @ts-expect-error - the draft is internal to protector-json.
+import type { ReadDraft } from '@accesskit/protector-json';
+// @ts-expect-error - no public operation can seal a draft.
+import { sealDraft } from '@accesskit/protector-json';
+// @ts-expect-error - no public operation can return a draft.
+import { draftRead } from '@accesskit/protector-json';

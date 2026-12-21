@@ -2,8 +2,8 @@
 // readRoute plans an upstream read before the call, refreshes a stale principal first, and refuses
 // whatever is still not ok (no refresh, nothing back, a throw, another shape, a refused principal).
 
-const READ = "packages/facade/src/read.ts";
-const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/facade"] };
+const READ = "packages/gateway/src/facade/read.ts";
+const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway"] };
 const test = (name, ...files) => ({ name, argv: ["node", "--test", "--test-timeout=30000", ...files] });
 
 export default {
@@ -11,7 +11,7 @@ export default {
   record: "docs/measurements/RV-02-upstream-stale.md",
   stages: [
     build,
-    test("facade.test", "packages/facade/test/read.test.mjs"),
+    test("facade.test", "packages/gateway/test/facade-read.test.mjs"),
     test("host.test", "examples/reference-host/test/upstream.test.mjs"),
   ],
   after: [build],

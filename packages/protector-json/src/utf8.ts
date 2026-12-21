@@ -70,25 +70,28 @@ function quotedLength(s: string, max: number): number | undefined {
   return n;
 }
 
-/**
- * The UTF-8 length of JSON.stringify(record) for a flat record of strings, finite numbers and
- * booleans, or undefined once it exceeds `max`. Counts the escaping without building the text, so
- * JSON.stringify runs only on what fits (04 §5: early termination before any copy).
- */
-export function jsonUtf8Length(record: Readonly<Record<string, string | number | boolean>>, max: number): number | undefined {
-  let n = 1; // {
-  let first = true;
-  for (const key of Object.keys(record)) {
-    const value = record[key];
-    const k = quotedLength(key, max - n);
-    if (k === undefined) return undefined;
-    n += k + 1 + (first ? 0 : 1); // key, colon, comma before all but the first
-    first = false;
-    if (typeof value === 'string') {
-      const v = quotedLength(value, max - n);
-      if (v === undefined) return undefined;
-      n += v;
-    } else n += typeof value === 'number' ? String(value).length : value ? 4 : 5; // small; the next count or the end bounds it
+export type Json = null | string | number | boolean | Json[] | { [key: string]: Json };
+
+/** Count escaped keys, scalars and punctuation before serializing the validated snapshot. */
+export function jsonUtf8Length(value: Json, max: number): number | undefined {
+  if (max < 1) return undefined;
+  if (typeof value === 'string') return quotedLength(value, max);
+  if (value === null || typeof value !== 'object') {
+    const size = String(value).length;
+    return size > max ? undefined : size;
   }
-  return n < max ? n + 1 : undefined; // room for }
+  const array = Array.isArray(value);
+  let size = 2;
+  for (const key of Object.keys(value)) {
+    if (size > 2) size++;
+    if (!array) {
+      const k = quotedLength(key, max - size);
+      if (k === undefined) return undefined;
+      size += k + 1;
+    }
+    const n = jsonUtf8Length((value as Record<string, Json>)[key]!, max - size);
+    if (n === undefined) return undefined;
+    size += n;
+  }
+  return size <= max ? size : undefined;
 }

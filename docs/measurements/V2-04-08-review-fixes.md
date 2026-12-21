@@ -6,21 +6,21 @@
 
 ## 変更と確認方法
 
-[共通のHTTP試験](../../integration/ticket/write-cases.mjs)は、SQLiteと使い捨てのPostgreSQLで実行する。検査の保留・失敗と監査の受信結果は試験側で制御する。
+[共通のHTTP試験](../../test/integration/write-cases.mjs)は、SQLiteと使い捨てのPostgreSQLで実行する。検査の保留・失敗と監査の受信結果は試験側で制御する。
 
 | 指摘 | 対応と確認 |
 |---|---|
 | R-01・I03/I05/I07 | [更新処理](../../examples/reference-host/src/ticket-detail/operations.mjs)で、ロック下の版競合だけを再判定の対象にした。元の資格と権限版を固定し、再判定時は更新しない。異なる操作IDの後発要求が初回読込を終えてから先発を確定し、200と409、版の増分・受領証・成功監査各1件を確認。制限行への変更は404。項目拒否は監査1件だけ |
-| R-02・I06 | [決定監査](../../integration/ticket/decisions.mjs)の各試行を追記し、再試行時刻まで後続を優先する。先頭の恒久拒否後に読取と項目拒否を配送。短期障害では同じIDを再利用し、上限到達後は自動配送を停止。確定済みの成功outboxとは独立 |
+| R-02・I06 | [決定監査](../../examples/reference-host/src/ticket-detail/decisions.mjs)の各試行を追記し、再試行時刻まで後続を優先する。先頭の恒久拒否後に読取と項目拒否を配送。短期障害では同じIDを再利用し、上限到達後は自動配送を停止。確定済みの成功outboxとは独立 |
 | R-03・I06 | 挿入件数1、または同じテナント・相関ID・試行番号の配送済み記録を確認する。挿入が無視されると`retry`を返す。復旧後の同一IDの再送、同時の確認が1件にまとまることを確認 |
 | R-04・I07 | [照会契約](../plan/v2-05/ticket-contract.md)に固定パスのクエリを追加。例は`GET /v1/operations?operationId=job%3A100`。既存パスと同じ認証・可視性判定を使う。全可視ASCII、ドット、256文字、二重復号の防止、応答喪失、別主体・別テナント、追加・重複キーを確認。アクセスログにクエリ値を残さないこと |
 | R-05・I03/I06 | SQLiteは同一ホスト内でPATCHと詳細の最終決定監査を一つの非同期待ち行列に入れる。行版、権限、資格、期限と中断を待機後に確認。別行のGETが200で監査1件、待機中の資格失効時は401で本文なし。別プロセスのロック競合は対象外 |
-| R-06・INV-10/11 | [Facade](../../packages/facade/src/response.ts)が保護済みitemと検査済みのcursorまたは受領証から最終応答を組み立て、凍結した応答の同一性と長さを非公開のWeakMapに記録する。[Gateway](../../packages/gateway/src/index.ts)は登録長を一度だけ取り出し、上限と実長・ETagを検査する。詳細・一覧・更新・再送・照会の本文が`JSON.parse`に渡らないこと、複製の改変が波及しないこと、包みを含む上限を確認。通常のbytesは従来のUTF-8とJSONの検査を維持 |
+| R-06・INV-10/11 | [Facade](../../packages/gateway/src/facade/response.ts)が保護済みitemと検査済みのcursorまたは受領証から最終応答を組み立て、凍結した応答の同一性と長さを非公開のWeakMapに記録する。[Gateway](../../packages/gateway/src/index.ts)は登録長を一度だけ取り出し、上限と実長・ETagを検査する。詳細・一覧・更新・再送・照会の本文が`JSON.parse`に渡らないこと、複製の改変が波及しないこと、包みを含む上限を確認。通常のbytesは従来のUTF-8とJSONの検査を維持 |
 | C-01 | [比較用CI](../../.github/workflows/reference-comparison.yml)で一時PG 17の固定digestを事前取得し、詳細・一覧・PATCHの実Presidio試験を順に実行する設定を追加 |
 
 ## 運用上の前提
 
-- [SQLite](../../examples/reference-host/src/ticket-detail/store.mjs)と[PG](../../integration/ticket/pg-write.sql)の`ticket_decision_delivery`は新規の合成DB用。最新の試行が`retry`の場合だけ、期限以降に再送する。初回の待ちは0.5〜1秒、以降は指数的に延ばす。受信側の待機指定を含めて最大1時間。回数は保存できた試行に限る。
+- [SQLite](../../examples/reference-host/src/ticket-detail/store.mjs)と[PG](../../examples/reference-host/db/ticket/pg-write.sql)の`ticket_decision_delivery`は新規の合成DB用。最新の試行が`retry`の場合だけ、期限以降に再送する。初回の待ちは0.5〜1秒、以降は指数的に延ばす。受信側の待機指定を含めて最大1時間。回数は保存できた試行に限る。
 - 恒久拒否、保存された決定の形式異常、連続12回の失敗では`dead`を保持し、`audit_dead_letter`に分類と回数だけを出す。常駐処理や外部通知先は用意していない。運用時には`dead`行を照合し、原因を解消してから再配送を判断する。失敗や並行処理による重複は受信側で`eventId`を照合する。既存DBに適用する際は過去の配送済み記録を保全する移行が必要。
 - 封印済み応答の受け渡しは[ADR-060](../adr/ADR-060-composed-routes-and-upstream.md)の信頼境界内に限定する。通常のホストは`@accesskit/gateway/route`を使わない。import検査に`integration`と`comparison`を追加した。プロセス内部の悪意あるコードを隔離する機構は含まない。
 

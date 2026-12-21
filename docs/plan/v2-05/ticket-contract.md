@@ -11,7 +11,7 @@
 | ホストのディレクトリとDB | 有効性、所属、権限版、本人と担当者、行の版、取引、受領証と監査 | クライアントによる権限の追加 |
 | 統合した強制処理 | 判定の適用、投影、検査、確定前の再確認、封印と受渡し | 既存判定失敗時の代替許可 |
 
-[合成catalog](catalog.example.json)と[合成policy](policy.example.json)は合成テナントの別IDの例。凍結版に対して`assigneeId`を足し、`restricted`の必須拒否をreadとupdateに残す。agentのgrantに`eqPrincipalId`を追加する。`ownerId`は別属性としてテストし、担当の代用には使わない。既存の全ロールをこの小さなpolicyで上書きしてはならない。
+[合成catalog](../../../examples/reference-host/config/ticket-catalog.json)と[合成policy](../../../examples/reference-host/config/ticket-policy.json)は合成テナントの別IDの例。凍結版に対して`assigneeId`を足し、`restricted`の必須拒否をreadとupdateに残す。agentのgrantに`eqPrincipalId`を追加する。`ownerId`は別属性としてテストし、担当の代用には使わない。既存の全ロールをこの小さなpolicyで上書きしてはならない。
 
 従来の参照ホストのSQLiteには担当列、v2の参照DBには制限列がない。[V2-04の対応付け](../../measurements/V2-04-reference-comparison.md)は移行規則に使えない。ホストが独立した担当と制限区分を同じスナップショットから供給し、変更時に行版を進める。列・型・テナント制約を起動時に検査する。未割当は明示的な非対象として行を除く。必要属性の欠落、型不正、対応不明はエラー。制限なしや本人担当を補完しない。
 
@@ -27,7 +27,7 @@
 | tenant、所有者、担当者、制限区分、版 | サーバー管理。識別子・版はINTERNAL、制限区分はRESTRICTED | 本文と一般変更から除外。版はETag・更新前提・受領証で扱う |
 | 内部メモ、顧客メール、説明、優先度、コメント | 内部メモはRESTRICTED、メールはPII。その他も今回の読取Schemaに登録しない | マスク済みでも出さない。戻すには分類、権限、DLP、監査、回帰試験を追加する |
 
-資源定義は[v2のResourceContract](../../../v2/packages/contract/src/resource.ts)を基にする。内部の行、認可属性、保護対象DTO、HTTPの包みを別々に定義する。DB列を列挙して必要な属性とDTOに写し、DTOに未知の項目を受け取ったら全体を拒否する。実際の開示・変更集合は一致したgrantの和集合とactionの上限の積から禁止項目を除き、資源定義の上限を越えない。readの許可をupdateに転用しない。
+[v2のResourceContract](../../../v2/packages/contract/src/resource.ts)を基に、[V2-14の定義用パッケージ](../v2-14/contract.md)で[Ticketの資源定義](../../../examples/reference-host/config/ticket-contract.mjs)を記述する。内部の行、認可属性、保護対象DTO、HTTPの包みを別々に定義する。DB列を列挙して必要な属性とDTOに写し、DTOに未知の項目を受け取ったら全体を拒否する。実際の開示・変更集合は一致したgrantの和集合とactionの上限の積から禁止項目を除き、資源定義の上限を越えない。readの許可をupdateに転用しない。
 
 すべての出力leafを`akField`で分類し、未分類、重複マッピング、書込対象と予約キーの衝突、生成結果とcatalogの不一致は起動時に拒否する。項目を追加する場合も最大深度2＋配列を上限とする。公開Schemaは`stripAkMeta`を通す。現行v2の`patchRequiredFields`は整数用、`listEnvelopeSchema`は終端nullなので、下記の文字列の更新前提とcursor省略は専用の外部Schemaで表す。DB版や`operationId`を一般の書込フィールドに混ぜない。
 
@@ -81,7 +81,7 @@
 
 ## 4　比較結果から作る統合後の期待表
 
-[V2-04の19件](../../../comparison/v2-04/cases.mjs)は変更しない。下表の行番号は同ファイル内の合成行の順序。新しい統合試験では1・3・4を本人担当、2を他担当、3を制限行として**独立した列**で与える。5は別テナント、6は不存在。権限とscopeが有効な平常時を基本とする。既存の一致は許否比較の範囲であり、失敗理由や更新結果までの同等性を意味しない。
+[V2-04の19件](../../../test/gate/reference.mjs)は変更しない。下表の行番号は同ファイル内の合成行の順序。新しい統合試験では1・3・4を本人担当、2を他担当、3を制限行として**独立した列**で与える。5は別テナント、6は不存在。権限とscopeが有効な平常時を基本とする。既存の一致は許否比較の範囲であり、失敗理由や更新結果までの同等性を意味しない。
 
 | 区間・対象 | 分母 | 旧比較の差分 | 統合後の期待 | 確認先 |
 |---|---:|---:|---|---|
@@ -108,7 +108,7 @@
 
 ## 6　実装の順序と受入
 
-[V2-06の詳細取得](../../measurements/V2-06-ticket-detail.md)、[V2-07の一覧](../../measurements/V2-07-ticket-list.md)、[V2-08の更新・受領証照会](../../measurements/V2-08-ticket-write.md)を合成ホストで検証した。[累積レビューへの対応](../../measurements/V2-04-08-review-fixes.md)に追加の照会方法と回帰確認を記録した。配布構成の整理と実ホストでの受入は未実施。
+[V2-06の詳細取得](../../measurements/V2-06-ticket-detail.md)、[V2-07の一覧](../../measurements/V2-07-ticket-list.md)、[V2-08の更新・受領証照会](../../measurements/V2-08-ticket-write.md)を合成ホストで検証した。[累積レビューへの対応](../../measurements/V2-04-08-review-fixes.md)に追加の照会方法と回帰確認を記録した。[V2-19の実DB試験](../../measurements/V2-19-db-and-audit.md)では、取引の取消、確定後の照合と監査配送の再開を検証した。[V2-20](../../measurements/V2-20-ticket-host.md)で参照ホストの設定とDDLを集約し、実tarballの利用環境で確認した。公開候補の配布構成の確定と実ホストでの受入は未実施。
 
 実装は詳細、一覧、更新の順に進める。各段階で元の比較試験と独立した期待表を維持し、対象以外の製品経路を変更しない。以下のIDは[既存の受入項目](../v0.1/planning/acceptance-matrix.csv)への対応であり、統合完了の宣言ではない。
 

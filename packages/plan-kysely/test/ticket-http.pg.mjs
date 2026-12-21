@@ -3,7 +3,7 @@ import { before, after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
 import { bindings, openTicketPg, seedTicketPg } from './ticket-http-fixture.mjs';
-import { createPgTicketHost } from '../../../integration/ticket/pg-host.mjs';
+import { createPgTicketHost } from '../../../examples/reference-host/src/ticket-detail/pg-host.mjs';
 import { testIdentity, issue } from '../../../examples/reference-host/test/idp.mjs';
 
 const clean = text => ({ ok: true, value: { entitiesDetected: 0, anonymizedText: text } });
@@ -177,6 +177,30 @@ for (const [label, change, status] of [
   assert.equal(await count('list_cursors'), 0);
   assert.equal((await owner.selectFrom('ticket_decisions').selectAll().where('decision','=','allow').execute()).length, 0);
 });
+
+// A separate connection changes and restores the same facts while the scan
+// is pending. The old epoch/version must still withhold the response.
+for (const [label, change, listStatus] of [
+  ['membership', "UPDATE ticket_readers SET member=false WHERE principal_id='staff'; UPDATE ticket_readers SET member=true WHERE principal_id='staff'", 403],
+  ['assignment', "UPDATE tickets SET assignee_id='other' WHERE id='ticket-1'; UPDATE tickets SET assignee_id='staff' WHERE id='ticket-1'", 503],
+]) {
+  for (const [suffix, status] of [['/ticket-1', 404], ['?limit=1', listStatus]]) {
+    test('V2-15 / I10: ' + label + ' restored during scan still invalidates ' + suffix, async () => {
+      inspect = async text => {
+        inspect = clean;
+        await admin(change);
+        return clean(text);
+      };
+      await refused(suffix, status);
+      assert.equal(calls.length, 1);
+      assert.equal(await count('list_cursors'), 0);
+      assert.deepEqual(await owner.selectFrom('ticket_decisions').select('decision').execute(),
+        [{ decision: status === 503 ? 'error' : 'deny' }]);
+      const fresh = JSON.parse(await ok(suffix));
+      assert.equal((fresh.items?.[0] ?? fresh).id, 'ticket-1');
+    });
+  }
+}
 
 for (const phase of ['scan', 'page recheck', 'final authority check']) {
   test('I10: list deadline during ' + phase + ' leaves no cursor or allow decision', async () => {

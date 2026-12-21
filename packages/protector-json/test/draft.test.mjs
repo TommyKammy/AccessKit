@@ -4,11 +4,12 @@
 // fixed mask, and never a range in a field a write action accepts. Synthetic data only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { draftRead, sealDraft } from '../dist/protect.js';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
 import { authorize, compilePolicy } from '@accesskit/core';
 import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile, draftRead, MAX_DETECTOR_VERSIONS, protectRead, sealDraft } from '@accesskit/protector-json';
+import { compileProtectionProfile, MAX_DETECTOR_VERSIONS, protectRead } from '@accesskit/protector-json';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
 const compiled = (() => {
@@ -159,4 +160,49 @@ test('property: the sealed text of a field is its draft text with exactly the gi
       return bodyOf(r).internalNote === expected && r.response.evidence.outcome === (ranges.length === 0 ? 'allow' : 'redact');
     },
   ), params(300));
+});
+
+test('inspection sees frozen projected strings only and seals a single snapshot', async () => {
+  const row = source();
+  const pending = protectRead(protect([{ field: 'status', effect: 'remove' }]), agent, row, async (fields) => {
+    assert.ok(Object.isFrozen(fields));
+    for (const f of fields) {
+      assert.ok(Object.isFrozen(f));
+      assert.deepEqual(Object.keys(f), ['field', 'text']);
+      assert.equal(typeof f.text, 'string');
+      assert.ok(!['status', 'secretKey'].includes(f.field));
+    }
+    await Promise.resolve();
+    assert.equal(fields.find(f => f.field === 'internalNote').text, VALUES.internalNote);
+    return detection([{ field: 'internalNote', ranges: [[5, 13]] }]);
+  });
+  row.values.internalNote = 'changed';
+  row.values.title = 'changed';
+  const result = await pending;
+  const body = bodyOf(result);
+  assert.equal(body.internalNote, 'call [REDACTED] now');
+  assert.equal(body.title, VALUES.title);
+  assert.ok(!('status' in body));
+  const bytes = result.response.copyBytes();
+  bytes.fill(0);
+  assert.deepEqual(bodyOf(result), body);
+});
+
+test('inspection failure never issues bytes or accepts a rewritten payload', async () => {
+  for (const inspect of [
+    undefined, null, async () => undefined, async () => { throw new Error('unavailable'); },
+    async () => detection([], { body: 'replacement' }),
+    async () => detection([{ field: 'secretKey', ranges: [[0, 1]] }]),
+    async () => detection([{ field: 'internalNote', ranges: [[0, 500]] }]),
+  ]) {
+    const result = await protectRead(protection, agent, source(), inspect);
+    assert.deepEqual(result, { status: 'error', reasonCode: 'INVALID_DETECTION' });
+  }
+  const blocked = await protectRead(protection, agent, source(), async () =>
+    detection([{ field: 'title', ranges: [[0, 1]] }]));
+  assert.deepEqual(blocked, { status: 'blocked', reasonCode: 'REDACT_WRITABLE' });
+  let calls = 0;
+  const invalid = await protectRead(protection, agent, { ...source(), id: 'other' }, async () => { calls++; return detection(); });
+  assert.equal(invalid.status, 'error');
+  assert.equal(calls, 0);
 });

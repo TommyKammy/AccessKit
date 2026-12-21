@@ -243,8 +243,11 @@ export async function enqueueAuditEvent(t: Kysely<any>, event: unknown, o: Outbo
   if (t?.isTransaction !== true) throw new TypeError('enqueueAuditEvent: t is the host\'s transaction (INV-15)');
   const v = validateAuditEvent(event);
   if (v.status !== 'ok') throw new TypeError(`enqueueAuditEvent: not an audit event (${v.path})`);
-  await sql`insert into ${table} (event_id, tenant_id, event)
+  const inserted = await sql`insert into ${table} (event_id, tenant_id, event)
     values (${v.event.eventId}, ${v.event.scope.tenantId}, cast(${JSON.stringify(v.event)} as jsonb))`.execute(t);
+  // A BEFORE INSERT trigger can suppress the write without an SQL error.
+  // No RETURNING: the host's writer has INSERT only (ADR-057).
+  if (inserted.numAffectedRows !== 1n) throw new Error('enqueueAuditEvent: expected one inserted row');
   return v.event.eventId;
 }
 

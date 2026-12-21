@@ -21,7 +21,7 @@
 //   (G1-02b: Hono's middleware and helpers stay out of the gateway, ADR-059 §2);
 // - emitted .d.ts files reference no external type packages.
 // G1-03c (ADR-060 §2): repository-wide, the Gateway's route mark (@accesskit/gateway/route, or its module
-// dist/mark.js or src/mark.ts by path) may be imported only by @accesskit/facade's sources and the
+// dist/mark.js or src/mark.ts by path) may be imported only by the Gateway's designated source files and the
 // Gateway's own tests (MARK_IMPORTERS). Every other package, the reference host, the shared tests and the
 // scripts are checked (checkMarkImports).
 // Usage: node scripts/check-boundaries.mjs   (exit 1 and one line per violation on failure)
@@ -29,40 +29,46 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
+import ts from 'typescript';
+import { checkWorkspace, cycles } from './check-workspace.mjs';
+import { PACKAGES } from './product-packages.mjs';
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Packages and the workspace dependencies each may use. Anything else is a violation. */
-export const BOUNDARIES = Object.freeze({
-  core: { pure: true, allowedDependencies: [] },
-  'provider-casl': { pure: true, allowedDependencies: ['@casl/ability', '@accesskit/core'] },
-  'protector-json': { pure: true, allowedDependencies: ['@accesskit/core'] },
-  enforcement: { pure: true, allowedDependencies: ['@accesskit/core', '@accesskit/protector-json', '@accesskit/dlp'] },
+const sourceRules = {
+  // ADR-065: only the build-time generator can import TypeBox.
+  contract: { pure: true, rootOnly: ['@sinclair/typebox'] },
+  core: { pure: true },
+  'provider-casl': { pure: true },
+  'protector-json': { pure: true },
+  enforcement: { pure: true },
   // I1-07: the audit port and its Retraced adapter. No dependencies; fetch is injected (no network import).
-  audit: { pure: true, allowedDependencies: [] },
+  audit: { pure: true },
   // D2-01: the Detector port, the DLP profile and the scanner. No dependencies, not even the core (ADR-008).
-  dlp: { pure: true, allowedDependencies: [] },
+  dlp: { pure: true },
   // D2-02: fixed detectors; libphonenumber-js for ./phone, @accesskit/dlp for its types.
-  'dlp-detectors': { pure: true, allowedDependencies: ['@accesskit/dlp', 'libphonenumber-js'] },
+  'dlp-detectors': { pure: true },
   // D2-02b: the Secretlint adapter. Its own sources stay pure; @secretlint/core needs Node at run
   // time (package-check bundles it for Node), so it is a package of its own (ADR-052).
-  'dlp-secretlint': { pure: true, allowedDependencies: ['@accesskit/dlp', '@accesskit/dlp-detectors', '@secretlint/core'] },
+  'dlp-secretlint': { pure: true },
   // I3-01a: the Kysely plan adapter (ADR-037). Kysely is the host's instance (a peer); the core for
   // its types. Kysely's own declarations name AbortSignal, Blob and File, so the package compiles
   // with lib "dom" for those names only: its sources still import nothing outside the allow-list.
   // I3-04a: the shared cursor store (src/cursor.ts, ADR-055 P1) draws its handles' 32 random bytes from
   // Web Crypto, as ADR-055 decided (a secure source the host cannot weaken; neutral platform). Only
   // that file, and only crypto.getRandomValues.
-  'plan-kysely': { pure: true, allowedDependencies: ['@accesskit/core', 'kysely'], allowedLibs: ['dom'], secureRandomIn: ['cursor.ts'] },
+  'plan-kysely': { pure: true, allowedLibs: ['dom'], secureRandomIn: ['cursor.ts'] },
   // I3-04c: the audit outbox on PostgreSQL (ADR-057, ADR-055 P3). Kysely is the host's instance;
   // @accesskit/audit for the event's validation and the sink port; lib "dom" for Kysely's declarations
   // and AbortSignal. The send's deadline is the package's own (ADR-057 §4 option A): only src/index.ts,
   // and only AbortSignal.timeout.
-  'audit-kysely': { pure: true, allowedDependencies: ['@accesskit/audit', 'kysely'], allowedLibs: ['dom'], deadlineIn: ['index.ts'] },
+  'audit-kysely': { pure: true, allowedLibs: ['dom'], deadlineIn: ['index.ts'] },
   // G1-01b: the jose identity adapter (ADR-058). The verification entry is pure: the time and the key
   // sets are passed in. lib "dom" for jose's declarations (CryptoKey) and URL; jose only.
   // G1-01c: ./jwks (src/jwks.ts) fetches with the host's fetch and makes its deadline with
   // AbortSignal.timeout only (ADR-058 §5); the time is still the host's.
-  'identity-jose': { pure: true, allowedDependencies: ['jose'], allowedLibs: ['dom'], deadlineIn: ['jwks.ts'] },
+  'identity-jose': { pure: true, allowedLibs: ['dom'], deadlineIn: ['jwks.ts'] },
   // G1-02b: the limited-API gateway (ADR-059). Hono only, and only its root entry ("hono"): no
   // middleware, adapter, helper or JSX subpath may be imported (ADR-059 §2). lib "dom" for Request,
   // Response and streams. src/index.ts draws the correlation ID's 16 random bytes from Web Crypto;
@@ -72,19 +78,20 @@ export const BOUNDARIES = Object.freeze({
   // made (DOC-09 H-2(2)), so it is a clearedTimerIn file, no longer a deadlineIn one.
   // G1-03b: ./upstream (ADR-060 §4) makes the endpoint's deadline with a setTimeout it clears when the
   // call ends, so upstream.ts is a clearedTimerIn file too. fetch is injected: no network import.
-  gateway: { pure: true, allowedDependencies: ['hono', '@accesskit/identity-jose'], rootOnly: ['hono'], allowedLibs: ['dom'], clearedTimerIn: ['index.ts', 'upstream.ts'], secureRandomIn: ['index.ts'] },
-  // G1-03c: the stage-composing layer (ADR-060 §1). Peers only: the Gateway (its types, ./route and
-  // ./upstream's types), enforcement, the core (planAccess) and protector-json (types). lib "dom" for the
-  // Gateway's Request, Response and AbortSignal types. No Hono: it never imports the Gateway's root entry
-  // at run time.
-  facade: { pure: true, allowedDependencies: ['@accesskit/gateway', '@accesskit/enforcement', '@accesskit/core', '@accesskit/protector-json'], allowedLibs: ['dom'] },
-});
+  // ADR-070: one package, two independent runtime entry points.
+  gateway: { pure: true,
+    splitGateway: true, rootOnly: ['hono'], allowedLibs: ['dom'], clearedTimerIn: ['index.ts', 'upstream.ts'], secureRandomIn: ['index.ts'] },
+};
 
-/**
- * G1-03c: the only places that may import the Gateway's route mark (paths relative to the repository root):
- * the facade, the Gateway's own tests, and package-check, which bundles the published ./route to size it.
- */
-export const MARK_IMPORTERS = Object.freeze(['packages/facade/src/', 'packages/gateway/test/', 'scripts/package-check.mjs']);
+export const BOUNDARIES = Object.freeze(Object.fromEntries(Object.entries(PACKAGES).map(([dir, spec]) => {
+  if (!Object.hasOwn(sourceRules, dir)) throw new Error('No source policy for ' + dir);
+  return [dir, { ...sourceRules[dir], allowedDependencies: Object.keys({ ...spec.dependencies, ...spec.peerDependencies }) }];
+})));
+
+export const MARK_IMPORTERS = Object.freeze([
+  'packages/gateway/src/index.ts', 'packages/gateway/src/facade/fixed.ts', 'packages/gateway/src/facade/response.ts',
+  'packages/gateway/test/mark.test.mjs', 'packages/gateway/test/http.mjs',
+]);
 /** The mark's module files (repository-relative): reached by a relative path, they are the mark too. */
 const MARK_FILES = Object.freeze(['packages/gateway/dist/mark.js', 'packages/gateway/src/mark.ts', 'packages/gateway/src/mark.js']);
 /** True if `spec`, imported by `file`, reaches the mark: the subpath, a deep path into the Gateway, or its module file. */
@@ -122,8 +129,30 @@ export function effectiveCompilerOptions(tsconfigPath) {
   return { ...base, ...(cfg.compilerOptions ?? {}) };
 }
 
+// Read module references from syntax, including type-only imports and re-exports.
+function moduleReferences(file, text, report) {
+  const imports = [];
+  function visit(node) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) imports.push(node.moduleSpecifier.text);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      imports.push(node.argument.literal.text);
+    } else if (ts.isExternalModuleReference(node)) {
+      imports.push(node.expression.text);
+    } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
+      || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
+      const arg = node.arguments[0];
+      if (arg && ts.isStringLiteralLike(arg)) imports.push(arg.text);
+      else report('non-literal module reference');
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest));
+  return imports;
+}
+
 /** Returns violation strings for one package directory. */
-export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [], clearedTimerIn = [], rootOnly = [] } = {}) {
+export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [], clearedTimerIn = [], rootOnly = [], splitGateway = false } = {}) {
   const v = [];
   const rel = (p) => relative(root, p).split(sep).join('/');
   const pkg = readJson(join(pkgDir, 'package.json'));
@@ -143,12 +172,22 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
     }
   }
   const src = join(pkgDir, 'src');
+  const graph = new Map();
   for (const file of walk(src, '.ts')) {
     const text = readFileSync(file, 'utf8');
-    for (const [, , spec] of text.matchAll(SPECIFIER)) {
+    const inFacade = file.startsWith(join(src, 'facade') + sep);
+    const refs = moduleReferences(file, text, reason => v.push(rel(file) + ': ' + reason));
+    graph.set(file, refs.filter(s => s.startsWith('.')).map(s => resolve(dirname(file), s.replace(/\.js$/, '.ts'))));
+    for (const spec of refs) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) {
+        if (splitGateway && (inFacade ? spec === 'hono' || spec === '@accesskit/identity-jose'
+          : spec !== 'hono' && spec !== '@accesskit/identity-jose')) {
+          v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
+        }
         if (!allowedDependencies.some((d) => spec === d || spec.startsWith(`${d}/`))) v.push(`${rel(file)}: import "${spec}" is outside the package`);
         else if (rootOnly.some((d) => spec.startsWith(`${d}/`))) v.push(`${rel(file)}: import "${spec}" is a subpath of ${spec.split('/')[0]} (only its root entry is allowed)`);
+      } else if (splitGateway && !inFacade && resolve(dirname(file), spec).startsWith(join(src, 'facade') + sep)) {
+        v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
       } else if (!resolve(dirname(file), spec).startsWith(src + sep)) {
         v.push(`${rel(file)}: import "${spec}" leaves src/`);
       }
@@ -161,6 +200,7 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
     if (pure) for (const [re, what] of rules) if (re.test(text)) v.push(`${rel(file)}: ${what} is not allowed in a pure package`);
     if (pure && cleared && SET_TIMEOUT.test(text) && !CLEAR_TIMEOUT.test(text)) v.push(`${rel(file)}: setTimeout without clearTimeout is not allowed in a pure package`);
   }
+  v.push(...cycles(graph));
   for (const file of walk(join(pkgDir, 'dist'), '.d.ts')) {
     if (/\/\/\/\s*<reference\s+(types|lib)=/.test(readFileSync(file, 'utf8'))) v.push(`${rel(file)}: emitted declaration references external types`);
   }
@@ -183,15 +223,14 @@ function sources(dir) {
 /**
  * G1-03c: violations of the mark's importers under `base` (the repository root by default): a file outside
  * MARK_IMPORTERS that imports @accesskit/gateway/route, a deep path into the Gateway's dist/ or src/, or the
- * mark's module file by a relative path. The Gateway's own src/ (index.ts imports ./mark.js) is exempt.
+ * mark's module file by a relative path.
  */
 export function checkMarkImports(base = root, roots = MARK_ROOTS) {
   const v = [];
   for (const r of roots) {
     for (const file of sources(join(base, r))) {
       const rel = relative(base, file).split(sep).join('/');
-      if (rel.startsWith('packages/gateway/src/')) continue;
-      if (MARK_IMPORTERS.some((d) => rel.startsWith(d))) continue;
+      if (MARK_IMPORTERS.includes(rel)) continue;
       const text = readFileSync(file, 'utf8');
       for (const [, , spec] of text.matchAll(SPECIFIER)) {
         if (reachesMark(base, file, spec)) v.push(`${rel}: import "${spec}" reaches the Gateway's route mark (only ${MARK_IMPORTERS.join(', ')} may)`);
@@ -203,7 +242,7 @@ export function checkMarkImports(base = root, roots = MARK_ROOTS) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const violations = Object.entries(BOUNDARIES).flatMap(([name, rule]) => checkPackage(join(root, 'packages', name), rule));
-  violations.push(...checkMarkImports());
+  violations.push(...checkWorkspace(root), ...checkMarkImports());
   const unknown = readdirSync(join(root, 'packages')).filter((d) => !(d in BOUNDARIES) && !d.startsWith('.'));
   for (const d of unknown) violations.push(`packages/${d}: no boundary rule (add it to BOUNDARIES)`);
   if (violations.length) {

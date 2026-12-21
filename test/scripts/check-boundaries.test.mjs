@@ -25,6 +25,15 @@ test('the workspace packages satisfy their boundaries', () => {
   for (const [name, rule] of Object.entries(BOUNDARIES)) assert.deepEqual(checkPackage(join(root, 'packages', name), rule), [], name);
 });
 
+test('V2-14 only the definition package may depend on TypeBox and no runtime uses the generator', () => {
+  for (const [name, rule] of Object.entries(BOUNDARIES)) {
+    assert.equal(rule.allowedDependencies.includes('@sinclair/typebox'), name === 'contract', name);
+    assert.equal(rule.allowedDependencies.includes('@accesskit/contract'), false, name);
+  }
+  assert.deepEqual(BOUNDARIES.contract.allowedDependencies, ['@sinclair/typebox']);
+  assert.deepEqual(BOUNDARIES.contract.rootOnly, ['@sinclair/typebox']);
+});
+
 test('a clean pure package has no violations', () => {
   assert.deepEqual(violations({ src: { 'index.ts': "export * from './a.js';\nimport type { X } from './b.js';\n" } }), []);
 });
@@ -108,8 +117,11 @@ test('emitted declarations must not reference external types', () => {
   assert.match(violations({ dist: { 'index.d.ts': '/// <reference types="node" />\nexport {};' } })[0], /emitted declaration/);
 });
 
-test('G1-03c: only the facade\'s sources and the Gateway\'s tests may import the route mark (ADR-060 §2)', () => {
-  assert.deepEqual([...MARK_IMPORTERS], ['packages/facade/src/', 'packages/gateway/test/', 'scripts/package-check.mjs']);
+test('ADR-070: only selected Gateway sources and tests may import the route mark', () => {
+  assert.deepEqual([...MARK_IMPORTERS], [
+    'packages/gateway/src/index.ts', 'packages/gateway/src/facade/fixed.ts', 'packages/gateway/src/facade/response.ts',
+    'packages/gateway/test/mark.test.mjs', 'packages/gateway/test/http.mjs',
+  ]);
   assert.deepEqual(checkMarkImports(), [], 'the repository');
   // The fixtures' import lines are built here, so this file itself holds no such import.
   const from = (names, spec) => `import { ${names} } from '${spec}';\n`;
@@ -119,7 +131,7 @@ test('G1-03c: only the facade\'s sources and the Gateway\'s tests may import the
   const base = mkdtempSync(join(tmpdir(), 'ak-mark-'));
   try {
     const put = (rel, text) => { mkdirSync(dirname(join(base, rel)), { recursive: true }); writeFileSync(join(base, rel), text); };
-    put('packages/facade/src/read.ts', from('markRoute', MARK));
+    put('packages/gateway/src/facade/fixed.ts', from('markRoute', '../mark.js'));
     put('packages/gateway/test/mark.test.mjs', from('markRoute', '../dist/mark.js'));
     put('packages/gateway/src/index.ts', from('isMarked', './mark.js'));
     put('packages/other/src/a.ts', `${from('createGateway', '@accesskit/gateway')}${from('createUpstream', '@accesskit/gateway/upstream')}// ${MARK} in a comment\n`);
@@ -130,10 +142,31 @@ test('G1-03c: only the facade\'s sources and the Gateway\'s tests may import the
     put('examples/host/test/d.mjs', dyn('../../../packages/gateway/dist/mark.js'));
     put('packages/enforcement/src/e.ts', again('@accesskit/gateway/dist/mark.js'));
     put('test/f.mjs', from('markRoute', '../packages/gateway/src/mark.ts'));
-    put('packages/facade/test/g.mjs', from('markRoute', MARK));
+    put('packages/gateway/src/facade/read.ts', from('markRoute', '../mark.js'));
     const v = checkMarkImports(base, ['packages', 'examples', 'test']);
-    assert.deepEqual(v.map((l) => l.split(':')[0]).sort(), ['examples/host/src/c.mjs', 'examples/host/test/d.mjs', 'packages/enforcement/src/e.ts', 'packages/facade/test/g.mjs', 'test/f.mjs']);
+    assert.deepEqual(v.map((l) => l.split(':')[0]).sort(), ['examples/host/src/c.mjs', 'examples/host/test/d.mjs', 'packages/enforcement/src/e.ts', 'packages/gateway/src/facade/read.ts', 'test/f.mjs']);
   } finally {
     rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('ADR-070: keep authorization out of the router and Hono out of composition', () => {
+  const dir = fakePackage({ src: {
+    'index.ts': "import { authorize } from '@accesskit/core';",
+    'json.ts': "export * from './facade/index.js';",
+    'facade/read.ts': "import { Hono } from 'hono';",
+  } });
+  try {
+    const errors = checkPackage(dir, BOUNDARIES.gateway);
+    assert.equal(errors.length, 3);
+    for (const error of errors) assert.match(error, /Gateway\/Facade boundary/);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test('V2-24 includes type cycles, multiline imports and computed module loads', () => {
+  const cycle = { 'a.ts': "export type { T } from './b.js';", 'b.ts': "import type { T } from './a.js';" };
+  assert.match(violations({ src: cycle })[0], /circular/);
+  for (const line of ["import /* type */ 'node:fs';", "type T = import(/* type */ 'foreign').T;", "import(name);"]) {
+    assert.equal(violations({ src: { 'index.ts': line } }).length, 1, line);
   }
 });

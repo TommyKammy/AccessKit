@@ -1,0 +1,47 @@
+# AccessKit 初回リリース計画
+
+2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-26以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
+
+## 1. 方針から統合実装まで
+
+| 作業 | 成果物と完了条件 |
+|---|---|
+| V2-09 初回リリース方針 | 採択済み。0.1.0の提供範囲、公開候補作成前の二重構成の解消、公開と実ホスト導入の判定を確定 |
+| V2-10 統合アーキテクチャ | [ADR-065](../adr/ADR-065-unified-architecture.md) と[移植対応表](v2-10/migration-map.md)を2026-12-21にPOが提案どおり採択。既存13単位と定義用contract、個別承認のPresidio adapter、移植順と削除条件を決定 |
+| V2-11 公開API | [ADR-066](../adr/ADR-066-public-api.md)と[公開API仕様](v2-11/public-api.md)で入口・型・エラー、ホストの責任、内部専用の機能を定義。[Ticketの5経路を現行tarballで検証](../measurements/V2-11-public-api.md)。2026-12-21にPOが提案どおり採択 |
+| V2-12 実行環境 | [ADR-067](../adr/ADR-067-runtime-support.md) と[検証表](v2-12/runtime-matrix.md)でNode 26.13.0以上の26系、PG 17.12以上の17系、Web標準とホストの境界、CIの組合せを決定。[現行構成の検証](../measurements/V2-12-runtime.md)を実施。2026-12-21にPOが提案どおり採択 |
+| V2-13 対象外の扱い | [ADR-068](../adr/ADR-068-deferred-mcp-delegation.md) と[保存表](v2-13/deferred-mcp.md)でMCP・委任の試験を選別。[固定履歴の復元と本人HTTPでの拒否](../measurements/V2-13-scope.md)を確認。2026-12-21にPOが提案どおり採択。再開前にADR-036と公開範囲を再審査する |
+| V2-14 契約生成 | [資源定義と生成器](v2-14/contract.md)をルートに移植。旧workspaceを除いた状態で生成物、独立した期待表、配布物を[照合済み](../measurements/V2-14-contract.md)。構造化データの実行時保護はV2-16で検証した |
+| V2-15 認可 | [主体の検証・候補ルールの選択](v2-15/authorization.md)をcoreに集約。必須拒否、項目上限、独立モデル・実体評価・一覧SQLの一致、失効と並行変更を[検証済み](../measurements/V2-15-authorization.md) |
+| V2-16 保護 | [ADR-069](../adr/ADR-069-structured-read-protection.md)を採択。[構造化読取と部分マスク](v2-16/protection.md)を実装。全63通りの項目許可、未分類・未知項目の拒否、必須検査、封印と配布物を[検証済み](../measurements/V2-16-protection.md) |
+| V2-17 DLP | [固定検査と外部検査の契約](v2-17/dlp.md)を整理し、旧workspaceなしで実Presidioの起動5条件、検出・停止・応答不正・期限超過を[検証済み](../measurements/V2-17-dlp.md)。D3未承認のためadapterは検証専用 |
+| V2-18 強制処理 | [4操作の要求と期限を統合](v2-18/enforcement.md)し、PATCH後の保護の重複を解消。[実DB・実サービスを検証済み](../measurements/V2-18-enforcement.md)。[ADR-070](../adr/ADR-070-private-route-registration.md)採択。FacadeをGatewayに移し、13単位に統合。経路登録を非公開化 |
+| V2-19 DBと監査 | [取引と配送の復旧手順](v2-19/db-and-audit.md)を整備。取引内の再確認、期限、取消、応答喪失後の照合と再送、未配送記録の保持、配送再開を[実DBで検証済み](../measurements/V2-19-db-and-audit.md) |
+| V2-20 参照ホスト | [Ticket参照ホスト](../../examples/reference-host/README.md)に設定・生成・DDL・配送を集約。設計文書なしで実tarballから生成し、4操作と配送を[実DBで検証済み](../measurements/V2-20-ticket-host.md) |
+| V2-21 第2資源 | [Project](v2-21/project.md)を製品コードの変更なしで構成。項目・権限の違い、分類変更後の開示・更新・再送・監査を[実DBと実tarballで検証済み](../measurements/V2-21-project.md) |
+
+## 2. 移植を確認してから削除する
+
+各作業で「元の保証・受入ID → 統合後の契約と実装 → 独立した試験 → 実行結果 → 削除可否」を更新する。[Ticket統合契約](v2-05/ticket-contract.md) と [INV一覧](v0.1/docs/12_Security_Invariants.md) を起点に、意図した変更と未確認の差を区別する。
+
+| 作業 | 完了条件 |
+|---|---|
+| V2-22 保証の照合 | [受入51件・INV・旧試験36ファイルの対応](v2-22/guarantees.md)と対象外の再開条件を整理。[旧比較19件と撤回の結果](../measurements/V2-22-guarantees.md)を記録。差10件は説明済み。旧配置に試験の依存があり削除保留 |
+| V2-23 試験の移植 | [共通更新試験・旧比較の期待値・計測手順](v2-23/migration.md)を移設。旧3ディレクトリなしで本人HTTP生成2,000件、固定・実列・障害注入を[検証済み](../measurements/V2-23-migration.md)。旧判定器は固定履歴から復元 |
+| V2-24 workspace統合 | [製品13単位と参照ホスト](v2-24/workspace.md)のworkspace・lockfile・ビルド・依存境界を一本化。[公開依存86件と利用側3構成を再審査](../measurements/V2-24-workspace.md)し、旧配置なしで検証済み |
+| V2-25 CI再編 | [統合CIを6ジョブに分割](v2-25/ci.md)。通常・夜間・旧seedと実サービス、実tarballのWeb動作、性能・メモリ、監査を[ローカル検証](../measurements/V2-25-ci.md)。GitHub上で置換を確認するまで旧CIを維持 |
+| V2-26 重複削除 | 撤回試験と[保留資料の復元・差分照合](v2-13/deferred-mcp.md)の後、`v2/`、`comparison/v2-04/`、`integration/ticket/` の移植済みコード、旧入口と専用CIを整理する。新規チェックアウトで旧構成なしの検証に合格する |
+| V2-27 文書整理 | 現行手順と履歴を分け、ADR・検証記録・作業規約と参照先を移す。削除と同じ差分で必要なリンク更新を行い、凍結パックのmanifest一致を確認する |
+
+## 3. 配布準備と公開
+
+| 作業 | 完了条件 |
+|---|---|
+| REL-01〜03 配布仕様と導入 | 公開パッケージ一覧、版、exports、peer範囲と導入手順を確定。試験用機能の混入を検査し、空環境でQuickstartを再現する |
+| REL-04〜05 API・セキュリティ文書 | 利用例、認証・認可の責任分界、保護の限界、対応言語、障害時動作、報告窓口を公開資料にまとめる |
+| REL-06 依存と権利表示 | [ADR-019](../adr/ADR-019-supply-chain-install-policy.md) の固定版・14日ルール・lifecycle script禁止を維持。配布対象からSBOMを再作成し、NOTICE、著作権表示、Apache依存の条件、名前の衝突を照合する |
+| REL-07〜08 公開手順と運用 | [現行の公開防止検査](../../scripts/package-check.mjs)から公開許可リストへの変更を審査。対象外を非公開に保ち、公開前の中止、誤配布時の告知・修正版、監査配送の復旧手順を用意する |
+| REL-09〜11 候補検証 | 検証開始時に候補と依存を固定し、回帰試験、実tarballの利用側試験、正式な性能・障害試験の結果をADR-064第4節に対応付ける |
+| REL-12〜13 独立レビューと候補確定 | 修正があれば新候補で再検証。[DOC-17](../measurements/DOC-17-review-findings.md) のR-06・07・12の制限とR-14の文書・配布課題の扱いを照合し、release noteと証跡を確定する |
+| REL-14 判定 | 既知の不合格と不足証拠を列挙し、公開候補の判定とPOの公開承認を別々に記録する |
+| REL-15 公開 | 明示承認された候補・版・対象だけをタグ、GitHub Release、npm配布に反映し、公開物の同一性と新規導入を確認する |

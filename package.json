@@ -5,14 +5,16 @@
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=26"
+    "node": ">=26.13.0 <27"
   },
   "packageManager": "pnpm@12.23.0",
   "scripts": {
     "build": "tsc -b",
     "build:validators": "node scripts/build-validators.mjs",
     "typecheck": "tsc -b && node scripts/extract-contract-types.mjs && tsc -p packages/core/tsconfig.typetest.json && tsc -p packages/protector-json/tsconfig.typetest.json",
-    "check:generated": "node scripts/build-validators.mjs --check",
+    "build:project": "tsc -b packages/contract && node examples/reference-host/build-project.mjs --write",
+    "build:ticket": "tsc -b packages/contract && node examples/reference-host/build-ticket.mjs --write",
+    "check:generated": "node scripts/build-validators.mjs --check && tsc -b packages/contract && node examples/reference-host/build-ticket.mjs && node examples/reference-host/build-project.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "test": "pnpm run typecheck && pnpm run check:generated && pnpm run check:boundaries && node --test \"packages/*/test/**/*.test.mjs\" \"examples/*/test/**/*.test.mjs\" \"test/**/*.test.mjs\"",
     "package:check": "node scripts/clean.mjs && tsc -b && node scripts/package-check.mjs",
@@ -21,7 +23,10 @@
     "bench:dlp": "tsc -b && node scripts/bench-dlp.mjs",
     "bench:list": "tsc -b && node examples/reference-host/bench/list.mjs",
     "test:retraced": "tsc -b && node examples/reference-host/retraced/run.mjs",
-    "test:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs",
+    "test:ticket": "tsc -b && bash test/integration/build.sh && bash test/integration/live.sh && bash test/integration/live-list.sh && bash test/integration/live-write.sh",
+    "test:presidio": "python3 -B -m unittest discover -s test/integration -p 'test_*.py' && tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run integration/presidio/startup.mjs && node integration/presidio/live.mjs && node packages/plan-kysely/test/run-postgres.mjs --run integration/presidio/project.mjs",
+    "test:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs && pnpm run test:gate",
+    "test:gate": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run --test --test-concurrency=1 test/gate/*.pg.mjs",
     "bench:postgres": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run packages/plan-kysely/bench/list.mjs",
     "bench:shadow": "tsc -b && node packages/plan-kysely/test/run-postgres.mjs --run packages/plan-kysely/bench/shadow.mjs",
     "eval:dlp": "tsc -b && node scripts/dlp-eval.mjs",
@@ -31,6 +36,7 @@
   "devDependencies": {
     "@accesskit/audit": "workspace:*",
     "@accesskit/audit-kysely": "workspace:*",
+    "@accesskit/contract": "workspace:*",
     "@accesskit/core": "workspace:*",
     "@accesskit/dlp": "workspace:*",
     "@accesskit/dlp-detectors": "workspace:*",
@@ -39,9 +45,11 @@
     "@accesskit/plan-kysely": "workspace:*",
     "@accesskit/protector-json": "workspace:*",
     "@accesskit/provider-casl": "workspace:*",
+    "@sinclair/typebox": "0.34.52",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
     "fast-check": "4.10.3",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "workerd": "1.20261203.1"
   }
 }

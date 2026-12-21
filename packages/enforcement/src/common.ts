@@ -1,8 +1,10 @@
 // Shared pieces of the enforcement composition (E1-01, E1-02; 04 §4; ADR-028, ADR-029).
 import type { AuthorizationDecision, CompiledPolicy, PolicyRef, PrincipalSnapshot, ResourceSnapshot } from '@accesskit/core';
 import { authorize } from '@accesskit/core';
-import type { CompiledProtection, DraftResult } from '@accesskit/protector-json';
-import { draftRead } from '@accesskit/protector-json';
+import type { CompiledProtection } from '@accesskit/protector-json';
+import type { DlpScanner } from '@accesskit/dlp';
+import type { DlpBudget, OutputSealed } from './dlp.js';
+import { protectOutput } from './dlp.js';
 import type { AbortSignalLike } from './lifecycle.js';
 import { checkHalt, guard, Halt } from './lifecycle.js';
 
@@ -58,21 +60,20 @@ export async function withStaleRetry<R extends { readonly decision: Authorizatio
 export type Refusal = Extract<AuthorizationDecision, { outcome: 'deny' | 'error' }>;
 export type Allow = Extract<AuthorizationDecision, { outcome: 'allow' }>;
 
-/** A decision, and draftRead's result if it was an allow. */
-export type Drafted =
-  | { readonly decision: Refusal; readonly drafted: undefined }
-  | { readonly decision: Allow; readonly drafted: DraftResult };
+type PendingRead =
+  | { readonly decision: Refusal; readonly output: undefined }
+  | { readonly decision: Allow; readonly output: Promise<OutputSealed> };
 
-/**
- * Decides the protection's action on `loaded` and, in the same synchronous step, drafts it with
- * draftRead (projection of the same row and the profile, copied into the draft). With output DLP,
- * the draft is sealed after the scans (ADR-050); the bytes still come only from this copy.
- */
-export function decideAndDraft(compiled: CompiledPolicy, protection: CompiledProtection, subject: Subject, loaded: LoadedResource): Drafted {
+/** Snapshot the authorized row before yielding, including when the scanner is asynchronous. */
+export function decideAndProtect(
+  compiled: CompiledPolicy, protection: CompiledProtection, subject: Subject, loaded: LoadedResource,
+  scanner: DlpScanner | undefined, signal: AbortSignalLike | undefined, budget: DlpBudget,
+): PendingRead {
   const decision = authorizeAs(compiled, subject, loaded.resource, protection.action);
-  if (decision.outcome !== 'allow') return { decision, drafted: undefined };
+  if (decision.outcome !== 'allow') return { decision, output: undefined };
   const { resource, values } = loaded;
-  return { decision, drafted: draftRead(protection, decision, { type: resource.type, id: resource.id, tenantId: resource.tenantId, version: resource.version, values }) };
+  const source = { type: resource.type, id: resource.id, tenantId: resource.tenantId, version: resource.version, values };
+  return { decision, output: protectOutput(protection, decision, source, scanner, signal, budget) };
 }
 
 /** What every host callback receives: the run's signal, to cancel its own work (it may ignore it). */

@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openReadWrite } from '../src/db.mjs';
 import { openOutboxDelivery } from '../src/audit.mjs';
-import { createTicketReadHost } from '../src/ticket-detail/host.mjs';
+import { createTicketHost } from '../src/ticket-detail/host.mjs';
 import { openDetailStore } from '../src/ticket-detail/store.mjs';
 import { openDirectory } from '../src/directory.mjs';
 import { seed } from './detail-fixture.mjs';
 import { tokenFor, testIdentity } from './idp.mjs';
-import { deliverDecision, sqliteDecisions } from '../../../integration/ticket/decisions.mjs';
-import { writeCases } from '../../../integration/ticket/write-cases.mjs';
+import { deliverDecision, sqliteDecisions } from '../src/ticket-detail/decisions.mjs';
+import { writeCases } from '../../../test/integration/write-cases.mjs';
 
 async function open(provider, identity, monotonicNow) {
   const dir = mkdtempSync(join(tmpdir(), 'ak-write-'));
@@ -29,7 +29,7 @@ async function open(provider, identity, monotonicNow) {
     if (after) { const fn = after; after = undefined; await fn(); }
     return result;
   };
-  const host = createTicketReadHost({ store, directory: openDirectory(path), identity, provider, monotonicNow, corpusLanguage: 'en' });
+  const host = createTicketHost({ store, directory: openDirectory(path), identity, provider, monotonicNow, corpusLanguage: 'en' });
   let stopped;
   const stop = () => stopped ??= host.close();
   return {
@@ -83,7 +83,7 @@ test('I06: a standalone worker persists a retry when the receiver ignores cancel
     cwd: new URL('../../../', import.meta.url), encoding: 'utf8', timeout: 6000,
     input: `
       import { openReadWrite } from './examples/reference-host/src/db.mjs';
-      import { deliverDecision, sqliteDecisions } from './integration/ticket/decisions.mjs';
+      import { deliverDecision, sqliteDecisions } from './examples/reference-host/src/ticket-detail/decisions.mjs';
       const db = openReadWrite(process.argv[2]);
       try {
         const result = await deliverDecision(sqliteDecisions(db, 'org-a'), {

@@ -3,7 +3,7 @@
 //
 // A plan may carry DLP scanners of @accesskit/dlp (made by createScanner with a compiled profile):
 //   - output DLP (a profile of direction `output`) for a read and for a write's response: each string
-//     field of the protection draft (protector-json draftRead: after projection and the profile's
+//     field of the protection draft (protector-json protectRead: after projection and the profile's
 //     remove / mask / block) is scanned, in the action's field order, one after the other;
 //   - input DLP (a profile of direction `input`) for a write: each string value of the validated
 //     changes is scanned before the commit.
@@ -14,7 +14,7 @@
 //
 // The first scan that blocks ends the run at the DLP stage, with the scanner's reason. A scan that
 // redacts gives the merged ranges of that field; output DLP hands them, with the profile's mask, to
-// sealDraft, which checks them against its own copy of the field and seals. Input DLP never changes
+// protector-json, which checks them against its own copy of the field and seals. Input DLP never changes
 // the input (04 §4: it may change only a copy sent elsewhere, and a change of the operation's
 // content is refused): a redact result refuses the write (REDACT_IN_INPUT), and the commit gets the
 // validated changes as they were.
@@ -29,8 +29,9 @@
 // The evidence of the DLP step counts what was scanned and found, and names the detector versions
 // used and the optional detectors skipped; it holds no text, field name, range or classification.
 import type { DlpReasonCode, DlpScanner } from '@accesskit/dlp';
-import type { DraftField, DraftRedaction, ProtectionResult, ReadDraft } from '@accesskit/protector-json';
-import { sealDraft } from '@accesskit/protector-json';
+import type { AuthorizationDecision } from '@accesskit/core';
+import type { CompiledProtection, FieldSource, ProtectionResult } from '@accesskit/protector-json';
+import { protectRead } from '@accesskit/protector-json';
 import type { AbortSignalLike } from './lifecycle.js';
 import { guard } from './lifecycle.js';
 
@@ -110,8 +111,11 @@ const count = (value: unknown): number => {
 };
 const BLOCK_CODES: ReadonlySet<string> = new Set(['INVALID_TEXT', 'TEXT_TOO_LARGE', 'DETECTOR_FAILED', 'TOO_MANY_FINDINGS', 'UNKNOWN_CLASSIFICATION', 'BLOCK_FINDING']);
 
+type ScanValue = { readonly field: string; readonly text: string };
+type Redaction = { readonly field: string; readonly ranges: readonly (readonly [number, number])[] };
+
 export type DlpRun =
-  | { readonly status: 'clean'; readonly record: DlpRecord; readonly redactions: readonly DraftRedaction[] }
+  | { readonly status: 'clean'; readonly record: DlpRecord; readonly redactions: readonly Redaction[] }
   | { readonly status: 'blocked'; readonly record: DlpRecord; readonly reasonCode: InputDlpReasonCode };
 
 /**
@@ -119,12 +123,15 @@ export type DlpRun =
  * against each scan. Throws a Halt if the signal aborts, a TypeError (or what the scanner throws) if
  * the scanner answers outside its contract; the caller makes either a refusal at its DLP stage.
  */
-export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, values: readonly Pick<DraftField, 'field' | 'text'>[], budget: DlpBudget): Promise<DlpRun> {
+export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, values: readonly ScanValue[], budget: DlpBudget, requiresDetector?: boolean): Promise<DlpRun> {
   const { profile } = scanner;
   const order = profile.detectors.map((d) => `${d.id}@${d.version}`);
+  // For structured output, always verify every required detector. Only visible
+  // free text additionally requires that the profile include at least one.
+  const required = requiresDetector === undefined ? undefined : profile.detectors.filter(d => d.required);
   const used = new Set<string>();
   const skipped = new Set<string>();
-  const redactions: DraftRedaction[] = [];
+  const redactions: Redaction[] = [];
   let scanned = 0;
   let findingCount = 0;
   let redactedRanges = 0;
@@ -149,7 +156,13 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
     const { status, evidence } = r as { status?: unknown; evidence?: unknown };
     if (typeof evidence !== 'object' || evidence === null) throw new TypeError('result');
     const e = evidence as { detectorVersions?: unknown; skipped?: unknown; findingCount?: unknown; redactedRanges?: unknown };
-    for (const v of strings(e.detectorVersions, order.length)) {
+    const versions = strings(e.detectorVersions, order.length);
+    if (required && status !== 'blocked') {
+      if ((requiresDetector && !required.length) || required.some(d => !versions.includes(d.id + '@' + d.version))) {
+        return block('DETECTOR_FAILED');
+      }
+    }
+    for (const v of versions) {
       if (!order.includes(v)) throw new TypeError('evidence');
       used.add(v);
     }
@@ -169,10 +182,10 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
       if (profile.direction === 'input') {
         return block('REDACT_IN_INPUT');
       }
-      // The ranges are checked again by sealDraft, against its own copy of the field.
+      // The ranges are checked again by protector-json, against its own copy of the field.
       const ranges = (r as { ranges?: unknown }).ranges;
       if (!Array.isArray(ranges)) throw new TypeError('result');
-      redactions.push(Object.freeze({ field, ranges: Object.freeze(ranges.map((x: unknown) => (Array.isArray(x) ? Object.freeze([x[0], x[1]] as const) : x))) as DraftRedaction['ranges'] }));
+      redactions.push(Object.freeze({ field, ranges: Object.freeze(ranges.map((x: unknown) => (Array.isArray(x) ? Object.freeze([x[0], x[1]] as const) : x))) as Redaction['ranges'] }));
       continue;
     }
     // `aborted` is only for an aborted signal, which guard has already turned into a Halt.
@@ -182,18 +195,33 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
 }
 
 export type OutputSealed =
-  | { readonly status: 'sealed'; readonly protected: ProtectionResult; readonly record: DlpRecord }
+  | { readonly status: 'sealed'; readonly protected: ProtectionResult; readonly record: DlpRecord | undefined }
   | { readonly status: 'blocked'; readonly reasonCode: DlpBlockReasonCode; readonly record: DlpRecord };
 
-/**
- * Output DLP on a draft: scans its string fields, then seals it with the redactions and the
- * profile's mask (sealDraft checks them against its own copy). Throws as runDlp.
- */
-export async function sealWithDlp(scanner: DlpScanner, signal: AbortSignalLike | undefined, draft: ReadDraft, fields: readonly DraftField[], budget: DlpBudget): Promise<OutputSealed> {
-  const run = await runDlp(scanner, signal, fields, budget);
-  if (run.status === 'blocked') return Object.freeze({ status: 'blocked', reasonCode: run.reasonCode as DlpBlockReasonCode, record: run.record });
-  const sealed = sealDraft(draft, {
-    mask: scanner.profile.mask, redactions: run.redactions, detectorVersions: run.record.detectorVersions, findingCount: run.record.findingCount,
+/** Keep the original block, abort and evidence for enforcement. Only ranges go back to protection. */
+export async function protectOutput(
+  protection: CompiledProtection, decision: AuthorizationDecision, source: FieldSource,
+  scanner: DlpScanner | undefined, signal: AbortSignalLike | undefined, budget: DlpBudget,
+): Promise<OutputSealed> {
+  if (scanner === undefined) return { status: 'sealed', protected: protectRead(protection, decision, source), record: undefined };
+  const inspection: { run?: DlpRun; failure?: unknown } = {};
+  const result = await protectRead(protection, decision, source, async (fields, mandatory) => {
+    try {
+      // An older structured protector without the flag retains the stricter requirement.
+      const run = await runDlp(scanner, signal, fields, budget, protection.structured ? mandatory ?? true : undefined);
+      inspection.run = run;
+      if (run.status === 'blocked') return undefined;
+      return {
+        mask: scanner.profile.mask, redactions: run.redactions,
+        detectorVersions: run.record.detectorVersions, findingCount: run.record.findingCount,
+      };
+    } catch (error) {
+      inspection.failure = error;
+      return undefined;
+    }
   });
-  return Object.freeze({ status: 'sealed', protected: sealed, record: run.record });
+  if ('failure' in inspection) throw inspection.failure;
+  const { run } = inspection;
+  if (run?.status === 'blocked') return { status: 'blocked', reasonCode: run.reasonCode as DlpBlockReasonCode, record: run.record };
+  return { status: 'sealed', protected: result, record: run?.record };
 }

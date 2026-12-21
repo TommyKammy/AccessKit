@@ -1,5 +1,7 @@
 # ADR-060 | 段を合成する層（`@accesskit/facade`）と、許可した送り先だけへのupstreamの呼出し
 
+> 2026-12-21追記　[ADR-070](ADR-070-private-route-registration.md)が配布単位と依存方向、経路のimport先を更新した。Facadeは `@accesskit/gateway/facade`、経路登録はGateway内部とし、基本構成は13単位。以下は当初の決定。
+
 - Status: accepted（DOC-13、2026-12-18 PO決定。提案どおり: 層は新しい製品パッケージ`@accesskit/facade`、Gatewayは印のあるrouteだけを受け印のないhandlerは残さない、upstreamは`@accesskit/gateway/upstream`でv0.1は読取りだけ、`planAccess`が`deny`ならupstreamを呼ばずに404、移すのはチケットのGET・upstreamの型・PATCH、deltaはG1-03b〜e）。起案: G1-03a、2026-12-18。DOC-15の改め案（PATCHの答えのstatus）は2026-12-19 PO決定で案A（§3の文を参照ホストの規則200・400・404・409・500・503に改めた）
 - Date: 2026-12-18
 - Owner: PO（G0-05 D9。体制ができたら見直す）

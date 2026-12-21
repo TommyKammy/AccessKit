@@ -13,9 +13,10 @@
 //                   (resource version and action) and the access epoch of the write decision
 //                   (E02). It re-checks epoch, version and permission in
 //                   its transaction and commits the change, its operation result and audit outbox
-//                   together (03 §4), or rejects it
-//   5 response      optional: the committed resource, authorized again for the read profile's
-//                   action, drafted by draftRead, scanned by the response's output scanner if it
+//                   together (03 §4), or rejects it. Ticket calls prepareResponse on the
+//                   updated snapshot here and rolls back on refusal (ADR-063).
+//   5 response      optional: unless already prepared, the committed resource, authorized for the read profile's
+//                   action, drafted by protectRead, scanned by the response's output scanner if it
 //                   has one (stage dlp_output), sealed (04 §4 "結果本文は再認可する"), then the
 //                   final check. A refused response does not undo the commit (04 §4: an output DLP
 //                   failure after the commit is never taken as undoing it).
@@ -36,13 +37,13 @@
 // says that nobody knows (05 §3). Once the result is fixed, its counters go to the plan's
 // MetricsPort (E05); the port cannot change the result.
 import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
-import type { CompiledProtection, FlatDto, ProtectedResponse, ProtectionErrorCode, ProtectionResult, WriteErrorCode, WriteTarget, WriteValidationResult } from '@accesskit/protector-json';
-import { sealDraft, validateWrite } from '@accesskit/protector-json';
+import type { CompiledProtection, FlatDto, ProtectedResponse, ProtectionErrorCode, WriteErrorCode, WriteTarget, WriteValidationResult } from '@accesskit/protector-json';
+import { validateWrite } from '@accesskit/protector-json';
 import type { DlpScanner } from '@accesskit/dlp';
 import type { Allow, Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Refusal, Subject } from './common.js';
-import { authorizeAs, decideAndDraft, finalCheckContextOf, isResourceFor, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
+import { authorizeAs, decideAndProtect, finalCheckContextOf, isResourceFor, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
 import type { DlpBlockReasonCode, DlpRecord, InputDlpReasonCode } from './dlp.js';
-import { newBudget, runDlp, scannerOf, sealWithDlp } from './dlp.js';
+import { newBudget, runDlp, scannerOf } from './dlp.js';
 import type { ConfirmedBy, DecisionRecord, MetricEvent, MetricLabels, MetricsPort, ProtectionRecord } from './evidence.js';
 import { decisionEvents, decisionRecord, meterOf, protectionEvent, protectionRecord } from './evidence.js';
 import type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';
@@ -57,7 +58,19 @@ export interface WriteCommand {
 }
 
 /** The host's commit: committed (with the resource after it, for a response), or rejected (nothing changed). */
-export type CommitOutcome = { status: 'committed'; after?: unknown } | { status: 'rejected' };
+export type CommitOutcome = { status: 'committed'; after?: unknown; prepared?: PreparedResponse } | { status: 'rejected' };
+
+/** Called once inside the host transaction, with the row read back after UPDATE.
+ * Roll back on refusal. Only the verdict is exposed before commit. On success
+ * return the same unchanged snapshot as `after` and the exact ready verdict
+ * as `prepared`. A final check is mandatory. */
+export type PrepareResponse = (after: unknown) => Promise<
+  | PreparedResponse
+  | { readonly status: 'refused'; readonly stage: ResponseStage; readonly reasonCode: ResponseReasonCode }
+>;
+
+/** A receipt for this invocation only. Shape alone is never accepted. */
+export interface PreparedResponse { readonly status: 'ready' }
 
 export interface WritePlan {
   compiled: CompiledPolicy;
@@ -81,7 +94,7 @@ export interface WritePlan {
    */
   inputDlp?: DlpScanner | undefined;
   /** The guarded command (called at most once, only with validated changes). */
-  commit(command: WriteCommand, context: CallContext): Awaitable<CommitOutcome>;
+  commit(command: WriteCommand, context: CallContext, prepareResponse: PrepareResponse): Awaitable<CommitOutcome>;
   /** Optional response: the committed resource (`after`: a LoadedResource) sealed with this read profile. */
   respond?: {
     protection: CompiledProtection;
@@ -231,26 +244,8 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
     return refuse(stage, e instanceof Halt ? e.reasonCode : 'HOST_ERROR');
   }
 
-  // 4. Commit: only the validated changes. Not called on an aborted signal; not waited for after it.
-  let outcome: CommitOutcome;
-  try {
-    outcome = await guard(signal, () => plan.commit(command, call), true);
-  } catch (e) {
-    if (e instanceof Halt) return e.started ? unknown(e.reasonCode) : refuse('commit', e.reasonCode);
-    return unknown('HOST_ERROR');
-  }
-  // Only the status decides whether the commit happened; once it says committed, nothing after it
-  // (reading `after`, the response plan, the signal) can turn the result into anything but `committed`.
-  let status: unknown;
-  try {
-    status = outcome.status;
-  } catch {
-    return unknown('HOST_ERROR');
-  }
-  if (status === 'rejected') return Object.freeze({ status: 'rejected', staleRetry, evidence: end('rejected', {}, {}) });
-  if (status !== 'committed') return unknown('HOST_ERROR');
-
-  // 5. Response: re-authorized on the committed resource and sealed. Never undoes the commit.
+  // One private response candidate per command. Transactional and standalone
+  // writes share the same authorization, DLP budget, seal and evidence.
   let rdecision: DecisionRecord | undefined;
   let rsealed: ProtectionRecord | undefined;
   let rdlp: DlpRecord | undefined;
@@ -263,47 +258,110 @@ export async function enforceWrite(plan: WritePlan): Promise<WriteEnforcement> {
       status: 'committed', staleRetry, responseRefused: Object.freeze({ stage: s, reasonCode }),
       evidence: end('committed', {}, {}, responseEvidence('withheld', { stage: s, reasonCode }, {}), ['response_withheld', { stage: s, reasonCode }]),
     });
+  const refused = (stage: ResponseStage, reasonCode: ResponseReasonCode) =>
+    Object.freeze({ status: 'refused' as const, stage, reasonCode });
+  const protect = async (after: unknown, respond: NonNullable<WritePlan['respond']>) => {
+    let rstage: ResponseStage = 'load';
+    try {
+      checkHalt(signal);
+      const { protection } = respond;
+      // Configuration failures refuse preparation, even when the row is otherwise valid.
+      const outScanner = scannerOf(respond.dlp, 'output', signal);
+      if (after === undefined) return refused('load', 'NOT_FOUND');
+      const loaded = takeLoaded(after, protection.resourceType, command.target.id);
+      if (loaded === undefined) return refused('load', 'RESOURCE_MISMATCH');
+      rstage = 'authorize';
+      const r = decideAndProtect(compiled, protection, subject, loaded, outScanner, signal, budget);
+      events.push(...decisionEvents(r.decision));
+      rdecision = decisionRecord(r.decision);
+      if (r.output === undefined) return refused('authorize', r.decision.reasonCode);
+      if (outScanner !== undefined) rstage = 'dlp_output';
+      const out = await r.output;
+      rdlp = out.record;
+      if (out.status === 'blocked') return refused('dlp_output', out.reasonCode);
+      const p = out.protected;
+      rsealed = protectionRecord(protection, p);
+      const blocked = protectionEvent(rsealed);
+      if (blocked !== undefined) events.push(blocked);
+      if (p.status !== 'protected') return refused('protect', p.reasonCode);
+      checkHalt(signal);
+      return { status: 'ready' as const, response: p.response, context: finalCheckContextOf(r.decision, signal) };
+    } catch (e) {
+      return refused(rstage, e instanceof Halt ? e.reasonCode : 'HOST_ERROR');
+    }
+  };
+
+  let open = true;
+  let started = false;
+  let invalid = false;
+  const ready: PreparedResponse = Object.freeze({ status: 'ready' });
+  type Candidate = Extract<Awaited<ReturnType<typeof protect>>, { status: 'ready' }>;
+  let prepared: { after: unknown; result: Candidate; respond: NonNullable<WritePlan['respond']> } | undefined;
+  const prepareResponse: PrepareResponse = async after => {
+    if (!open || started) {
+      invalid = true;
+      return refused('load', 'HOST_ERROR');
+    }
+    started = true;
+    try {
+      const respond = plan.respond;
+      if (typeof respond?.finalCheck !== 'function') return refused('final_check', 'HOST_ERROR');
+      const result = await protect(after, respond);
+      if (result.status === 'refused') return result;
+      if (!open || invalid) return refused('load', 'HOST_ERROR');
+      prepared = { after, result, respond };
+      return ready;
+    } catch {
+      return refused('load', 'HOST_ERROR');
+    }
+  };
+
+  // 4. Commit: only the validated changes. Not called on an aborted signal; not waited for after it.
+  let outcome: CommitOutcome;
+  try {
+    outcome = await guard(signal, () => plan.commit(command, call, prepareResponse), true);
+  } catch (e) {
+    if (e instanceof Halt) return e.started ? unknown(e.reasonCode) : refuse('commit', e.reasonCode);
+    return unknown('HOST_ERROR');
+  } finally {
+    open = false;
+  }
+  // Only the status decides whether the commit happened; once it says committed, nothing after it
+  // (reading `after`, the response plan, the signal) can turn the result into anything but `committed`.
+  let status: unknown;
+  try {
+    status = outcome.status;
+  } catch {
+    return unknown('HOST_ERROR');
+  }
+  if (status === 'rejected') return Object.freeze({ status: 'rejected', staleRetry, evidence: end('rejected', {}, {}) });
+  if (status !== 'committed') return unknown('HOST_ERROR');
+
+  // 5. No release before commit and the final visibility/freshness check.
+  // Never retry a failed or unfinished transactional scan after commit.
   let rstage: ResponseStage = 'load';
   try {
     const respond = plan.respond;
     if (respond === undefined) return Object.freeze({ status: 'committed', staleRetry, evidence: end('committed', {}, {}) });
     checkHalt(signal);
-    const { protection } = respond;
-    // A misconfigured response scanner withholds the response (load, HOST_ERROR); the commit stands.
-    const outScanner = scannerOf(respond.dlp, 'output', signal);
     const after = (outcome as { after?: unknown }).after;
-    if (after === undefined) return withheld('load', 'NOT_FOUND');
-    const loaded = takeLoaded(after, protection.resourceType, command.target.id);
-    if (loaded === undefined) return withheld('load', 'RESOURCE_MISMATCH');
-    rstage = 'authorize';
-    const r = decideAndDraft(compiled, protection, subject, loaded);
-    events.push(...decisionEvents(r.decision));
-    rdecision = decisionRecord(r.decision);
-    if (r.drafted === undefined) return withheld('authorize', r.decision.reasonCode);
-    const drafted = r.drafted;
-    let p: ProtectionResult;
-    if (drafted.status !== 'draft') {
-      p = drafted;
-    } else if (outScanner === undefined) {
-      p = sealDraft(drafted.draft); // no await since the decision
-    } else {
-      rstage = 'dlp_output';
-      const out = await sealWithDlp(outScanner, signal, drafted.draft, drafted.fields, budget);
-      rdlp = out.record;
-      if (out.status === 'blocked') return withheld('dlp_output', out.reasonCode);
-      p = out.protected;
+    const proof = (outcome as { prepared?: unknown }).prepared;
+    if (started ? !prepared || invalid || prepared.after !== after || prepared.respond !== respond || proof !== ready : proof !== undefined) {
+      return withheld('load', 'RESOURCE_MISMATCH');
     }
-    rsealed = protectionRecord(protection, p);
-    const blocked = protectionEvent(rsealed);
-    if (blocked !== undefined) events.push(blocked);
-    if (p.status !== 'protected') return withheld('protect', p.reasonCode);
+    const result = prepared ? prepared.result : await protect(after, respond);
+    if (result.status === 'refused') return withheld(result.stage, result.reasonCode);
+    if (prepared) {
+      const row = takeLoaded(after, respond.protection.resourceType, command.target.id);
+      if (row?.resource.version !== result.context.resourceVersion || row.resource.tenantId !== command.target.tenantId) {
+        return withheld('load', 'RESOURCE_MISMATCH');
+      }
+    }
     rstage = 'final_check';
-    const sealedResponse = p.response;
-    const check = await runFinalCheck(
-      signal,
-      respond.finalCheck === undefined ? undefined : (c) => (respond.finalCheck as (c: FinalCheckContext) => Awaitable<FinalCheckVerdict>).call(respond, c),
-      finalCheckContextOf(r.decision, signal),
-    );
+    const sealedResponse = result.response;
+    const finalCheck = respond.finalCheck;
+    if ((prepared || finalCheck !== undefined) && typeof finalCheck !== 'function') return withheld('final_check', 'HOST_ERROR');
+    const check = await runFinalCheck(signal, finalCheck === undefined ? undefined : c => finalCheck.call(respond, c), result.context);
     if (check === 'stale') return withheld('final_check', 'STALE_CONTEXT');
     if (check !== 'ok' && check !== 'none') return withheld('final_check', check);
     // The signal once more, with no await between this check and the result.

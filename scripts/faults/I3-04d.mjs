@@ -46,13 +46,13 @@ export default {
     { name: "同じ名前のfilterを2度受ける", edits: [{ file: PAGE, find: "if (new Set(given.map((f) => f.name)).size !== given.length) return { status: 'unsupported', reason: 'filter' };", replace: "" }] },
     { name: "filterKeyの前にfilterを並べ替えない", edits: [{ file: PAGE, find: "given.sort((a, b) => (a.name < b.name ? -1 : 1));", replace: "" }] },
     // listPresenterOf (DOC-11 (b), (d))
-    { name: "出力のDLPを通さない", edits: [{ file: PRESENTER, find: "      if (dlp === undefined) {\n        p = sealDraft(drafted.draft);", replace: "      if (dlp === undefined || dlp !== undefined) {\n        p = sealDraft(drafted.draft);" }] },
+    { name: "出力のDLPを通さない", edits: [{ file: PRESENTER, find: "protectOutput(protection, decision, source, dlp, signal, budget)", replace: "protectOutput(protection, decision, source, undefined, signal, budget)" }] },
     { name: "DLPのblockで拒否しない", edits: [{ file: PRESENTER, find: "if (out.status === 'blocked') return refuse(out.reasonCode);", replace: "if (out.status === 'blocked') return Object.freeze({ status: 'deliver', item: undefined as unknown as ProtectedResponse });" }] },
-    { name: "DLPの予算を行ごとに作る", edits: [{ file: PRESENTER, find: "await sealWithDlp(dlp, signal, drafted.draft, drafted.fields, budget);", replace: "await sealWithDlp(dlp, signal, drafted.draft, drafted.fields, newBudget());" }] },
+    { name: "DLPの予算を行ごとに作る", edits: [{ file: PRESENTER, find: "await protectOutput(protection, decision, source, dlp, signal, budget);", replace: "await protectOutput(protection, decision, source, dlp, signal, newBudget());" }] },
     { name: "固定値のfieldもshownFieldsに入れる", edits: [{ file: PRESENTER, find: "Object.keys(schema.properties).filter((f) => !Object.hasOwn(schema.properties[f]!, 'const'))", replace: "Object.keys(schema.properties)" }] },
     { name: "封をした後にsignalを確かめない", edits: [{ file: PRESENTER, find: "      checkHalt(signal, true);\n", replace: "" }] },
     { name: "signalの中止をHOST_ERRORにする", edits: [{ file: PRESENTER, find: "return refuse(e instanceof Halt ? e.reasonCode : 'HOST_ERROR');", replace: "return refuse('HOST_ERROR');" }] },
     { name: "DLPのscannerを検査しない", edits: [{ file: PRESENTER, find: "const dlp = scannerOf(givenDlp, 'output', signal);", replace: "const dlp = givenDlp;" }] },
-    { name: "保護の失敗で拒否しない", edits: [{ file: PRESENTER, find: "if (drafted.status !== 'draft') return refuse(drafted.reasonCode);", replace: "if (drafted.status !== 'draft') return Object.freeze({ status: 'deliver', item: undefined as unknown as ProtectedResponse });" }] },
+    { name: "保護の失敗で拒否しない", edits: [{ file: PRESENTER, find: "if (p.status !== 'protected') return refuse(p.reasonCode);", replace: "if (p.status !== 'protected') return Object.freeze({ status: 'deliver', item: undefined as unknown as ProtectedResponse });" }] },
   ],
 };

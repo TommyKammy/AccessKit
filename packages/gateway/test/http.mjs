@@ -9,7 +9,7 @@ import { createGateway as createUnmarked } from '../dist/index.js';
 import { markRoute } from '../dist/mark.js';
 
 /**
- * G1-03c (ADR-060 §2): createGateway with every route marked first, as @accesskit/facade marks the routes
+ * G1-03c (ADR-060 §2): createGateway with every route marked first, as @accesskit/gateway/facade marks the routes
  * it builds. The gateway's own checks of a route's fields still run (markRoute checks only its shape).
  * Options that are not a plain object with a routes array are passed on as they are.
  */

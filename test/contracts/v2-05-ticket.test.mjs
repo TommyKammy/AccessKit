@@ -8,7 +8,7 @@ import { projectRead, validateWrite } from '@accesskit/protector-json';
 import { activatePolicy } from '../../examples/reference-host/src/policy.mjs';
 import { ticketRulesHold } from '../../examples/reference-host/src/write.mjs';
 
-const fixture = name => fileURLToPath(new URL('../../docs/plan/v2-05/' + name + '.example.json', import.meta.url));
+const fixture = name => fileURLToPath(new URL('../../examples/reference-host/config/ticket-' + name + '.json', import.meta.url));
 const { compiled } = activatePolicy(fixture('policy'), fixture('catalog'));
 const agent = {
   kind: 'human', id: 'agent-a', tenantId: 'org-a', roles: ['agent'],

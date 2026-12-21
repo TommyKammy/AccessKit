@@ -4,20 +4,21 @@ import { createServer } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
 import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
 import { parseStrictJson } from '@accesskit/gateway/json';
-import { readRoute, listRoute } from '@accesskit/facade';
+import { readRoute, listRoute } from '@accesskit/gateway/facade';
 import { sha256 } from '../policy.mjs';
 import { openDirectory } from '../directory.mjs';
 import { dlpScanners } from '../dlp.mjs';
 import { operationRoutes } from './operations.mjs';
+import { ticketRulesHold } from '../write.mjs';
 import { openDetailStore } from './store.mjs';
 
 // The host revokes a verified signing input, independently of role changes.
 // Neither compact tokens nor their references enter the audit or telemetry.
 const credentialRef = token => sha256(token.slice(0, token.lastIndexOf('.')));
 
-// No detector can replace the text of a writable title. Require a positive,
+// No detector can replace writable text. Require a positive,
 // unchanged zero-finding answer. Race even providers that ignore cancellation.
-async function checkTitle(provider, title, requestSignal) {
+async function inspectText(provider, text, requestSignal) {
   const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(300)]);
   if (signal.aborted) return 'unavailable';
   const { promise, resolve } = Promise.withResolvers();
@@ -25,14 +26,14 @@ async function checkTitle(provider, title, requestSignal) {
   signal.addEventListener('abort', abort, { once: true });
   const start = performance.now();
   try {
-    const result = await Promise.race([promise, provider.anonymizeText(title, signal)]);
+    const result = await Promise.race([promise, provider.anonymizeText(text, signal)]);
     if (signal.aborted || performance.now() - start >= 300 || result?.ok !== true) return 'unavailable';
     const { entitiesDetected, anonymizedText } = result.value;
     if (!Number.isSafeInteger(entitiesDetected) || entitiesDetected < 0 || typeof anonymizedText !== 'string') {
       return 'unavailable';
     }
     if (entitiesDetected > 0) return 'block';
-    return anonymizedText === title ? 'clean' : 'unavailable';
+    return anonymizedText === text ? 'clean' : 'unavailable';
   } catch {
     return 'unavailable';
   } finally {
@@ -52,18 +53,28 @@ function failure(status, correlationId) {
 // header or use the English detector as a fallback for other corpora.
 export function createTicketDetailHost({ path, identity, provider, corpusLanguage }) {
   if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
-  return createTicketReadHost({ store: openDetailStore(path), directory: openDirectory(path), identity, provider, corpusLanguage });
+  return createTicketHost({ store: openDetailStore(path), directory: openDirectory(path), identity, provider, corpusLanguage });
 }
 
 // Opt in only on a freshly initialized integration database.
 export function createTicketWriteHost({ path, identity, provider, corpusLanguage }) {
   if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
-  return createTicketReadHost({ store: openDetailStore(path, { writes: true }), directory: openDirectory(path), identity, provider, corpusLanguage });
+  return createTicketHost({ store: openDetailStore(path, { writes: true }), directory: openDirectory(path), identity, provider, corpusLanguage });
 }
 
-// The PG composition supplies the same verified principal and protected detail,
-// plus a list adapter. The V2-06 SQLite reference remains detail-only.
-export function createTicketReadHost({ store, directory, identity, provider, corpusLanguage, monotonicNow = () => performance.now() }) {
+// One Gateway for the registered operations. PostgreSQL supplies list support;
+// a store without write support cannot register PATCH or receipt routes.
+export const ticketModel = Object.freeze({
+  type: 'Ticket', path: '/v1/tickets', purpose: 'ticket.update', text: 'title',
+  writable: Object.freeze(['title', 'status']), rulesHold: ticketRulesHold,
+});
+
+export function createTicketHost(options) {
+  return createResourceHost(options, ticketModel);
+}
+
+// The host selects this descriptor at startup. No request or claim selects a model.
+export function createResourceHost({ store, directory, identity, provider, corpusLanguage, monotonicNow = () => performance.now() }, model) {
   if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
   const fixed = dlpScanners({ output: new URL('../../config/ticket-output.dlp.json', import.meta.url) }).output;
   // Keep the authenticated decision bound to this invocation across Gateway
@@ -93,11 +104,26 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
     },
   });
 
+  // Every route binds the verified credential to the Gateway's signal and
+  // monotonic clock. The operation-specific checks still run at their own
+  // transaction boundaries, including after waits for locks and scanners.
+  function bind({ principal, signal, deadlineExpired, correlationId }) {
+    const state = requests.getStore();
+    if (typeof deadlineExpired !== 'function' || !state.credential || !Number.isFinite(state.expires)) {
+      throw new Error('Missing request context');
+    }
+    const context = Object.freeze({ principal, channel: 'http', correlationId, signal, deadlineExpired,
+      expires: state.expires, credential: state.credential });
+    const valid = () => !signal.aborted && !deadlineExpired() && identity.now().getTime() < context.expires;
+    return { state, context, valid };
+  }
+
   const detail = readRoute({
-    path: '/v1/tickets/:id',
-    prepare({ id, principal, signal, correlationId, deadlineExpired }) {
-      const state = requests.getStore();
-      const context = Object.freeze({ principal, id, channel: 'http', correlationId, signal, deadlineExpired, expires: state.expires, credential: state.credential });
+    path: model.path + '/:id',
+    prepare(request) {
+      const { principal, signal, deadlineExpired, id } = request;
+      const { state, context: bound, valid } = bind(request);
+      const context = Object.freeze({ ...bound, id });
       state.context = context;
       const requestStatus = code => signal.aborted || deadlineExpired() ? 503 : identity.now().getTime() >= context.expires ? 401 : code;
       // A cancelled finalCheck may still own a queued transaction. Join that
@@ -112,9 +138,9 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
         }
         return requestStatus(state.detailStatus);
       }
-      let title;
+      let text;
       async function current({ accessEpoch, resourceVersion }) {
-        return !signal.aborted && !deadlineExpired() && !await store.isRevoked(context.credential) && identity.now().getTime() < context.expires &&
+        return valid() && !await store.isRevoked(context.credential) && valid() &&
           principal.accessEpoch === accessEpoch && state.version === resourceVersion &&
           store.current(principal, id, resourceVersion);
       }
@@ -124,14 +150,14 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
         async load() {
           const loaded = await store.load(principal, id);
           state.version = loaded?.resource.version;
-          title = loaded?.values.title;
+          text = loaded?.values[model.text];
           return loaded;
         },
         // The existing scanner and seal run first. The additional veto can
         // withhold those bytes, never deserialize, replace or augment them.
         async finalCheck(check) {
           if (!await current(check)) return false;
-          const result = await checkTitle(provider, title, signal);
+          const result = await inspectText(provider, text, signal);
           if (!await current(check)) return false;
           state.unavailable = result === 'unavailable';
           if (result !== 'clean') return false;
@@ -148,19 +174,19 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
   });
   const routes = [detail];
   if (store.list) routes.push(listRoute({
-    path: '/v1/tickets', statuses: store.statuses,
-    prepare({ principal, correlationId, signal, deadlineExpired }, query) {
-      const state = requests.getStore();
-      const valid = () => !signal.aborted && !deadlineExpired() && identity.now().getTime() < state.expires;
+    path: model.path, statuses: store.statuses,
+    prepare(request, query) {
+      const { state, context, valid } = bind(request);
+      const { principal, signal, correlationId, credential } = context;
       state.page = { correlationId };
-      const page = store.list({ principal, correlationId, query, credential: state.credential, valid,
+      const page = store.list({ principal, correlationId, query, credential, valid,
         rejectCredential() { state.page.rejected = true; } });
       return {
         compiled: store.compiled, protection: store.protection, principal,
         expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
         select: page.select,
         async checkItem({ values }) {
-          return valid() && await checkTitle(provider, values.title, signal) === 'clean' && valid();
+          return valid() && await inspectText(provider, values[model.text], signal) === 'clean' && valid();
         },
         async finish(status) {
           const result = await page.finish(status);
@@ -171,9 +197,9 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
     },
   }));
   if (store.ops) routes.push(...operationRoutes({
-    store, requests, identity, dlp: fixed,
+    store, bind, model, dlp: fixed,
     inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
-    checkTitle: (text, signal) => checkTitle(provider, text, signal),
+    inspectText: (text, signal) => inspectText(provider, text, signal),
   }));
   const gateway = createGateway({ routes, authenticate, monotonicNow });
   const fetch = request => requests.run({}, async () => {
@@ -185,6 +211,7 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
       if (unknown || request.signal.aborted) return failure(503, correlationId);
       if (response.status !== 200) {
         try {
+          if (response.status === 400 && state.operation.recordDenied) await state.operation.recordDenied();
           if (await store.isRevoked(credential)) return failure(401, correlationId);
         } catch { return failure(503, correlationId); }
       }

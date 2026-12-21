@@ -1,0 +1,391 @@
+{
+  "readProtection": {
+    "name": "Project",
+    "version": "project/2",
+    "schema": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "contact_email",
+        "billing_code"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-ak": {
+            "sensitivity": "INTERNAL",
+            "mask": "none",
+            "freeText": false,
+            "writable": false,
+            "auditAccess": false
+          }
+        },
+        "name": {
+          "minLength": 1,
+          "maxLength": 80,
+          "type": "string",
+          "x-ak": {
+            "sensitivity": "INTERNAL",
+            "mask": "none",
+            "freeText": true,
+            "writable": true,
+            "auditAccess": false
+          }
+        },
+        "contact_email": {
+          "type": "string",
+          "x-ak": {
+            "sensitivity": "PII",
+            "mask": "mask_email",
+            "freeText": false,
+            "writable": false,
+            "auditAccess": true
+          }
+        },
+        "billing_code": {
+          "type": "string",
+          "x-ak": {
+            "sensitivity": "RESTRICTED",
+            "mask": "remove",
+            "freeText": false,
+            "writable": false,
+            "auditAccess": true
+          }
+        }
+      }
+    },
+    "index": {
+      "id": {
+        "path": "id",
+        "id": "id",
+        "column": "id",
+        "type": "string",
+        "meta": {
+          "sensitivity": "INTERNAL",
+          "mask": "none",
+          "freeText": false,
+          "writable": false,
+          "auditAccess": false
+        }
+      },
+      "name": {
+        "path": "name",
+        "id": "name",
+        "column": "name",
+        "type": "string",
+        "meta": {
+          "sensitivity": "INTERNAL",
+          "mask": "none",
+          "freeText": true,
+          "writable": true,
+          "auditAccess": false
+        }
+      },
+      "contact_email": {
+        "path": "contact_email",
+        "id": "contact_email",
+        "column": "contact_email",
+        "type": "string",
+        "meta": {
+          "sensitivity": "PII",
+          "mask": "mask_email",
+          "freeText": false,
+          "writable": false,
+          "auditAccess": true
+        }
+      },
+      "billing_code": {
+        "path": "billing_code",
+        "id": "billing_code",
+        "column": "billing_code",
+        "type": "string",
+        "meta": {
+          "sensitivity": "RESTRICTED",
+          "mask": "remove",
+          "freeText": false,
+          "writable": false,
+          "auditAccess": true
+        }
+      }
+    }
+  },
+  "catalog": {
+    "catalogVersion": 1,
+    "id": "projects",
+    "revision": 2,
+    "roles": [
+      {
+        "id": "agent"
+      },
+      {
+        "id": "manager"
+      }
+    ],
+    "resourceTypes": [
+      {
+        "type": "Project",
+        "attributes": [
+          {
+            "name": "ownerId",
+            "type": "string"
+          },
+          {
+            "name": "archived",
+            "type": "boolean"
+          }
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "contact_email",
+            "type": "string"
+          }
+        ],
+        "hardProhibitedFields": [],
+        "actions": [
+          {
+            "id": "read",
+            "direction": "read",
+            "fields": [
+              "id",
+              "name",
+              "contact_email"
+            ]
+          },
+          {
+            "id": "update",
+            "direction": "write",
+            "fields": [
+              "name"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "policy": {
+    "schemaVersion": 1,
+    "semanticsVersion": "strict/1",
+    "id": "project-access",
+    "tenantId": "org-a",
+    "revision": 2,
+    "mandatoryDenies": [
+      {
+        "id": "archived-read",
+        "action": "read",
+        "subjectType": "Project",
+        "principalKinds": [
+          "human",
+          "service"
+        ],
+        "roles": [],
+        "conditions": [
+          {
+            "field": "archived",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      {
+        "id": "archived-update",
+        "action": "update",
+        "subjectType": "Project",
+        "principalKinds": [
+          "human",
+          "service"
+        ],
+        "roles": [],
+        "conditions": [
+          {
+            "field": "archived",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      }
+    ],
+    "grants": [
+      {
+        "id": "agent-read",
+        "action": "read",
+        "subjectType": "Project",
+        "principalKinds": [
+          "human"
+        ],
+        "roles": [
+          "agent"
+        ],
+        "conditions": [
+          {
+            "field": "ownerId",
+            "op": "eqPrincipalId"
+          }
+        ],
+        "fields": [
+          "id",
+          "name",
+          "contact_email"
+        ]
+      },
+      {
+        "id": "manager-read",
+        "action": "read",
+        "subjectType": "Project",
+        "principalKinds": [
+          "human"
+        ],
+        "roles": [
+          "manager"
+        ],
+        "conditions": [],
+        "fields": [
+          "id",
+          "name",
+          "contact_email"
+        ]
+      },
+      {
+        "id": "agent-update",
+        "action": "update",
+        "subjectType": "Project",
+        "principalKinds": [
+          "human"
+        ],
+        "roles": [
+          "agent"
+        ],
+        "conditions": [
+          {
+            "field": "ownerId",
+            "op": "eqPrincipalId"
+          }
+        ],
+        "fields": [
+          "name"
+        ]
+      },
+      {
+        "id": "manager-update",
+        "action": "update",
+        "subjectType": "Project",
+        "principalKinds": [
+          "human"
+        ],
+        "roles": [
+          "manager"
+        ],
+        "conditions": [],
+        "fields": [
+          "name"
+        ]
+      }
+    ]
+  },
+  "publicSchemas": {
+    "read": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "contact_email"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "maxLength": 80,
+          "type": "string"
+        },
+        "contact_email": {
+          "type": "string"
+        }
+      }
+    },
+    "patch": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "operationId",
+        "expectedVersion",
+        "patch"
+      ],
+      "properties": {
+        "operationId": {
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[!-~]+$",
+          "type": "string"
+        },
+        "expectedVersion": {
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[!-~]+$",
+          "type": "string"
+        },
+        "patch": {
+          "minProperties": 1,
+          "additionalProperties": false,
+          "type": "object",
+          "properties": {
+            "name": {
+              "minLength": 1,
+              "maxLength": 80,
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "list": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "contact_email"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "maxLength": 80,
+                "type": "string"
+              },
+              "contact_email": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "nextCursor": {
+          "minLength": 1,
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 // G1-03c (docs/measurements/G1-03c-facade.md): faults in the Gateway's route mark and metrics hook
-// (ADR-060 §2, §6), @accesskit/facade (readRoute's answer table, the required final check, upstreamLoad's
+// (ADR-060 §2, §6), @accesskit/gateway/facade (readRoute's answer table, the required final check, upstreamLoad's
 // planAccess before the call, fixedRoute; §3, §5), the reference host's Gateway routes and upstream type
 // (§5, §7; G04, G05), and the boundary rule on the mark's importers. The packages are TypeScript: the
 // first stage builds them, and `after` builds the restored sources. --test-timeout makes a fault that
@@ -7,12 +7,12 @@
 
 const GW = "packages/gateway/src/index.ts";
 const MARK = "packages/gateway/src/mark.ts";
-const READ = "packages/facade/src/read.ts";
-const FIXED = "packages/facade/src/fixed.ts";
+const READ = "packages/gateway/src/facade/read.ts";
+const FIXED = "packages/gateway/src/facade/fixed.ts";
 const HOST = "examples/reference-host/src/host.mjs";
 const UPSTREAM = "examples/reference-host/src/upstream.mjs";
 const BOUNDARIES = "scripts/check-boundaries.mjs";
-const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway", "packages/facade"] };
+const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/gateway"] };
 const test = (name, ...files) => ({ name, argv: ["node", "--test", "--test-timeout=30000", ...files] });
 
 export default {
@@ -21,14 +21,14 @@ export default {
   stages: [
     build,
     test("mark.test", "packages/gateway/test/mark.test.mjs"),
-    test("facade.test", "packages/facade/test/read.test.mjs"),
+    test("facade.test", "packages/gateway/test/facade-read.test.mjs"),
     test("host.test", "examples/reference-host/test/upstream.test.mjs", "examples/reference-host/test/gateway.test.mjs", "examples/reference-host/test/dlp.test.mjs", "examples/reference-host/test/shadow.test.mjs"),
     test("boundaries.test", "test/scripts/check-boundaries.test.mjs"),
   ],
   after: [build],
   faults: [
     // The Gateway: the mark (§2)
-    { name: "印のないrouteを受ける", edits: [{ file: GW, find: "    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit/facade (it carries no mark of @accesskit/gateway/route)');\n", replace: "" }] },
+    { name: "印のないrouteを受ける", edits: [{ file: GW, find: "    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit/gateway/facade');\n", replace: "" }] },
     { name: "markRouteが複製せず元のrouteに印を付ける", edits: [{ file: MARK, find: "  marked.add(frozen);\n  return frozen;", replace: "  void frozen;\n  marked.add(route);\n  return route;" }] },
     { name: "markRouteが知らない項目を通す", edits: [{ file: MARK, find: "  for (const key of Object.keys(route)) if (!ROUTE_KEYS.includes(key)) throw new TypeError(`markRoute: ${key} is not a route field`);\n", replace: "" }] },
     // The Gateway: the metrics hook (§6)
@@ -70,6 +70,6 @@ export default {
     { name: "Gatewayの読取りでshadowの差を記録しない", edits: [{ file: HOST, find: "          if (resource.hostAuthorization !== undefined && evidence.outcome !== 'deliver') {\n", replace: "          if (false) {\n" }] },
     // The boundary rule (§2)
     { name: "./routeのimportを境界で見ない", edits: [{ file: BOUNDARIES, find: "const reachesMark = (base, file, spec) => spec === '@accesskit/gateway/route' || ", replace: "const reachesMark = (base, file, spec) => " }] },
-    { name: "packages/の下をすべて境界の外にする", edits: [{ file: BOUNDARIES, find: "      if (rel.startsWith('packages/gateway/src/')) continue;", replace: "      if (rel.startsWith('packages/')) continue;" }] },
+    { name: "packages/の下をすべて境界の外にする", edits: [{ file: BOUNDARIES, find: "      if (MARK_IMPORTERS.includes(rel)) continue;", replace: "      if (rel.startsWith('packages/')) continue;" }] },
   ],
 };

@@ -57,6 +57,11 @@ try {
     if (!ready) await sleep(500);
   }
   if (!ready) throw new Error('PostgreSQL did not become ready');
+  // ADR-067: verify the running server as well as the multi-arch image digest.
+  const server = docker(['exec', name, 'psql', '-XAtw', '-U', 'accesskit_owner', '-d', 'accesskit',
+    '-c', 'SHOW server_version_num', '-c', 'SHOW server_encoding']).stdout.trim();
+  if (server !== '170012\nUTF8') throw new Error('Expected PostgreSQL 17.12 and UTF8');
+  console.log('PostgreSQL 17.12 UTF8 verified', IMAGE);
   const [host, p] = port.split(':');
   const files = readdirSync(here).filter((f) => f.endsWith('.pg.mjs')).map((f) => join(here, f));
   const argv = script === undefined ? ['--test', '--test-concurrency=1', ...files] : [script, ...scriptArgs];

@@ -1,0 +1,2578 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:44afed63-0561-4118-81ca-86b7bdb8a4e8",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-21T09:29:09.220Z",
+    "lifecycles": [
+      {
+        "phase": "build"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "pnpm",
+          "version": "12.23.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "library",
+      "name": "accesskit-workspace",
+      "version": "0.0.0",
+      "purl": "pkg:npm/accesskit-workspace@0.0.0",
+      "bom-ref": "pkg:npm/accesskit-workspace@0.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "audit-kysely",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/audit-kysely@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/audit-kysely@0.0.0",
+      "group": "@accesskit",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "AccessKit audit outbox on PostgreSQL through Kysely (I3-04c, ADR-057, ADR-055 P3): the outbox table, its rules and privileges, the start-up check, the write of an audit event in the host's business transaction (INV-15), and the delivery of one event at a time to an AuditSink of @accesskit/audit: a claim with a lease on the database clock (FOR UPDATE SKIP LOCKED), marks guarded by the claim, the stored event checked against its row before each send, and a deadline on the send. The host keeps the retry delays, the loop and the receipts. The host's Kysely instance and PostgreSQL driver are used.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "audit",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/audit@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/audit@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit audit port (I1-07, ADR-010, ADR-043): the audit event a host delivers from its outbox, its validation, the sink interface with classified delivery results, and a Retraced Publisher API adapter (subpath ./retraced). No runtime dependencies; the host injects fetch and owns timers, retries and the outbox.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "contract",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/contract@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/contract@0.0.0",
+      "group": "@accesskit",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Build-time resource definitions, classification and schema generation for AccessKit.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "core",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/core@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/core@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit pure core: public contract types and constants (no runtime dependencies, no DOM/Node APIs).",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "dlp-detectors",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit fixed DLP detectors (D2-02, ADR-008, ADR-051): in-process, deterministic detectors for the @accesskit/dlp Detector port, one entry each so that a host loads only what it uses. ./email: a hand-written linear scanner (no dependency). ./phone: Japanese phone numbers with libphonenumber-js. ./offsets: range checks and exact code point to UTF-16 conversion for adapters. Offsets are UTF-16 of the scanned text; the only normalization is a 1:1 width fold, so every finding maps back exactly.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "dlp-secretlint",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/dlp-secretlint@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/dlp-secretlint@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit Secretlint adapter (D2-02b, ADR-008, ADR-052): a detector for the @accesskit/dlp Detector port that runs a fixed list of Secretlint's built-in rules (@secretlint/core, pinned) in process. Only rule IDs and UTF-16 ranges leave the adapter, never Secretlint's messages; every range is checked against the scanned text. Node only (@secretlint/core needs Node built-ins); a separate package so that the other detectors stay free of it.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "dlp",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/dlp@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/dlp@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit DLP (D2-01, ADR-008, ADR-049): the Detector port, a validated DLP profile, and the scanner that combines detector results into one effect (block > redact > allow; a required check that fails blocks). No runtime dependencies and no dependency on the authorization core; detectors are injected and the host owns deadlines (AbortSignal).",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "enforcement",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/enforcement@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/enforcement@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit enforcement (E1, ADR-028): composes authorization, projection, protection and the host's read or guarded command in a fixed order, and delivers only sealed bytes; optional input and output DLP with @accesskit/dlp scanners (ADR-050). No runtime dependencies. listPresenterOf (I3-04d, DOC-11) is a list page's presenter: each row through the same protection, output DLP and seal as a read, one DLP budget per request.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "gateway",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/gateway@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/gateway@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit HTTP gateway with Bearer authentication, bounded requests and responses, strict JSON and registered upstreams. The ./facade entry composes enforcement stages into routes. Route registration stays private.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "identity-jose",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/identity-jose@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/identity-jose@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit identity adapter (G1-01b, ADR-058): verifies a server-to-server Bearer access token (JWT) against fixed token profiles with jose (pinned). Asymmetric algorithms only, a required token type that tells access tokens from ID tokens, exp and sub required, no key location taken from the token. The unverified issuer only selects one fixed profile. The result is closed: verified (profile, issuer, subject), rejected (a closed reason) or unavailable; roles and tenants are never read from the token. The time and the key sets are passed in: this entry reads no clock and does no I/O. G1-01c: ./jwks fetches and caches each profile's JWKS (host-injected fetch, https, no redirect, deadline, identity encoding only (G1-01e), byte limit, content type, refetch on an unknown kid with a cooldown, a stale-key window on failure), with the host's time.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "plan-kysely",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/plan-kysely@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/plan-kysely@0.0.0",
+      "group": "@accesskit",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "AccessKit list-plan adapter for PostgreSQL through Kysely (I3-01a, ADR-037): turns a QueryPlan of @accesskit/core into a Kysely expression whose rows are exactly those the per-row authorize allows, and pages it by keyset. Identifiers come only from the host's mapping, every value is a bound parameter, and a plan or mapping it cannot express is refused. The host's Kysely instance and PostgreSQL driver are used; this package executes nothing on its own except the mapping check. The subpath ./cursor (I3-04a, ADR-055) is the list cursors' shared store: a table whose rows hold only the SHA-256 of each handle, under the host's tenant policy. The subpath ./list (I3-04b, ADR-055) is one list page and the confirmation after a decision: the plan's clause, authorize on every row, then the rows and the principal's epoch read again. I3-04d (DOC-11): each allowed row goes to the host's presenter before the confirmation, and the items are only what it returns; filters only on fields it shows, each name once.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "protector-json",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/protector-json@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/protector-json@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit JSON protection: allow-list projection of flat DTOs (D1, ADR-005, ADR-025). No runtime dependencies.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "provider-casl",
+      "version": "0.0.0",
+      "purl": "pkg:npm/%40accesskit/provider-casl@0.0.0",
+      "bom-ref": "pkg:npm/%40accesskit/provider-casl@0.0.0",
+      "group": "@accesskit",
+      "description": "AccessKit RuleMatchProvider backed by @casl/ability (public API only, ADR-001/017).",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ability",
+      "version": "7.1.3",
+      "purl": "pkg:npm/%40casl/ability@7.1.3",
+      "bom-ref": "pkg:npm/%40casl/ability@7.1.3",
+      "group": "@casl",
+      "description": "CASL is an isomorphic authorization JavaScript library which restricts what resources a given user is allowed to access",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@gmail.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@casl/ability/-/ability-7.1.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e15ec447543baf46def5dc29250b9203df426b393a827144a58a62095d4c092901a0b03270c82ba578ecac5474e8e1c1b5695378628084045740a83ea70ddf6e"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://casl.js.org"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/stalniy/casl.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/casl/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "darwin-arm64",
+      "version": "0.28.2",
+      "purl": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+      "bom-ref": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+      "group": "@esbuild",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "The macOS ARM 64-bit binary for esbuild, a JavaScript bundler.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9f82aa90e42badac4725c82333546fc1b8a07d028828956933bc69f8ab318b2512ad17485e7b7bdd586b3c0c747d5e388607e62152a3c4c37d275b798f249593"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/evanw/esbuild.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "node-server",
+      "version": "2.1.11",
+      "purl": "pkg:npm/%40hono/node-server@2.1.11",
+      "bom-ref": "pkg:npm/%40hono/node-server@2.1.11",
+      "group": "@hono",
+      "description": "Node.js Adapter for Hono",
+      "authors": [
+        {
+          "name": "Yusuke Wada <yusuke@kamawada.com> (https://github.com/yusukebe)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.11.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2b32b3f6f978befaf5be02c76a68fe839ba89dbae3e4dc0074edf2cce4ba71dd878c02d578e81381e64ec80ccdc5e8db91f38e3c872fb9ffd383c975a4414ba2"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/honojs/node-server"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/honojs/node-server.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "core",
+      "version": "14.1.0",
+      "purl": "pkg:npm/%40secretlint/core@14.1.0",
+      "bom-ref": "pkg:npm/%40secretlint/core@14.1.0",
+      "group": "@secretlint",
+      "description": "Core library for @secretlint.",
+      "authors": [
+        {
+          "name": "azu"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@secretlint/core/-/core-14.1.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2b97e2f7f2dd14a2fd33fb25761206454299ae14563933bf0114aa8231739904be3d7e3223822cde36739bec29417659c6bff90bd1273adacd57441aaed6c4be"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/secretlint/secretlint/tree/master/packages/@secretlint/core/"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/secretlint/secretlint.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/secretlint/secretlint/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "profiler",
+      "version": "14.1.0",
+      "purl": "pkg:npm/%40secretlint/profiler@14.1.0",
+      "bom-ref": "pkg:npm/%40secretlint/profiler@14.1.0",
+      "group": "@secretlint",
+      "description": "Profile manager for Secretlint.",
+      "authors": [
+        {
+          "name": "azu"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@secretlint/profiler/-/profiler-14.1.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4d689ae2a3725b76944d1e6731c1a1bb7b5ceea14730103d535e8f07fb020aa670bae73cb72be082a44d88faff1543b314266c9c2c0bebdb6ef24e73f8ef6cbd"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/secretlint/secretlint/tree/master/packages/@secretlint/profiler/"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/secretlint/secretlint.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/secretlint/secretlint/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "types",
+      "version": "14.1.0",
+      "purl": "pkg:npm/%40secretlint/types@14.1.0",
+      "bom-ref": "pkg:npm/%40secretlint/types@14.1.0",
+      "group": "@secretlint",
+      "description": "A typing package for @secretlint",
+      "authors": [
+        {
+          "name": "azu"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@secretlint/types/-/types-14.1.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "678549939ba97cb7da9eb8c36d8c1324dd562be2a66728280a88b592f3dd7d2d4ac8db0b408a82046dc02cd24b415fa1847283d6a0f70df4fe44b0a1687c9719"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/secretlint/secretlint/tree/master/packages/@secretlint/types/"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/secretlint/secretlint.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/secretlint/secretlint/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "typebox",
+      "version": "0.34.52",
+      "purl": "pkg:npm/%40sinclair/typebox@0.34.52",
+      "bom-ref": "pkg:npm/%40sinclair/typebox@0.34.52",
+      "group": "@sinclair",
+      "description": "Json Schema Type Builder with Static Type Resolution for TypeScript",
+      "authors": [
+        {
+          "name": "sinclairzx81"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@sinclair/typebox/-/typebox-0.34.52.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5e231087baaa565c59cdc543fa490630d18ccdc4eb0cc2d623b4b8c7bcf53240a46c33eb7a4a595c450ad1e66a64532e1d08366b60d939c0c887da39bf71a89f"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/sinclairzx81/sinclair-typebox"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "regexp-string-matcher",
+      "version": "2.0.4",
+      "purl": "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+      "bom-ref": "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+      "group": "@textlint",
+      "description": "Regexp-like string matcher.",
+      "authors": [
+        {
+          "name": "azu"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@textlint/regexp-string-matcher/-/regexp-string-matcher-2.0.4.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c0afd1ad43bf52c7f129afc5961bb6e7cde7d8e9b7f30e03b39ba1e2731e7485fffb02f5b8bf451fcbe02bd60396c3b88cd929e4b6e34e9e570e74137755583e"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/textlint/regexp-string-matcher"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/textlint/regexp-string-matcher.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/textlint/regexp-string-matcher/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "core",
+      "version": "2.0.0",
+      "purl": "pkg:npm/%40ucast/core@2.0.0",
+      "bom-ref": "pkg:npm/%40ucast/core@2.0.0",
+      "group": "@ucast",
+      "description": "git@github.com:stalniy/ucast.git",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@freaksidea.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/core/-/core-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e17571e8bccf5d91af9d93b98e9dfd726fc6e14beec2f11db6683ef7ee3ece5eae16409c07b50969cbed318781139e862554fdf59ab2e8f8a2edd189ab72b3f5"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/stalniy/ucast#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/stalniy/ucast.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/ucast/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "js",
+      "version": "4.0.1",
+      "purl": "pkg:npm/%40ucast/js@4.0.1",
+      "bom-ref": "pkg:npm/%40ucast/js@4.0.1",
+      "group": "@ucast",
+      "description": "git@github.com:stalniy/ucast.git",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@freaksidea.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/js/-/js-4.0.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f4ee713c1bf0116424d96bceebd121d96241f10963559daf455745bdf9ca8e5670597718c69d65a8b061c17054d40b6e4a00af2a124f91776328982052602641"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/stalniy/ucast#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/stalniy/ucast.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/ucast/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mongo2js",
+      "version": "2.0.0",
+      "purl": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "bom-ref": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "group": "@ucast",
+      "description": "git@github.com:stalniy/ucast.git",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@gmail.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/mongo2js/-/mongo2js-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "bcd059cd19ec7cbaff4d2c44a31cfa5ba847439b665ac7c4782d270aae73f117b30b502a211cb771f1e6f001af946b5c9fe71348541c66b7a67ea9f3eb09be9d"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/stalniy/ucast/tree/master/packages/mongo2js#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/stalniy/ucast.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/ucast/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mongo",
+      "version": "3.0.0",
+      "purl": "pkg:npm/%40ucast/mongo@3.0.0",
+      "bom-ref": "pkg:npm/%40ucast/mongo@3.0.0",
+      "group": "@ucast",
+      "description": "git@github.com:stalniy/ucast.git",
+      "authors": [
+        {
+          "name": "Sergii Stotskyi <sergiy.stotskiy@freaksidea.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@ucast/mongo/-/mongo-3.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "930b921fe91d0781824742c6872fcf1039b83c27e5babf3d0252bcda4362603d05bec03c03fa7ed2cc7b9befd1f263050259a5900777557a7bb0cfdc2cb61662"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/stalniy/ucast#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/stalniy/ucast.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/stalniy/ucast/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ajv",
+      "version": "8.20.0",
+      "purl": "pkg:npm/ajv@8.20.0",
+      "bom-ref": "pkg:npm/ajv@8.20.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Another JSON Schema Validator",
+      "authors": [
+        {
+          "name": "Evgeny Poberezkin"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4e16e58be3a53a3fa230f60505505f2773a60809da4b2367e0cd6fcfd4fa1a46b926df5b6bf1c8479ea3a32eb9b58ea4c7f142179557341f35f58eff194ac118"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://ajv.js.org"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/ajv-validator/ajv.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/ajv-validator/ajv/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "boundary",
+      "version": "2.0.0",
+      "purl": "pkg:npm/boundary@2.0.0",
+      "bom-ref": "pkg:npm/boundary@2.0.0",
+      "description": "Provides boundary functions, (upper-bound and lower-bound).",
+      "authors": [
+        {
+          "name": "Yusuke SUZUKI"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/boundary/-/boundary-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ac92a7e68a02f6ef2ad7720c0ab5b4452a77d69c41087137cbd57fb69dd375648b7fc126de9e838b8341a5fcdb2607bd6238c512c0f446d1448edbc72f957210"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/textlint/boundary"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/textlint/boundary.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/textlint/boundary/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "debug",
+      "version": "4.4.3",
+      "purl": "pkg:npm/debug@4.4.3",
+      "bom-ref": "pkg:npm/debug@4.4.3",
+      "description": "Lightweight debugging utility for Node.js and the browser",
+      "authors": [
+        {
+          "name": "Josh Junon (https://github.com/qix-)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "446c305a7c10be455f6af295b76d8518bc3ec5849dcc04709b4aeee83853540dee994e6165cdbc57790ee2cb6062bcab4e52e9baf808f468a28e5b408cd6dca8"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git://github.com/debug-js/debug.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "esbuild",
+      "version": "0.28.2",
+      "purl": "pkg:npm/esbuild@0.28.2",
+      "bom-ref": "pkg:npm/esbuild@0.28.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "An extremely fast JavaScript and CSS bundler and minifier.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1ca54b4bc76f208fb1a0a5bd926ab16d12ab9d61177c926bfc56618499a2a880747b4e7740d605a8e068b9330efe4e6c203e0cbc28940afbfc6fd338877db020"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/evanw/esbuild.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-check",
+      "version": "4.10.3",
+      "purl": "pkg:npm/fast-check@4.10.3",
+      "bom-ref": "pkg:npm/fast-check@4.10.3",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Property based testing framework for JavaScript (like QuickCheck)",
+      "authors": [
+        {
+          "name": "Nicolas DUBIEN <github@dubien.org>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-check/-/fast-check-4.10.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "481694ea7861fac5f16f4e6bd881c029fc6747fd4fbba32ab4761a7b0335058e95e71ccec4e93ee32a163bb59f79ec991b5880ac513afc33bfee22d8314b8e26"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://fast-check.dev/"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/dubzzz/fast-check.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/dubzzz/fast-check/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "purl": "pkg:npm/fast-deep-equal@3.1.3",
+      "bom-ref": "pkg:npm/fast-deep-equal@3.1.3",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Fast deep equal",
+      "authors": [
+        {
+          "name": "Evgeny Poberezkin"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7f7a90f68432f63d808417bf1fd542f75c0b98a042094fe00ce9ca340606e61b303bb04b2a3d3d1dce4760dcfd70623efb19690c22200da8ad56cd3701347ce1"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/epoberezkin/fast-deep-equal#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/epoberezkin/fast-deep-equal.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/epoberezkin/fast-deep-equal/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "purl": "pkg:npm/fast-uri@3.1.9",
+      "bom-ref": "pkg:npm/fast-uri@3.1.9",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Dependency-free RFC 3986 URI toolbox",
+      "authors": [
+        {
+          "name": "Vincent Le Goff <vince.legoff@gmail.com> (https://github.com/zekth)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "852ff45addd86b4e37a0a5ecd2c231acca4a4084d784c2c8ad500a2978b8828cc60bdbfb6115959d7219ce334f4ced3633d05dc4b096a8ad7245780dce257225"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/fastify/fast-uri"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/fastify/fast-uri.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/fastify/fast-uri/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "hono",
+      "version": "4.13.23",
+      "purl": "pkg:npm/hono@4.13.23",
+      "bom-ref": "pkg:npm/hono@4.13.23",
+      "description": "Web framework built on Web Standards",
+      "authors": [
+        {
+          "name": "Yusuke Wada <yusuke@kamawada.com> (https://github.com/yusukebe)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/hono/-/hono-4.13.23.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "392f74763edd72c7ed10458239e7fc8d16e71c4e656eb3aad21351aa34b23ec3a768666fbdfa1fd4a4b4e6140d6f89143827c3ab5986dcf987a17dfb0cc9c742"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://hono.dev"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/honojs/hono.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jose",
+      "version": "6.2.19",
+      "purl": "pkg:npm/jose@6.2.19",
+      "bom-ref": "pkg:npm/jose@6.2.19",
+      "description": "JWA, JWS, JWE, JWT, JWK, JWKS for Node.js, Browser, Cloudflare Workers, Deno, Bun, and other Web-interoperable runtimes",
+      "authors": [
+        {
+          "name": "Filip Skokan <panva.ip@gmail.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/jose/-/jose-6.2.19.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3674e12b374ae1d253510381a0c0746c5dd79b0e04b5b153a38c7378b6a807072e39d0550d070a077ffce835135a354c5e464e75aa99568d8e53a0e59614bef5"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/panva/jose"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/panva/jose.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "purl": "pkg:npm/json-schema-traverse@1.0.0",
+      "bom-ref": "pkg:npm/json-schema-traverse@1.0.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Traverse JSON Schema passing each schema object to callback",
+      "authors": [
+        {
+          "name": "Evgeny Poberezkin"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "34cf3f3fd9f75e35e12199f594b86415a0024ce5114178d6855e0103f4673aff31be0aadaa9017f483b89914314b1d51968e2dab37aa6f4b0e96bb9a3b2dddba"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/epoberezkin/json-schema-traverse#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/epoberezkin/json-schema-traverse.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/epoberezkin/json-schema-traverse/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "kysely",
+      "version": "0.29.9",
+      "purl": "pkg:npm/kysely@0.29.9",
+      "bom-ref": "pkg:npm/kysely@0.29.9",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Type safe SQL query builder",
+      "authors": [
+        {
+          "name": "Sami Koskimäki <sami@jakso.me>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/kysely/-/kysely-0.29.9.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2b8f04aecc02dcc948701a91d2960820497e9fdac8830c60cda3351712873179fb7a0c6bd4d1e3edb09e17df265e5f40dff4282f923b9a8e52fe62d781e0e018"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://kysely.dev"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/kysely-org/kysely.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "libphonenumber-js",
+      "version": "1.13.17",
+      "purl": "pkg:npm/libphonenumber-js@1.13.17",
+      "bom-ref": "pkg:npm/libphonenumber-js@1.13.17",
+      "description": "A simpler (and smaller) rewrite of Google Android's libphonenumber library in javascript",
+      "authors": [
+        {
+          "name": "catamphetamine <purecatamphetamine@gmail.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/libphonenumber-js/-/libphonenumber-js-1.13.17.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "57dd9dc511e1613b0717907a22347caed296eaa2fbc4ab8444f145a99b7b5d097c03e36291bc04ce38711a933e47a2675a368beffc2891649d4c6fdec9802c71"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://gitlab.com/catamphetamine/libphonenumber-js#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://gitlab.com/catamphetamine/libphonenumber-js.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://gitlab.com/catamphetamine/libphonenumber-js/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ms",
+      "version": "2.1.3",
+      "purl": "pkg:npm/ms@2.1.3",
+      "bom-ref": "pkg:npm/ms@2.1.3",
+      "description": "Tiny millisecond conversion utility",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e85973b9b4cb646dc9d9afcd542025784863ceae68c601f268253dc985ef70bb2fa1568726afece715c8ebf5d73fab73ed1f7100eb479d23bfb57b45dd645394"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/vercel/ms.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-cloudflare",
+      "version": "1.4.1",
+      "purl": "pkg:npm/pg-cloudflare@1.4.1",
+      "bom-ref": "pkg:npm/pg-cloudflare@1.4.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "A socket implementation that can run on Cloudflare Workers using native TCP connections.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-cloudflare/-/pg-cloudflare-1.4.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e8f41bb05599729f44989130cb97064362daf80316a4fe3a9606dbf17f94fd7b07214c1e603342a5eb8a724e51c4bd8c755162ee4adb6c48b99d7e1987b261ad"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git://github.com/brianc/node-postgres.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-connection-string",
+      "version": "2.14.1",
+      "purl": "pkg:npm/pg-connection-string@2.14.1",
+      "bom-ref": "pkg:npm/pg-connection-string@2.14.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Functions for dealing with a PostgreSQL connection string",
+      "authors": [
+        {
+          "name": "Blaine Bublitz <blaine@iceddev.com> (http://iceddev.com/)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-connection-string/-/pg-connection-string-2.14.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a91de418d3c12e908db73d1ebdb280d18fcc4455f0492753fa94c9bd8a7f6d74dc45e65bbd7d64cc5d08c93735427c6a17b0196ce78184d2fc47999841957f30"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/brianc/node-postgres/tree/master/packages/pg-connection-string"
+        },
+        {
+          "type": "vcs",
+          "url": "git://github.com/brianc/node-postgres.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/brianc/node-postgres/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-int8",
+      "version": "1.0.1",
+      "purl": "pkg:npm/pg-int8@1.0.1",
+      "bom-ref": "pkg:npm/pg-int8@1.0.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "64-bit big-endian signed integer-to-string conversion",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-int8/-/pg-int8-1.0.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "582b5a6d2eadddcf129290c15256f59233acee5ebac6c19d2a920f66c838c11f81dfebbd500ba6da8752b05f6d9efc60f348786712d6332e294633ac148a90a7"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/charmander/pg-int8"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/charmander/pg-int8/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-pool",
+      "version": "3.14.0",
+      "purl": "pkg:npm/pg-pool@3.14.0",
+      "bom-ref": "pkg:npm/pg-pool@3.14.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Connection pool for node-postgres",
+      "authors": [
+        {
+          "name": "Brian M. Carlson"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-pool/-/pg-pool-3.14.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "80ab4f9057503d4dc392ca2854b8bd2ec8d9c6bb015192296beeda571f8b579a4d8742b33f86657ae776a68f82a27af16ee5c6049e877deafa85d829201a416b"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/brianc/node-postgres/tree/master/packages/pg-pool#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git://github.com/brianc/node-postgres.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/brianc/node-postgres/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-protocol",
+      "version": "1.16.1",
+      "purl": "pkg:npm/pg-protocol@1.16.1",
+      "bom-ref": "pkg:npm/pg-protocol@1.16.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "The postgres client/server binary protocol, implemented in TypeScript",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-protocol/-/pg-protocol-1.16.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a7d54e14c88707f65b2404deb5b83ef7d3f1b2c4d5490467cae3d243aee6375fb52813a365a67cdd943396d9f13e12704ac0b79f0563275d0354995eadb1732e"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git://github.com/brianc/node-postgres.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg-types",
+      "version": "2.2.0",
+      "purl": "pkg:npm/pg-types@2.2.0",
+      "bom-ref": "pkg:npm/pg-types@2.2.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Query result type converters for node-postgres",
+      "authors": [
+        {
+          "name": "Brian M. Carlson"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg-types/-/pg-types-2.2.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a9300096b12c97cb383a211063af700ef70c21d40deb0773e688d088ecba61132eca7c5e9ce3743b9a02a4923a96c85ceac720018f2abc9d8e9ffa7e09763418"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/brianc/node-pg-types"
+        },
+        {
+          "type": "vcs",
+          "url": "git://github.com/brianc/node-pg-types.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/brianc/node-pg-types/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pg",
+      "version": "8.23.1",
+      "purl": "pkg:npm/pg@8.23.1",
+      "bom-ref": "pkg:npm/pg@8.23.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "PostgreSQL client - pure javascript & libpq with the same API",
+      "authors": [
+        {
+          "name": "Brian Carlson <brian.m.carlson@gmail.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg/-/pg-8.23.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "68bf7a00700db568cf2c338baa7871fa7829f7e50aec44c453c549ac3086bec4928bf9862dc598b12e877ab83b96668125ee2ec2b7eab1aee04c415a4a2cc3a1"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/brianc/node-postgres"
+        },
+        {
+          "type": "vcs",
+          "url": "git://github.com/brianc/node-postgres.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pgpass",
+      "version": "1.0.5",
+      "purl": "pkg:npm/pgpass@1.0.5",
+      "bom-ref": "pkg:npm/pgpass@1.0.5",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Module for reading .pgpass",
+      "authors": [
+        {
+          "name": "Hannes Hörl <hannes.hoerl+pgpass@snowreporter.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pgpass/-/pgpass-1.0.5.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "15d5bdaff8d066149ea21b35677b08d72c4540d16f31c9e67ee8f85813144f13ab0322cc693704d5a00c0624e56cc35a5ef04242e562d11ee177cb9d0d23fbba"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/hoegaarden/pgpass.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/hoegaarden/pgpass/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "picomatch",
+      "version": "4.0.7",
+      "purl": "pkg:npm/picomatch@4.0.7",
+      "bom-ref": "pkg:npm/picomatch@4.0.7",
+      "description": "Blazing fast and accurate glob matcher written in JavaScript, with no dependencies and full support for standard and extended Bash glob features, including braces, extglobs, POSIX brackets, and regular expressions.",
+      "authors": [
+        {
+          "name": "Jon Schlinkert (https://github.com/jonschlinkert)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a9c26ef3c436216a89b030f9dbd24a31dc069bf76f2275b81ef427470887f49b62849bf318eb1c0ed1c4df1d6904a794393cac43c91598b9c9da426eef285c18"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/micromatch/picomatch"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/micromatch/picomatch.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/micromatch/picomatch/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "postgres-array",
+      "version": "2.0.0",
+      "purl": "pkg:npm/postgres-array@2.0.0",
+      "bom-ref": "pkg:npm/postgres-array@2.0.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Parse postgres array columns",
+      "authors": [
+        {
+          "name": "Ben Drucker"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/postgres-array/-/postgres-array-2.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "56966b52a53903af5e4325b6739080d63b4b79c0ac37653f6c3e958a5ac50d6ab9fb95081153bb9dacd2dd311c1dfd73b8f60efeca86bd4bd6eb683ce915d9b8"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/bendrucker/postgres-array.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "postgres-bytea",
+      "version": "1.0.1",
+      "purl": "pkg:npm/postgres-bytea@1.0.1",
+      "bom-ref": "pkg:npm/postgres-bytea@1.0.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Postgres bytea parser",
+      "authors": [
+        {
+          "name": "Ben Drucker"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/postgres-bytea/-/postgres-bytea-1.0.1.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e7ee47a979ec64f13ae4825948c919b544404597a57a5da85d410ef2b1fcdd54bf8711f9befd6e1eab8f839c19b3cc8c01f76ff7bd4853e91c3d47338bb35505"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/bendrucker/postgres-bytea.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "postgres-date",
+      "version": "1.0.7",
+      "purl": "pkg:npm/postgres-date@1.0.7",
+      "bom-ref": "pkg:npm/postgres-date@1.0.7",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Postgres date column parser",
+      "authors": [
+        {
+          "name": "Ben Drucker"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/postgres-date/-/postgres-date-1.0.7.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b2e0e68cb55083bf2730ad94678e788401be3805be1d03d9ea7fbe4cd0d45fe2f4fae5252f2c27a3124a0e8bb9d599becd30a3ac297436ae89f42e613fdbcafd"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/bendrucker/postgres-date.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "postgres-interval",
+      "version": "1.2.0",
+      "purl": "pkg:npm/postgres-interval@1.2.0",
+      "bom-ref": "pkg:npm/postgres-interval@1.2.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Parse Postgres interval columns",
+      "authors": [
+        {
+          "name": "Ben Drucker"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/postgres-interval/-/postgres-interval-1.2.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f5985728cfebc37e74375a2fb961db1b19c687f48d278727c4788cd2bc44e15378d70b20f0ff335a7f61bff6ee2b4d113f85af94ecabfd10438a9b72c556e465"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/bendrucker/postgres-interval.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pure-rand",
+      "version": "8.4.2",
+      "purl": "pkg:npm/pure-rand@8.4.2",
+      "bom-ref": "pkg:npm/pure-rand@8.4.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": " Pure random number generator written in TypeScript",
+      "authors": [
+        {
+          "name": "Nicolas DUBIEN <github@dubien.org>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pure-rand/-/pure-rand-8.4.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "befb8e1a072e3c9022ae51efb90c354eb3a2c3ba6d6885d79886cdba234e63a94d189247e3d3d0d4a8f89ddefcde73dd42141d89c80e8d5236c88ffd043ebf36"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/dubzzz/pure-rand#readme"
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/dubzzz/pure-rand.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/dubzzz/pure-rand/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "purl": "pkg:npm/require-from-string@2.0.2",
+      "bom-ref": "pkg:npm/require-from-string@2.0.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "Require module from string",
+      "authors": [
+        {
+          "name": "Vsevolod Strukchinsky"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5dfd2759ee91b1ece214cbbe029f5b8a251b9a996ae92f7fa7eef0ed85cffc904786b5030d48706bebc0372b9bbaa7d9593bde53ffc36151ac0c6ed128bfef13"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "git+https://github.com/floatdrop/require-from-string.git"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "split2",
+      "version": "4.2.0",
+      "purl": "pkg:npm/split2@4.2.0",
+      "bom-ref": "pkg:npm/split2@4.2.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "split a Text Stream into a Line Stream, using Stream 3",
+      "authors": [
+        {
+          "name": "Matteo Collina <hello@matteocollina.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/split2/-/split2-4.2.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "51c8dc24e5a49eb36417a3cb5fcdea70733a28781528d915eb663c6b9b980d5bfdc9d19057000730aa877498ded554d6a658c6d1662908386b09d00e607e135a"
+            }
+          ]
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/mcollina/split2.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "http://github.com/mcollina/split2/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "structured-source",
+      "version": "4.0.0",
+      "purl": "pkg:npm/structured-source@4.0.0",
+      "bom-ref": "pkg:npm/structured-source@4.0.0",
+      "description": "Provides StructuredSource and functionality for converting range and loc vice versa.",
+      "authors": [
+        {
+          "name": "Yusuke SUZUKI"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/structured-source/-/structured-source-4.0.0.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a86cd114d2438c589e42497fb15388d9d5231ca4722fd740262da008f1892db247048932387c63ba87292047db2e2a17faa489a6f6d8753e3dfd809d3339cac4"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/textlint/structured-source"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/textlint/structured-source.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/textlint/structured-source/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "typescript",
+      "version": "6.0.3",
+      "purl": "pkg:npm/typescript@6.0.3",
+      "bom-ref": "pkg:npm/typescript@6.0.3",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "TypeScript is a language for application scale JavaScript development",
+      "authors": [
+        {
+          "name": "Microsoft Corp."
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "cb64efbb14993c3c906a490544f6472859be28a56a222b1d83dfc26709bd7edbca5cb3fc3515a3dfcfce0e335baf8dd2b285ea36e022b047f519d0b1a9671d07"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://www.typescriptlang.org/"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/microsoft/TypeScript.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/microsoft/TypeScript/issues"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "xtend",
+      "version": "4.0.2",
+      "purl": "pkg:npm/xtend@4.0.2",
+      "bom-ref": "pkg:npm/xtend@4.0.2",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        }
+      ],
+      "description": "extend like a boss",
+      "authors": [
+        {
+          "name": "Raynos <raynos2@gmail.com>"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/xtend/-/xtend-4.0.2.tgz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2ca614d620172575200179fd5118e2bbe3168725171ecbdfa7b99cb989bd75250a2b4fc28edad4c050310fcdbf98259bb4bb068c521a774c08b28778ceb4c011"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/Raynos/xtend"
+        },
+        {
+          "type": "vcs",
+          "url": "git://github.com/Raynos/xtend.git"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/Raynos/xtend/issues"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/%40accesskit/audit-kysely@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/audit@0.0.0",
+        "pkg:npm/kysely@0.29.9"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/audit@0.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/contract@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40sinclair/typebox@0.34.52"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/core@0.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/dlp@0.0.0",
+        "pkg:npm/libphonenumber-js@1.13.17"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/dlp-secretlint@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+        "pkg:npm/%40accesskit/dlp@0.0.0",
+        "pkg:npm/%40secretlint/core@14.1.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/dlp@0.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/enforcement@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/%40accesskit/dlp@0.0.0",
+        "pkg:npm/%40accesskit/protector-json@0.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/gateway@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/%40accesskit/enforcement@0.0.0",
+        "pkg:npm/%40accesskit/identity-jose@0.0.0",
+        "pkg:npm/%40accesskit/protector-json@0.0.0",
+        "pkg:npm/hono@4.13.23"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/identity-jose@0.0.0",
+      "dependsOn": [
+        "pkg:npm/jose@6.2.19"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/plan-kysely@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/kysely@0.29.9"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/protector-json@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/provider-casl@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/%40casl/ability@7.1.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40casl/ability@7.1.3",
+      "dependsOn": [
+        "pkg:npm/%40ucast/mongo2js@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40hono/node-server@2.1.11",
+      "dependsOn": [
+        "pkg:npm/hono@4.13.23"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40secretlint/core@14.1.0",
+      "dependsOn": [
+        "pkg:npm/%40secretlint/profiler@14.1.0",
+        "pkg:npm/%40secretlint/types@14.1.0",
+        "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+        "pkg:npm/debug@4.4.3",
+        "pkg:npm/picomatch@4.0.7",
+        "pkg:npm/structured-source@4.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40secretlint/profiler@14.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40secretlint/types@14.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40sinclair/typebox@0.34.52",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40ucast/core@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40ucast/js@4.0.1",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0",
+        "pkg:npm/%40ucast/js@4.0.1",
+        "pkg:npm/%40ucast/mongo@3.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40ucast/mongo@3.0.0",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/accesskit-workspace@0.0.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/audit-kysely@0.0.0",
+        "pkg:npm/%40accesskit/audit@0.0.0",
+        "pkg:npm/%40accesskit/contract@0.0.0",
+        "pkg:npm/%40accesskit/core@0.0.0",
+        "pkg:npm/%40accesskit/dlp-detectors@0.0.0",
+        "pkg:npm/%40accesskit/dlp-secretlint@0.0.0",
+        "pkg:npm/%40accesskit/dlp@0.0.0",
+        "pkg:npm/%40accesskit/enforcement@0.0.0",
+        "pkg:npm/%40accesskit/gateway@0.0.0",
+        "pkg:npm/%40accesskit/identity-jose@0.0.0",
+        "pkg:npm/%40accesskit/plan-kysely@0.0.0",
+        "pkg:npm/%40accesskit/protector-json@0.0.0",
+        "pkg:npm/%40accesskit/provider-casl@0.0.0",
+        "pkg:npm/%40casl/ability@7.1.3",
+        "pkg:npm/%40hono/node-server@2.1.11",
+        "pkg:npm/%40secretlint/core@14.1.0",
+        "pkg:npm/%40sinclair/typebox@0.34.52",
+        "pkg:npm/ajv@8.20.0",
+        "pkg:npm/esbuild@0.28.2",
+        "pkg:npm/fast-check@4.10.3",
+        "pkg:npm/hono@4.13.23",
+        "pkg:npm/jose@6.2.19",
+        "pkg:npm/kysely@0.29.9",
+        "pkg:npm/libphonenumber-js@1.13.17",
+        "pkg:npm/pg@8.23.1",
+        "pkg:npm/typescript@6.0.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/ajv@8.20.0",
+      "dependsOn": [
+        "pkg:npm/fast-deep-equal@3.1.3",
+        "pkg:npm/fast-uri@3.1.9",
+        "pkg:npm/json-schema-traverse@1.0.0",
+        "pkg:npm/require-from-string@2.0.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/boundary@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/debug@4.4.3",
+      "dependsOn": [
+        "pkg:npm/ms@2.1.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/esbuild@0.28.2",
+      "dependsOn": [
+        "pkg:npm/%40esbuild/darwin-arm64@0.28.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/fast-check@4.10.3",
+      "dependsOn": [
+        "pkg:npm/pure-rand@8.4.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/fast-deep-equal@3.1.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/fast-uri@3.1.9",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/hono@4.13.23",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/jose@6.2.19",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/json-schema-traverse@1.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/kysely@0.29.9",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/libphonenumber-js@1.13.17",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/ms@2.1.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-cloudflare@1.4.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-connection-string@2.14.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-int8@1.0.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-pool@3.14.0",
+      "dependsOn": [
+        "pkg:npm/pg@8.23.1"
+      ]
+    },
+    {
+      "ref": "pkg:npm/pg-protocol@1.16.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pg-types@2.2.0",
+      "dependsOn": [
+        "pkg:npm/pg-int8@1.0.1",
+        "pkg:npm/postgres-array@2.0.0",
+        "pkg:npm/postgres-bytea@1.0.1",
+        "pkg:npm/postgres-date@1.0.7",
+        "pkg:npm/postgres-interval@1.2.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/pg@8.23.1",
+      "dependsOn": [
+        "pkg:npm/pg-cloudflare@1.4.1",
+        "pkg:npm/pg-connection-string@2.14.1",
+        "pkg:npm/pg-pool@3.14.0",
+        "pkg:npm/pg-protocol@1.16.1",
+        "pkg:npm/pg-types@2.2.0",
+        "pkg:npm/pgpass@1.0.5"
+      ]
+    },
+    {
+      "ref": "pkg:npm/pgpass@1.0.5",
+      "dependsOn": [
+        "pkg:npm/split2@4.2.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/picomatch@4.0.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/postgres-array@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/postgres-bytea@1.0.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/postgres-date@1.0.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/postgres-interval@1.2.0",
+      "dependsOn": [
+        "pkg:npm/xtend@4.0.2"
+      ]
+    },
+    {
+      "ref": "pkg:npm/pure-rand@8.4.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/require-from-string@2.0.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/split2@4.2.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/structured-source@4.0.0",
+      "dependsOn": [
+        "pkg:npm/boundary@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/typescript@6.0.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/xtend@4.0.2",
+      "dependsOn": []
+    }
+  ]
+}

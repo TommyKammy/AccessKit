@@ -1,5 +1,5 @@
 // G1-03d (ADR-060 §3, §7; contracts/11 §4; ADR-040, ADR-041): the tickets' PATCH is the Gateway's, built
-// by @accesskit/facade's writeRoute, with Bearer (JWT). Its answers are the node:http entry's PATCH
+// by @accesskit/gateway/facade's writeRoute, with Bearer (JWT). Its answers are the node:http entry's PATCH
 // (before G1-03d), byte for byte: two hosts on two copies of the same database, one with the tickets on
 // the Gateway (/v1/tickets), one with the same type on the node:http entry (/v1/direct-tickets, a
 // session), run the same requests in the same order.

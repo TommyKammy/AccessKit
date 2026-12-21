@@ -177,11 +177,13 @@ test('V2-06 / RV-08: early rejection closes a connection with unread body', asyn
 
 test('V2-06 / startup rejects metadata drift, missing assignment column and other corpora', async t => {
   const def = readDocument(new URL('../config/ticket-detail.generated.json', import.meta.url)).value;
-  const catalog = readDocument(new URL('../../../docs/plan/v2-05/catalog.example.json', import.meta.url)).value;
+  const catalog = readDocument(new URL('../config/ticket-catalog.json', import.meta.url)).value;
   for (const mutate of [
     d => { delete d.columns[0].sensitivity; },
     d => { d.columns[1].column = 'id'; },
     d => { d.schema.properties.id['x-ak'] = {}; },
+    d => { d.schema.properties.title.type = 'integer'; },
+    d => { d.schema.properties.status.anyOf[0].const = 'pending'; },
     d => { d.catalog.resourceTypes[0].fields.pop(); },
   ]) {
     const copy = structuredClone(def);
