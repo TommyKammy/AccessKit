@@ -4,12 +4,12 @@
 
 ## 入力と出所
 
-取込み時のGitHub `main`、ローカル `origin/main` と作業ブランチのHEADは [ab926d798ab0892f7f16d496b88c6391dfbd9f20](https://github.com/TommyKammy/AccessKit/commit/ab926d798ab0892f7f16d496b88c6391dfbd9f20) で一致した。ADR-061の比較基点から追加差分なし。以下はPR #104のレビュー指摘R-01〜R-07と関連指摘、Presidio起動時の503再発に対応した候補の内容ハッシュ。統合時にコミット、両lockfile、実効CI、検証対象を再照合する。
+取込み時のGitHub `main`、ローカル `origin/main` と作業ブランチのHEADは [ab926d798ab0892f7f16d496b88c6391dfbd9f20](https://github.com/TommyKammy/AccessKit/commit/ab926d798ab0892f7f16d496b88c6391dfbd9f20) で一致した。ADR-061の比較基点から追加差分なし。以下はPR #104のレビュー指摘R-01〜R-09と関連指摘、Presidio起動時の503再発に対応した候補の内容ハッシュ。統合時にコミット、両lockfile、実効CI、検証対象を再照合する。
 
 | SHA-256の対象 | 値 |
 |---|---|
 | [V2-02の移設元](V2-02-dependencies.md) | `947e1de37c1145ad74fa8923ac9e82bd835f2bffd5a2c5102cc5cac8260128a8` |
-| [V2-03の候補入力143件](V2-03-inputs.sha256) | `edc32b09aa2d1b53e3e09077cbe85f83df542d0913b1e12775891acf13736706` |
+| [V2-03の候補入力143件](V2-03-inputs.sha256) | `16eb5bf6429bba45c7cdd56e71fc093f181a7f210f2c08a63d4bd3ec6e896662` |
 | [既存lockfile](../../pnpm-lock.yaml) | `30291262f32ed97d012c2c843c22a01fb862a250cf05cbacf4ed9bef621e224a` |
 | [v2 lockfile](../../v2/pnpm-lock.yaml) | `5c8d9b779c58109d21d112cfdeb68fd72d4d9418c4b9cd27cc0fdd2b4d6485ad` |
 | [既存CI](../../.github/workflows/ci.yml) | `c83768c7cf06713f8c049045c0b5fd81dbf380005ea1c740d6273930beb10b02` |
@@ -126,6 +126,15 @@ v2参照実装だけを変更した中間候補では、CASL基準側が3桁で�
 | Anonymizerのみ再起動 | 200 | 97.6 | 20 |
 
 同じ候補を空の作業場所に展開し、Node 22.12.0、pnpm 12.23.0、seed 20261220、500回で検証した。準備確認の回帰試験は変更前に2件が失敗し、変更後に5件すべて合格。型・境界、単体120件、Node・workerdの配布物検査に合格した。実PG依存1件は単体で省き、結合で実施。起動試験とは別の使い捨て環境で結合24件、Gate 7件に合格し、スキップは0件。PG行集合317件、固定58件、生成2,000件を照合した。Week 6は固定導入・型・単体・配布物・伝播の部分実行で5段階合格、総合はINCOMPLETE（終了値2）。正式計測は再実施していない。
+
+## PR #104のR-08・R-09（2026-12-21 JST）
+
+[8669cb0](https://github.com/TommyKammy/AccessKit/commit/8669cb0df516dfe672b3442260ab3d2fdf869d01) の入力一覧のSHA-256は `edc32b09aa2d1b53e3e09077cbe85f83df542d0913b1e12775891acf13736706`。この候補の[起動試験](https://github.com/TommyKammy/AccessKit/actions/runs/50702260076/job/156453624519) は5条件とも初回HTTP 200だった。独立レビューで以下の2点を確認した。修正は候補入力143件のうち8ファイル。既存製品、両CI、依存、lockfile、Presidioの準備確認は変更していない。
+
+- R-08（`35ec14a`）　CASL基準とv2のTicket一覧は、年0000と符号付き拡張年をカーソルの復号時に拒否する。修正前に実PGで年0000に対するCASL基準の503とMCPの内部エラーを再現した。修正後は小数秒3桁・6桁の年0000、負の年、5桁の年、存在しないうるう日を追加検証し、両案のHTTPで400、MCPで `VALIDATION_FAILED` を確認した。不正入力の業務監査は0件。HTTPで0001年と9999年、MCPで0001年を受理し、マイクロ秒とUUIDによるページ継続の検査にも合格した。
+- R-09（`9f6172b`）　`patchRequiredFields` と書込可能な最上位キーの重複を契約定義時に拒否する。修正前は版番号とその他の必須項目で重複検査2件が失敗した。修正後は両方を拒否し、正常な契約では公開スキーマと入力検査の両方で版番号の必須指定と最小値1を維持した。単体試験を3件追加し、Week 6の合格数の下限を123件に更新した。
+
+同じ候補を空の環境に展開し、Node 22.12.0、pnpm 12.23.0、seed 20261220、500回で型・境界、単体123件、Node・workerdの配布物検査に合格した。単体で省く実PG依存1件は結合で実施。準備確認5件、起動・再起動5条件（初回HTTP 200、DLP区間102.0〜134.5 ms、各20件一致）に合格した。別の使い捨て環境でPostgreSQL 16.16と実Presidioによる結合24件、Gate 7件がスキップなしで合格した。PG行集合317件、固定58件、生成2,000件を照合した。Week 6部分実行は固定導入・型・単体・配布物・伝播が合格し、総合はINCOMPLETE（終了値2）。正式な性能計測は再実施していない。
 
 ## 受入の境界と次の作業
 

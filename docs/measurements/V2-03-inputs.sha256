@@ -7,7 +7,7 @@ d80203426ccb20f5217a618cae95eaf8a17a876ce20a0d955a6465b1e964c1aa  v2/docker-comp
 67748e8c99555e222d6d350501a638ff7018a92c4276d5e5d63a4f9802f646ea  v2/examples/baseline-casl/package.json
 237d7a539b4b7abf51ae2a8d4b24283063ba0b75ff2675c8b0dcd5f7d5cac922  v2/examples/baseline-casl/src/app.ts
 a40b9bbfc9845022af490e1fa50be657a9915ecbf8ffc785cf096b06ff8fd2f8  v2/examples/baseline-casl/src/db.ts
-93efff73fa08e192b4744e9bcae2b50ab0a322fa930b33b6163676a0fb379161  v2/examples/baseline-casl/src/helpers.ts
+e076cb6334f8c44ac0345b18fac233004d9221289998534897723faeb4b61369  v2/examples/baseline-casl/src/helpers.ts
 3c98255e2c0178bf151bb69744b4713428ad6d965265e22d2f0c988a69deb7d7  v2/examples/baseline-casl/src/project.ts
 89d3ccc019c9000d1924708fa3e9696d2c0fcf5f8473cb2401eca1e944115a71  v2/examples/baseline-casl/src/routes.ts
 4d26ff19f7b917e5b839387302237ccdf792620344bd307d809b6c87b0ecb5e4  v2/examples/baseline-casl/test/d11-host.ts
@@ -22,7 +22,7 @@ ba4e3c4cebe77e4ba4648a0ccfd3d6cc4742afdff3ca4d4b581a0aff27bc0397  v2/examples/v2
 858108a30fa69f0632bd74c7e7a3bbf4118def6a00161271907d959b46f1653e  v2/examples/v2-mvp/src/ticket.mcp.ts
 53bd1382c22c9cc0adce3827b77e6811337cf67682681bc27588f848100bfefe  v2/examples/v2-mvp/src/ticket.policy.ts
 f73802ec9b1f778c210f06ebbd5715bc37843017064f83385eff321344086a52  v2/examples/v2-mvp/src/ticket.protect.ts
-3e01ea7f57b1c1c465fc6e25f3b543a319b22486faaf696731a44ef2e9dd23ed  v2/examples/v2-mvp/src/ticket.routes.ts
+2ea1b4aa500140d662b0eb36fcc2756a712e7f10c632a79e14abedc6876f2a28  v2/examples/v2-mvp/src/ticket.routes.ts
 c5cd9638e386943c58c2ef7f8b5aff42f3481984a857809efb08fb845d317791  v2/examples/v2-mvp/src/ticket.session.ts
 3e3d8afce0a22a87a5fa130c31ba49525cf2818f56737bc4349c652e36a9ea2a  v2/examples/v2-mvp/tsconfig.json
 f41a545ca3848a8776624930e096c48628f77c7c30f565a188939a70723f9b97  v2/package.json
@@ -52,8 +52,8 @@ ed369d32a7c2b9c23ed578ca50f09b0ebf71796d47fa192d5b4577c43ebef484  v2/packages/co
 20fa2bb124056d127b2974de2a0b9e16270094fe60db0feac963a79bc0e00c2d  v2/packages/contract/src/jwt.ts
 fc0ab61de678432008d9964d59715360e512a20c3492a04fc9f3b381755d9764  v2/packages/contract/src/resource.ts
 d759d7504ac4609517ee1e1b271185f2fb1d5df1856979aeb4352c70a52726d3  v2/packages/contract/src/result.ts
-fb1fa2a66808a431208a715e79fe6235b2c63637f4dfc600ef1a3f9c35fe0ba0  v2/packages/contract/src/schema.ts
-e700fdcb61de594cfc4a002be2b46bf081f61f7ae81e02a7c1f698ea6aee6f01  v2/packages/contract/test/contract.test.ts
+4930ca3329ae29dfdee367df0f8ea44fdc3e1fc8353f9f4ee6f1c432523d38b5  v2/packages/contract/src/schema.ts
+0c8bee00584d1c5b6979a150930ae09da0a76b5138e20ebd8c0355ee56b88a42  v2/packages/contract/test/contract.test.ts
 b1df01c7b3ffbfde2f65f433286f600e3ff181d47db39bce8337daea3c30a2c7  v2/packages/contract/tsconfig.json
 e89a1851414b764b7f43517aad357dabc9fae2882ee022cc8cb35ecfe3adc88a  v2/packages/enforce/package.json
 66a4865b05136038c74c61b7ec5783b746e6b5690db31c94ca3732d32910197c  v2/packages/enforce/src/audit-pg.ts
@@ -103,7 +103,7 @@ e78ad269efce8fda1b73a9e8db37e27adf54bdc33f567c65a30c33b5b81d9c11  v2/scripts/pre
 09300436e4a7b6cfe3a2a769e1b0d5bf69986cd1d281b95c908f738c87c539e9  v2/scripts/shadow-window.ts
 faf3c2f5b3d05b5d3c4e1a3aa3fe104fd76750dd4fdc1834a53f6a866e5714b3  v2/scripts/startup-results.ts
 a05a043c0fcb490947f0dedecac1c6d06538dcbe6cbf397691be1f8f90f3d114  v2/scripts/week6-decision.ts
-d5bfcedc395ff02291f104f999780babe47594c90443e083f1d8503a21de606d  v2/scripts/week6-go-nogo.ts
+dffd65320f4562fb081e050d4cf888c78ff14e2946c5c167bfe25306ab180e48  v2/scripts/week6-go-nogo.ts
 f75bc9c746b784af52039b396f89f63df571072d60a3255437f30d0f0d7f132f  v2/scripts/week6-probes.ts
 b88e4aa38263eec228e1fb41cc981dfa389f40e2f7fa142d6792b97994b3eed3  v2/scripts/with-fixtures.ts
 903e2aaf0a4733389249cf3dac9211fd3a534ab6db92ee2ea1dfad297d9767a8  v2/test/consumer/consumer-lock.yaml
@@ -112,12 +112,12 @@ b88e4aa38263eec228e1fb41cc981dfa389f40e2f7fa142d6792b97994b3eed3  v2/scripts/wit
 071d3e1f531e3bbd693c566db0998826b08658a0b1822d3376ee7f8967cb25d0  v2/test/gate/d07-host.ts
 2e082a0ef319cd38b6bae738d4f99d504d94ec4ecb7957ab3d684be279af63c1  v2/test/gate/d07-language.ts
 6ff10f63f4e8b0b5bd8773d65334d4a62f54bdc5405c011d325804fb5ca54f18  v2/test/gate/d07-routes.ts
-098c26c5ad97fa8bc2228969b33fd1ba6cab46b2798cf494953d96940b83d1af  v2/test/gate/d07.live.test.ts
+095f7d0867f110d68a26ec25994d27ea9e3744749570efc969a784ee632480b8  v2/test/gate/d07.live.test.ts
 be962c6e268ad3c66bc810278c34972e28059b77329cd8f52d995cd7fea03c24  v2/test/gate/d08.live.test.ts
 92ff526eedf61a686d5732c5bd2333d00df47ee19539a3ee4172816d88c456db  v2/test/gate/d09-freshness.live.test.ts
 8214e970e8280b443ef0907975613910768d6bf9a92cead6b974a64edb062e0b  v2/test/gate/d09-recovery.live.test.ts
 5274ec7040be508edc9f8ff246761ac044aa0c3b14d0de160e41f05a6fbe0e22  v2/test/gate/d10-variants.ts
-abaf28c0699a2541e1efc13eb3b56502e22ab3fcc37fd7215c5b9d03cf518fe3  v2/test/gate/d10.live.test.ts
+952af474ad7a7d5b4404c92ffa4554b70c77eff2ad0b28dd80d40121e4627436  v2/test/gate/d10.live.test.ts
 8f780d01a5c82bf3c5ad2a24a46177db30d96eab55ea1844d832b3e0cc231d0c  v2/test/gate/d11.live.test.ts
 3f131bf32e9e68e7af6663d4b47e006b9835d95731509b064b00e777d598eb78  v2/test/gate/d12.live.test.ts
 3f38b58ce30a752e81b48dc32396d329561bc84490e6dfa230abe6b183a5c872  v2/test/gate/dlp-corpus.ts
@@ -127,7 +127,7 @@ a3adae20381f0d1941b7d83fb1eb6bfe0a54ab34ba044ea55a39cce826eb3f04  v2/test/gate/p
 0aba4885a0177dee12bf486102ff3ad1c3b4b4480d3240c45194bb59bacc15a6  v2/test/gate/startup-projection.ts
 ce6693d0c12044eff2fb5356b3274af98f5ff1d1df42a2059f717a06e816e277  v2/test/gate/stored-column.gate.test.ts
 63d5b5809bd96e40ee0381be14ff3bbafaa2ac015c9ec862d776e310eb4815e1  v2/test/gate/ticket-identities.ts
-1bc9b28ad030708f88340fde694d9c45911636f3b3e1dd7b727f348fbde8b055  v2/test/gate/ticket-model.ts
+c9fde5d9dcb49576f687a382a04869fdf37eba4ffddd158956d2ff86a17eb60a  v2/test/gate/ticket-model.ts
 7a9f0465a9f2a6ec761e5667d2e36978669c36c4f59fe3e733cb279e62f8ec84  v2/test/gate/ticket-variant.ts
 59dc3f8cf895075b4d2fb079d794373f29e1296244c32059688b241855caed7e  v2/test/scripts/candidate.test.ts
 c06c49b481a874fcc91b8bfad58075715d327962301406c6d4f33ac2065b0f7a  v2/test/scripts/d12-results.test.ts
