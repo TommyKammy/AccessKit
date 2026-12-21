@@ -40,7 +40,9 @@ V2-04〜08のレビュー結果と修正記録を次にまとめています。
 
 [V2-16の保護処理](docs/measurements/V2-16-protection.md) では、詳細・一覧・更新応答の投影から封印までを `protector-json` に集約しました。[ADR-069](docs/adr/ADR-069-structured-read-protection.md) に基づき、生成契約を指定した読取で[ネスト・配列と部分マスク](docs/plan/v2-16/protection.md)を利用できます。
 
-[V2-22の保証照合表](docs/plan/v2-22/guarantees.md)で、初回版に引き継ぐ保証と対象外の機能を整理しました。[検証結果](docs/measurements/V2-22-guarantees.md)に基づき、更新試験の共通ファイルと旧比較の期待値を移すまで旧構成を維持します。
+[V2-23で移した試験](docs/plan/v2-23/migration.md)は旧構成を外した環境で[検証済み](docs/measurements/V2-23-migration.md)です。本人HTTPの生成2,000件と実列・障害の試験は `pnpm run test:gate` で実行できます。実PresidioでのTicket結合試験は `pnpm run test:ticket` です。
+
+[V2-22の保証照合表](docs/plan/v2-22/guarantees.md)で、初回版に引き継ぐ保証と対象外の機能を整理しました。[検証結果](docs/measurements/V2-22-guarantees.md)に基づき、依存・CIの統合と撤回確認が済むまで旧構成を維持します。
 
 [V2-21のProject](docs/plan/v2-21/project.md)は、Ticketと同じ公開APIを使う第2資源です。請求コードの機密化が詳細・一覧・更新・再送・監査に反映されることを、[実tarballとPostgreSQLで検証しました](docs/measurements/V2-21-project.md)。
 

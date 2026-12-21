@@ -6,7 +6,7 @@
 
 [PR #104](https://github.com/TommyKammy/AccessKit/pull/104)のマージ [30c28f1](https://github.com/TommyKammy/AccessKit/commit/30c28f12d4eab028107ff5a0336305cbb803cca6) とレビュー対象 [3ffe772](https://github.com/TommyKammy/AccessKit/commit/3ffe77219425eb8dd236f62bd2b4f41276e78285) のGit treeは同一。マージ後の[既存CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792563)と[v2 CI](https://github.com/TommyKammy/AccessKit/actions/runs/50711792559)は全5ジョブ成功。今回の[比較用CI](../../.github/workflows/reference-comparison.yml)は別ジョブを持つ独立workflowで、上記5ジョブに含めない。
 
-- [期待表](../../comparison/v2-04/cases.mjs)は両実装から独立。テナント内に本人担当の通常行2件、他担当の通常行1件、本人担当の制限行1件、別テナントに1件を置く。存在しない行も照合する。v1の所有者をv2の担当者、優先度2をmediumに対応させた。これは合成試験用の仮定。v1の制限フラグはv2に対応列がなく、v2固有の項目には固定値を使う。
+- [期待表](../../test/gate/reference.mjs)は両実装から独立。テナント内に本人担当の通常行2件、他担当の通常行1件、本人担当の制限行1件、別テナントに1件を置く。存在しない行も照合する。v1の所有者をv2の担当者、優先度2をmediumに対応させた。これは合成試験用の仮定。v1の制限フラグはv2に対応列がなく、v2固有の項目には固定値を使う。
 - [v1側](../../comparison/v2-04/legacy.mjs)は区間ごとに一時SQLiteとループバックの参照ホストを開く。Gatewayの詳細・更新は署名済みトークン、一覧はホスト発行のセッションを使う。v1のディレクトリから同じ主体・所属・役割を取り、v2のagentには読取・更新scopeを与える。発行時の権限版をJWTの識別子に対応付け、`isCurrent`で照合する。役割取消区間では両側の資格情報を発行した後、同じディレクトリで権限版を進める。
 - [比較側](../../comparison/v2-04/compare.mjs)は要求ごとにSQLite全行とPGの対応列、コメント、監査を検査し、先にPGの`REPEATABLE READ READ ONLY`スナップショットを固定する。単独実行の一時DBで前後の状態と権限版を再確認する。異種DB間の分散トランザクションを仮定しない。v2は[読取専用評価](../../v2/scripts/shadow-ticket.ts)のみ。PATCHは更新前の入力・版・認可まで。動的な受領証・cursor・応答はv1だけが作る。v2が算出する次ページ位置は比較にのみ使う。
 - 既存サーバーの受付数を操作別に数え、ShadowWindowの終了値と照合する。比較前に退避したv1の実HTTP応答とラッパーの返却値をstatus、headers、本文全バイトで比較する。v1の成功本文、エラー形式、ETag、cursor形状とv2の保護済み本文は別の期待値でも照合する。比較ログは集計だけを出力する。

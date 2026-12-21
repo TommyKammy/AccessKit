@@ -24,7 +24,7 @@ Ticketは担当者が本人で制限行でないことが必要。読取は `id,
 
 | 移植元の試験 | 初回製品での対応 |
 |---|---|
-| [provider.test.ts](../../../v2/packages/authz-casl/test/provider.test.ts) | テナントをまたぐ許可を拒否する。項目ごとの上限と混在PATCHの原子拒否を[共通HTTP試験](../../../integration/ticket/write-cases.mjs)で確認する。マスク・検査の実行はV2-16・17で扱う |
+| [provider.test.ts](../../../v2/packages/authz-casl/test/provider.test.ts) | テナントをまたぐ許可を拒否する。項目ごとの上限と混在PATCHの原子拒否を[共通HTTP試験](../../../test/integration/write-cases.mjs)で確認する。マスク・検査の実行はV2-16・17で扱う |
 | [sql-compiler.test.ts](../../../v2/packages/authz-casl/test/sql-compiler.test.ts) | [ADR-038](../../adr/ADR-038-query-plan-contract.md)に従い、NULLの属性は欠落として扱う。必須属性のNULLは否定条件を評価する前に除外する。項目制限を独立した行の拒否に変換しない |
 | [property.test.ts](../../../v2/packages/authz-casl/test/property.test.ts) | [独立した期待値と実PGの試験](../../../packages/plan-kysely/test/ticket-authorization.pg.mjs)でテナント、NULLと否定、許可項目、バインド、ページ境界を照合する。[未対応条件の試験](../../../test/contracts/v2-15-authorization.test.mjs)で旧演算子の混入を拒否する |
 

@@ -6,7 +6,7 @@ import { evaluateTicketShadow } from '../../v2/scripts/shadow-ticket.ts';
 import { TicketContract } from '../../v2/examples/v2-mvp/src/ticket.contract.ts';
 import { mintJwt, ISSUER, AUDIENCE } from '../../v2/test/gate/ticket-identities.ts';
 import { withHost, check, same, decode, verifyLegacy } from './legacy.mjs';
-import { id, pgRows, expectedBytes, projection, normal, otherOwner, revoked, faults, stopped } from './cases.mjs';
+import { id, pgRows, expectedBytes, projection, normal, otherOwner, revoked, faults, stopped } from '../../test/gate/reference.mjs';
 
 const operations = { read: 'httpRead', list: 'httpList', patch: 'httpPatch' };
 const columns = Object.keys(pgRows[0]).join(', ');

@@ -1,6 +1,6 @@
 # V2-08　Ticket更新と受領証照会の統合（2026-12-21 JST）
 
-[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)と[統合契約](../plan/v2-05/ticket-contract.md)に基づき、[V2-07](V2-07-ticket-list.md)の続きとして`PATCH /v1/tickets/{id}`と`GET /v1/operations/{id}`を実装した。対象は英語の合成データを使う本人のHTTP操作。SQLiteとPostgreSQLで[同じ19ケース](../../integration/ticket/write-cases.mjs)を実行した。
+[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)と[統合契約](../plan/v2-05/ticket-contract.md)に基づき、[V2-07](V2-07-ticket-list.md)の続きとして`PATCH /v1/tickets/{id}`と`GET /v1/operations/{id}`を実装した。対象は英語の合成データを使う本人のHTTP操作。SQLiteとPostgreSQLで[同じ19ケース](../../test/integration/write-cases.mjs)を実行した。
 
 > この記録は初回候補 `1363edd` のもの。版競合・決定監査・操作ID単独の照会・SQLiteの並行処理・封印とCIの現行動作は[累積レビュー対応記録](V2-04-08-review-fixes.md)を参照。
 

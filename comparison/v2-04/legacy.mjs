@@ -11,7 +11,7 @@ import { openTicketWriter } from '../../examples/reference-host/src/write.mjs';
 import { openOutboxDelivery } from '../../examples/reference-host/src/audit.mjs';
 import { tokenFor, testIdentity } from '../../examples/reference-host/test/idp.mjs';
 import { counters } from '../../v2/scripts/shadow-window.ts';
-import { id, rows, legacyItem } from './cases.mjs';
+import { id, rows, legacyItem } from '../../test/gate/reference.mjs';
 
 // Do not put response bodies, credentials or row identifiers in assertion output.
 export function check(ok, label) {

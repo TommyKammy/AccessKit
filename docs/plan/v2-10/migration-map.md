@@ -42,7 +42,7 @@ Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照�
 | 現在の配置 | 移設先と削除条件 |
 |---|---|
 | `examples/reference-host/`、`docs/plan/v2-05/` | [V2-20](../../../examples/reference-host/README.md)で本人HTTPのpolicyとcatalogを例の設定に移し、設計文書から参照する。試験用期待値は独立に維持。旧セッション経路は同じ操作の置換確認後に閉じる。PAPなど対象外の経路を一括削除しない |
-| `integration/ticket/` | 汎用生成はcontract、Ticket固有の生成・PGホスト・DDL・監査配送は参照例へ移設。[実tarballとPGで検証済み](../../measurements/V2-20-ticket-host.md)。共通の `write-cases.mjs` と検証用スクリプトはV2-23〜26で統合試験とCIの移植を確認するまで維持する |
+| `integration/ticket/` | 汎用生成はcontract、Ticket固有の生成・PGホスト・DDL・監査配送は参照例へ移設。[実tarballとPGで検証済み](../../measurements/V2-20-ticket-host.md)。[V2-23](../v2-23/migration.md)で共通更新試験と検証用スクリプトを `test/integration/` に移設。旧CI用の入口だけ維持する |
 | `comparison/v2-04/`、`v2/examples/` | 19件の比較結果と意図した10件の差を保持。統合契約の期待表を `test/contracts/` に残す。[V2-21](../v2-21/project.md)でProjectを第2資源に採用。旧D10の管理者の原文開示・機密項目更新はADR-069に沿って対象外とした。CASL基準と正式測定器は製品外で再現できるようにしてから、比較専用入口とMVPを廃止 |
 | `v2/test/gate/`、`v2/db/`、Compose・試験用スクリプト | `test/gate/` と `test/integration/` へ。分類変更の伝播、既存列の取得、固定ケースと生成2,000件以上、監査障害、起動5条件を適用経路別に照合。使い捨てDBの識別・隔離とローカルPresidioを維持する |
 | `v2/scripts/`、`v2/test/scripts/`、`v2/test/consumer/` | 候補識別、集計、依存境界、実tarball検証をルートのscriptsと試験に移す。旧判定を再現する測定器・lockは履歴で識別可能にする。別のconsumer lockは再審査後に置換。Nodeとworkerdを対象別に検証 |
@@ -51,6 +51,6 @@ Kyselyはホストのpeerを使う。型のみの `core` 参照や `dlp` 参照�
 
 ## 4. V2-22で確認する削除可否
 
-各移植作業でこの表に対応する実装先、試験ファイル、候補SHA、合否・省略、未解決差と撤回結果を記録する。[初回リリース計画](../first-release.md)に沿い、移植元と移植先を別々に検証する。V2-22で[既知の差と残る責務](../v2-22/guarantees.md)を整理した。[旧配置の退避試験](../../measurements/V2-22-guarantees.md)では共通更新試験の直接参照が残った。V2-23〜25の試験・CI移設後に削除可否を再確認する。
+各移植作業でこの表に対応する実装先、試験ファイル、候補SHA、合否・省略、未解決差と撤回結果を記録する。[初回リリース計画](../first-release.md)に沿い、移植元と移植先を別々に検証する。V2-22で[既知の差と残る責務](../v2-22/guarantees.md)を整理した。[旧配置の退避試験](../../measurements/V2-22-guarantees.md)では共通更新試験の直接参照が残った。[V2-23の退避試験](../../measurements/V2-23-migration.md)で直接参照の解消を確認した。V2-24〜25の依存・CI統合後に削除可否を再確認する。
 
 件数と挙動の両方を照合する。統合後に同じ権限上限・失効・監査を守り、意図的に変更した挙動は[採択済みの契約](../v2-05/ticket-contract.md)に一致することを示す。未移植の必須試験、旧経路への実行依存、未解決の差、撤回不能があれば削除を保留する。対象外の保留理由は欠落した試験の代用にしない。

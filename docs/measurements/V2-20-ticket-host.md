@@ -6,7 +6,7 @@
 
 - [参照ホスト](../../examples/reference-host/README.md)の設定にポリシーとcatalogを移した。移設前のJSONと同一バイトで、ポリシーとcatalogのダイジェストは変わらない。設計文書は設定を参照する。[契約生成](../../examples/reference-host/build-ticket.mjs)と[起動](../../examples/reference-host/src/ticket-detail/store.mjs)は例の中だけで設定を解決する。起動時は生成された読取型と状態の候補も業務制約に照合する。
 - [PostgreSQLホスト](../../examples/reference-host/src/ticket-detail/pg-host.mjs)、取引、決定監査、配送をHTTPの組立てと同じ例に移した。[初期化](../../examples/reference-host/db/ticket/schema.mjs)に合成DDL、cursor、成功outbox、ロールごとの権限設定をまとめた。DDLファイルの内容は不変。[実DB試験](../../packages/plan-kysely/test/ticket-schema.pg.mjs)で読取用・更新用の各段階で権限付与を失敗させ、途中の表を残さず、先に完了した段階を保持して再開できることを確認した。
-- 生成器から独立した[期待表](../../test/contracts/v2-14-ticket.test.mjs)、[認可モデル](../../test/contracts/v2-15-authorization.test.mjs)、[SQLite・PG共通試験](../../integration/ticket/write-cases.mjs)を維持した。旧セッション経路、比較環境、実サービス試験の入口の統廃合はV2-22〜26に残す。
+- 生成器から独立した[期待表](../../test/contracts/v2-14-ticket.test.mjs)、[認可モデル](../../test/contracts/v2-15-authorization.test.mjs)、[SQLite・PG共通試験](../../test/integration/write-cases.mjs)を維持した。旧セッション経路、比較環境、実サービス試験の入口の統廃合はV2-22〜26に残す。
 
 製品の公開API、HTTP契約、生成物、製品13単位の依存に変更なし。[参照例のmanifest](../../examples/reference-host/package.json)に実行用のplan-kysely・audit-kysely・Kysely、生成用のcontractとTypeBoxを明記した。ルートlockの差分は例のimporterだけ。検証用の利用環境ではHTTP接続に `@hono/node-server` 2.1.11、実DB試験に `pg` 8.23.1を使用した。いずれも既存の固定版。14日の待機と依存のインストールスクリプト禁止を維持した。
 

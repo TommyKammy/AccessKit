@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
+# Compatibility entry point until V2-25 moves the comparison workflow.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
-pnpm exec tsc -b packages/contract
-node examples/reference-host/build-ticket.mjs "$@"
+exec bash "$(dirname "$0")/../../test/integration/build.sh" "$@"

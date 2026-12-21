@@ -6,7 +6,7 @@
 
 ## 変更と確認方法
 
-[共通のHTTP試験](../../integration/ticket/write-cases.mjs)は、SQLiteと使い捨てのPostgreSQLで実行する。検査の保留・失敗と監査の受信結果は試験側で制御する。
+[共通のHTTP試験](../../test/integration/write-cases.mjs)は、SQLiteと使い捨てのPostgreSQLで実行する。検査の保留・失敗と監査の受信結果は試験側で制御する。
 
 | 指摘 | 対応と確認 |
 |---|---|

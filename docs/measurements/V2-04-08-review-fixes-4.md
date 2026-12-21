@@ -10,7 +10,7 @@
 
 ## 回帰試験
 
-[SQLite・PGの共通試験](../../integration/ticket/write-cases.mjs)に9件を追加。処理の修正前にSQLiteで2件、PGで3件の失敗を確認し、修正後は9件とも合格した。資格を有効に保ち、単調時計だけを進めた。[Facade試験](../../packages/gateway/test/facade-write.test.mjs)でも再判定の前後で締切を共有し、タイマーの中断を待たず503になることを確認した。
+[SQLite・PGの共通試験](../../test/integration/write-cases.mjs)に9件を追加。処理の修正前にSQLiteで2件、PGで3件の失敗を確認し、修正後は9件とも合格した。資格を有効に保ち、単調時計だけを進めた。[Facade試験](../../packages/gateway/test/facade-write.test.mjs)でも再判定の前後で締切を共有し、タイマーの中断を待たず503になることを確認した。
 
 | 条件 | 修正後 |
 |---|---|

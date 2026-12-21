@@ -10,7 +10,7 @@
 |---|---|
 | [固定DLP](../../packages/enforcement/test/dlp.test.mjs) | 検査対象4文字列を各1回検査。確定前の戻り値は成功判定だけ。検査器の失敗と入出力の合計予算超過は取引内で拒否 |
 | [応答準備](../../packages/enforcement/test/write.test.mjs) | 取消、確定不明、二重準備、行の差替え、版変更、最終確認での失効、確認関数なし、検査結果を待たない確定、成功判定のコピーで本文開示0件 |
-| [SQLiteとPostgreSQLの同一シナリオ](../../integration/ticket/write-cases.mjs) | タイトルの追加検査は新規PATCH・詳細・再送で各1回、受領証の2形式・操作競合では0回。行版は1から2、受領証と成功outboxは各1件 |
+| [SQLiteとPostgreSQLの同一シナリオ](../../test/integration/write-cases.mjs) | タイトルの追加検査は新規PATCH・詳細・再送で各1回、受領証の2形式・操作競合では0回。行版は1から2、受領証と成功outboxは各1件 |
 | [一覧](../../packages/plan-kysely/test/ticket-http.pg.mjs) | 1件ずつの2ページで追加検査は計2回。先読みの重複検査なし。詳細と同じ項目のbytesと順序、cursor発行1件を確認 |
 | [受領証](../../packages/gateway/test/facade-write.test.mjs) | パス・クエリの両形式で照会中に単調時計が期限を超えた場合は503。次の確認処理を呼ばず、受領証・ETagを返さない |
 

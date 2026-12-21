@@ -23,7 +23,7 @@ docker pull postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f524
 pnpm run package:check -- --ticket-postgres
 ```
 
-[利用例と試験](../../test/consumer/ticket.mjs)では、合成の署名鍵と実際のJWT検証器を使う。外部の追加検査と監査受信先は試験用。実Presidioの停止時の挙動は[別の連携試験](../../integration/ticket/live-write.sh)で確認する。
+[利用例と試験](../../test/consumer/ticket.mjs)では、合成の署名鍵と実際のJWT検証器を使う。外部の追加検査と監査受信先は試験用。実Presidioの停止時の挙動は[別の連携試験](../../test/integration/live-write.sh)で確認する。
 
 ## Projectの分類変更
 

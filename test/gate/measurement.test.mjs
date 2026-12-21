@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { checkMeasurements } from '../../scripts/check-measurements.mjs';
+
+const candidate = { commit: 'a'.repeat(40), lock: 'b'.repeat(64) };
+function fixture() {
+  const series = [];
+  for (const [pair, arm] of [[0,'A'], [0,'D'], [1,'A'], [1,'D'], [2,'D'], [2,'A'], [3,'A'], [3,'D'],
+    [1,'live'], [2,'live'], [3,'live']]) {
+    const live = arm === 'live';
+    for (const resource of live ? ['Ticket', 'Project'] : ['Ticket']) {
+      for (const route of ['list', 'detail', 'patch']) {
+        series.push({ pair, arm, resource, route, warmup: live ? 3 : 30, attempts: live ? 25 : 300,
+          errors: [], realPresidio: true, audits: live ? 28 : 330,
+          analyzer: (live ? 28 : 330) * (route !== 'list' ? 1 : live ? 10 : 20),
+          ms: live ? Array(25).fill(300) : Array(300).fill(arm === 'A' ? 1 : 6),
+          dlpMs: live ? Array(25).fill(20) : [] });
+      }
+    }
+  }
+  return { candidate, series, protocol: 'ADR-064-HTTP-1', complete: true, parity: true,
+    node: '26.13.0', pg: '17.12', pnpm: '12.23.0', timeoutMs: 300 };
+}
+
+test('timing evidence: single and alternating deltas use unrounded nearest rank, with two live resources', () => {
+  const report = fixture();
+  const run = () => checkMeasurements(report, candidate);
+  // 15 higher samples do not change the 285th of 300. A 16th does.
+  report.series[3].ms.fill(6.000001, 0, 15);
+  const pass = run();
+  assert.equal(pass.decision, 'GO');
+  assert.deepEqual(pass.deltas.map(r => r.ms), Array(12).fill(5));
+  assert.equal(pass.live.length, 18);
+  report.series[3].ms[15] = 6.000001;
+  assert.deepEqual(run().failed, ['0/list']);
+  report.series[12].ms.fill(6.01);
+  report.series.at(-1).ms[0] = 301;
+  report.series.at(-1).ms[1] = 301;
+  report.series[6].ms.pop();
+  assert.equal(run().decision, 'NO-GO');
+  assert.deepEqual(run().failed.sort(), ['0/list', '2/list', '3/live/Project/patch']);
+  assert.ok(run().missing.length);
+});
+
+test('timing evidence: wrong candidate, incomplete samples or unverifiable conditions cannot pass', () => {
+  for (const mutate of [
+    r => { r.candidate = { ...candidate, lock: 'c'.repeat(64) }; },
+    r => { r.candidate = { ...candidate, commit: 'd'.repeat(40) }; },
+    r => { r.timeoutMs = 301; }, r => { r.series.reverse(); },
+    r => { r.series[3] = r.series[0]; }, r => { r.series.pop(); },
+    r => { r.series[0].ms.length--; }, r => { r.series[10].ms[0] = NaN; },
+    r => { r.series[2].attempts++; }, r => { r.series[4].warmup--; },
+    r => { r.series.at(-1).dlpMs = []; }, r => { r.series.at(-2).realPresidio = false; },
+    r => { r.series.at(-3).analyzer--; }, r => { r.series[1].audits--; },
+  ]) {
+    const report = fixture();
+    mutate(report);
+    assert.equal(checkMeasurements(report, candidate).decision, 'INCOMPLETE');
+  }
+  const partial = fixture();
+  partial.series[0].errors.push('timeout');
+  partial.series.pop();
+  assert.equal(checkMeasurements(partial, candidate).decision, 'NO-GO');
+  assert.equal(checkMeasurements(null, candidate).decision, 'INCOMPLETE');
+});

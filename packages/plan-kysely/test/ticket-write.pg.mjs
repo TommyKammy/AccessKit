@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { deliverDecision } from '../../../examples/reference-host/src/ticket-detail/decisions.mjs';
-import { writeCases } from '../../../integration/ticket/write-cases.mjs';
+import { writeCases } from '../../../test/integration/write-cases.mjs';
 import { writePg } from './ticket-write-fixture.mjs';
 
 writeCases('PostgreSQL', writePg);

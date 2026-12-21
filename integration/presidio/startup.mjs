@@ -1,5 +1,6 @@
 // Run through the dedicated PostgreSQL 17 harness. No application warm-up or request retry.
 import assert from 'node:assert/strict';
+import { verifyStartup } from '../../test/gate/startup.mjs';
 import { compileDlpProfile, createScanner } from '@accesskit/dlp';
 import { listPresenterOf } from '@accesskit/enforcement';
 import { authorize } from '@accesskit/core';
@@ -67,6 +68,7 @@ try {
   const url = await host.listen() + '/v1/tickets';
   const headers = { authorization: 'Bearer ' + await issue('staff') };
   let audits = 0;
+  const results = [];
   for (const [scenario, restart] of scenarios) {
     const { config, calls, provider } = services.start(restart);
     next = provider;
@@ -86,8 +88,12 @@ try {
       assert.equal(records.filter(r => r.operation === operation && r.decision === 'allow').length, audits);
     }
     assert.equal(records.length, audits * 2);
-    console.log('[startup]', JSON.stringify({ scenario, pageMs, ...calls, list: response.status, detail: detail.status }));
+    const result = { scenario, pageMs, ...calls, list: response.status, detail: detail.status,
+      audits: records.length - 2 * (audits - 1) };
+    results.push(result);
+    console.log('[startup]', JSON.stringify(result));
   }
+  verifyStartup(results);
 } finally {
   try { await host?.close(); await db.destroy(); await owner.destroy(); }
   finally { services.close(); }

@@ -12,7 +12,7 @@ import { openDirectory } from '../src/directory.mjs';
 import { seed } from './detail-fixture.mjs';
 import { tokenFor, testIdentity } from './idp.mjs';
 import { deliverDecision, sqliteDecisions } from '../src/ticket-detail/decisions.mjs';
-import { writeCases } from '../../../integration/ticket/write-cases.mjs';
+import { writeCases } from '../../../test/integration/write-cases.mjs';
 
 async function open(provider, identity, monotonicNow) {
   const dir = mkdtempSync(join(tmpdir(), 'ak-write-'));
