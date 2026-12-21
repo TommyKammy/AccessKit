@@ -19,9 +19,9 @@ import { createHash } from 'node:crypto';
 import { checkQuickstart } from './quickstart.mjs';
 import { checkWeb } from './web-check.mjs';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
@@ -29,6 +29,8 @@ import ts from 'typescript';
 import { PACKAGES } from './product-packages.mjs';
 import { checkProductManifest, productExports } from './product-manifest.mjs';
 import { checkArchive, checkDeclarations } from './public-surface.mjs';
+import { checkPreview, packPreview, archiveName } from './preview.mjs';
+import { checkWorkspace } from './check-workspace.mjs';
 import { releaseInventory } from './release-inventory.mjs';
 import { consumerLock } from './consumer-lock.mjs';
 
@@ -46,6 +48,10 @@ if (args.includes('--release-dir') && (!releaseDir || releaseDir.startsWith('-')
   throw new Error('--release-dir requires a new directory and a reviewed lock');
 }
 const ticketPg = args.includes('--ticket-postgres');
+const candidate = args.includes('--candidate');
+if (candidate && (!offline || keep || (!prepare && !releaseDir))) {
+  throw new Error('Candidate requires --offline, no --keep and a fresh --release-dir or --prepare-lock');
+}
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : undefined;
 
 /** Third-party schema builder and peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
@@ -201,17 +207,31 @@ const packageOf = (p) => p.split('/').slice(0, p.startsWith('@') ? 2 : 1).join('
 
 const work = mkdtempSync(join(tmpdir(), quickstart ? 'ak-quickstart-' : 'ak-package-check-'));
 const consumer = join(work, 'consumer');
-const report = { packages: {}, consumer: {}, bundles: {} };
+const report = { mode: candidate ? 'candidate' : 'private', packages: {}, consumer: {}, bundles: {} };
 async function checkDistribution() {
   const manifests = new Map();
+  if (candidate) {
+    report.preview = checkPreview();
+    if (releaseDir && (realpathSync(dirname(releaseDir)) + sep).startsWith(realpathSync(root) + sep)) {
+      throw new Error('Keep candidate archives outside the workspace');
+    }
+    if (JSON.parse(readFileSync(join(root, 'poc/g0/package.json'))).private !== true) {
+      throw new Error('The isolated PoC must remain private');
+    }
+    const errors = checkWorkspace(root);
+    if (errors.length) throw new Error(errors.join(', '));
+  }
   // 1. Tarballs.
   const tarballs = join(work, 'tarballs');
   mkdirSync(tarballs);
+  const initial = candidate ? join(work, 'private') : tarballs;
+  if (candidate) mkdirSync(initial);
   for (const [dir, spec] of Object.entries(PACKAGES)) {
-    const before = new Set(readdirSync(tarballs));
-    run('pnpm', ['pack', '--pack-destination', tarballs], join(root, 'packages', dir));
-    const file = readdirSync(tarballs).find((f) => !before.has(f));
-    const entries = run('tar', ['-tzf', join(tarballs, file)]).trim().split('\n').sort();
+    const before = new Set(readdirSync(initial));
+    run('pnpm', ['pack', '--ignore-scripts', '--pack-destination', initial], join(root, 'packages', dir));
+    const file = readdirSync(initial).find((f) => !before.has(f));
+    if (file !== archiveName(spec.name)) throw new Error('Unexpected archive name for ' + dir);
+    const entries = run('tar', ['-tzf', join(initial, file)]).trim().split('\n').sort();
     for (const e of entries) {
       check(/^package\/(package\.json|LICENSE|dist\/[A-Za-z0-9/_-]+(\.d\.ts|\.js))$/.test(e), `${spec.name}: unexpected file in tarball: ${e}`);
     }
@@ -222,9 +242,8 @@ async function checkDistribution() {
       }
     }
     checkArchive(spec.name, entries);
-    const manifest = JSON.parse(run('tar', ['-xzOf', join(tarballs, file), 'package/package.json']));
+    const manifest = JSON.parse(run('tar', ['-xzOf', join(initial, file), 'package/package.json']));
     if (manifest.name !== spec.name) throw new Error('Wrong packed name for ' + dir);
-    manifests.set(spec.name, manifest);
     check(!JSON.stringify(manifest).includes('workspace:'), `${spec.name}: workspace: specifier left in the packed package.json`);
     check(JSON.stringify(manifest.dependencies ?? {}) === JSON.stringify(spec.dependencies), `${spec.name}: dependencies ${JSON.stringify(manifest.dependencies ?? {})}`);
     check(JSON.stringify(manifest.peerDependencies ?? {}) === JSON.stringify(spec.peerDependencies), `${spec.name}: peerDependencies ${JSON.stringify(manifest.peerDependencies ?? {})}`);
@@ -234,7 +253,7 @@ async function checkDistribution() {
     // uses core for types only).
     const unpacked = join(work, 'unpacked', dir);
     mkdirSync(unpacked, { recursive: true });
-    run('tar', ['-xzf', join(tarballs, file), '-C', unpacked]);
+    run('tar', ['-xzf', join(initial, file), '-C', unpacked]);
     for (const e of entries.filter((x) => /\.(js|d\.ts)$/.test(x))) {
       const allowed = Object.keys(spec.dependencies).concat(e.endsWith('.d.ts') ? Object.keys(spec.peerDependencies) : (spec.runtimePeers ?? []));
       for (const [, , s] of readFileSync(join(unpacked, e), 'utf8').matchAll(SPECIFIER)) {
@@ -248,6 +267,8 @@ async function checkDistribution() {
         check(s.startsWith('./') || s.startsWith('../') || allowed.includes(s) || allowed.includes(packageOf(s)), `${spec.name}: ${e.slice('package/'.length)} imports "${s}"`);
       }
     }
+    if (failures.length) return;
+    manifests.set(spec.name, candidate ? packPreview({ source: manifest, unpacked, destination: tarballs, run }) : manifest);
     const bytes = readFileSync(join(tarballs, file));
     report.packages[spec.name] = { tarball: file, files: entries.length, bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex') };
@@ -270,7 +291,7 @@ async function checkDistribution() {
       minimumReleaseAge: 20160, onlyBuiltDependencies: [], ignoreScripts: true, strictPeerDependencies: true,
       overrides: archives,
     }));
-    return consumerLock({ root, dir, profile, manifests, run, prepare, offline });
+    return consumerLock({ root, dir, profile, manifests, run, prepare, offline, candidate });
   }
   const all = Object.keys(report.packages);
   if (!quickstart) report.consumer.gatewayLock = setup(minimal, 'gateway-only', ['@accesskit/gateway', '@accesskit/identity-jose'], {});
@@ -432,6 +453,7 @@ async function checkDistribution() {
     writeFileSync(join(releaseDir, 'NOTICE'), release.notice);
   }
   check(release.notice === readFileSync(join(root, 'NOTICE'), 'utf8'), 'Review third-party NOTICE changes');
+  if (candidate && failures.length === 0) cpSync(tarballs, join(releaseDir, 'tarballs'), { recursive: true });
 }
 
 try {

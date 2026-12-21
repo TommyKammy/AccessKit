@@ -14,6 +14,11 @@ export function productExports(spec) {
 
 export function checkProductManifest(manifest, spec) {
   const errors = [];
+  const allowed = ['name', 'version', 'private', 'description', 'license', 'type', 'sideEffects',
+    'engines', 'exports', 'files', 'dependencies', 'peerDependencies', 'peerDependenciesMeta', 'devDependencies'];
+  for (const key of Object.keys(manifest)) {
+    if (!allowed.includes(key)) errors.push(spec.name + ': unexpected manifest key ' + key);
+  }
   const expect = (key, value) => {
     if (!isDeepStrictEqual(manifest[key], value)) errors.push(spec.name + ': unexpected ' + key);
   };

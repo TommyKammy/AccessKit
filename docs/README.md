@@ -61,6 +61,10 @@ pnpm run sbom:workspace -- "$reports/workspace.cdx.json"
 
 通常の配布検査でも、両構成で生成した配布用SBOMと[NOTICE](../NOTICE)のハッシュを照合し、NOTICEが保存版と違えば失敗します。`--release-dir` は審査用ファイルを新しいディレクトリに保存します。差が出たら[依存審査](plan/v2-24/workspace.md)と[権利表示](measurements/REL-06-dependencies.md)を確認し、変更理由と対象を記録してください。出力だけで審査済みとは扱いません。
 
+### 公開候補を確認する
+
+[公開候補の作成・中止手順](plan/rel-07/publication.md)では通常検査の後、[許可した13件](../release/preview.json)を一時領域で梱包して両構成から再検証します。候補形式のtarballは公開設定を含むので、通常の試験用アーカイブと分けて保管してください。元のworkspaceは非公開のままです。
+
 ## 4. CI と同じ条件を選ぶ
 
 [統合 CI](plan/v2-25/ci.md) は型・単体、PG、実サービス、配布、性能予算、依存監査の6ジョブと集約チェックで構成します。通常の試験と PG 試験では追加で `AK_SEED=20261220 AK_RUNS=500` を使います。夜間の主系列は `AK_SEED=20261203 AK_RUNS=20000` です。依存監査の `pnpm audit` は外部接続を伴います。

@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[ADR-071](../adr/ADR-071-preview-export-boundaries.md)に従い、[REL-02](../measurements/REL-02-boundaries.md)で保留2入口を除外し、13単位・20入口を確認した。[REL-03](../measurements/REL-03-quickstart.md)で空環境からの導入と設定失敗を再現した。[REL-04](../measurements/REL-04-api.md)で利用者向けAPI文書と実例を照合した。[REL-05](../measurements/REL-05-security.md)で保護の限界と障害時の動作を整理した。報告窓口は未開設で、公開前の確認が残る。[REL-06](../measurements/REL-06-dependencies.md)で配布用SBOM・権利表示と公開名を照合した。次はREL-07でスコープ権限の確認を含む公開手順を整える。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
+**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[ADR-071](../adr/ADR-071-preview-export-boundaries.md)に従い、[REL-02](../measurements/REL-02-boundaries.md)で保留2入口を除外し、13単位・20入口を確認した。[REL-03](../measurements/REL-03-quickstart.md)で空環境からの導入と設定失敗を再現した。[REL-04](../measurements/REL-04-api.md)で利用者向けAPI文書と実例を照合した。[REL-05](../measurements/REL-05-security.md)で保護の限界と障害時の動作を整理した。報告窓口は未開設で、公開前の確認が残る。[REL-06](../measurements/REL-06-dependencies.md)で配布用SBOM・権利表示と公開名を照合した。[REL-07](../measurements/REL-07-preflight.md)で公開候補のオフライン梱包と中止手順を検証した。スコープ権限は未確認。次はREL-08の誤配布対応と運用復旧を整える。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
 
 2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。REL の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[当時の統合計画](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/upstream-integration.md)に記録した。
 
@@ -45,7 +45,8 @@
 | REL-04 API文書 | [APIガイド](../api/README.md)と[Ticket HTTP API](../api/ticket.md)で利用例と認証・認可の責任分担を示し、[配布物で検証](../measurements/REL-04-api.md) |
 | REL-05 セキュリティ文書 | [保護の限界、対応言語、障害時動作](../security-guide.md)と[報告の案内](../../SECURITY.md)を整備し、[検査設定と照合](../measurements/REL-05-security.md)。PO指定まで窓口は未開設。開設と受付確認が残る |
 | REL-06 依存と権利表示 | [ADR-019](../adr/ADR-019-supply-chain-install-policy.md) の固定版・14日ルール・lifecycle script禁止を維持。[配布用SBOM](../measurements/REL-06-distribution.cdx.json)と[NOTICE](../../NOTICE)を生成。[19依存の権利表示と公開名13件を照合](../measurements/REL-06-dependencies.md)。公開済み同名登録なし。スコープ権限は未確認 |
-| REL-07〜08 公開手順と運用 | [現行の公開防止検査](../../scripts/package-check.mjs)から公開許可リストへの変更を審査。スコープの所有・公開権限と名前の再照会手順を定める。対象外を非公開に保ち、公開前の中止、誤配布時の告知・修正版、監査配送の復旧手順を用意する |
+| REL-07 公開手順 | [許可リスト](../../release/preview.json)に限定した候補の梱包・再照合を[検証](../measurements/REL-07-preflight.md)。ソースと通常梱包は非公開のまま。[公開手順](rel-07/publication.md)にスコープ権限と公開名の再確認、公開前の中止、部分反映時の停止を記載 |
+| REL-08 運用と復旧 | 誤配布時の影響範囲特定、告知・修正版、途中で停止した公開の照合と再開判断、監査配送の復旧手順を用意する |
 | REL-09〜11 候補検証 | 検証開始時に候補と依存を固定し、回帰試験、実tarballの利用側試験、正式な性能・障害試験の結果をADR-064第4節に対応付ける |
 | REL-12〜13 独立レビューと候補確定 | 修正があれば新候補で再検証。[DOC-17](../measurements/DOC-17-review-findings.md) のR-06・07・12の制限とR-14の文書・配布課題の扱いを照合し、release noteと証跡を確定する |
 | REL-14 判定 | 公開名・版・スコープ権限、POが指定した非公開窓口の掲載と受付確認の証跡を照合する。未開設のまま公開を提案しない。既知の不合格と不足証拠を列挙し、公開候補の判定とPOの公開承認を別々に記録する |

@@ -59,7 +59,7 @@ jobs:
             echo "Candidate $GITHUB_SHA, Node $(node -v), pnpm $(pnpm --version)"
             echo "Seed $AK_SEED, runs $AK_RUNS"
             echo '```'
-            sha256sum .github/workflows/ci.yml pnpm-lock.yaml test/consumer/locks/*.{json,yaml}
+            sha256sum .github/workflows/ci.yml release/preview.json pnpm-lock.yaml test/consumer/locks/*.{json,yaml}
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           pnpm install --frozen-lockfile --ignore-scripts
@@ -96,6 +96,14 @@ jobs:
           pnpm run package:check -- --json "$RUNNER_TEMP/standard.json"
           pnpm run package:check -- --ticket-postgres --json "$RUNNER_TEMP/postgres.json"
           node scripts/check-distribution.mjs "$RUNNER_TEMP/standard.json" "$RUNNER_TEMP/postgres.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rehearse the allowlisted candidate offline without publishing
+        if: matrix.stage == 'distribution'
+        run: |
+          out=$(mktemp -d)
+          pnpm run package:check -- --candidate --offline --release-dir "$out/standard" --json "$out/standard.json"
+          pnpm run package:check -- --candidate --offline --ticket-postgres --release-dir "$out/postgres" --json "$out/postgres.json"
+          node scripts/check-distribution.mjs --candidate "$out/standard.json" "$out/postgres.json" "$out/standard" "$out/postgres" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Performance and memory budgets
         if: matrix.stage == 'budgets'

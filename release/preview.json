@@ -1,0 +1,21 @@
+{
+  "version": "0.1.0",
+  "registry": "https://registry.npmjs.org/",
+  "access": "public",
+  "tag": "preview",
+  "packages": [
+    "@accesskit/audit",
+    "@accesskit/core",
+    "@accesskit/contract",
+    "@accesskit/dlp",
+    "@accesskit/identity-jose",
+    "@accesskit/provider-casl",
+    "@accesskit/protector-json",
+    "@accesskit/dlp-detectors",
+    "@accesskit/dlp-secretlint",
+    "@accesskit/audit-kysely",
+    "@accesskit/plan-kysely",
+    "@accesskit/enforcement",
+    "@accesskit/gateway"
+  ]
+}
