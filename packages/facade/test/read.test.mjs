@@ -87,6 +87,16 @@ test('the public surface: the builders and closed constants (G1-03d: writeRoute,
   assert.equal(MAX_FIXED_BYTES, 64 * 1024);
 });
 
+test('ADR-063: callers can mutate only a copy of a completed answer', async () => {
+  const { route } = gatewayOf();
+  const answer = await handleOf(route);
+  assert.equal(Object.isFrozen(answer), true);
+  const first = answer.bytes;
+  const expected = first.slice();
+  first.fill(0);
+  assert.deepEqual(answer.bytes, expected);
+});
+
 test('deliver: 200 with exactly the sealed bytes and the decision\'s version as ETag (DOC-10 (b))', async () => {
   const { gateway, calls, outcomes, requests } = gatewayOf();
   const r = await get(gateway, '/v1/tickets/t-1');

@@ -53,7 +53,7 @@ export function writeCases(engine, open) {
       ? `CREATE FUNCTION skip_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
          CREATE TRIGGER skip BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION skip_insert()`
       : `CREATE TRIGGER skip BEFORE INSERT ON ${table} BEGIN SELECT RAISE(IGNORE); END`);
-    await run({ ...f, patch, receipt, byId, read, check, limitFields, withdraw, failInsert,
+    await run({ ...f, mock: t.mock, auth, patch, receipt, byId, read, check, limitFields, withdraw, failInsert,
       scan: fn => { inspect = fn; }, expire: () => { offset = 3700000; } });
   });
 
@@ -113,6 +113,28 @@ export function writeCases(engine, open) {
     await noBody(await f.receipt(), 404);
     await noBody(await f.patch(), 404);
     await f.check(4, 2);
+  });
+
+  scenario('I06: protected HTTP answers cross the gateway without JSON.parse', async f => {
+    const parse = JSON.parse;
+    const seen = new Set();
+    f.mock.method(JSON, 'parse', (text, ...args) => {
+      if (typeof text === 'string') seen.add(text);
+      return parse(text, ...args);
+    });
+    const check = async (result, prefix) => {
+      assert.equal(result.status, 200);
+      assert.equal(result.headers.get('cache-control'), 'no-store');
+      const text = await result.text();
+      assert.ok(text.startsWith(prefix));
+      assert.equal(seen.has(text), false, 'protected bytes parsed again');
+    };
+    await check(await f.read(), '{"id":');
+    if (pg) await check(await fetch(f.base + '/v1/tickets?limit=1', { headers: await f.auth('staff') }), '{"items":');
+    await check(await f.patch(), '{"receipt":');
+    await check(await f.patch(), '{"receipt":');
+    await check(await f.receipt(), '{"receipt":');
+    await f.check(2, 1);
   });
 
   scenario('I07: concurrent identical and conflicting attempts', async f => {

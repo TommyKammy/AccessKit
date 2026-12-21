@@ -452,3 +452,13 @@ test('receiptRoute confirms membership after lookup and never exposes an unrecog
     assert.deepEqual(calls, row === RECEIPT ? ['op-1', 'confirmed'] : ['op-1']);
   }
 });
+
+test('ADR-063: the response budget covers the entire sealed envelope', async () => {
+  const receipt = { ...RECEIPT, extra: 'x'.repeat(900) };
+  const { route } = gatewayOf(() => ({ prior: async () => ({ status: 'replay', receipt }) }));
+  const gateway = createGateway({ routes: [route], authenticate, limits: { maxResponseBytes: 1024 } });
+  const r = await patchOf(gateway);
+  assert.equal(r.status, 500);
+  assert.equal(r.headers.get('etag'), null);
+  assert.equal((await r.json()).code, 'internal_error');
+});

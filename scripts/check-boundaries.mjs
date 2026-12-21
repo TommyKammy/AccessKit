@@ -90,7 +90,7 @@ const MARK_FILES = Object.freeze(['packages/gateway/dist/mark.js', 'packages/gat
 /** True if `spec`, imported by `file`, reaches the mark: the subpath, a deep path into the Gateway, or its module file. */
 const reachesMark = (base, file, spec) => spec === '@accesskit/gateway/route' || /^@accesskit\/gateway\/(?:dist|src)\//.test(spec)
   || (spec.startsWith('.') && MARK_FILES.includes(relative(base, resolve(dirname(file), spec)).split(sep).join('/')));
-const MARK_ROOTS = ['packages', 'examples', 'test', 'scripts'];
+const MARK_ROOTS = ['packages', 'examples', 'test', 'scripts', 'integration', 'comparison'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.git']);
 
 const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];

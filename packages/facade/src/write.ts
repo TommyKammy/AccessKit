@@ -78,7 +78,7 @@ import type {
 } from '@accesskit/enforcement';
 import { enforceRead, enforceWrite } from '@accesskit/enforcement';
 import type { GatewayRoute, RouteAnswer, RouteInput } from '@accesskit/gateway';
-import { markRoute } from '@accesskit/gateway/route';
+import { protectedRoute, receiptAnswer } from './response.js';
 import type { JsonValue } from '@accesskit/gateway/upstream';
 import { isJsonValue } from './fixed.js';
 
@@ -210,7 +210,6 @@ const isFn = (v: unknown): v is (...a: never[]) => unknown => typeof v === 'func
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
   && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
 const isJsonObject = (v: unknown): v is JsonObject => isPlainObject(v) && isJsonValue(v);
-const encoder = new TextEncoder();
 
 /** The one parameter's name of a writeRoute path, or a TypeError. */
 function idParamOf(path: unknown): string {
@@ -264,19 +263,6 @@ function priorOf(v: unknown): PriorOperation | undefined | typeof HOST_ERROR {
   if (v.status === 'conflict') return { status: 'conflict' };
   if (v.status === 'replay' && isJsonObject(v.receipt)) return { status: 'replay', receipt: v.receipt };
   return HOST_ERROR;
-}
-
-/** The answer body {"receipt": ..., "item": <sealed bytes>}; the item only when there is one. */
-function receiptBytes(receipt: JsonObject, item?: Uint8Array): Uint8Array {
-  const head = encoder.encode(`{"receipt":${JSON.stringify(receipt)}`);
-  const middle = item === undefined ? new Uint8Array(0) : encoder.encode(',"item":');
-  const tail = encoder.encode('}');
-  const out = new Uint8Array(head.byteLength + middle.byteLength + (item?.byteLength ?? 0) + tail.byteLength);
-  out.set(head, 0);
-  out.set(middle, head.byteLength);
-  if (item !== undefined) out.set(item, head.byteLength + middle.byteLength);
-  out.set(tail, out.byteLength - tail.byteLength);
-  return out;
 }
 
 /**
@@ -381,8 +367,8 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       if (!shown) return hidden(read.evidence);
       const done = { replay: { from, result: 'replayed' as const, evidence: read.evidence } };
       const etag = read.status === 'deliver' ? read.evidence.decision?.resourceVersion : undefined;
-      if (read.status !== 'deliver' || etag === undefined) return finish(s, 200, { status: 200, bytes: receiptBytes(prior.receipt) }, done);
-      return finish(s, 200, { status: 200, bytes: receiptBytes(prior.receipt, read.response.copyBytes()), etag }, done);
+      if (read.status !== 'deliver' || etag === undefined) return finish(s, 200, receiptAnswer(prior.receipt), done);
+      return finish(s, 200, receiptAnswer(prior.receipt, read.response, etag), done);
     };
 
     // The same operation, committed already: answered from its receipt, before any decision.
@@ -444,10 +430,10 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
         // check): asked again now, after the run, for the receipt alone (PR #90 review).
         if (r.response === undefined || shown === undefined) shown = (await call(() => s.visible())) === true;
         if (!shown) return finish(s, 404, error(404, 'not_found'), { withheld: true });
-        if (r.response === undefined) return finish(s, 200, { status: 200, bytes: receiptBytes(outcome.receipt) });
+        if (r.response === undefined) return finish(s, 200, receiptAnswer(outcome.receipt));
         const etag = r.evidence.response?.decision?.resourceVersion;
         if (etag === undefined) return finish(s, 500, undefined);
-        return finish(s, 200, { status: 200, bytes: receiptBytes(outcome.receipt, r.response.copyBytes()), etag });
+        return finish(s, 200, receiptAnswer(outcome.receipt, r.response, etag));
       }
       if (r.status === 'committed') return finish(s, 500, undefined); // committed without the host's outcome: cannot be
       if (r.status === 'rejected') {
@@ -501,7 +487,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
     return finish(setup, 503, error(503, 'unavailable'));
   }
 
-  return markRoute<P>({ method: 'PATCH', path, body: 'json', handle });
+  return protectedRoute<P>({ method: 'PATCH', path, body: 'json', handle });
 }
 
 /** The host's confirm, before a 400, 409 or 503 that tells the resource exists: true only if it answers exactly true for the write decision. */
@@ -548,11 +534,11 @@ export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P
       if (!isJsonObject(receipt) || Object.keys(receipt).length !== keys.length ||
           keys.some(k => !Object.hasOwn(receipt, k) || typeof receipt[k] !== 'string') ||
           receipt.operationId !== operationId || receipt.status !== 'committed') return unavailable;
-      const bytes = receiptBytes(receipt);
+      const answer = receiptAnswer(receipt);
       if (await s.visible() !== true) return missing;
-      return signal.aborted ? unavailable : { status: 200, bytes };
+      return signal.aborted ? unavailable : answer;
     } catch { return unavailable; }
   }
-  return markRoute<P>({ method: 'GET', path, handle,
+  return protectedRoute<P>({ method: 'GET', path, handle,
     ...(operationIdInQuery ? { query: { operationId: { maxLength: MAX_ID } } } : {}) });
 }

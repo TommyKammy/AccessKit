@@ -63,7 +63,7 @@ import type {
 } from '@accesskit/enforcement';
 import { enforceRead } from '@accesskit/enforcement';
 import type { GatewayRoute, RouteAnswer, RouteInput } from '@accesskit/gateway';
-import { markRoute } from '@accesskit/gateway/route';
+import { protectedRoute, detailAnswer } from './response.js';
 import type { JsonValue, Upstream } from '@accesskit/gateway/upstream';
 
 /** The request as readRoute gives it to the host's prepare. */
@@ -318,7 +318,7 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
     if (r.status === 'deliver') {
       const etag = r.evidence.decision?.resourceVersion;
       status = 200;
-      answer = etag === undefined ? undefined : { status: 200, bytes: r.response.copyBytes(), etag };
+      answer = etag === undefined ? undefined : detailAnswer(r.response, etag);
       if (answer === undefined) status = 500;
     } else if (r.stage === 'load' && r.reasonCode === 'HOST_ERROR') {
       status = spec !== undefined && unavailable ? 503 : 500;
@@ -346,7 +346,7 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
     return status === 503 ? { status: 503, body: { code: UNAVAILABLE, correlationId } } : notFound;
   }
 
-  return markRoute<P>({ method: 'GET', path, handle });
+  return protectedRoute<P>({ method: 'GET', path, handle });
 }
 
 /**

@@ -38,7 +38,7 @@ export default {
     { name: "観測の口の例外が答えを壊す", edits: [{ file: GW, find: "    } catch {\n      // the port never changes an answer\n    }\n    return response;", replace: "    } finally {\n      // the port never changes an answer\n    }\n    return response;" }] },
     { name: "metricsの形を確かめない", edits: [{ file: GW, find: "  if (metrics !== undefined && (typeof metrics !== 'object' || metrics === null || !isFn(metrics.increment))) {\n    throw new TypeError('metrics must be { increment(name, labels) }');\n  }\n", replace: "" }] },
     // The facade: readRoute's composition and answer table (§3)
-    { name: "readRouteに印を付けない", edits: [{ file: READ, find: "  return markRoute<P>({ method: 'GET', path, handle });", replace: "  return Object.freeze({ method: 'GET' as const, path, handle });" }] },
+    { name: "readRouteに印を付けない", edits: [{ file: READ, find: "  return protectedRoute<P>({ method: 'GET', path, handle });", replace: "  return Object.freeze({ method: 'GET' as const, path, handle });" }] },
     { name: "最終の検査をenforceReadに渡さない", edits: [{ file: READ, find: "      finalCheck: setup.finalCheck,\n    });", replace: "    });" }] },
     { name: "最終の検査のないsetupを受ける", edits: [{ file: READ, find: "  if (!isFn(finalCheck)) return undefined;\n", replace: "" }] },
     { name: "ETagをdecisionのversionから取らない", edits: [{ file: READ, find: "      const etag = r.evidence.decision?.resourceVersion;", replace: "      const etag = setup.expectedAccessEpoch;" }] },

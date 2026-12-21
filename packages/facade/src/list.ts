@@ -1,9 +1,10 @@
+import type { ProtectedResponse } from '@accesskit/protector-json';
 // ADR-063. One plan and one protection budget per page. The host may supply
 // rows and a continuation, never a prebuilt HTTP answer or an unsealed item.
 import { authorize, planAccess, type CompiledPolicy, type PrincipalSnapshot, type QueryPlan } from '@accesskit/core';
 import { listPresenterOf, type Awaitable, type ListPresenterPlan, type LoadedResource } from '@accesskit/enforcement';
 import type { GatewayRoute, RouteAnswer, RouteInput } from '@accesskit/gateway';
-import { markRoute } from '@accesskit/gateway/route';
+import { protectedRoute, listAnswer } from './response.js';
 
 export interface ListQuery {
   readonly limit: number;
@@ -36,20 +37,6 @@ export interface ListRouteOptions<P> {
   prepare(request: Pick<RouteInput<P>, 'principal' | 'signal' | 'correlationId'>, query: ListQuery): Awaitable<ListSetup>;
 }
 
-const encoder = new TextEncoder();
-const open = encoder.encode('{"items":[');
-const comma = encoder.encode(',');
-const cursorPattern = /^[A-Za-z0-9_-]{43}$/;
-
-function envelope(items: readonly Uint8Array[], cursor?: string): Uint8Array<ArrayBuffer> {
-  const tail = encoder.encode(cursor === undefined ? ']}' : '],"nextCursor":"' + cursor + '"}');
-  const chunks = [open, ...items.flatMap((item, i) => i ? [comma, item] : [item]), tail];
-  const bytes = new Uint8Array(chunks.reduce((size, part) => size + part.byteLength, 0));
-  let at = 0;
-  for (const part of chunks) { bytes.set(part, at); at += part.byteLength; }
-  return bytes;
-}
-
 export function listRoute<P>(options: ListRouteOptions<P>): GatewayRoute<P> {
   if (!options || Object.keys(options).some(key => !['path', 'prepare', 'statuses'].includes(key))) {
     throw new TypeError('listRoute: invalid options');
@@ -69,7 +56,7 @@ export function listRoute<P>(options: ListRouteOptions<P>): GatewayRoute<P> {
     if (!/^(?:[1-9]|[1-4][0-9]|50)$/.test(raw) || (status !== undefined && !allowed.has(status))) return error(400);
     const limit = Number(raw);
     const page = Object.freeze({ limit, ...(status === undefined ? {} : { status }), ...(cursor === undefined ? {} : { cursor }) });
-    const items: Uint8Array[] = [];
+    const items: ProtectedResponse[] = [];
     let more = false;
     let setup: ListSetup;
     async function evaluate(): Promise<200 | 400 | 403 | 503> {
@@ -95,7 +82,7 @@ export function listRoute<P>(options: ListRouteOptions<P>): GatewayRoute<P> {
         const { type, id, tenantId, version } = resource;
         const presented = await presenter.present({ decision, source: { type, id, tenantId, version, values } });
         if (presented.status !== 'deliver' || signal.aborted || await setup.checkItem(row) !== true) return 503;
-        items.push(presented.item.copyBytes());
+        items.push(presented.item);
       }
       return 200;
     }
@@ -110,12 +97,12 @@ export function listRoute<P>(options: ListRouteOptions<P>): GatewayRoute<P> {
       if (end.status === 400 && outcome === 400) return error(400, true);
       if (outcome !== 200 || end.status !== 200) return error(503);
       const next = end.nextCursor;
-      if (more ? (typeof next !== 'string' || !cursorPattern.test(next)) : next !== undefined) return error(503);
-      return { status: 200, bytes: envelope(items, next) };
+      if (more !== (next !== undefined)) return error(503);
+      return listAnswer(items, next);
     } catch {
       return error(503);
     }
   };
-  return markRoute<P>({ method: 'GET', path, handle,
+  return protectedRoute<P>({ method: 'GET', path, handle,
     query: { limit: { maxLength: 2 }, status: { maxLength: 64 }, cursor: { maxLength: 256 } } });
 }

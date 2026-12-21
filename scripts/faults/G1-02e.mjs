@@ -26,7 +26,7 @@ export default {
     { name: "締切にAbortSignal.timeoutも使う", edits: [{ file: INDEX, find: "AbortSignal.any([request.signal, deadline.signal])", replace: "AbortSignal.any([request.signal, deadline.signal, AbortSignal.timeout(limits.deadlineMs)])" }] },
     { name: "締切のtimerがabortしない", edits: [{ file: INDEX, find: "setTimeout(() => deadline.abort(new DOMException('The request deadline passed', 'TimeoutError')), limits.deadlineMs)", replace: "setTimeout(() => undefined, limits.deadlineMs)" }] },
     // The answer's size, before it is copied, encoded or decoded (M-2(1))
-    { name: "bytesの大きさをコピーと解釈の後で見る", edits: [{ file: INDEX, find: "    if (answer.bytes.byteLength > limits.maxResponseBytes) return null;\n", replace: "" }] },
+    { name: "bytesの大きさをコピーと解釈の後で見る", edits: [{ file: INDEX, find: "    if (source.byteLength > limits.maxResponseBytes) return null;\n", replace: "" }] },
     { name: "本文の長さをencodeの前に見ない", edits: [{ file: INDEX, find: "    if (text.length > limits.maxResponseBytes) return null;\n", replace: "" }] },
     { name: "encodeした本文の大きさを見ない", edits: [{ file: INDEX, find: "  if (bytes.byteLength > limits.maxResponseBytes) return null;\n  return { status, bytes,", replace: "  return { status, bytes," }] },
     // The etag (DOC-10 (b))

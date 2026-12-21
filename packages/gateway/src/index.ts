@@ -44,7 +44,7 @@
 import { Hono } from 'hono';
 import { readBody } from './body.js';
 import { parseStrictJson, type JsonValue } from './json.js';
-import { isMarked } from './mark.js';
+import { isMarked, takeSealedLength } from './mark.js';
 import {
   METHODS,
   QUERY_KEY,
@@ -222,6 +222,7 @@ interface Compiled<P> {
   readonly body: 'none' | 'json';
   readonly query: Readonly<Record<string, QueryRule>>;
   readonly handle: GatewayRoute<P>['handle'];
+  readonly registered: object;
   readonly name: string;
 }
 
@@ -304,7 +305,7 @@ function compileRoutes<P>(given: unknown): readonly Compiled<P>[] {
     if (!isFn(r.handle)) throw new TypeError(`route ${method} ${pattern}: handle must be a function`);
     return Object.freeze({
       method: method as GatewayMethod, pattern, parts, body, query: compileQuery(pattern, r.query),
-      handle: r.handle as GatewayRoute<P>['handle'], name: `${method} ${pattern}`,
+      registered: r, handle: r.handle as GatewayRoute<P>['handle'], name: `${method} ${pattern}`,
     });
   });
   for (let i = 0; i < routes.length; i++) {
@@ -427,7 +428,7 @@ interface Answer {
  * is checked before the body is encoded, copied or decoded (G1-02e): a JSON text has at least as many
  * UTF-8 bytes as UTF-16 code units, so a text longer than the limit is refused unencoded.
  */
-function answerOf(answer: unknown, limits: GatewayLimits): Answer | null {
+function answerOf(answer: unknown, limits: GatewayLimits, registered: object): Answer | null {
   if (!isPlain(answer) || !(ANSWER_STATUSES as readonly unknown[]).includes(answer.status)) return null;
   const status = answer.status as AnswerStatus;
   const tagged = Object.hasOwn(answer, 'etag');
@@ -441,13 +442,21 @@ function answerOf(answer: unknown, limits: GatewayLimits): Answer | null {
     if (text.length > limits.maxResponseBytes) return null;
     bytes = encoder.encode(text);
   } else if (exactKeys(answer, keys('bytes'))) {
-    if (!(answer.bytes instanceof Uint8Array)) return null;
-    if (answer.bytes.byteLength > limits.maxResponseBytes) return null;
-    bytes = new Uint8Array(answer.bytes); // a copy: the host cannot change it after the check
-    try {
-      JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
-    } catch {
-      return null;
+    // ADR-063: consume only an exact Facade-owned answer. A raw answer,
+    // including a copy, still needs the full ADR-059 UTF-8 and JSON check.
+    const length = status === 200 ? takeSealedLength(registered, answer) : undefined;
+    if (length !== undefined && length > limits.maxResponseBytes) return null;
+    const source = answer.bytes;
+    if (!(source instanceof Uint8Array)) return null;
+    if (source.byteLength > limits.maxResponseBytes) return null;
+    if (length !== undefined && length !== source.byteLength) return null;
+    bytes = new Uint8Array(source);
+    if (length === undefined) {
+      try {
+        JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+      } catch {
+        return null;
+      }
     }
   } else return null;
   if (bytes.byteLength > limits.maxResponseBytes) return null;
@@ -578,7 +587,7 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
       note('handler_error', route.name);
       return failure(500, id);
     }
-    const out = answerOf(answer, limits);
+    const out = answerOf(answer, limits, route.registered);
     if (out === null) {
       note('answer_invalid', route.name);
       return failure(500, id);
