@@ -1,6 +1,6 @@
 # V2-07　Ticket一覧の統合（2026-12-21 JST）
 
-[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)と[統合契約の期待表](../plan/v2-05/ticket-contract.md)に従い、[V2-06](V2-06-ticket-detail.md)の詳細取得に一覧を追加した。対象は英語の合成データを使うループバック専用の[PGホスト](../../examples/reference-host/src/ticket-detail/pg-host.mjs)。`GET /v1/tickets`と`GET /v1/tickets/{id}`を同じDB、同じ認証、同じ権限版で照合した。
+[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)と[統合契約の期待表](../plan/v2-05/ticket-contract.md)に従い、[V2-06](V2-06-ticket-detail.md)の詳細取得に一覧を追加した。対象は英語の合成データを使うループバック専用の[PGホスト](https://github.com/TommyKammy/AccessKit/blob/33ba7693b65c1e98aac81b4586252bed8d87fc38/integration/ticket/pg-host.mjs)。`GET /v1/tickets`と`GET /v1/tickets/{id}`を同じDB、同じ認証、同じ権限版で照合した。
 
 ## 結果
 
@@ -14,10 +14,10 @@
 
 ## 実装と確認の境界
 
-- [共通ホスト](../../examples/reference-host/src/ticket-detail/host.mjs)はGatewayでBearerを検証し、主体・所属・権限をホストで解決する。`read_scope`は`tickets:read`の有無。JWTのscopeで補わない。`org-a`の契約を使い、有効なhumanのagentに限る。新しいPGホストに旧セッションの入口はない。従来の比較用ホストとV2-06の詳細専用SQLiteは別に維持する。
-- [一覧Facade](../../packages/gateway/src/facade/list.ts)は`planAccess`で全候補が開示するstatusと保護後の表示項目を確認する。PGの`pageOf`がテナント・必要属性・必須拒否・担当者・filterをID昇順と件数制限の前に適用する。先読み1件を含め実体で再認可し、行の重複・順序・ID・statusの不一致も拒否する。
+- [共通ホスト](https://github.com/TommyKammy/AccessKit/blob/33ba7693b65c1e98aac81b4586252bed8d87fc38/examples/reference-host/src/ticket-detail/host.mjs)はGatewayでBearerを検証し、主体・所属・権限をホストで解決する。`read_scope`は`tickets:read`の有無。JWTのscopeで補わない。`org-a`の契約を使い、有効なhumanのagentに限る。新しいPGホストに旧セッションの入口はない。従来の比較用ホストとV2-06の詳細専用SQLiteは別に維持する。
+- [一覧Facade](https://github.com/TommyKammy/AccessKit/blob/33ba7693b65c1e98aac81b4586252bed8d87fc38/packages/facade/src/list.ts)は`planAccess`で全候補が開示するstatusと保護後の表示項目を確認する。PGの`pageOf`がテナント・必要属性・必須拒否・担当者・filterをID昇順と件数制限の前に適用する。先読み1件を含め実体で再認可し、行の重複・順序・ID・statusの不一致も拒否する。
 - `listPresenterOf`でページごとに検査予算を共有し、詳細と同じ投影・固定検査・封印を通す。件名は追加検査を300msで打ち切る。Facadeは封印済み項目のコピーと固定の区切り、形式を確認したcursorだけで応答を構成する。Gatewayは[ADR-059](../adr/ADR-059-hono-gateway.md)のサイズ・UTF-8・JSON妥当性検査を維持し、検査したbytesを再直列化せず`no-store`で送る。
-- [専用DDL](../../examples/reference-host/db/ticket/pg-schema.sql)は新しい一時DB用。アプリ用ロールを所有者から分け、テナント別テーブルにRLSを強制する。DLP中は取引を保持しない。確定時に先読みを含むID・版を再取得する。続きの保存と要求ごとの判定監査を同じ取引で行い、挿入後も保存内容、ページ、権限、資格を再確認する。入力の継続が途中で期限切れになった場合も新しい続きは返さない。
+- [専用DDL](https://github.com/TommyKammy/AccessKit/blob/33ba7693b65c1e98aac81b4586252bed8d87fc38/integration/ticket/pg-schema.sql)は新しい一時DB用。アプリ用ロールを所有者から分け、テナント別テーブルにRLSを強制する。DLP中は取引を保持しない。確定時に先読みを含むID・版を再取得する。続きの保存と要求ごとの判定監査を同じ取引で行い、挿入後も保存内容、ページ、権限、資格を再確認する。入力の継続が途中で期限切れになった場合も新しい続きは返さない。
 - サーバー側cursorは5分以内。主体・テナント・資源・操作・ポリシーのdigestと版、権限版、契約版、catalogのdigestと版、チャネル、filter、sort、位置に束縛する。保存するhandleはダイジェストのみ。各要求で改めて照合するため、複数要求にまたがるDBスナップショットは保証しない。決定監査は送達完了を示さない。
 
 ## 再現と回帰試験
@@ -32,7 +32,7 @@ bash integration/ticket/live.sh
 bash comparison/v2-04/run.sh
 ```
 
-[実HTTPと一時PG 17の試験](../../packages/plan-kysely/test/ticket-http.pg.mjs)は22件。検査器の応答と競合の時点を制御した。[実Presidioの試験](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/integration/ticket/live-list.sh)では英語のPERSON検出を使い、通常2件の200、2件目で検出した場合の503、analyzer停止時の503を確認した。分析5回、匿名化1回、決定記録は許可1件・エラー2件。詳細の実Presidio試験も通常、検出、制限行、停止の4件を再確認した。
+[実HTTPと一時PG 17の試験](https://github.com/TommyKammy/AccessKit/blob/33ba7693b65c1e98aac81b4586252bed8d87fc38/packages/plan-kysely/test/ticket-http.pg.mjs)は22件。検査器の応答と競合の時点を制御した。[実Presidioの試験](https://github.com/TommyKammy/AccessKit/blob/33ba7693b65c1e98aac81b4586252bed8d87fc38/integration/ticket/live-list.sh#L33-L49)では英語のPERSON検出を使い、通常2件の200、2件目で検出した場合の503、analyzer停止時の503を確認した。分析5回、匿名化1回、決定記録は許可1件・エラー2件。詳細の実Presidio試験も通常、検出、制限行、停止の4件を再確認した。
 
 | 実行条件 | 結果 |
 |---|---|

@@ -36,8 +36,11 @@
 
 - **V2-04〜08**　[最初のレビュー](../review/V2-04-08-1363edd.md) → [初回修正](../measurements/V2-04-08-review-fixes.md) → [再レビュー](../review/V2-04-08-3d54c9e.md) → [カーソルと配送](../measurements/V2-04-08-review-fixes-2.md) → [再レビュー](../review/V2-04-08-fa85a3e.md) → [締切とリース](../measurements/V2-04-08-review-fixes-3.md) → [再レビュー](../review/V2-04-08-556bc34.md) → [PATCH の締切](../measurements/V2-04-08-review-fixes-4.md) → [最終候補](../review/V2-04-08-456a2e1.md)
 - **V2-09〜25**　[R-01〜04](../measurements/V2-09-25-review-fixes.md)・[R-05〜06、C-01](../measurements/V2-09-25-review-fixes-2.md)・[R-07〜08](../measurements/V2-09-25-review-fixes-3.md)・[R-09〜10、C-02](../measurements/V2-09-25-review-fixes-4.md)・[R-11 と最終検証](../measurements/V2-09-25-review-fixes-5.md)
+- **V2-26〜27**　[独立レビュー](../review/V2-26-27-efadccf.md)・[撤回試験と出典の修正](../measurements/V2-26-27-review-fixes.md)
 
 ## 旧資料の保存先と照合
+
+過去の指摘や測定の根拠は各候補のコミットで読みます。たとえば V2-08 の比較用 CI は、[指摘時の詳細のみ](../review/V2-04-08-1363edd.md#L58)、[一覧・更新を追加した修正](../measurements/V2-04-08-review-fixes.md#L19)、[修正後の再確認](../review/V2-04-08-3d54c9e.md#L65)の順に追えます。
 
 旧 workspace の削除直前を [e997cd5](https://github.com/TommyKammy/AccessKit/commit/e997cd51ee06c00a06bf88283c9eb51cd5f42267) に固定しました。旧 ADR 2件は本ディレクトリに出典付きで保存し、以下の10件は同じ版の原文を参照します。
 

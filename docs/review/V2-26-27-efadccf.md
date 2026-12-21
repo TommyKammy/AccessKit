@@ -6,7 +6,7 @@
 
 ## R-01　P2　撤回試験は決定監査が全件未配送でも合格する
 
-[撤回手順41〜44行](../measurements/V2-26-cleanup.md#L41)と[実PG試験366〜415行](../../packages/plan-kysely/test/ticket-write.pg.mjs#L366)が対象。詳細と一覧2ページを取得してから更新中に受付を止める。[配送ヘルパー76〜78行](../../packages/plan-kysely/test/ticket-write-fixture.mjs#L76)は成功outboxの `deliverSuccess` を呼ぶ。停止中の送信と再送後の空判定はこの系統だけに効く。[監査運用手順20〜29行](../plan/v2-19/db-and-audit.md#L20)では、読取・一覧の決定もテナントごとに配送し、両系統の永続状態を照合する。
+[撤回手順41〜44行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/docs/measurements/V2-26-cleanup.md#L41-L44)と[実PG試験366〜415行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/packages/plan-kysely/test/ticket-write.pg.mjs#L366-L415)が対象。詳細と一覧2ページを取得してから更新中に受付を止める。[配送ヘルパー76〜78行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/packages/plan-kysely/test/ticket-write-fixture.mjs#L76-L78)は成功outboxの `deliverSuccess` を呼ぶ。停止中の送信と再送後の空判定はこの系統だけに効く。[監査運用手順20〜29行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/docs/plan/v2-19/db-and-audit.md#L20-L29)では、読取・一覧の決定もテナントごとに配送し、両系統の永続状態を照合する。
 
 **再現済み。** 使い捨てPGで候補の試験を実行した後、別コピーの同じ試験に読取り専用の集計だけを追加した。停止中の成功配送直後、再起動直後、同一PATCH再送後に `ticket_decisions` を操作別に数え、同じ相関IDの `ticket_decision_delivery` がある決定数と、配送日時のある `audit_outbox` の件数を照合した。
 
@@ -22,15 +22,15 @@
 
 ## R-02　P2　修正前のレビューが修正後のCIを証拠にしている
 
-[旧レビューのC-01、58行](V2-04-08-1363edd.md#L58)は、一覧・PATCHの実Presidio試験の呼出しがないと報告している。[対象候補1363eddの44〜49行](https://github.com/TommyKammy/AccessKit/blob/1363edda36c66e79cf813571f35aafd2dc4897ef/.github/workflows/reference-comparison.yml#L44-L49)は詳細で終わる。V2-27で固定した[撤去直前e997cd5の52〜55行](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/reference-comparison.yml#L52-L55)には両方の呼出しがある。ローカルで両版のGit blobを比較した。
+[旧レビューのC-01、58行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/docs/review/V2-04-08-1363edd.md#L58)は、一覧・PATCHの実Presidio試験の呼出しがないと報告している。[対象候補1363eddの44〜49行](https://github.com/TommyKammy/AccessKit/blob/1363edda36c66e79cf813571f35aafd2dc4897ef/.github/workflows/reference-comparison.yml#L44-L49)は詳細で終わる。V2-27で固定した[撤去直前e997cd5の52〜55行](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/reference-comparison.yml#L52-L55)には両方の呼出しがある。ローカルで両版のGit blobを比較した。
 
-[詳細30行](../measurements/V2-06-ticket-detail.md#L30)、[一覧35行](../measurements/V2-07-ticket-list.md#L35)、[更新47行](../measurements/V2-08-ticket-write.md#L47)の実行スクリプトにも後の互換ラッパーを指すリンクがある。パスと行番号が有効でも、当時の試験内容を追えない。[移行表50行](../plan/v2-10/migration-map.md#L50)の版・出典保存に関わる。
+[詳細30行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/docs/measurements/V2-06-ticket-detail.md#L30)、[一覧35行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/docs/measurements/V2-07-ticket-list.md#L35)、[更新47行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/docs/measurements/V2-08-ticket-write.md#L47)の実行スクリプトにも後の互換ラッパーを指すリンクがある。パスと行番号が有効でも、当時の試験内容を追えない。[移行表50行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/docs/plan/v2-10/migration-map.md#L50)の版・出典保存に関わる。
 
 **再確認条件**　過去の指摘・測定を裏付けるリンクは各候補のSHAと当時のパス・該当行に固定する。撤去直前の保存先と修正後の確認先は用途を明記する。C-01から当時の呼出し欠落、各測定から当時の試験本体を追えることを確認する。
 
 ## C-01　P3　復元先に測定ディレクトリがない
 
-[保留資料20行](../plan/v2-13/deferred-mcp.md#L20)は復元した `v2/` 起点で `docs/measurements/` を案内する。基点から残る記述で、`git ls-tree --name-only e35bfe8:v2/docs` の結果は adr、background、plan、security の4件。復元する旧ADRと、現行ルートの[測定記録](../measurements/)・[履歴索引](../history/README.md)を分けて案内し、固定コミットから到達できる範囲を明記する。旧原票の追加は不要。
+[保留資料20行](https://github.com/TommyKammy/AccessKit/blob/efadccff08a6836a1402bd2b6743da1fcb0b6d37/docs/plan/v2-13/deferred-mcp.md#L20)は復元した `v2/` 起点で `docs/measurements/` を案内する。基点から残る記述で、`git ls-tree --name-only e35bfe8:v2/docs` の結果は adr、background、plan、security の4件。復元する旧ADRと、現行ルートの[測定記録](../measurements/)・[履歴索引](../history/README.md)を分けて案内し、固定コミットから到達できる範囲を明記する。旧原票の追加は不要。
 
 ## 確認範囲と限界
 

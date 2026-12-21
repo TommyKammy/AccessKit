@@ -6,19 +6,19 @@
 
 ## R-11　詳細取得の要求締切（I03・I06、`87ea321`）
 
-[Gateway](../../packages/gateway/src/index.ts)に、ホストから単調時計を渡せる`monotonicNow`を追加した。既存の中断タイマーを維持し、認証開始前に決めた要求の締切をハンドラ呼出し前と応答作成後にも照合する。時計の例外、非有限値、観測値の逆行は503とする。時計のない既存の利用側は従来のタイマー動作を維持する。
+[Gateway](https://github.com/TommyKammy/AccessKit/blob/76c0b12cab283c4bea173e9e51814f71aa3cf1a2/packages/gateway/src/index.ts)に、ホストから単調時計を渡せる`monotonicNow`を追加した。既存の中断タイマーを維持し、認証開始前に決めた要求の締切をハンドラ呼出し前と応答作成後にも照合する。時計の例外、非有限値、観測値の逆行は503とする。時計のない既存の利用側は従来のタイマー動作を維持する。
 
-[統合Ticketホスト](../../examples/reference-host/src/ticket-detail/host.mjs)は`performance.now()`を渡す。[Facade](../../packages/gateway/src/facade/read.ts)が同じ判定関数`deadlineExpired`を詳細取得へ渡し、[SQLite](../../examples/reference-host/src/ticket-detail/store.mjs)では監査待ちの終了後、記録直前と許可の確定直前に再確認する。PGでも既存の`requestStatus`に同じ締切を適用する。
+[統合Ticketホスト](https://github.com/TommyKammy/AccessKit/blob/76c0b12cab283c4bea173e9e51814f71aa3cf1a2/examples/reference-host/src/ticket-detail/host.mjs)は`performance.now()`を渡す。[Facade](https://github.com/TommyKammy/AccessKit/blob/76c0b12cab283c4bea173e9e51814f71aa3cf1a2/packages/facade/src/read.ts)が同じ判定関数`deadlineExpired`を詳細取得へ渡し、[SQLite](https://github.com/TommyKammy/AccessKit/blob/76c0b12cab283c4bea173e9e51814f71aa3cf1a2/examples/reference-host/src/ticket-detail/store.mjs)では監査待ちの終了後、記録直前と許可の確定直前に再確認する。PGでも既存の`requestStatus`に同じ締切を適用する。
 
-- [Gateway試験](../../packages/gateway/test/gateway.test.mjs)で認証と処理の合算、期限ちょうど、期限直前、時計異常を確認。[SQLite試験](../../examples/reference-host/test/ticket-write.test.mjs)では先行処理がキューを解放する直前に時計を進め、タイマーの実行より先に監査が始まる条件を固定した。
+- [Gateway試験](https://github.com/TommyKammy/AccessKit/blob/76c0b12cab283c4bea173e9e51814f71aa3cf1a2/packages/gateway/test/gateway.test.mjs)で認証と処理の合算、期限ちょうど、期限直前、時計異常を確認。[SQLite試験](https://github.com/TommyKammy/AccessKit/blob/76c0b12cab283c4bea173e9e51814f71aa3cf1a2/examples/reference-host/test/ticket-write.test.mjs)では先行処理がキューを解放する直前に時計を進め、タイマーの実行より先に監査が始まる条件を固定した。
 - 追加の実HTTP試験では、前回と同様に20件の別行PATCHを重ね、最後の追加検査を170ms同期で待たせた。20件とも200。別行GETは検査開始から5,073msで503、成功本文・ETagなし、監査は`error`1件。最後の170msを非同期にした対照でもPATCHは20件とも200、GETは5,000msで同じ拒否結果だった。
 - 先行処理を4,890ms非同期で保持し、最後の210msを同期にした2回と非同期にした1回も同じ拒否結果だった。同期処理中は応答の送出自体が遅れる場合がある。5秒を過ぎた許可結果は破棄する。
 
 ## R-12　決定監査の配送前の再取得（I06、`76c0b12`）
 
-[決定監査](../../examples/reference-host/src/ticket-detail/decisions.mjs)では5秒のリースを取得した後、送信開始前に残存時間を確認する。送信期限1秒に保存用の余裕1秒を足した2秒を下限とした。不足時は、同じテナント・相関ID・直前の担当トークンが一致する場合に限り、新しいトークンと期限を一度だけ確保する。担当交代済み、または再取得後も時間が不足する場合は送信せず`retry`を返す。未送信の試行は履歴や12回の上限に算入しない。
+[決定監査](https://github.com/TommyKammy/AccessKit/blob/76c0b12cab283c4bea173e9e51814f71aa3cf1a2/integration/ticket/decisions.mjs)では5秒のリースを取得した後、送信開始前に残存時間を確認する。送信期限1秒に保存用の余裕1秒を足した2秒を下限とした。不足時は、同じテナント・相関ID・直前の担当トークンが一致する場合に限り、新しいトークンと期限を一度だけ確保する。担当交代済み、または再取得後も時間が不足する場合は送信せず`retry`を返す。未送信の試行は履歴や12回の上限に算入しない。
 
-[PG回帰試験](../../packages/plan-kysely/test/ticket-write.pg.mjs)は管理接続のSHAREロックに対する取得待ちを`pg_locks`で確認してから試験時計を進める。後発の担当は別接続を使う。[両DBの共通試験](../../test/integration/write-cases.mjs)は再取得後の残りが1.5秒なら送信しないこと、期限後の復旧、旧担当による再取得と保存の拒否を確認する。
+[PG回帰試験](https://github.com/TommyKammy/AccessKit/blob/76c0b12cab283c4bea173e9e51814f71aa3cf1a2/packages/plan-kysely/test/ticket-write.pg.mjs)は管理接続のSHAREロックに対する取得待ちを`pg_locks`で確認してから試験時計を進める。後発の担当は別接続を使う。[両DBの共通試験](https://github.com/TommyKammy/AccessKit/blob/76c0b12cab283c4bea173e9e51814f71aa3cf1a2/integration/ticket/write-cases.mjs)は再取得後の残りが1.5秒なら送信しないこと、期限後の復旧、旧担当による再取得と保存の拒否を確認する。
 
 別途、一時PG 17で実際のロック待ちを作り、別接続の後発処理を元のリース期限直後に実行した。先発の受信結果は後発処理の完了後に`delivered`とした。
 

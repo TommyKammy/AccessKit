@@ -50,3 +50,42 @@ for (const path of documents) {
   assert.equal(copy.slice(firstBreak + 2), expected, path);
 }
 console.log('Option D history OK', { inputs: inputs.length, documents: documents.length, decisions: decisions.size });
+
+// A resolvable URL can still point to a later fix or a compatibility wrapper.
+function evidence(document, revision, path) {
+  const url = 'https://github.com/TommyKammy/AccessKit/blob/' + revision + '/' + path;
+  const links = [...read('docs/' + document).matchAll(/\]\(([^)#]+)#L(\d+)-L(\d+)\)/g)]
+    .filter(([, href]) => href === url);
+  assert.equal(links.length, 1, document + ' / ' + path);
+  const [, , first, end] = links[0];
+  const lines = git('show', revision + ':' + path).toString().trimEnd().split('\n');
+  assert.ok(+first >= 1 && +end >= +first && +end <= lines.length, url);
+  return lines.slice(+first - 1, +end).join('\n');
+}
+const before = '1363edda36c66e79cf813571f35aafd2dc4897ef';
+const review = 'review/V2-04-08-1363edd.md';
+const comparison = '.github/workflows/reference-comparison.yml';
+const scripts = ['live.sh', 'live-list.sh', 'live-write.sh'];
+for (const [document, revision, expected] of [
+  [review, before, ['live.sh']],
+  ['measurements/V2-04-08-review-fixes.md', '150f7e788a421eeb11098a430cc6479e4a45b7e1', scripts],
+  ['review/V2-04-08-3d54c9e.md', '3d54c9e13b94ff087089186ff559ef4c26c440eb', scripts],
+]) {
+  const excerpt = evidence(document, revision, comparison);
+  const calls = text => [...text.matchAll(/bash integration\/ticket\/(live[\w-]*\.sh)/g)].map(m => m[1]);
+  assert.deepEqual(calls(excerpt), expected, document);
+  assert.deepEqual(calls(git('show', revision + ':' + comparison).toString()), expected, document);
+}
+for (const [document, revision, names] of [
+  [review, before, scripts.slice(1)],
+  ['measurements/V2-06-ticket-detail.md', 'd3876860e4232bb13178e996993fbfa546dd4337', ['live.sh']],
+  ['measurements/V2-07-ticket-list.md', '33ba7693b65c1e98aac81b4586252bed8d87fc38', ['live-list.sh']],
+  ['measurements/V2-08-ticket-write.md', before, ['live-write.sh']],
+  ['measurements/V2-17-dlp.md', 'c47749a8d158b6e3beb0260a59066dbe35c6ff5a', scripts],
+  ['measurements/V2-19-db-and-audit.md', '5fc10a641883fd63e54f117d3f2c2b2049d69591', ['live-write.sh']],
+]) {
+  for (const name of names) {
+    assert.match(evidence(document, revision, 'integration/ticket/' + name), /assert\.equal\(/, document);
+  }
+}
+console.log('Ticket comparison workflow and live test sources OK');

@@ -363,6 +363,9 @@ test('V2-26: withdraw all Ticket routes, drain the write, retire cursors and con
   const list = () => get('tickets?limit=1');
   const detail = () => get('tickets/ticket-1');
   const lookup = () => get('operations/withdraw-1');
+  const decisions = () => f.rows(`SELECT correlation_id, operation, decision, tenant_id
+    FROM ticket_decisions`);
+  assert.deepEqual(await decisions(), []);
   assert.equal((await detail()).status, 200);
   const { nextCursor } = await (await list()).json();
   assert.ok(nextCursor);
@@ -383,18 +386,52 @@ test('V2-26: withdraw all Ticket routes, drain the write, retire cursors and con
     await assert.rejects(request(), error => error.cause?.code === 'ECONNREFUSED');
   }
   await check(2, 1);
-  const [pending] = await f.rows('SELECT event_id, delivered_at FROM audit_outbox');
-  assert.equal(pending.delivered_at, null);
+  const stopped = await decisions();
+  assert.deepEqual(stopped.map(d => [d.operation, d.decision]).sort(),
+    [['list', 'allow'], ['list', 'allow'], ['read', 'allow']]);
+  const [{ event_id: successId }] = await f.rows('SELECT event_id FROM operation_receipts');
+  const sent = [], received = [];
+  const sink = { deliver(event) { sent.push(event.eventId); return { status: 'delivered' }; } };
+  const decisionSink = { deliver({ eventId, type, outcome, tenantId }) {
+    received.push({ eventId, type, outcome, tenantId });
+    return { status: 'delivered' };
+  } };
+  async function deliverBatch(batch) {
+    for (const _ of batch) assert.equal(await deliverDecision(f.decisions, decisionSink), 'delivered');
+    assert.equal(await deliverDecision(f.decisions, decisionSink), 'empty');
+  }
+  // Compare the complete attempt history and both receivers, independent of claim order.
+  async function reconcile(success, delivered, pending = []) {
+    assert.deepEqual(sent, success ? [successId] : []);
+    assert.deepEqual(await f.rows(`SELECT event_id, attempts, delivered_at IS NOT NULL AS delivered,
+      lease_until, next_attempt_at, dead_at FROM audit_outbox`), [{
+      event_id: successId, attempts: success ? 1 : 0, delivered: success,
+      lease_until: null, next_attempt_at: null, dead_at: null,
+    }]);
+    const byId = (a, b) => a.correlation_id.localeCompare(b.correlation_id);
+    const all = [...delivered, ...pending].sort(byId);
+    assert.ok(all.every(d => d.tenant_id === 'org-a'));
+    assert.deepEqual((await decisions()).sort(byId), all);
+    assert.deepEqual(await f.rows('SELECT correlation_id FROM ticket_decision_leases'), []);
+    const attempts = await f.rows('SELECT correlation_id, attempt, state, next_attempt_ms FROM ticket_decision_delivery');
+    assert.deepEqual(attempts.sort(byId), delivered.toSorted(byId).map(({ correlation_id }) =>
+      ({ correlation_id, attempt: 1, state: 'delivered', next_attempt_ms: null })));
+    const byEvent = (a, b) => a.eventId.localeCompare(b.eventId);
+    assert.deepEqual(received.toSorted(byEvent), delivered.map(d => ({
+      eventId: 'decision.' + d.correlation_id, type: d.operation, outcome: d.decision, tenantId: d.tenant_id,
+    })).sort(byEvent));
+  }
+  await reconcile(false, [], stopped);
   // Explicit maintenance step on this disposable tenant after all issuers stop.
   // A routine restart alone is not a withdrawal.
   const retired = await f.rows("DELETE FROM list_cursors WHERE tenant_id='org-a' AND subject_type='Ticket' RETURNING 1");
   assert.equal(retired.length, 1);
-  const sent = [];
-  const sink = { deliver(event) { sent.push(event.eventId); return { status: 'delivered' }; } };
-  assert.equal((await f.deliver(sink)).result, 'delivered');
-  assert.deepEqual(sent, [pending.event_id]);
+  assert.deepEqual(await f.deliver(sink), { eventId: successId, attempt: 1, result: 'delivered' });
+  await deliverBatch(stopped);
+  await reconcile(true, stopped);
 
   await f.restart();
+  await reconcile(true, stopped);
   const stale = await resume();
   assert.equal(stale.status, 400);
   assert.equal((await stale.json()).code, 'invalid_cursor');
@@ -411,6 +448,13 @@ test('V2-26: withdraw all Ticket routes, drain the write, retire cursors and con
     receipt: committed, item: { id: 'ticket-1', status: 'open', title: 'Saved once' },
   });
   assert.equal(f.updates(), 1);
+  const fresh = (await decisions()).filter(d => !stopped.some(old => old.correlation_id === d.correlation_id));
+  // The retired cursor is itself a list refusal.
+  assert.deepEqual(fresh.map(d => [d.operation, d.decision]).sort(),
+    [['list', 'allow'], ['list', 'deny'], ['read', 'allow']]);
+  await reconcile(true, stopped, fresh);
   assert.equal(await f.deliver(sink), undefined);
+  await deliverBatch(fresh);
+  await reconcile(true, [...stopped, ...fresh]);
   await check(2, 1);
 });

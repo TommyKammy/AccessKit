@@ -1,6 +1,6 @@
 # V2-06　Ticket詳細の統合（2026-12-21 JST）
 
-[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)の採択記録`1203dd3`に続く実装。[統合契約の詳細7件](../plan/v2-05/ticket-contract.md)を英語の合成データで検証した。対象は`GET /v1/tickets/{id}`のみ。ループバック専用の[統合ホスト](../../examples/reference-host/src/ticket-detail/host.mjs)は起動時にこの経路だけを登録する。従来の参照ホストはV2-04の比較対象として別に保持し、新しいホストから転送しない。
+[ADR-063](../adr/ADR-063-integrated-ticket-contract.md)の採択記録`1203dd3`に続く実装。[統合契約の詳細7件](../plan/v2-05/ticket-contract.md)を英語の合成データで検証した。対象は`GET /v1/tickets/{id}`のみ。ループバック専用の[統合ホスト](https://github.com/TommyKammy/AccessKit/blob/d3876860e4232bb13178e996993fbfa546dd4337/examples/reference-host/src/ticket-detail/host.mjs)は起動時にこの経路だけを登録する。従来の参照ホストはV2-04の比較対象として別に保持し、新しいホストから転送しない。
 
 ## 確認した挙動
 
@@ -19,15 +19,15 @@
 
 ## 処理の境界
 
-1. [資源定義](../../examples/reference-host/build-ticket.mjs)はv2の`defineResourceContract`と`akField`で分類し、項目索引、書込上限、`stripAkMeta`を通した公開用Schemaとcatalogを[JSON](../../examples/reference-host/config/ticket-detail.generated.json)に生成する。公開用は`schema`だけ。生成時と起動時にV2-05のcatalogと照合し、未分類・列の重複・余分な開示を拒否する。workspace間に実行時依存を追加しない。
-2. [一時SQLite](../../examples/reference-host/src/ticket-detail/store.mjs)で所有者と担当者を別々に保存する。制限区分と担当者は同じ行の版で保護する。scopeは所属に従属し、変更時に主体のepochを進める。テーブル、主キー、版更新のトリガー、active policyとcatalogのdigestを確認する。既存DBへの列追加やデータ移行は実施しない。
+1. [資源定義](https://github.com/TommyKammy/AccessKit/blob/d3876860e4232bb13178e996993fbfa546dd4337/integration/ticket/build.mjs)はv2の`defineResourceContract`と`akField`で分類し、項目索引、書込上限、`stripAkMeta`を通した公開用Schemaとcatalogを[JSON](https://github.com/TommyKammy/AccessKit/blob/d3876860e4232bb13178e996993fbfa546dd4337/examples/reference-host/config/ticket-detail.generated.json)に生成する。公開用は`schema`だけ。生成時と起動時にV2-05のcatalogと照合し、未分類・列の重複・余分な開示を拒否する。workspace間に実行時依存を追加しない。
+2. [一時SQLite](https://github.com/TommyKammy/AccessKit/blob/d3876860e4232bb13178e996993fbfa546dd4337/examples/reference-host/src/ticket-detail/store.mjs)で所有者と担当者を別々に保存する。制限区分と担当者は同じ行の版で保護する。scopeは所属に従属し、変更時に主体のepochを進める。テーブル、主キー、版更新のトリガー、active policyとcatalogのdigestを確認する。既存DBへの列追加やデータ移行は実施しない。
 3. Gatewayで署名済みBearerを検証し、主体と所属をホストで解決する。資格の取消には署名対象の参照値を使い、資格原文を保存しない。役割・scopeはDBの値だけを使う。Facadeの`readRoute`から既存の`strict/1`とCASLで実体を一度判定し、登録した3項目を投影する。比較用の二重評価を行わない。
 4. 既存の必須Detectorによる検査と封印を経て、開示直前に件名を追加検査する。変更可能な件名は検出時に非開示とし、置換後の文字列を返さない。追加検査で封印済みbytesを読み直さない。要求の中断と300msの期限を適用し、providerの欠落・不正応答・停止・期限超過は確認可能な場合に503とする。
 5. 最後の短いSQLite取引で資格取消、主体の有効性、所属、scope、権限版、ポリシー、行版を再確認し、`ticket_read_decisions`に決定を1件追記する。監査失敗時は本文を破棄する。記録対象は認証後に詳細の判定に進んだ要求。許可は送達完了を意味しない。業務更新・受領証・成功outboxの追加は0件。Nodeの要求ごとの状態、SQLite、HTTP待受は参照ホスト側に閉じる。
 
 ## 実Presidioと障害注入
 
-[実サービス試験](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/integration/ticket/live.sh)は新しいComposeプロジェクトを作り、実際のループバック接続先を再確認する。英語の合成件名に対する`PERSON`の検出を指定した。通常200、氏名検出404、制限行404、専用Analyzer停止後503。停止前のAnalyzer呼出し2回、Anonymizer呼出し1回。決定監査は順にallow、deny、deny、error。別の[回帰試験](../../examples/reference-host/test/ticket-detail.test.mjs)で既存の連絡先検出による非開示、検査障害、期限を無視するproviderも検査した。
+[実サービス試験](https://github.com/TommyKammy/AccessKit/blob/d3876860e4232bb13178e996993fbfa546dd4337/integration/ticket/live.sh#L27-L41)は新しいComposeプロジェクトを作り、実際のループバック接続先を再確認する。英語の合成件名に対する`PERSON`の検出を指定した。通常200、氏名検出404、制限行404、専用Analyzer停止後503。停止前のAnalyzer呼出し2回、Anonymizer呼出し1回。決定監査は順にallow、deny、deny、error。別の[回帰試験](https://github.com/TommyKammy/AccessKit/blob/d3876860e4232bb13178e996993fbfa546dd4337/examples/reference-host/test/ticket-detail.test.mjs)で既存の連絡先検出による非開示、検査障害、期限を無視するproviderも検査した。
 
 この検証で使用した英語コーパスの指定はホストの構成であり、自動言語判定ではない。日本語・混在文の提供保留を継続する。運用環境での検出精度、外部の監査配送、一覧・PATCHの統合は未検証。
 
@@ -41,7 +41,7 @@ node --test examples/reference-host/test/ticket-detail.test.mjs
 bash integration/ticket/live.sh
 ```
 
-`build.sh`は既定で生成差分の検査だけを行う。資源定義を変更したときは`bash integration/ticket/build.sh --write`で再生成する。ルートの`pnpm test`に詳細試験を、[比較用CI](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/.github/workflows/reference-comparison.yml)に生成検査と実Presidioの試験を加えた。リモート実行は未実施。
+`build.sh`は既定で生成差分の検査だけを行う。資源定義を変更したときは`bash integration/ticket/build.sh --write`で再生成する。ルートの`pnpm test`に詳細試験を、[比較用CI](https://github.com/TommyKammy/AccessKit/blob/d3876860e4232bb13178e996993fbfa546dd4337/.github/workflows/reference-comparison.yml#L46-L49)に生成検査と実Presidioの試験を加えた。リモート実行は未実施。
 
 ## ローカル検証結果
 

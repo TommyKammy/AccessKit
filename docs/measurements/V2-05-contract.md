@@ -4,7 +4,7 @@
 
 ## 何を確認したか
 
-[契約試験](../../test/contracts/v2-05-ticket.test.mjs)で[合成catalog](../../examples/reference-host/config/ticket-catalog.json)と[ポリシー](../../examples/reference-host/config/ticket-policy.json)を参照ホストの既存ローダーからコンパイルし、実際のCASL providerと既存の公開APIを使った。以下の7件をルートの`pnpm test`にも含めた。
+[契約試験](https://github.com/TommyKammy/AccessKit/blob/3ff841fe61f0a304736687cdfad99e08eeef790e/test/contracts/v2-05-ticket.test.mjs)で[合成catalog](https://github.com/TommyKammy/AccessKit/blob/3ff841fe61f0a304736687cdfad99e08eeef790e/docs/plan/v2-05/catalog.example.json)と[ポリシー](https://github.com/TommyKammy/AccessKit/blob/3ff841fe61f0a304736687cdfad99e08eeef790e/docs/plan/v2-05/policy.example.json)を参照ホストの既存ローダーからコンパイルし、実際のCASL providerと既存の公開APIを使った。以下の7件をルートの`pnpm test`にも含めた。
 
 | 検査 | 件数 | 結果 |
 |---|---:|---|

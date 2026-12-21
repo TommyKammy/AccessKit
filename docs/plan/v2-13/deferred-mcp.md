@@ -17,7 +17,9 @@
 
 ## 2. 保存表
 
-パスは復元した `v2/` を起点に読む。設計の入口は `AGENTS.md`、`docs/adr/ADR-001-why-accesskit-v2-over-raw-casl.md`、`docs/security/THREAT_MODEL.md` のT-03・04・08・09、`docs/plan/option-d.md`、`docs/plan/d03-host-contract.md`、`docs/plan/d10-scope.md`。性能と判定の履歴は `docs/adr/ADR-002-pause-performance-tuning.md` と `docs/measurements/` に残す。
+パスは復元した `v2/` を起点に読む。設計の入口は `AGENTS.md`、`docs/adr/ADR-001-why-accesskit-v2-over-raw-casl.md`、`docs/security/THREAT_MODEL.md` のT-03・04・08・09、`docs/plan/option-d.md`、`docs/plan/d03-host-contract.md`、`docs/plan/d10-scope.md`。性能追求の保留と当時の判定は `docs/adr/ADR-002-pause-performance-tuning.md` に記載している。
+
+固定コミットの `v2/` に測定原票は含まれない。現行リポジトリの[履歴索引](../../history/README.md)と[公開済みの検証記録](../../measurements/)から、[原票の保管方針](../../measurements/V2-01-intake.md)と[復元時の照合結果](../../measurements/V2-13-scope.md)を確認する。
 
 | ID | 設計・合成試験の所在 | 保留する期待値 | 本人HTTPに残すもの |
 |---|---|---|---|

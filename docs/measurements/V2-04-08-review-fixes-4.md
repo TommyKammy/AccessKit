@@ -4,13 +4,13 @@
 
 ## 修正
 
-- [書込Facade](../../packages/gateway/src/facade/write.ts)がGatewayで認証前に作った`deadlineExpired`を`prepare`に渡す。再判定でも同じ関数を使う。汎用の`WriteRequest`では省略可能とし、単調時計を設定した[統合Ticketホスト](../../examples/reference-host/src/ticket-detail/operations.mjs)のPATCHでは必須とした。クライアントの入力形式は変えていない。
-- [SQLite](../../examples/reference-host/src/ticket-detail/sqlite-operations.mjs)は先行処理が終わった直後、書込接続を開く前に期限を確認する。[PG](../../examples/reference-host/src/ticket-detail/pg-operations.mjs)では取引内でロックを取る前に確認する。両DBで主体・行のロック取得後、更新前、更新後の検査と再確認、COMMITに進む直前まで同じ期限・中断・資格の判定を使う。
+- [書込Facade](https://github.com/TommyKammy/AccessKit/blob/c491aefdc679becf183478e890e1c0a907c9c692/packages/facade/src/write.ts)がGatewayで認証前に作った`deadlineExpired`を`prepare`に渡す。再判定でも同じ関数を使う。汎用の`WriteRequest`では省略可能とし、単調時計を設定した[統合Ticketホスト](https://github.com/TommyKammy/AccessKit/blob/c491aefdc679becf183478e890e1c0a907c9c692/examples/reference-host/src/ticket-detail/operations.mjs)のPATCHでは必須とした。クライアントの入力形式は変えていない。
+- [SQLite](https://github.com/TommyKammy/AccessKit/blob/c491aefdc679becf183478e890e1c0a907c9c692/examples/reference-host/src/ticket-detail/sqlite-operations.mjs)は先行処理が終わった直後、書込接続を開く前に期限を確認する。[PG](https://github.com/TommyKammy/AccessKit/blob/c491aefdc679becf183478e890e1c0a907c9c692/integration/ticket/pg-operations.mjs)では取引内でロックを取る前に確認する。両DBで主体・行のロック取得後、更新前、更新後の検査と再確認、COMMITに進む直前まで同じ期限・中断・資格の判定を使う。
 - 最後の確認を通過するまでは、期限切れを検出したら処理を中止し、未確定の業務更新・受領証・成功監査を取り消す。COMMITに進んだ後は結果が不明のこともある。HTTP 503だけで未更新とは判断せず、本人の受領証照会か同一操作IDでの再送で照合する。同期処理中の応答遅延や、DBへのCOMMIT送信後の完了時刻までは制御しない。
 
 ## 回帰試験
 
-[SQLite・PGの共通試験](../../test/integration/write-cases.mjs)に9件を追加。処理の修正前にSQLiteで2件、PGで3件の失敗を確認し、修正後は9件とも合格した。資格を有効に保ち、単調時計だけを進めた。[Facade試験](../../packages/gateway/test/facade-write.test.mjs)でも再判定の前後で締切を共有し、タイマーの中断を待たず503になることを確認した。
+[SQLite・PGの共通試験](https://github.com/TommyKammy/AccessKit/blob/c491aefdc679becf183478e890e1c0a907c9c692/integration/ticket/write-cases.mjs)に9件を追加。処理の修正前にSQLiteで2件、PGで3件の失敗を確認し、修正後は9件とも合格した。資格を有効に保ち、単調時計だけを進めた。[Facade試験](https://github.com/TommyKammy/AccessKit/blob/c491aefdc679becf183478e890e1c0a907c9c692/packages/facade/test/write.test.mjs)でも再判定の前後で締切を共有し、タイマーの中断を待たず503になることを確認した。
 
 | 条件 | 修正後 |
 |---|---|
