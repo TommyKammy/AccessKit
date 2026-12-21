@@ -45,7 +45,8 @@ V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録�
 | V2-06　詳細 | [合成ホストでの検証記録](../../../docs/measurements/V2-06-ticket-detail.md)。担当者と制限区分を別々に保存する一時SQLiteで、3項目の保護、失効、監査と応答確定を検証。実Presidioで通常・検出・障害を確認 |
 | V2-07　一覧 | [一覧の検証記録](../../../docs/measurements/V2-07-ticket-list.md)。一時PG上のBearer経路で全ページと詳細の許可集合・項目bytesを照合。事前絞込み、cursorの束縛、失効・監査失敗時の取消、実Presidioでのページ単位の保護を確認 |
 | V2-08　PATCH・照会 | [更新・照会の検証記録](../../../docs/measurements/V2-08-ticket-write.md)。一時SQLiteとPGで更新後の再認可・保護、受領証・監査の同時確定、再送と配送を検証。実Presidioで検出・障害による取消と受領証のみの再送応答を確認。MCP・委任の採否は別途審査する |
-| 構成の整理 | 単一の製品契約・配布範囲に対し依存とCIを再編する。必要な実行環境ごとの検査、固定依存、SBOM、利用側試験を残す。恒久的なv1互換層は前提としない |
+| V2-09　初回リリース方針 | [PR #105](https://github.com/TommyKammy/AccessKit/pull/105) のマージ後、[ADR-064](../../../docs/adr/ADR-064-first-release-policy.md) を起案。初回の範囲、構成整理、公開の判定を提案中。PO採否待ち |
+| V2-10以降の案 | [ルートの初回リリース計画案](../../../docs/plan/first-release.md) で管理する。保証と試験の移植後に製品workspaceを一本化し、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
 
 ## 同居時に守る境界
 
