@@ -119,7 +119,7 @@ async function main() {
   run('frozenInstall', ['install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline']);
   if (checks.frozenInstall?.status === 'PASS') {
     run('boundariesAndTypes', ['run', 'typecheck']);
-    run('unitProperty', ['run', 'test:unit'], { min: 114, skips: 1 });
+    run('unitProperty', ['run', 'test:unit'], { min: 120, skips: 1 });
     // Use the same release metadata policy as the workspace install and CI.
     run('consumer', ['run', 'package:check', '--prefer-offline']);
     runTest('propagationGate', 'test/gate/single-source-propagation.gate.test.ts', 1);
@@ -180,7 +180,7 @@ async function main() {
           checks.freshnessAndConcurrency = freshnessEvidence(d09.routes, d09.snapshots);
         }
         if (checks.auditRecovery?.status === 'PASS') checks.auditRecovery = recoveryEvidence(d09.recovery);
-        const comparison = runTest('equalScopeHttp', 'test/gate/d10.live.test.ts', 1);
+        const comparison = runTest('equalScopeHttp', 'test/gate/d10.live.test.ts', 2);
         const scope = measureScope(workspace);
         const http = records(comparison, 'd10-http'), mcp = records(comparison, 'd10-mcp');
         d10 = { scope, http, mcp };
