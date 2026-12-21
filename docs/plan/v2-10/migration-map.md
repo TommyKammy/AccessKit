@@ -1,6 +1,6 @@
 # V2-10　パッケージと参照実装の移植対応表
 
-[ADR-065](../../adr/ADR-065-unified-architecture.md) の提案資料。起点は [PR #105](https://github.com/TommyKammy/AccessKit/pull/105) の `e35bfe8` とADR-064採択記録。表の「維持」「移植」「廃止」「保留」は移行方針を示す。**移植と削除の判定は全件未実施**。既存試験は移植元の証拠であり、統合後の合格件数に算入しない。
+[ADR-065](../../adr/ADR-065-unified-architecture.md) の付属資料。2026-12-21にPOが提案どおり採択した。起点は [PR #105](https://github.com/TommyKammy/AccessKit/pull/105) の `e35bfe8` とADR-064採択記録。表の「維持」「移植」「廃止」「保留」は移行方針を示す。**移植と削除の判定は全件未実施**。既存試験は移植元の証拠であり、統合後の合格件数に算入しない。
 
 ## 1. ルートの責務と許可する依存
 
