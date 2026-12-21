@@ -81,7 +81,7 @@ function gatewayOf(o = () => ({}), extra = {}) {
 const commits = (calls) => calls.filter((c) => Array.isArray(c) && c[0] === 'commit');
 
 test('the public surface: writeRoute, and the closed commit rejections', () => {
-  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
+  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'receiptRoute', 'upstreamLoad', 'writeRoute']);
   assert.deepEqual([...COMMIT_REJECTIONS], ['duplicate', 'operation_conflict', 'version_conflict', 'invalid', 'denied', 'stale', 'busy']);
   assert.ok(Object.isFrozen(COMMIT_REJECTIONS));
   const route = writeRoute({ path: '/v1/tickets/:id', prepare: () => undefined });
@@ -431,4 +431,24 @@ test('writeRoute checks its arguments when made', () => {
   const route = writeRoute({ path: '/v1/tickets/:id', prepare: () => undefined });
   assert.doesNotThrow(() => createGateway({ routes: [route], authenticate }));
   assert.throws(() => createGateway({ routes: [{ ...route }], authenticate }), TypeError);
+});
+
+test('receiptRoute confirms membership after lookup and never exposes an unrecognized receipt', async () => {
+  for (const [row, visible, status] of [[RECEIPT, true, 200], [RECEIPT, false, 404],
+    [undefined, true, 404], [{ ...RECEIPT, fingerprint: 'private' }, true, 503],
+    [{ ...RECEIPT, operationId: 'other' }, true, 503], [{ ...RECEIPT, status: 'pending' }, true, 503]]) {
+    const calls = [];
+    const route = facade.receiptRoute({ path: '/v1/operations/:id', prepare: ({ operationId }) => ({
+      lookup() { calls.push(operationId); return row; },
+      visible() { calls.push('confirmed'); return visible; },
+    }) });
+    const gateway = createGateway({ routes: [route], authenticate });
+    const r = await gateway.fetch(new Request('http://facade.test/v1/operations/op-1',
+      { headers: { authorization: 'Bearer agent' } }));
+    assert.equal(r.status, status);
+    assert.equal(r.headers.get('etag'), null);
+    if (status === 200) assert.deepEqual(await r.json(), { receipt: RECEIPT });
+    else assert.deepEqual(Object.keys(await r.json()).sort(), ['code', 'correlationId']);
+    assert.deepEqual(calls, row === RECEIPT ? ['op-1', 'confirmed'] : ['op-1']);
+  }
 });

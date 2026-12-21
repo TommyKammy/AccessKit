@@ -8,6 +8,7 @@ import { readRoute, listRoute } from '@accesskit/facade';
 import { sha256 } from '../policy.mjs';
 import { openDirectory } from '../directory.mjs';
 import { dlpScanners } from '../dlp.mjs';
+import { operationRoutes } from './operations.mjs';
 import { openDetailStore } from './store.mjs';
 
 // The host revokes a verified signing input, independently of role changes.
@@ -52,6 +53,12 @@ function failure(status, correlationId) {
 export function createTicketDetailHost({ path, identity, provider, corpusLanguage }) {
   if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
   return createTicketReadHost({ store: openDetailStore(path), directory: openDirectory(path), identity, provider, corpusLanguage });
+}
+
+// Opt in only on a freshly initialized integration database.
+export function createTicketWriteHost({ path, identity, provider, corpusLanguage }) {
+  if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
+  return createTicketReadHost({ store: openDetailStore(path, { writes: true }), directory: openDirectory(path), identity, provider, corpusLanguage });
 }
 
 // The PG composition supplies the same verified principal and protected detail,
@@ -145,11 +152,28 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
       };
     },
   }));
+  if (store.ops) routes.push(...operationRoutes({
+    store, requests, identity, dlp: fixed,
+    inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
+    checkTitle: (text, signal) => checkTitle(provider, text, signal),
+  }));
   const gateway = createGateway({ routes, authenticate });
   const fetch = request => requests.run({}, async () => {
     const state = requests.getStore();
     const response = await gateway.fetch(request);
     const ctx = state.context;
+    if (state.operation) {
+      const { correlationId, unknown, credential } = state.operation;
+      if (unknown || request.signal.aborted) return failure(503, correlationId);
+      if (response.status !== 200) {
+        try {
+          if (await store.isRevoked(credential)) return failure(401, correlationId);
+        } catch { return failure(503, correlationId); }
+      }
+      if (identity.now().getTime() >= state.expires) return failure(401, correlationId);
+      if (response.status === 500) return failure(503, correlationId);
+      return response;
+    }
     if (state.page) {
       const { correlationId, rejected, confirmed } = state.page;
       if (rejected || identity.now().getTime() >= state.expires) return failure(401, correlationId);

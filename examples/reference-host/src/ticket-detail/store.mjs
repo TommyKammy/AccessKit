@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createDatabase, openReadWrite } from '../db.mjs';
 import { PRINCIPAL_SNAPSHOT_SQL, principalRecords, snapshotOfRow } from '../directory.mjs';
 import { activatePolicy, activateProtection, readDocument } from '../policy.mjs';
+import { sqliteOperations } from './sqlite-operations.mjs';
 import { ticketRulesHold } from '../write.mjs';
 
 const fixture = file => new URL('../../../../docs/plan/v2-05/' + file, import.meta.url);
@@ -46,12 +47,29 @@ export function createDetailDatabase(path, { tenants, principals, tickets }) {
         BEGIN UPDATE principals SET epoch=epoch+1 WHERE id=OLD.principal_id; END;
       CREATE TRIGGER scope_immutable BEFORE UPDATE ON ticket_read_scopes
         BEGIN SELECT RAISE(ABORT,'replace scope through revoke and grant'); END;
+      CREATE TABLE ticket_write_scopes (
+        principal_id TEXT NOT NULL, tenant_id TEXT NOT NULL, scope TEXT NOT NULL CHECK(scope='tickets:write'),
+        title INTEGER NOT NULL CHECK(title IN (0,1)), status INTEGER NOT NULL CHECK(status IN (0,1)),
+        PRIMARY KEY(principal_id,tenant_id),
+        FOREIGN KEY(principal_id,tenant_id) REFERENCES memberships(principal_id,tenant_id)
+      ) STRICT;
+      CREATE TRIGGER writer_granted AFTER INSERT ON ticket_write_scopes
+        BEGIN UPDATE principals SET epoch=epoch+1 WHERE id=NEW.principal_id; END;
+      CREATE TRIGGER writer_revoked AFTER DELETE ON ticket_write_scopes
+        BEGIN UPDATE principals SET epoch=epoch+1 WHERE id=OLD.principal_id; END;
+      CREATE TRIGGER writer_immutable BEFORE UPDATE ON ticket_write_scopes
+        BEGIN SELECT RAISE(ABORT,'replace scope through revoke and grant'); END;
       CREATE TABLE ticket_read_decisions (
+        operation TEXT NOT NULL DEFAULT 'read' CHECK(operation IN ('read','field_deny')),
         correlation_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, principal_id TEXT NOT NULL,
         resource_id TEXT NOT NULL, resource_version TEXT, access_epoch TEXT NOT NULL,
         policy_digest TEXT NOT NULL, contract_version TEXT NOT NULL,
         decision TEXT NOT NULL CHECK (decision IN ('allow','deny','error')),
         recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) STRICT;
+      CREATE TABLE ticket_decision_delivery (
+        correlation_id TEXT PRIMARY KEY REFERENCES ticket_read_decisions(correlation_id),
+        delivered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       ) STRICT;
       CREATE TRIGGER decision_no_update BEFORE UPDATE ON ticket_read_decisions
         BEGIN SELECT RAISE(ABORT,'immutable decision'); END;
@@ -61,7 +79,13 @@ export function createDetailDatabase(path, { tenants, principals, tickets }) {
         WHEN EXISTS (SELECT 1 FROM ticket_read_decisions WHERE correlation_id=NEW.correlation_id)
         BEGIN SELECT RAISE(ABORT,'duplicate decision'); END;`);
     const scope = db.prepare('INSERT INTO ticket_read_scopes VALUES (?, ?, ?)');
-    for (const p of principals) for (const grant of p.scopes ?? []) scope.run(p.id, p.tenantId, grant);
+    const writer = db.prepare('INSERT INTO ticket_write_scopes VALUES (?, ?, ?, ?, ?)');
+    for (const p of principals) for (const grant of p.scopes ?? []) {
+      if (grant === 'tickets:write') {
+        const fields = p.writeFields ?? ['title','status'];
+        writer.run(p.id, p.tenantId, grant, Number(fields.includes('title')), Number(fields.includes('status')));
+      } else scope.run(p.id, p.tenantId, grant);
+    }
     const insert = db.prepare(`INSERT INTO tickets
       (tenant_id,id,version,owner_id,assignee_id,restricted,status,priority,title,internal_note)
       VALUES (:tenant_id,:id,:version,:owner_id,:assignee_id,:restricted,:status,:priority,:title,:internal_note)`);
@@ -78,9 +102,15 @@ export function ticketReadContract() {
   return { def, compiled, protection };
 }
 
-export function openDetailStore(path) {
-  const { def, compiled, protection } = ticketReadContract();
+export function openDetailStore(path, { writes = false } = {}) {
+  const contract = ticketReadContract();
   const db = openReadWrite(path);
+  const store = bindStore(db, contract);
+  if (writes) store.ops = sqliteOperations(path, db, tx => bindStore(tx, contract), contract);
+  return store;
+}
+
+function bindStore(db, { def, compiled, protection }) {
   try {
     const columns = new Map(db.prepare('PRAGMA table_info(tickets)').all().map(c => [c.name, c]));
     for (const [name, type] of Object.entries({

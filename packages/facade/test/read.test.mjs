@@ -81,7 +81,7 @@ const handleOf = (route, { who = 'agent', id = 't-1', signal = new AbortControll
 const json = async (r) => JSON.parse(await r.text());
 
 test('the public surface: the builders and closed constants (G1-03d: writeRoute, COMMIT_REJECTIONS)', () => {
-  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'upstreamLoad', 'writeRoute']);
+  assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'receiptRoute', 'upstreamLoad', 'writeRoute']);
   assert.deepEqual([...UPSTREAM_USES], ['refused_before_call', 'ok', 'not_found', 'unavailable', 'deadline', 'aborted']);
   assert.equal(Object.isFrozen(UPSTREAM_USES), true);
   assert.equal(MAX_FIXED_BYTES, 64 * 1024);

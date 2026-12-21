@@ -6,25 +6,26 @@ import { createDatabase, createRole, connect } from './pg-support.mjs';
 import { ticketReadContract } from '../../../examples/reference-host/src/ticket-detail/store.mjs';
 import { ISSUER, PROFILE_ID } from '../../../examples/reference-host/test/idp.mjs';
 
-const database = 'v207_ticket';
-const user = 'ak_v207_app';
+
 export const bindings = ['staff', 'other', 'outsider'].map(id => ({
   verified: { profileId: PROFILE_ID, issuer: ISSUER, subject: id },
   principalId: id, tenantId: id === 'outsider' ? 'org-b' : 'org-a',
 }));
 
-export async function openTicketPg(trace) {
+export async function openTicketPg(trace, suffix = '') {
+  const database = 'v207_ticket' + suffix;
+  const user = 'ak_v207_app' + suffix;
   const admin = statement => sql.raw(statement).execute(owner);
   const owner = await createDatabase(database);
   const password = await createRole(owner, user, 'nosuperuser nobypassrls');
   await admin(readFileSync(new URL('../../../integration/ticket/pg-schema.sql', import.meta.url), 'utf8'));
   for (const stmt of cursorTableStatements()) await admin(stmt);
-  await admin(`GRANT SELECT ON tickets,ticket_readers,ticket_policy TO ak_v207_app;
-    GRANT INSERT ON ticket_decisions TO ak_v207_app;
-    GRANT SELECT,INSERT ON revoked_credentials TO ak_v207_app;
-    GRANT SELECT,INSERT,DELETE ON list_cursors TO ak_v207_app`);
+  await admin(`GRANT SELECT ON tickets,ticket_readers,ticket_policy TO ${user};
+    GRANT INSERT ON ticket_decisions TO ${user};
+    GRANT SELECT,INSERT ON revoked_credentials TO ${user};
+    GRANT SELECT,INSERT,DELETE ON list_cursors TO ${user}`);
   const db = connect({ database, user, password, max: 4, trace });
-  return { owner, db };
+  return { owner, db, database, user };
 }
 
 export async function seedTicketPg(owner) {

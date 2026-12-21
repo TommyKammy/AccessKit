@@ -102,7 +102,7 @@
 
 ## 6　実装の順序と受入
 
-[V2-06の詳細取得](../../measurements/V2-06-ticket-detail.md)と[V2-07の一覧](../../measurements/V2-07-ticket-list.md)を合成ホストで検証した。次はV2-08で更新・受領証照会を統合する。
+[V2-06の詳細取得](../../measurements/V2-06-ticket-detail.md)、[V2-07の一覧](../../measurements/V2-07-ticket-list.md)、[V2-08の更新・受領証照会](../../measurements/V2-08-ticket-write.md)を合成ホストで検証した。配布構成の整理と実ホストでの受入は未実施。
 
 実装は詳細、一覧、更新の順に進める。各段階で元の比較試験と独立した期待表を維持し、対象以外の製品経路を変更しない。以下のIDは[既存の受入項目](../v0.1/planning/acceptance-matrix.csv)への対応であり、統合完了の宣言ではない。
 

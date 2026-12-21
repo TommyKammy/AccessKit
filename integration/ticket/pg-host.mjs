@@ -5,6 +5,7 @@ import { checkListResource } from '@accesskit/plan-kysely/list';
 import { checkCursorTable, findCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
 import { ticketReadContract } from '../../examples/reference-host/src/ticket-detail/store.mjs';
 import { createTicketReadHost } from '../../examples/reference-host/src/ticket-detail/host.mjs';
+import { pgOperations } from './pg-operations.mjs';
 import { ticketRulesHold } from '../../examples/reference-host/src/write.mjs';
 
 const text = column => ({ column, type: 'string', columnType: 'text' });
@@ -25,7 +26,7 @@ const tenant = (db, tenantId, run) => withAuthzContext(db, { 'accesskit.tenant_i
 const epoch = row => 't' + row.policy_epoch + '.p' + row.epoch;
 const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileId, issuer, subject]);
 
-export async function createPgTicketHost({ db, identity, provider, corpusLanguage, bindings }) {
+export async function createPgTicketHost({ db, identity, provider, corpusLanguage, bindings, writes = false }) {
   const { compiled, protection, def } = ticketReadContract();
   for (const check of [await checkListResource(db, resource), await checkCursorTable(db),
     await checkRls(db, ['ticket_readers', 'ticket_policy', 'ticket_decisions'])]) {
@@ -58,8 +59,10 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
   };
   const revoked = async (tx, ref) => !!await tx.selectFrom('revoked_credentials')
     .select('credential_ref').where('credential_ref', '=', ref).executeTakeFirst();
-  const lookup = (tx, p, id) => tx.selectFrom('tickets').select(columns)
-    .where('tenant_id', '=', p.tenantId).where('id', '=', id).executeTakeFirst();
+  const lookup = (tx, p, id, lock = false) => {
+    const query = tx.selectFrom('tickets').select(columns).where('tenant_id', '=', p.tenantId).where('id', '=', id);
+    return (lock ? query.forUpdate() : query).executeTakeFirst();
+  };
   function loaded(row) {
     if (!row || !ticketRulesHold(row)) throw new Error('Invalid Ticket');
     return {
@@ -178,5 +181,6 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
     }),
     close() {}, // the application pool belongs to the host
   };
+  if (writes) store.ops = await pgOperations({ db, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit });
   return createTicketReadHost({ store, directory, identity, provider, corpusLanguage });
 }

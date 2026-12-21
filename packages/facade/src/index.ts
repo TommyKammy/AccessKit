@@ -29,6 +29,7 @@ export type {
   CommitRejection,
   JsonObject,
   PriorOperation,
+  ReceiptRouteOptions,
   WriteCommit,
   WriteOutcome,
   WriteReplay,
@@ -37,6 +38,6 @@ export type {
   WriteRun,
   WriteSetup,
 } from './write.js';
-export { COMMIT_REJECTIONS, writeRoute } from './write.js';
+export { COMMIT_REJECTIONS, writeRoute, receiptRoute } from './write.js';
 export type { ListQuery, ListSelection, ListSetup, ListRouteOptions } from './list.js';
 export { listRoute } from './list.js';

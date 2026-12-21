@@ -1,0 +1,248 @@
+// The same HTTP expectations run against two independent transactions.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { testIdentity } from '../../examples/reference-host/test/idp.mjs';
+import { deliverDecision } from './decisions.mjs';
+
+const clean = text => ({ ok: true, value: { entitiesDetected: 0, anonymizedText: text } });
+const change = { operationId: 'op-1', expectedVersion: '1', patch: { title: 'Repair complete', status: 'resolved' } };
+const noBody = async (response, status, code) => {
+  assert.equal(response.status, status);
+  assert.equal(response.headers.get('etag'), null);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ['code', 'correlationId']);
+  if (code) assert.equal(body.code, code);
+};
+export function writeCases(engine, open) {
+  const pg = engine === 'PostgreSQL';
+  const scenario = (name, run) => test(engine + ' / ' + name, async t => {
+    let inspect = clean;
+    let offset = 0;
+    const f = await open({ anonymizeText: (text, signal) => inspect(text, signal) },
+      { ...testIdentity(), now: () => new Date(Date.now() + offset) });
+    t.after(() => f.close());
+    const tokens = new Map();
+    const auth = async id => {
+      if (!tokens.has(id)) tokens.set(id, await f.token(id));
+      return { authorization: 'Bearer ' + tokens.get(id) };
+    };
+    const patch = async (body = change, n = 1, who = 'staff') => fetch(f.base + '/v1/tickets/ticket-' + n, {
+      method: 'PATCH', headers: { ...await auth(who), 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const receipt = async (op = change.operationId, who = 'staff') =>
+      fetch(f.base + '/v1/operations/' + op, { headers: await auth(who) });
+    const read = async () => fetch(f.base + '/v1/tickets/ticket-1', { headers: await auth('staff') });
+    const check = async (version, committed, denied = 0) => {
+      const [row] = await f.rows("SELECT version FROM tickets WHERE tenant_id='org-a' AND id='ticket-1'");
+      assert.equal(Number(row.version), version);
+      for (const table of ['operation_receipts', 'audit_outbox']) assert.equal((await f.rows('SELECT * FROM ' + table)).length, committed);
+      const decisions = await f.rows('SELECT * FROM ' + (pg ? 'ticket_decisions' : 'ticket_read_decisions') + " WHERE operation='field_deny'");
+      assert.equal(decisions.length, denied);
+      for (const d of decisions) assert.equal(d.decision, 'deny');
+    };
+    const limitFields = () => f.exec(pg
+      ? "UPDATE ticket_readers SET write_title=false WHERE principal_id='staff'"
+      : "DELETE FROM ticket_write_scopes; INSERT INTO ticket_write_scopes VALUES ('staff','org-a','tickets:write',0,1)");
+    const withdraw = () => f.exec(pg
+      ? "UPDATE ticket_readers SET member=false WHERE principal_id='staff'"
+      : "UPDATE memberships SET active=0 WHERE principal_id='staff'");
+    const failInsert = table => f.exec(pg
+      ? `CREATE FUNCTION skip_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+         CREATE TRIGGER skip BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION skip_insert()`
+      : `CREATE TRIGGER skip BEFORE INSERT ON ${table} BEGIN SELECT RAISE(IGNORE); END`);
+    await run({ ...f, patch, receipt, read, check, limitFields, withdraw, failInsert,
+      scan: fn => { inspect = fn; }, expire: () => { offset = 3700000; } });
+  });
+
+  scenario('I03/I05: independent row denial, version after authorization and closed input', async f => {
+    for (const n of [2,3,5,6]) await noBody(await f.patch({ ...change, expectedVersion: 'wrong' }, n), 404);
+    await noBody(await f.patch({ ...change, expectedVersion: '01' }), 409, 'version_conflict');
+    for (const patch of [{}, { internalNote: 'x' }, { status: 'pending' }, { ownerId: 'staff' },
+      { title: '' }, { title: 'a'.repeat(201) }, { title: 'a\u0007b' }, { title: 'example@example.com' }]) {
+      await noBody(await f.patch({ ...change, patch }), 400);
+    }
+    for (const input of [{ ...change, extra: 1 }, { ...change, expectedVersion: 1 }, { ...change, operationId: '' }]) {
+      await noBody(await f.patch(input), 400);
+    }
+    await noBody(await f.patch(change, 2, 'other'), 404);
+    await f.exec(pg ? "UPDATE ticket_readers SET roles='{}' WHERE principal_id='staff'" : "DELETE FROM role_assignments WHERE principal_id='staff'");
+    await noBody(await f.patch(), 404);
+    await f.check(1, 0);
+  });
+
+  scenario('I06/I07: single result, receipt namespace, canonical replay and live item', async f => {
+    const answer = await f.patch();
+    assert.equal(answer.status, 200);
+    assert.equal(answer.headers.get('etag'), '"2"');
+    assert.equal(answer.headers.get('cache-control'), 'no-store');
+    const { receipt, item } = await answer.json();
+    assert.deepEqual(receipt, { operationId: 'op-1', purpose: 'ticket.update', status: 'committed',
+      resourceType: 'Ticket', resourceId: 'ticket-1', resourceVersion: '2', committedAt: receipt.committedAt });
+    assert.deepEqual(item, { id: 'ticket-1', ...change.patch });
+    assert.deepEqual(await (await f.read()).json(), item);
+    assert.deepEqual(await (await f.receipt()).json(), { receipt });
+    for (const who of ['other','outsider']) await noBody(await f.receipt('op-1', who), 404);
+    await noBody(await f.receipt('missing'), 404);
+    const [event] = await f.rows('SELECT * FROM audit_outbox');
+    const [saved] = await f.rows('SELECT * FROM operation_receipts');
+    const payload = pg ? event.event : JSON.parse(event.event);
+    assert.equal(event.event_id, saved.event_id);
+    assert.equal(payload.eventId, saved.event_id);
+    assert.equal(payload.operation.operationId, 'op-1');
+    assert.equal(payload.operation.resourceVersion, '2');
+    assert.deepEqual(payload.operation.changedFields.sort(), ['status','title']);
+    assert.equal(payload.decision.subjectId, 'staff');
+    assert.equal(payload.decision.action, 'update');
+    assert.equal(JSON.stringify(payload).includes(change.patch.title), false);
+    await noBody(await f.patch({ ...change, patch: { status: 'closed' } }), 409, 'operation_conflict');
+    await noBody(await f.patch(change, 4), 409, 'operation_conflict');
+    await f.check(2, 1);
+    assert.equal((await f.patch({ ...change, operationId: 'op-2', expectedVersion: '2', patch: { title: 'Later title' } })).status, 200);
+    const replay = await f.patch({ ...change, patch: { status: 'resolved', title: change.patch.title } });
+    assert.equal(replay.headers.get('etag'), '"3"');
+    assert.deepEqual(await replay.json(), { receipt, item: { ...item, title: 'Later title' } });
+    await f.exec("UPDATE tickets SET restricted=true,version=version+1 WHERE id='ticket-1'");
+    for (const r of [await f.receipt(), await f.patch()]) {
+      assert.equal(r.headers.get('etag'), null);
+      assert.deepEqual(await r.json(), { receipt });
+    }
+    await f.withdraw();
+    await noBody(await f.receipt(), 404);
+    await noBody(await f.patch(), 404);
+    await f.check(4, 2);
+  });
+
+  scenario('I07: concurrent identical and conflicting attempts', async f => {
+    const same = await Promise.all([f.patch(), f.patch(), f.patch()]);
+    for (const r of same) assert.equal(r.status, 200);
+    const answers = await Promise.all(same.map(r => r.json()));
+    assert.deepEqual(answers[1], answers[0]);
+    assert.deepEqual(answers[2], answers[0]);
+    const body = { operationId: 'op-2', expectedVersion: '2', patch: { status: 'closed' } };
+    const results = await Promise.all([f.patch(body), f.patch({ ...body, patch: { title: 'Different' } })]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    await noBody(results.find(r => r.status === 409), 409, 'operation_conflict');
+    assert.equal((await f.receipt('op-2')).status, 200);
+    await f.check(3, 2);
+  });
+
+  scenario('I05/I06: field denial commits only a decision and delivery survives shutdown', async f => {
+    await f.limitFields();
+    await noBody(await f.patch({ ...change, expectedVersion: 'old' }), 404);
+    await f.check(1, 0, 1);
+    await f.stop();
+    const seen = [];
+    const sink = { deliver(e) { seen.push(e); return { status: seen.length === 1 ? 'retry' : 'delivered' }; } };
+    assert.equal(await deliverDecision(f.decisions, sink), 'retry');
+    assert.equal(await deliverDecision(f.decisions, sink), 'delivered');
+    assert.equal(await deliverDecision(f.decisions, sink), 'empty');
+    assert.deepEqual(seen[0], seen[1]);
+    assert.equal(seen[0].type, 'field_deny');
+    assert.equal(seen[0].outcome, 'deny');
+    assert.equal(Object.hasOwn(seen[0], 'operation'), false);
+  });
+
+  for (const table of ['operation_receipts','audit_outbox',pg ? 'ticket_decisions' : 'ticket_read_decisions']) {
+    scenario('I06: ignored insert into ' + table + ' cannot succeed', async f => {
+      if (table.includes('decision')) await f.limitFields();
+      await f.failInsert(table);
+      await noBody(await f.patch(), 503);
+      await f.check(1, 0);
+    });
+  }
+
+  for (const [name, scan, status] of [
+    ['block', () => ({ ok: true, value: { entitiesDetected: 1, anonymizedText: 'hidden' } }), 404],
+    ['outage', () => ({ ok: false }), 503], ['malformed', () => ({}), 503],
+    ['timeout', () => new Promise(() => {}), 503],
+  ]) scenario('L01/L02: post-update ' + name + ' rolls back all records', async f => {
+    f.scan(scan);
+    await noBody(await f.patch(), status);
+    await noBody(await f.receipt(), 404);
+    await f.check(1, 0);
+    f.scan(clean);
+    assert.equal((await f.patch()).status, 200);
+    await f.check(2, 1);
+  });
+
+  scenario('I03: expiry during protection never commits a write', async f => {
+    f.scan(text => { f.expire(); return clean(text); });
+    await noBody(await f.patch(), 401, 'unauthenticated');
+    await f.check(1, 0);
+  });
+
+  scenario('I06: failed delivery after shutdown keeps the change and uses a stable event ID', async f => {
+    assert.equal((await f.patch()).status, 200);
+    await f.stop();
+    const ids = [];
+    const sink = { deliver(event) {
+      ids.push(event.eventId);
+      return ids.length === 1 ? { status: 'retry', reason: 'network' } : { status: 'delivered' };
+    } };
+    await f.deliver(sink);
+    await f.check(2, 1);
+    await sleep(20);
+    await f.deliver(sink);
+    await f.deliver(sink);
+    assert.equal(ids.length, 2);
+    assert.equal(new Set(ids).size, 1);
+    await f.check(2, 1);
+  });
+
+  scenario('I03: role revoked between the optimistic decision and locking the writer', async f => {
+    f.interleave('before', () => f.exec(pg
+      ? "UPDATE ticket_readers SET roles='{}' WHERE principal_id='staff'"
+      : "DELETE FROM role_assignments WHERE principal_id='staff'"));
+    await noBody(await f.patch(), 404);
+    await f.check(1, 0);
+  });
+
+  scenario('I03: immediately after commit, a restricted row withholds only the item', async f => {
+    f.interleave('after', () => f.exec("UPDATE tickets SET restricted=true,version=version+1 WHERE id='ticket-1'"));
+    const r = await f.patch();
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('etag'), null);
+    assert.deepEqual(await r.json(), await (await f.receipt()).json());
+    await f.check(3, 1);
+  });
+
+  scenario('I03: immediately after commit, losing membership also withholds the receipt', async f => {
+    f.interleave('after', f.withdraw);
+    await noBody(await f.patch(), 404);
+    await noBody(await f.receipt(), 404);
+    await f.check(2, 1);
+  });
+
+  scenario('I07: COMMIT acknowledgement lost, reconcile by receipt then replay once', async f => {
+    f.interleave('after', () => { throw new Error('Simulated lost commit acknowledgement'); });
+    await noBody(await f.patch(), 503);
+    const r = await f.receipt();
+    assert.equal(r.status, 200);
+    const { receipt } = await r.json();
+    assert.equal(receipt.resourceVersion, '2');
+    assert.deepEqual((await (await f.patch()).json()).receipt, receipt);
+    await f.check(2, 1);
+  });
+
+  scenario('I06: race after receipt insert rolls the transaction back', async f => {
+    await f.exec(pg
+      ? `CREATE FUNCTION change_after() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+          UPDATE tickets SET restricted=true WHERE id=NEW.resource_id; RETURN NEW; END $$;
+         CREATE TRIGGER change_after AFTER INSERT ON operation_receipts FOR EACH ROW EXECUTE FUNCTION change_after()`
+      : `CREATE TRIGGER change_after AFTER INSERT ON operation_receipts BEGIN
+          UPDATE tickets SET restricted=1,version=version+1 WHERE id=NEW.resource_id; END`);
+    await noBody(await f.patch(), 503);
+    await f.check(1, 0);
+  });
+
+  scenario('I06: read decisions are delivered separately and cannot become success events', async f => {
+    assert.equal((await f.read()).status, 200);
+    const seen = [];
+    assert.equal(await deliverDecision(f.decisions, { deliver(e) { seen.push(e); return {status: 'delivered'}; } }), 'delivered');
+    assert.equal(seen[0].type, 'read');
+    assert.equal(seen[0].outcome, 'allow');
+    assert.equal(JSON.stringify(seen).includes('Repair ticket'), false);
+    await f.check(1, 0);
+  });
+}

@@ -514,3 +514,40 @@ async function stillStands(setup: WriteSetup, evidence: WriteEvidence, signal: A
     return false;
   }
 }
+
+/** ADR-063: lookup is scoped to the authenticated tenant and principal. The
+ * host confirms current membership separately, after the receipt was loaded. */
+export interface ReceiptRouteOptions<P> {
+  readonly path: string;
+  prepare(request: Pick<WriteRequest<P>, 'principal' | 'signal' | 'operationId' | 'correlationId'>): Awaitable<{
+    lookup(): Awaitable<JsonObject | undefined>;
+    visible(): Awaitable<boolean>;
+  }>;
+}
+
+export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P> {
+  const { path, prepare } = options;
+  if (typeof prepare !== 'function' || Object.keys(options).some(k => k !== 'path' && k !== 'prepare')) {
+    throw new TypeError('receiptRoute: invalid options');
+  }
+  const param = idParamOf(path);
+  const keys = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'];
+  async function handle({ principal, params, signal, correlationId }: RouteInput<P>): Promise<RouteAnswer> {
+    const missing: RouteAnswer = { status: 404, body: { code: 'not_found', correlationId } };
+    const unavailable: RouteAnswer = { status: 503, body: { code: 'unavailable', correlationId } };
+    const operationId = params[param];
+    if (!operationId || !OPAQUE.test(operationId)) return missing;
+    try {
+      const s = await prepare(Object.freeze({ principal, operationId, signal, correlationId }));
+      const receipt = await s.lookup();
+      if (receipt === undefined) return missing;
+      if (!isJsonObject(receipt) || Object.keys(receipt).length !== keys.length ||
+          keys.some(k => !Object.hasOwn(receipt, k) || typeof receipt[k] !== 'string') ||
+          receipt.operationId !== operationId || receipt.status !== 'committed') return unavailable;
+      const bytes = receiptBytes(receipt);
+      if (await s.visible() !== true) return missing;
+      return signal.aborted ? unavailable : { status: 200, bytes };
+    } catch { return unavailable; }
+  }
+  return markRoute<P>({ method: 'GET', path, handle });
+}
