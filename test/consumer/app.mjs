@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { ticketGateway } from './ticket-http.ts';
 import * as core from '@accesskit/core';
 import * as casl from '@accesskit/provider-casl';
 import * as protector from '@accesskit/protector-json';
@@ -419,5 +420,70 @@ assert.deepEqual(await meOk.json(), { authenticated: true });
 assert.equal((await me(`Basic ${input}.${sig}`)).status, 401);
 assert.equal((await me(`Bearer ${input}.${sig}x`)).status, 401);
 assert.equal(asked.length, 1);
+
+// V2-11: exercise the typed five-route composition with synthetic host state.
+// Unknown resources have no write setup. Neither lookup may disclose a
+// receipt when the host's final visibility check fails.
+const principal = Object.freeze({ ...allowedRead.principal, roles: Object.freeze([...allowedRead.principal.roles]) });
+const receipt = Object.freeze({
+  operationId: 'op-1', purpose: 'update', status: 'committed', resourceType: 'Ticket',
+  resourceId: allowedRead.resource.id, resourceVersion: 'v-next', committedAt: '2026-01-01T00:00:00Z',
+});
+let receiptVisible = true;
+const prepared = [];
+const ticketApp = ticketGateway({
+  identity: {
+    verify: (token, now, signal) => jwksVerifier.verify(token, now, signal),
+    now: () => new Date(1900000002000),
+    resolve: async ({ profileId, issuer, subject }) => profileId === 'idp' && issuer === idp && subject === 'svc-1'
+      ? { status: 'authenticated', principal } : { status: 'rejected' },
+  },
+  monotonicNow: () => performance.now(),
+  detail({ deadlineExpired }) { prepared.push(['detail', deadlineExpired()]); return undefined; },
+  write({ deadlineExpired }) { prepared.push(['write', deadlineExpired()]); return undefined; },
+  list({ principal: reader, deadlineExpired }) {
+    prepared.push(['list', deadlineExpired()]);
+    return {
+      compiled: r.compiled, protection: profile.protection, principal: reader, expectedAccessEpoch: reader.accessEpoch,
+      select: () => ({ status: 'ok', rows: [] }), checkItem: () => false,
+      finish: status => ({ status: deadlineExpired() ? 503 : status }),
+    };
+  },
+  receipt({ principal: reader, operationId }) {
+    return {
+      lookup: () => reader.id === principal.id && reader.tenantId === principal.tenantId &&
+        operationId === receipt.operationId ? receipt : undefined,
+      visible: () => receiptVisible,
+    };
+  },
+});
+const ticketFetch = (path, init) => ticketApp.fetch(new Request('http://consumer.test/v1/' + path, {
+  headers: { authorization: `Bearer ${input}.${sig}`, 'content-type': 'application/json' }, ...init,
+}));
+assert.equal((await ticketFetch('tickets', { headers: {} })).status, 401);
+assert.equal((await ticketFetch('tickets/unknown')).status, 404);
+const ticketList = await ticketFetch('tickets');
+assert.equal(ticketList.status, 200);
+assert.deepEqual(await ticketList.json(), { items: [] });
+assert.equal((await ticketFetch('tickets/unknown', {
+  method: 'PATCH', body: JSON.stringify({ operationId: 'op-2', expectedVersion: '1', patch: { title: 'new' } }),
+})).status, 404);
+assert.deepEqual(prepared, [['detail', false], ['list', false], ['write', false]]);
+const lookups = ['operations/op-1', 'operations?operationId=op-1'];
+for (const path of lookups) {
+  const response = await ticketFetch(path);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { receipt });
+}
+receiptVisible = false;
+for (const path of lookups) {
+  const response = await ticketFetch(path);
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const error = await response.json();
+  assert.deepEqual(Object.keys(error).sort(), ['code', 'correlationId']);
+  assert.equal(error.code, 'not_found');
+}
 
 console.log(JSON.stringify({ authorizationCases: n, projected, sealed, enforced, cancelled, written, providerVersion: r.compiled.providerVersion }));
