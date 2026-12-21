@@ -15,7 +15,8 @@
 //   3. prior(): the principal's operation of that ID, committed already. Its replay (below) is the
 //      answer, before any decision (I07).
 //   4. enforceWrite composes the stages (load, authorize, validate, input DLP, commit, the response
-//      authorized again, sealed and finally checked) with the request's signal. The commit gets only the
+//      authorized again, sealed and finally checked) with the request's signal. The transaction
+//      may prepare the response once before commit, never release it. The commit gets only the
 //      validated changes and reports one of a closed set of outcomes. A transaction that found the
 //      decision stale or denied is decided once more, once, on a setup prepared again (attempt 2); so is
 //      a validation refusal, a version_conflict or an invalid change that confirm did not confirm.
@@ -68,6 +69,8 @@ import type {
   FinalCheckContext,
   FinalCheckVerdict,
   MetricsPort,
+  PreparedResponse,
+  PrepareResponse,
   ReadEvidence,
   ReadPlan,
   Subject,
@@ -118,10 +121,12 @@ export const COMMIT_REJECTIONS: readonly CommitRejection[] = Object.freeze(['dup
 /**
  * The host's commit outcome. `after` is the committed resource (a LoadedResource) for the response;
  * `receipt` is the operation's receipt (ADR-041), shown as committed. A duplicate carries the receipt of
- * the operation that was committed meanwhile.
+ * the operation that was committed meanwhile. For transactional protection,
+ * return the exact ready verdict from prepareResponse as `prepared` alongside
+ * the same unchanged `after` object. Never commit on a refusal.
  */
 export type WriteCommit =
-  | { readonly status: 'committed'; readonly after: unknown; readonly receipt: JsonObject }
+  | { readonly status: 'committed'; readonly after: unknown; readonly prepared?: PreparedResponse; readonly receipt: JsonObject }
   | { readonly status: 'rejected'; readonly reason: 'duplicate'; readonly receipt: JsonObject }
   | { readonly status: 'rejected'; readonly reason: Exclude<CommitRejection, 'duplicate'> };
 
@@ -142,7 +147,7 @@ export interface WriteSetup {
   /** The resource as it is now: a LoadedResource (its snapshot for the write, the values for a replayed item), or undefined. */
   load(context: CallContext): Awaitable<unknown>;
   /** The guarded transaction: only validated changes; it re-checks the epoch, the version and the permission (ADR-040). */
-  commit(command: WriteCommand, context: CallContext): Awaitable<WriteCommit>;
+  commit(command: WriteCommand, context: CallContext, prepareResponse: PrepareResponse): Awaitable<WriteCommit>;
   /** Required (INV-11): the last check before the response or a replayed item is delivered. */
   finalCheck(context: FinalCheckContext): Awaitable<FinalCheckVerdict>;
   /** Required (I07): the operation of the request's ID, committed already, or undefined. */
@@ -408,11 +413,11 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
           return isPlainObject(v) && Object.hasOwn(v, 'resource') ? v.resource : v;
         },
         ...(s.refreshPrincipal === undefined ? {} : { refreshPrincipal: (c: CallContext) => s.refreshPrincipal!(c) }),
-        commit: async (command, c): Promise<CommitOutcome> => {
-          const out = commitOf(await s.commit(command, c));
+        commit: async (command, c, prepareResponse): Promise<CommitOutcome> => {
+          const out = commitOf(await s.commit(command, c, prepareResponse));
           if (out === undefined) throw BAD_COMMIT;
           outcome = out;
-          return out.status === 'committed' ? { status: 'committed', after: out.after } : { status: 'rejected' };
+          return out.status === 'committed' ? { status: 'committed', after: out.after, ...(out.prepared === undefined ? {} : { prepared: out.prepared }) } : { status: 'rejected' };
         },
         respond: {
           protection: s.protection,
@@ -511,7 +516,7 @@ export interface ReceiptRouteOptions<P> {
   /** A fixed path with one strictly decoded operationId query value, including non-path IDs. */
   readonly operationIdInQuery?: true;
   readonly path: string;
-  prepare(request: Pick<WriteRequest<P>, 'principal' | 'signal' | 'operationId' | 'correlationId'>): Awaitable<{
+  prepare(request: Pick<WriteRequest<P>, 'principal' | 'signal' | 'operationId' | 'correlationId' | 'deadlineExpired'>): Awaitable<{
     lookup(): Awaitable<JsonObject | undefined>;
     visible(): Awaitable<boolean>;
   }>;
@@ -526,21 +531,26 @@ export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P
   if (operationIdInQuery && path.includes(':')) throw new TypeError('receiptRoute: expected a fixed path');
   const param = operationIdInQuery ? undefined : idParamOf(path);
   const keys = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'];
-  async function handle({ principal, params, query, signal, correlationId }: RouteInput<P>): Promise<RouteAnswer> {
+  async function handle({ principal, params, query, signal, correlationId, deadlineExpired }: RouteInput<P>): Promise<RouteAnswer> {
     const missing: RouteAnswer = { status: 404, body: { code: 'not_found', correlationId } };
     const unavailable: RouteAnswer = { status: 503, body: { code: 'unavailable', correlationId } };
     const operationId = param === undefined ? query.operationId : params[param];
     if (!operationId || !OPAQUE.test(operationId)) return missing;
     try {
-      const s = await prepare(Object.freeze({ principal, operationId, signal, correlationId }));
+      const expired = () => signal.aborted || deadlineExpired?.() === true;
+      if (expired()) return unavailable;
+      const s = await prepare(Object.freeze({ principal, operationId, signal, correlationId,
+        ...(deadlineExpired === undefined ? {} : { deadlineExpired }) }));
+      if (expired()) return unavailable;
       const receipt = await s.lookup();
+      if (expired()) return unavailable;
       if (receipt === undefined) return missing;
       if (!isJsonObject(receipt) || Object.keys(receipt).length !== keys.length ||
           keys.some(k => !Object.hasOwn(receipt, k) || typeof receipt[k] !== 'string') ||
           receipt.operationId !== operationId || receipt.status !== 'committed') return unavailable;
       const answer = receiptAnswer(receipt);
-      if (await s.visible() !== true) return missing;
-      return signal.aborted ? unavailable : answer;
+      const visible = await s.visible();
+      return expired() ? unavailable : visible === true ? answer : missing;
     } catch { return unavailable; }
   }
   return protectedRoute<P>({ method: 'GET', path, handle,

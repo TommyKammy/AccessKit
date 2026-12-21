@@ -54,7 +54,8 @@ V2-03でCIの参照固定、実効workflowの候補識別、公開用の記録�
 | V2-15　認可 | [ルートのcoreに候補選択を集約](../../../docs/plan/v2-15/authorization.md)。本人HTTPの行・項目判定、一覧SQL、並行変更を[検証済み](../../../docs/measurements/V2-15-authorization.md)。旧authz-caslは移植元の回帰試験に残す |
 | V2-16　保護 | [ルートで封印を集約](../../../docs/measurements/V2-16-protection.md)。[ADR-069](../../../docs/adr/ADR-069-structured-read-protection.md)を採択し構造化読取と部分マスクを移植。旧protectの試験を維持 |
 | V2-17　DLP | [起動5条件と実Presidioの検証](../../../docs/measurements/V2-17-dlp.md)をルートへ移植。Ticketの実サービス試験は旧workspaceなしで実行できる。D3未承認につき検証専用 |
-| V2-18以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。保証と試験の移植後に製品workspaceを一本化し、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
+| V2-18　強制処理 | [Ticketの共通経路と取引内の応答準備](../../../docs/plan/v2-18/enforcement.md)をルートで実装。[検証記録](../../../docs/measurements/V2-18-enforcement.md)。経路登録の非公開化はADR-070案の判断待ち |
+| V2-19以降の案 | [ルートの初回リリース計画](../../../docs/plan/first-release.md) で管理する。保証と試験の移植後に製品workspaceを一本化し、公開候補の作成前に `v2/` を廃止する。現行の分離とWeek 6の判定は維持する |
 
 ## 同居時に守る境界
 

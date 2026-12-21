@@ -387,3 +387,42 @@ test('a detector ID and version of the scanner\'s maximum length (128 each) give
   assert.deepEqual([...r.response.evidence.detectorVersions], [`${id}@${version}`]);
   assert.equal(r.response.evidence.detectorVersions[0].length, 257);
 });
+
+test('V2-18: transactional protection scans each projected field once and releases only after confirmation', async () => {
+  const seen = [];
+  const { plan, calls } = writePlan({}, { dlp: scannerOf([finder('out', PHONE, 'contact.phone', seen)], [true]) });
+  const after = { resource: { ...RESOURCE, version: '8' }, values: AFTER };
+  let verdict, late;
+  plan.commit = async (_command, _context, prepare) => {
+    late = prepare;
+    verdict = await prepare(after);
+    calls.push('commit');
+    return { status: 'committed', after, prepared: verdict };
+  };
+  const r = await enforceWrite(plan);
+  assert.deepEqual(verdict, { status: 'ready' });
+  assert.deepEqual(calls, ['load', 'commit', 'finalCheck']);
+  assert.equal(bodyOf(r.response).internalNote, 'call [REDACTED] now');
+  assert.equal((await late(after)).status, 'refused');
+  assert.deepEqual(seen.sort(), [AFTER.id, AFTER.title, AFTER.status, AFTER.internalNote].sort());
+  assert.equal(r.evidence.response.dlp.scanned, seen.length);
+});
+
+test('V2-18: output failure or exhausted input + output budget refuses inside the transaction', async () => {
+  for (const budget of [true, false]) {
+    const { plan, calls } = writePlan(budget ? {
+      input: { title: 'a'.repeat(KIB64 - 46), status: 'closed' },
+      inputDlp: scannerOf([finder('in', SECRET, 'secret.key')], [true], { direction: 'input' }),
+    } : {}, { dlp: scannerOf([budget ? finder('out', PHONE, 'contact.phone') : failing('out')], [true]) });
+    let verdict;
+    plan.commit = async (_command, _context, prepare) => {
+      verdict = await prepare({ resource: { ...RESOURCE, version: '8' }, values: AFTER });
+      return { status: 'rejected' };
+    };
+    const r = await enforceWrite(plan);
+    assert.deepEqual(verdict, { status: 'refused', stage: 'dlp_output', reasonCode: budget ? 'TEXT_TOO_LARGE' : 'DETECTOR_FAILED' });
+    assert.equal(r.status, 'rejected');
+    assert.equal(r.response, undefined);
+    assert.deepEqual(calls, ['load']);
+  }
+});

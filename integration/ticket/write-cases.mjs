@@ -57,6 +57,27 @@ export function writeCases(engine, open) {
       scan: fn => { inspect = fn; }, expire: () => { offset = 3700000; } });
   });
 
+  scenario('V2-18: one inspection per item, none for receipts or conflicts, a fresh one on replay', async f => {
+    const seen = [];
+    f.scan(text => { seen.push(text); return clean(text); });
+    const first = await f.patch();
+    assert.equal(first.status, 200);
+    const { item, receipt } = await first.json();
+    assert.equal(item.title, change.patch.title);
+    assert.deepEqual(seen, [item.title]);
+    for (const response of [await f.receipt(), await f.byId(change.operationId)]) {
+      assert.equal(response.headers.get('etag'), null);
+      assert.deepEqual(await response.json(), { receipt });
+    }
+    await noBody(await f.patch({ ...change, patch: { status: 'closed' } }), 409, 'operation_conflict');
+    assert.deepEqual(seen, [item.title]);
+    assert.deepEqual(await (await f.read()).json(), item);
+    assert.deepEqual(seen, [item.title, item.title]);
+    assert.deepEqual(await (await f.patch()).json(), { receipt, item });
+    assert.deepEqual(seen, [item.title, item.title, item.title]);
+    await f.check(2, 1);
+  });
+
   scenario('I03/I05: independent row denial, version after authorization and closed input', async f => {
     for (const n of [2,3,5,6]) await noBody(await f.patch({ ...change, expectedVersion: 'wrong' }, n), 404);
     await noBody(await f.patch({ ...change, expectedVersion: '01' }), 409, 'version_conflict');

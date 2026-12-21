@@ -479,3 +479,27 @@ test('ADR-063: the response budget covers the entire sealed envelope', async () 
   assert.equal(r.headers.get('etag'), null);
   assert.equal((await r.json()).code, 'internal_error');
 });
+
+test('V2-18: receipt paths share the Gateway deadline, including a lookup that outlasts it', async () => {
+  for (const query of [false, true]) {
+    let tick = 0, clock, confirmations = 0;
+    const route = facade.receiptRoute({
+      ...(query ? { path: '/ops', operationIdInQuery: true } : { path: '/ops/:id' }),
+      prepare({ deadlineExpired }) {
+        clock = deadlineExpired;
+        return {
+          lookup() { tick += 1000000; return RECEIPT; },
+          visible() { confirmations++; return true; },
+        };
+      },
+    });
+    const gateway = createGateway({ routes: [route], authenticate, monotonicNow: () => tick });
+    const r = await gateway.fetch(new Request('http://facade.test/ops' + (query ? '?operationId=op-1' : '/op-1'),
+      { headers: { authorization: 'Bearer agent' } }));
+    assert.equal(clock(), true);
+    assert.equal(confirmations, 0);
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('etag'), null);
+    assert.deepEqual(Object.keys(await r.json()).sort(), ['code','correlationId']);
+  }
+});

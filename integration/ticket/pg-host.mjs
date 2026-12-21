@@ -4,7 +4,7 @@ import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit/pla
 import { checkListResource } from '@accesskit/plan-kysely/list';
 import { checkCursorTable, findCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
 import { ticketReadContract } from '../../examples/reference-host/src/ticket-detail/store.mjs';
-import { createTicketReadHost } from '../../examples/reference-host/src/ticket-detail/host.mjs';
+import { createTicketHost } from '../../examples/reference-host/src/ticket-detail/host.mjs';
 import { pgOperations } from './pg-operations.mjs';
 import { ticketRulesHold } from '../../examples/reference-host/src/write.mjs';
 
@@ -188,5 +188,5 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
     close() {}, // the application pool belongs to the host
   };
   if (writes) store.ops = await pgOperations({ db, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit });
-  return createTicketReadHost({ store, directory, identity, provider, corpusLanguage, monotonicNow });
+  return createTicketHost({ store, directory, identity, provider, corpusLanguage, monotonicNow });
 }

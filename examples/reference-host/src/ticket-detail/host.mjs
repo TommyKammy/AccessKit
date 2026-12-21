@@ -52,18 +52,18 @@ function failure(status, correlationId) {
 // header or use the English detector as a fallback for other corpora.
 export function createTicketDetailHost({ path, identity, provider, corpusLanguage }) {
   if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
-  return createTicketReadHost({ store: openDetailStore(path), directory: openDirectory(path), identity, provider, corpusLanguage });
+  return createTicketHost({ store: openDetailStore(path), directory: openDirectory(path), identity, provider, corpusLanguage });
 }
 
 // Opt in only on a freshly initialized integration database.
 export function createTicketWriteHost({ path, identity, provider, corpusLanguage }) {
   if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
-  return createTicketReadHost({ store: openDetailStore(path, { writes: true }), directory: openDirectory(path), identity, provider, corpusLanguage });
+  return createTicketHost({ store: openDetailStore(path, { writes: true }), directory: openDirectory(path), identity, provider, corpusLanguage });
 }
 
-// The PG composition supplies the same verified principal and protected detail,
-// plus a list adapter. The V2-06 SQLite reference remains detail-only.
-export function createTicketReadHost({ store, directory, identity, provider, corpusLanguage, monotonicNow = () => performance.now() }) {
+// One Gateway for the registered operations. PostgreSQL supplies list support;
+// a store without write support cannot register PATCH or receipt routes.
+export function createTicketHost({ store, directory, identity, provider, corpusLanguage, monotonicNow = () => performance.now() }) {
   if (corpusLanguage !== 'en') throw new TypeError('Only the English synthetic corpus is supported');
   const fixed = dlpScanners({ output: new URL('../../config/ticket-output.dlp.json', import.meta.url) }).output;
   // Keep the authenticated decision bound to this invocation across Gateway
@@ -93,11 +93,26 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
     },
   });
 
+  // Every route binds the verified credential to the Gateway's signal and
+  // monotonic clock. The operation-specific checks still run at their own
+  // transaction boundaries, including after waits for locks and scanners.
+  function bind({ principal, signal, deadlineExpired, correlationId }) {
+    const state = requests.getStore();
+    if (typeof deadlineExpired !== 'function' || !state.credential || !Number.isFinite(state.expires)) {
+      throw new Error('Missing Ticket request context');
+    }
+    const context = Object.freeze({ principal, channel: 'http', correlationId, signal, deadlineExpired,
+      expires: state.expires, credential: state.credential });
+    const valid = () => !signal.aborted && !deadlineExpired() && identity.now().getTime() < context.expires;
+    return { state, context, valid };
+  }
+
   const detail = readRoute({
     path: '/v1/tickets/:id',
-    prepare({ id, principal, signal, correlationId, deadlineExpired }) {
-      const state = requests.getStore();
-      const context = Object.freeze({ principal, id, channel: 'http', correlationId, signal, deadlineExpired, expires: state.expires, credential: state.credential });
+    prepare(request) {
+      const { principal, signal, deadlineExpired, id } = request;
+      const { state, context: bound, valid } = bind(request);
+      const context = Object.freeze({ ...bound, id });
       state.context = context;
       const requestStatus = code => signal.aborted || deadlineExpired() ? 503 : identity.now().getTime() >= context.expires ? 401 : code;
       // A cancelled finalCheck may still own a queued transaction. Join that
@@ -114,7 +129,7 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
       }
       let title;
       async function current({ accessEpoch, resourceVersion }) {
-        return !signal.aborted && !deadlineExpired() && !await store.isRevoked(context.credential) && identity.now().getTime() < context.expires &&
+        return valid() && !await store.isRevoked(context.credential) && valid() &&
           principal.accessEpoch === accessEpoch && state.version === resourceVersion &&
           store.current(principal, id, resourceVersion);
       }
@@ -149,11 +164,11 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
   const routes = [detail];
   if (store.list) routes.push(listRoute({
     path: '/v1/tickets', statuses: store.statuses,
-    prepare({ principal, correlationId, signal, deadlineExpired }, query) {
-      const state = requests.getStore();
-      const valid = () => !signal.aborted && !deadlineExpired() && identity.now().getTime() < state.expires;
+    prepare(request, query) {
+      const { state, context, valid } = bind(request);
+      const { principal, signal, correlationId, credential } = context;
       state.page = { correlationId };
-      const page = store.list({ principal, correlationId, query, credential: state.credential, valid,
+      const page = store.list({ principal, correlationId, query, credential, valid,
         rejectCredential() { state.page.rejected = true; } });
       return {
         compiled: store.compiled, protection: store.protection, principal,
@@ -171,7 +186,7 @@ export function createTicketReadHost({ store, directory, identity, provider, cor
     },
   }));
   if (store.ops) routes.push(...operationRoutes({
-    store, requests, identity, dlp: fixed,
+    store, bind, dlp: fixed,
     inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
     checkTitle: (text, signal) => checkTitle(provider, text, signal),
   }));

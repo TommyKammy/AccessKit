@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openReadWrite } from '../src/db.mjs';
 import { openOutboxDelivery } from '../src/audit.mjs';
-import { createTicketReadHost } from '../src/ticket-detail/host.mjs';
+import { createTicketHost } from '../src/ticket-detail/host.mjs';
 import { openDetailStore } from '../src/ticket-detail/store.mjs';
 import { openDirectory } from '../src/directory.mjs';
 import { seed } from './detail-fixture.mjs';
@@ -29,7 +29,7 @@ async function open(provider, identity, monotonicNow) {
     if (after) { const fn = after; after = undefined; await fn(); }
     return result;
   };
-  const host = createTicketReadHost({ store, directory: openDirectory(path), identity, provider, monotonicNow, corpusLanguage: 'en' });
+  const host = createTicketHost({ store, directory: openDirectory(path), identity, provider, monotonicNow, corpusLanguage: 'en' });
   let stopped;
   const stop = () => stopped ??= host.close();
   return {

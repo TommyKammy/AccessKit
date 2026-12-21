@@ -19,5 +19,5 @@ export type { ListPresenterPlan, Presented, PresentReasonCode, PresentStage, Rea
 export { listPresenterOf } from './list.js';
 export type { ReadEnforcement, ReadEvidence, ReadPlan, ReadReasonCode, ReadStage } from './read.js';
 export { enforceRead } from './read.js';
-export type { CommitOutcome, ResponseEvidence, ResponseReasonCode, ResponseStage, WriteCommand, WriteEnforcement, WriteEvidence, WritePlan, WriteReasonCode, WriteStage } from './write.js';
+export type { CommitOutcome, PreparedResponse, PrepareResponse, ResponseEvidence, ResponseReasonCode, ResponseStage, WriteCommand, WriteEnforcement, WriteEvidence, WritePlan, WriteReasonCode, WriteStage } from './write.js';
 export { enforceWrite } from './write.js';

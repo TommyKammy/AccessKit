@@ -2,7 +2,6 @@
 // exception inside it always rolls back, including failures after UPDATE.
 import { isDeepStrictEqual } from 'node:util';
 import { authorize } from '@accesskit/core';
-import { enforceRead } from '@accesskit/enforcement';
 import { validateAuditEvent } from '@accesskit/audit';
 import { receiptRoute, writeRoute } from '@accesskit/facade';
 import { fingerprintOf, receiptOf } from '../operation.mjs';
@@ -31,26 +30,24 @@ function records(request, evidence, version, fields, fingerprint) {
   return { event, row };
 }
 
-export function operationRoutes({ store, requests, identity, checkTitle, inputDlp, dlp }) {
+export function operationRoutes({ store, bind, checkTitle, inputDlp, dlp }) {
   const { compiled, protection, ops } = store;
-  function context({ principal, operationId, signal, correlationId, deadlineExpired }) {
-    const state = requests.getStore();
-    state.operation = { correlationId, credential: state.credential };
-    const valid = () => !signal.aborted && !deadlineExpired?.() && identity.now().getTime() < state.expires;
-    const credential = state.credential;
+  function operation(request) {
+    const { state, context, valid } = bind(request);
+    const { principal, credential, correlationId } = context;
+    const { operationId } = request;
+    state.operation ??= { correlationId, credential };
     const visible = async () => valid() && await ops.visible(principal, credential) && valid();
     const lookup = () => ops.lookup(principal, operationId);
-    return { valid, visible, lookup, credential };
+    return { state, valid, visible, lookup, credential };
   }
 
   function prepare(request) {
     const { principal: p, id, operationId, patch, expectedVersion, signal, attempt } = request;
-    const state = requests.getStore();
+    const { state, valid, visible, lookup, credential } = operation(request);
     // Only a version race may be re-authorized. In particular, never repeat
     // a committed field denial or a failed post-update protection check.
     if (attempt === 2 && !state.operation?.versionRace) return undefined;
-    if (typeof request.deadlineExpired !== 'function') throw new Error('Ticket write requires a monotonic deadline');
-    const { valid, visible, lookup, credential } = context(request);
     const fingerprint = fingerprintOf(purpose, id, expectedVersion, patch);
     const expectedAccessEpoch = p.accessEpoch;
     let replay = false;
@@ -81,7 +78,7 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
         if (checkedVersion !== c.resourceVersion && await checkTitle(title, signal) !== 'clean') return false;
         return current(c);
       },
-      async commit(command) {
+      async commit(command, _context, prepareResponse) {
         const { changes, target } = command;
         const fields = Object.keys(changes).sort();
         if (!fields.length || fields.some(k => k !== 'title' && k !== 'status')) return rejected('invalid');
@@ -116,11 +113,8 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
             checkRequest();
             const { row, after } = await tx.apply(before, changes);
             if (!isDeepStrictEqual({ ...row }, intended)) throw new Error('Unintended Ticket change');
-            const checked = await enforceRead({
-              compiled, protection, dlp, signal, principal: p, resourceId: id, expectedAccessEpoch,
-              load: () => after, finalCheck: valid,
-            });
-            if (checked.status !== 'deliver') {
+            const checked = await prepareResponse(after);
+            if (checked.status !== 'ready') {
               if (checked.stage === 'authorize' || checked.reasonCode === 'BLOCK_FINDING') throw new Withhold();
               throw new Error('Required protection failed');
             }
@@ -131,7 +125,7 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
             await tx.save(saved);
             if (!await tx.confirm(row) || !valid()) throw new Error('Ticket changed before commit');
             checkedVersion = after.resource.version;
-            return { status: 'committed', after, receipt: receiptOf(saved.row) };
+            return { status: 'committed', after, prepared: checked, receipt: receiptOf(saved.row) };
           }, {
             checkRequest,
             beforeCommit(result) {
@@ -161,7 +155,7 @@ export function operationRoutes({ store, requests, identity, checkTitle, inputDl
     };
   }
   function prepareReceipt(request) {
-    const { lookup, visible } = context(request);
+    const { lookup, visible } = operation(request);
     return { visible, async lookup() {
       const row = await lookup();
       return row?.purpose === purpose && row.resource_type === 'Ticket' ? receiptOf(row) : undefined;

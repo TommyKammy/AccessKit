@@ -39,7 +39,7 @@ const gateway = createGateway<PrincipalSnapshot>({
 | `dlp-detectors/email` | `emailDetector` | — | メール検査 |
 | `dlp-detectors/phone` | `phoneDetector` | — | 電話番号検査 |
 | `dlp-secretlint` | `secretlintDetector` | — | 資格情報の検査 |
-| `enforcement` | `enforceRead`, `enforceWrite`, `listPresenterOf` | `ReadPlan`, `ReadEnforcement`, `WritePlan`, `WriteCommand`, `WriteEnforcement`, `ListPresenterPlan`, `ReadPresenter`, `LoadedResource`, `CallContext`, `FinalCheckContext`, `FinalCheckVerdict`, `MetricsPort` | ホストの取引内の再読取、独立した強制処理。Facadeと同じ更新を再実行しない |
+| `enforcement` | `enforceRead`, `enforceWrite`, `listPresenterOf` | `ReadPlan`, `ReadEnforcement`, `WritePlan`, `WriteCommand`, `PrepareResponse`, `PreparedResponse`, `WriteEnforcement`, `ListPresenterPlan`, `ReadPresenter`, `LoadedResource`, `CallContext`, `FinalCheckContext`, `FinalCheckVerdict`, `MetricsPort` | ホストの取引内の再読取、独立した強制処理。Facadeと同じ更新を再実行しない |
 | `plan-kysely` | `checkMapping`, `checkRls`, `withAuthzContext`, `attributesOf`, `whereOf`, `pageOf` | `PlanMapping`, `MappedAttribute`, `PageSpec`, `PageFilter`, `Unsupported` | 設定照合、取引、絞込みとページ取得 |
 | `plan-kysely/list` | `checkListResource`, `listPage` | `ListResource`, `PrincipalSource`, `ListRequest`, `ListPage`, `ListPresenter` | Ticketは設定照合のみ。独立ページ制御は第4節 |
 | `plan-kysely/cursor` | `checkCursorTable`, `findCursor`, `refusalBeforePlan`, `refusalAfterPlan`, `issueCursor`, `forgetCursor`, `sweepExpired`, `cursorTableStatements` | `CursorTable`, `CursorRecord`, `FoundCursor`, `CursorRefusal` | 継続位置の照合・発行・失効と表管理 |
@@ -72,14 +72,16 @@ const gateway = createGateway<PrincipalSnapshot>({
 
 ## 4. Ticketホストの実装契約
 
-詳細・一覧・更新の `prepare` は `principal, signal, correlationId` と `deadlineExpired` を受け取る。`GatewayOptions.monotonicNow` や期限確認が汎用型で任意でも、Ticketでは認証前から同じ単調時計の期限を使う。再判定で延長しない。各Setupには `compiled, protection, principal, expectedAccessEpoch` を渡し、必要なDLPと監査が欠けたら要求を通さない。以下の戻り値は同期・非同期のどちらでもよい。
+詳細・一覧・更新・受領証の `prepare` は `principal, signal, correlationId` と `deadlineExpired` を受け取る。`GatewayOptions.monotonicNow` や期限確認が汎用型で任意でも、Ticketでは認証前から同じ単調時計の期限を使う。再判定で延長しない。詳細・一覧・更新のSetupには `compiled, protection, principal, expectedAccessEpoch` を渡し、必要なDLPと監査が欠けたら要求を通さない。以下の戻り値は同期・非同期のどちらでもよい。
 
 | 操作 | ホストが受け取る引数と返すもの | 確定前の責任 |
 |---|---|---|
 | 詳細 | `readRoute({ path, prepare })` の `prepare(request: ReadRequest<P>)` に `id`。`ReadSetup` または `undefined` | `load` で対象を取得し、`finalCheck` で所属・権限版・行版・期限を照合。許可・拒否のうち該当する決定を1件記録。`recordRefusal` などの必須記録を通知専用の `settled` に任せない |
 | 一覧 | `listRoute({ path, statuses, prepare })` の `prepare(request, query: ListQuery)` に `limit, status?, cursor?`。`ListSetup` | `select(plan)` で認可条件とfilterをLIMIT前に適用し、ID昇順で最大 `limit + 1` 件を返す。`checkItem(row)` は返す各行の追加検査。`finish(status)` で先読みを含めて失効と行版を再確認し、cursor発行前と確定直前に期限を確認。成功時だけ続きと監査を同じ取引で確定 |
-| 更新 | `writeRoute({ path, prepare })` の `prepare(request: WriteRequest<P>)` に `id, operationId, expectedVersion, patch, attempt`（1または2）。`WriteSetup` または `undefined` | `action, inputDlp, load, prior, visible, commit, finalCheck` を用意。`prior()` とロック下で同一操作を照合。`commit(command, context)` は `WriteCommit` を返す。変更前に再認可・版照合、更新後に再読取・保護を行い、業務行・受領証・成功outboxを同時確定。項目拒否では業務行を変えずdeny監査を確定 |
-| 受領証 | `receiptRoute({ path, operationIdInQuery?, prepare })` の `prepare` は `principal, operationId, signal, correlationId` のみ。`{ lookup, visible }` を返す | `lookup()` はテナントと主体で限定した受領証または `undefined`。`visible()` で現在の所属を再確認。パス形式と固定パスのクエリ形式で同じ処理を使う。クエリは `encodeURIComponent` で符号化し一度だけ復号 |
+| 更新 | `writeRoute({ path, prepare })` の `prepare(request: WriteRequest<P>)` に `id, operationId, expectedVersion, patch, attempt`（1または2）。`WriteSetup` または `undefined` | `action, inputDlp, load, prior, visible, commit, finalCheck` を用意。`prior()` とロック下で同一操作を照合。`commit(command, context, prepareResponse)` は `WriteCommit` を返す。変更前に再認可・版照合、更新後に再読取・保護を行い、業務行・受領証・成功outboxを同時確定。項目拒否では業務行を変えずdeny監査を確定 |
+| 受領証 | `receiptRoute({ path, operationIdInQuery?, prepare })` の `prepare` は `principal, operationId, signal, correlationId, deadlineExpired`。`{ lookup, visible }` を返す | `lookup()` はテナントと主体で限定した受領証または `undefined`。`visible()` で現在の所属を再確認。パス形式と固定パスのクエリ形式で同じ処理を使う。クエリは `encodeURIComponent` で符号化し一度だけ復号 |
+
+[V2-18の取引内準備](../v2-18/enforcement.md)では、更新後に再取得した行で `await prepareResponse(after)` を一度実行する。拒否や必須検査の失敗は取り消す。確定成功時の `WriteCommit` は `after` と `prepared` に元の行と成功判定をそれぞれそのまま渡す。応答は確定後の開示確認を経て初めて渡す。
 
 詳細・更新で `prepare` が `undefined` なら404。内容や版に固有の拒否を返す前には `confirm` で開示権を再確認し、確認できなければ存在を明かさない。一覧の `finish` は200・400・403・503を受け取り、失敗を成功に変更しない。検査に失敗したページの部分返却は禁止。独立して `listPage(db, resource, principals, request)` を選ぶ場合は `listPresenterOf(plan)` と組み合わせ、同じページに `listRoute` を適用しない。
 
@@ -104,7 +106,7 @@ const gateway = createGateway<PrincipalSnapshot>({
 
 ## 6. 利用側から除外するもの
 
-`markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。[V2-11時点の検証範囲](../../measurements/V2-11-public-api.md)に続き、[V2-16](../../measurements/V2-16-protection.md)で下書きと封印操作を公開入口から除外した。Gatewayの経路登録はV2-18で扱う。
+`markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。[V2-11時点の検証範囲](../../measurements/V2-11-public-api.md)に続き、[V2-16](../../measurements/V2-16-protection.md)で下書きと封印操作を公開入口から除外した。Gatewayの経路登録は開発用配布物から引き続き参照できる。[ADR-070案](../../adr/ADR-070-private-route-registration.md)で非公開化を提案している。
 
 [構造化読取](../v2-16/protection.md)は `compileProtectionProfile` の第3引数で `structured: { version, contract: resource.readProtection }` を指定する。開示する自由記述の必須検査がない場合は封印しない。
 
