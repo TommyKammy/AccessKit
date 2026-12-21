@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-12以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
+2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-13以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
 
 ## 1. 方針から統合実装まで
 
@@ -9,7 +9,7 @@
 | V2-09 初回リリース方針 | 採択済み。0.1.0の提供範囲、公開候補作成前の二重構成の解消、公開と実ホスト導入の判定を確定 |
 | V2-10 統合アーキテクチャ | [ADR-065](../adr/ADR-065-unified-architecture.md) と[移植対応表](v2-10/migration-map.md)を2026-12-21にPOが提案どおり採択。既存13単位と定義用contract、個別承認のPresidio adapter、移植順と削除条件を決定 |
 | V2-11 公開API | [ADR-066](../adr/ADR-066-public-api.md)と[公開API仕様](v2-11/public-api.md)で入口・型・エラー、ホストの責任、内部専用の機能を定義。[Ticketの5経路を現行tarballで検証](../measurements/V2-11-public-api.md)。2026-12-21にPOが提案どおり採択 |
-| V2-12 実行環境 | 最低Node版、Web標準とNode固有の境界、対応DBと版、CIの組合せを確定する。現行のNode 26と22.12の両方に対応すると仮定しない |
+| V2-12 実行環境 | [ADR-067案](../adr/ADR-067-runtime-support.md) と[検証表](v2-12/runtime-matrix.md)でNode 26.13.0以上の26系、PG 17.12以上の17系、Web標準とホストの境界、CIの組合せを提案。[現行構成の検証](../measurements/V2-12-runtime.md)を実施。POの採否待ち |
 | V2-13 対象外の扱い | MCP・委任の隔離試験と設計の保存先を定める。初回に含める変更はADR-036と公開範囲の再審査を先に行う |
 | V2-14 契約生成 | 資源定義と生成器を移植し、ルートだけで生成物と独立した期待表を照合する |
 | V2-15 認可 | 判定を一つに集約。拒否優先、実体評価、一覧SQLとの一致、失効・並行変更を試験する |

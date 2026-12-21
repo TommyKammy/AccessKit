@@ -30,6 +30,8 @@ V2-04〜08のレビュー結果と修正記録を次にまとめています。
 
 [ADR-066](docs/adr/ADR-066-public-api.md) と[公開API仕様](docs/plan/v2-11/public-api.md) に、HTTP経路とホストの責任をまとめました。[Ticketの組込み例](test/consumer/ticket-http.ts) は[配布物の利用側試験](docs/measurements/V2-11-public-api.md)で確認しています。
 
+[ADR-067案](docs/adr/ADR-067-runtime-support.md) では、統合後の参照構成にNode 26.13.0以降の26系とPostgreSQL 17.12以降の17系を提案しています。[実行環境別の検証表](docs/plan/v2-12/runtime-matrix.md) と[ローカル検証結果](docs/measurements/V2-12-runtime.md) に、Web標準で使う部品とホスト側の検証範囲をまとめました。
+
 [ADR-061](docs/adr/ADR-061-staged-v2-integration.md) に沿って、[v2](v2/README.md) は専用のworkspaceとCIで検証します。以下の開発手順は既存製品用です。v2は既存の依存・配布・起動経路に含まれません。[V2-03の検証記録](docs/measurements/V2-03-workspace.md) に同居の確認範囲と保留事項をまとめています。[V2-04の参照比較](docs/measurements/V2-04-reference-comparison.md)ではTicketの行認可・投影・更新・失効の差を確認しました。
 
 ## 開発
