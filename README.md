@@ -40,6 +40,8 @@ V2-04〜08のレビュー結果と修正記録を次にまとめています。
 
 [V2-16の保護処理](docs/measurements/V2-16-protection.md) では、詳細・一覧・更新応答の投影から封印までを `protector-json` に集約しました。[ADR-069](docs/adr/ADR-069-structured-read-protection.md) に基づき、生成契約を指定した読取で[ネスト・配列と部分マスク](docs/plan/v2-16/protection.md)を利用できます。
 
+[V2-21のProject](docs/plan/v2-21/project.md)は、Ticketと同じ公開APIを使う第2資源です。請求コードの機密化が詳細・一覧・更新・再送・監査に反映されることを、[実tarballとPostgreSQLで検証しました](docs/measurements/V2-21-project.md)。
+
 [V2-20のTicket参照ホスト](examples/reference-host/README.md)には契約生成、設定、PostgreSQLの初期化、HTTPと監査配送の実装があります。設計文書や旧workspaceがない環境で製品のtarballを使い、[4操作と監査配送を検証しました](docs/measurements/V2-20-ticket-host.md)。
 
 [V2-19の取引と監査](docs/plan/v2-19/db-and-audit.md)では、Ticketの更新と同じ取引で成功監査の挿入件数と受領証の内容を確認します。確定応答を失った場合の照合と、配送を再開した場合の重複排除を[PostgreSQLで検証しました](docs/measurements/V2-19-db-and-audit.md)。
@@ -58,8 +60,9 @@ Node 26.13.0以上の26系、pnpm 12.23.0。依存のlifecycle scriptは実行�
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm test   # build、契約との型一致、生成validatorとTicket契約の同一性、依存境界、node:test（単体・契約・property）
 pnpm run package:check   # 古いbuild出力を消して再build。実tarballを空のconsumerへinstallし、実行・型検査・bundle（gzip予算、混入）を確認
-pnpm run package:check -- --ticket-postgres   # 専用PostgreSQLで配布物からTicketの実HTTPと監査配送を確認
+pnpm run package:check -- --ticket-postgres   # 専用PostgreSQLで配布物からTicketとProjectの実HTTPと監査配送を確認
 pnpm run bench   # 性能・memoryのGate（08 §2）。独立3 run・warm測定1000回で予算を判定（`--raw <file>`でraw samplesを保存）
+pnpm run build:project      # Projectの現行分類から参照ホスト用JSONを再生成
 pnpm run build:ticket       # Ticketの参照ホスト用JSONを再生成。期待表は手動で管理する
 pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021。生成物はコミットする）
 ```
@@ -70,7 +73,7 @@ pnpm run build:validators   # 凍結Schemaからvalidatorを再生成（ADR-021�
 - `packages/provider-casl`（`@accesskit/provider-casl`）: CASLを使う`RuleMatchProvider`（ADR-001）。
 - `packages/protector-json`（`@accesskit/protector-json`、D1-01〜D1-03）: 平坦DTOの許可リスト投影`projectRead`、出力schema、保護profile（固定文字列mask・remove・block）と確定bytesの`protectRead`、write DTOの検証`validateWrite`と入力schema（ADR-005、ADR-025、ADR-026、ADR-027）。外部依存0、coreはpeer。
 - `packages/enforcement`（`@accesskit/enforcement`、E1-01〜E1-03）: 認可・投影・保護・ホストのreadまたはguarded commandを04 §4の順に合成する`enforceRead`・`enforceWrite`。配送できるのは確定bytesだけ（ADR-028）。リクエストのAbortSignal（cancel・期限）で遅れた結果を採用せず、最終チェックで判定のepoch・versionの変化を見つけたら1回だけ読み直す。最新の実行だけが結果を適用する`createOwner`（ADR-029）。すべての結果に、ID・原文・値のないevidenceを付け、任意の`MetricsPort`へ運用指標を送る（ADR-018、ADR-030）。外部依存0、coreとprotector-jsonはpeer。
-- [`examples/reference-host`](examples/reference-host/README.md)（private）にはTicketの統合例と従来のI0・I1検証用実装がある。統合例はPostgreSQLで4操作を実行する。以下の説明は従来のSQLite検証用実装に対応する。主体・membership・roleもDBに置き、主体のsnapshotはtenantごとに1文で作る。sessionは1つのtenantに束縛し、epochはDBのtriggerが進める（I1-01、ADR-032）。製品パッケージではない。GETは`enforceRead`で処理し、応答の本文は確定bytesだけ（D1-01・D1-02・E1-01）。リクエストごとに切断と期限のsignalを渡し、最終チェックでpolicy・epoch・version・sessionを比べる（E1-02）。ログは実行のevidenceで、任意の`metrics`に指標を送る（E1-03）。`test/gate.test.mjs`はD1/E1 Gateの負の試験（全主体×全行×3 profile×注入した障害を実HTTPで送り、手で書いたpolicyのモデルとlibraryの両方と照合。E1-04）。
+- [`examples/reference-host`](examples/reference-host/README.md)（private）にはTicket・Projectの統合例と従来のI0・I1検証用実装がある。統合例はPostgreSQLで4操作を実行する。以下の説明は従来のSQLite検証用実装に対応する。主体・membership・roleもDBに置き、主体のsnapshotはtenantごとに1文で作る。sessionは1つのtenantに束縛し、epochはDBのtriggerが進める（I1-01、ADR-032）。製品パッケージではない。GETは`enforceRead`で処理し、応答の本文は確定bytesだけ（D1-01・D1-02・E1-01）。リクエストごとに切断と期限のsignalを渡し、最終チェックでpolicy・epoch・version・sessionを比べる（E1-02）。ログは実行のevidenceで、任意の`metrics`に指標を送る（E1-03）。`test/gate.test.mjs`はD1/E1 Gateの負の試験（全主体×全行×3 profile×注入した障害を実HTTPで送り、手で書いたpolicyのモデルとlibraryの両方と照合。E1-04）。
 
 試験は各パッケージの`test/`と、ルートの`test/`（`support/`: fixture・参照provider・参照評価器・生成器、`property/`: fast-checkのproperty試験、`consumer/`: tarball consumerの中身、`scripts/`: scriptの試験）にある。ランダムな試験のseedと件数は`AK_SEED`（既定20261203）と`AK_RUNS`（既定2000）で変えられる。CIは`.github/workflows/ci.yml`。
 

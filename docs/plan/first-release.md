@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-21以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
+2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。V2-22以降の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[現行の統合計画](../../v2/docs/plan/upstream-integration.md)に従う。
 
 ## 1. 方針から統合実装まで
 
@@ -18,7 +18,7 @@
 | V2-18 強制処理 | [4操作の要求と期限を統合](v2-18/enforcement.md)し、PATCH後の保護の重複を解消。[実DB・実サービスを検証済み](../measurements/V2-18-enforcement.md)。[ADR-070](../adr/ADR-070-private-route-registration.md)採択。FacadeをGatewayに移し、13単位に統合。経路登録を非公開化 |
 | V2-19 DBと監査 | [取引と配送の復旧手順](v2-19/db-and-audit.md)を整備。取引内の再確認、期限、取消、応答喪失後の照合と再送、未配送記録の保持、配送再開を[実DBで検証済み](../measurements/V2-19-db-and-audit.md) |
 | V2-20 参照ホスト | [Ticket参照ホスト](../../examples/reference-host/README.md)に設定・生成・DDL・配送を集約。設計文書なしで実tarballから生成し、4操作と配送を[実DBで検証済み](../measurements/V2-20-ticket-host.md) |
-| V2-21 第2資源 | 既存の[Projectの比較例](../../v2/docs/plan/d10-scope.md)を候補に、製品コードを変えず別の項目・権限・分類変更を検証する |
+| V2-21 第2資源 | [Project](v2-21/project.md)を製品コードの変更なしで構成。項目・権限の違い、分類変更後の開示・更新・再送・監査を[実DBと実tarballで検証済み](../measurements/V2-21-project.md) |
 
 ## 2. 移植を確認してから削除する
 

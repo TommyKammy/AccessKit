@@ -2,14 +2,16 @@ import { isDeepStrictEqual } from 'node:util';
 import { checkOutboxTable, enqueueAuditEvent } from '@accesskit/audit-kysely';
 import { checkRls } from '@accesskit/plan-kysely';
 
-export async function pgOperations({ db, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit }) {
+export async function pgOperations({ db, model, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit }) {
   if ((await checkOutboxTable(db)).status !== 'ok' ||
-      (await checkRls(db, ['operation_receipts'])).status !== 'ok') throw new Error('Ticket write schema mismatch');
+      (await checkRls(db, ['operation_receipts'])).status !== 'ok') throw new Error('Write schema mismatch');
   const receipt = (tx, p, op) => tx.selectFrom('operation_receipts').selectAll()
     .where('tenant_id', '=', p.tenantId).where('principal_id', '=', p.id).where('operation_id', '=', op).executeTakeFirst();
   const member = r => !!r && r.active && r.member && r.kind === 'human';
   const canWrite = (r, p) => member(r) && r.write_scope && eligible(r, p);
   return {
+    recordDenied: ({ principal, id, correlationId }, denied) => tenant(db, principal.tenantId,
+      tx => audit(tx, { principal, id, correlationId, denied }, 400, 'field_deny')),
     lookup: (p, op) => tenant(db, p.tenantId, tx => receipt(tx, p, op)),
     visible: (p, credential) => tenant(db, p.tenantId, async tx =>
       member(await readPrincipal(tx, p.id, p.tenantId)) && !await revoked(tx, credential)),
@@ -17,9 +19,9 @@ export async function pgOperations({ db, tenant, lookup, readPrincipal, eligible
       canWrite(await readPrincipal(tx, p.id, p.tenantId), p) && !await revoked(tx, credential)),
     transaction: (p, id, credential, run, { checkRequest, beforeCommit }) => tenant(db, p.tenantId, async tx => {
       checkRequest();
-      await tx.selectFrom('ticket_policy').select('tenant_id').where('tenant_id', '=', p.tenantId).forShare().execute();
+      await tx.selectFrom(model.policies).select('tenant_id').where('tenant_id', '=', p.tenantId).forShare().execute();
       // Serialize all operation IDs of this principal, even across tickets.
-      await tx.selectFrom('ticket_readers').select('principal_id').where('tenant_id', '=', p.tenantId)
+      await tx.selectFrom(model.readers).select('principal_id').where('tenant_id', '=', p.tenantId)
         .where('principal_id', '=', p.id).forUpdate().execute();
       const grants = () => readPrincipal(tx, p.id, p.tenantId);
       const result = await run({
@@ -28,15 +30,15 @@ export async function pgOperations({ db, tenant, lookup, readPrincipal, eligible
           const r = await grants();
           if (!canWrite(r, p) || await revoked(tx, credential)) return undefined;
           const before = await lookup(tx, p, id, true);
-          // The ticket lock can wait behind another writer. Revocations have
+          // The row lock can wait behind another writer. Revocations have
           // their own table, independent of the locked membership and policy.
           checkRequest();
           if (!before || await revoked(tx, credential)) return undefined;
-          return { before, loaded: loaded(before), allowedFields: ['title','status'].filter(k => r['write_' + k]) };
+          return { before, loaded: loaded(before), allowedFields: model.allowedFields(r) };
         },
         deny: (correlationId, version) => audit(tx, { principal: p, id, version, correlationId }, 404, 'field_deny'),
         async apply(before, changes) {
-          const result = await tx.updateTable('tickets').set(changes).where('tenant_id', '=', p.tenantId)
+          const result = await tx.updateTable(model.resource.table).set(changes).where('tenant_id', '=', p.tenantId)
             .where('id', '=', id).where('version', '=', before.version).executeTakeFirst();
           if (result.numUpdatedRows !== 1n) throw new Error('Update failed');
           const row = await lookup(tx, p, id);

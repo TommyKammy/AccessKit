@@ -1,6 +1,7 @@
 // This file runs in the isolated tarball consumer. The generator and its input
 // have already been removed. Inspect the real loader, including lazy imports.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
 const modules = new URL('./node_modules/', import.meta.url).href;
@@ -10,7 +11,7 @@ registerHooks({
     const resolved = next(specifier, context);
     if (resolved.url.startsWith('node:')) return resolved;
     assert.ok(resolved.url.startsWith(modules) || resolved.url.startsWith(host),
-      'Ticket import outside the consumer');
+      'Reference host import outside the consumer');
     assert.doesNotMatch(resolved.url, /node_modules\/(?:@accesskit\/contract|@sinclair\/typebox)\//);
     if (context.parentURL?.startsWith(host) && resolved.url.startsWith(modules)) {
       assert.match(specifier, /^(?:@accesskit\/[a-z-]+(?:\/[a-z-]+)?|@hono\/node-server|kysely)$/);
@@ -19,6 +20,8 @@ registerHooks({
   },
 });
 
+const { projectSettings } = await import('./host/src/project/settings.mjs');
+assert.deepEqual(projectSettings().removed, ['billing_code']);
 const { ticketReadContract } = await import('./host/src/ticket-detail/store.mjs');
 const { createPgTicketHost } = await import('./host/src/ticket-detail/pg-host.mjs');
 const { openTicketDelivery } = await import('./host/src/ticket-detail/pg-delivery.mjs');
@@ -39,21 +42,32 @@ async function exercise() {
   const { Kysely, PostgresDialect, sql } = await import('kysely');
   const { ISSUER, PROFILE_ID, testIdentity, issue } = await import('./host/test/idp.mjs');
   const pools = [];
-  function connect(user, password) {
+  function connect(user, password, database = env.AK_PG_DATABASE) {
     const pool = new pg.Pool({ host: env.AK_PG_HOST, port: Number(env.AK_PG_PORT),
-      user, password, database: env.AK_PG_DATABASE });
+      user, password, database });
     const db = new Kysely({ dialect: new PostgresDialect({ pool }) });
-    pools.push(db);
+    // Project's harness closes its own application and worker pools.
+    if (database === env.AK_PG_DATABASE || user === env.AK_PG_USER) pools.push(db);
     return db;
   }
   const owner = connect(env.AK_PG_USER, env.AK_PG_PASSWORD);
-  async function login(name) {
+  async function login(name, database) {
     const password = crypto.randomUUID();
     await sql`CREATE ROLE ${sql.id(name)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(password)}`.execute(owner);
-    return () => connect(name, password);
+    return () => connect(name, password, database);
   }
   let app;
   try {
+    // A different database in the same disposable cluster. No shared policy,
+    // cursor, receipt or outbox tables, even when IDs coincide.
+    const { projectCases } = await import('./host/test/project-cases.mjs');
+    await sql`CREATE DATABASE project_consumer TEMPLATE template0`.execute(owner);
+    await projectCases({
+      owner: connect(env.AK_PG_USER, env.AK_PG_PASSWORD, 'project_consumer'),
+      writer: await login('project_writer', 'project_consumer'),
+      worker: await login('project_worker', 'project_consumer'),
+      previous: JSON.parse(readFileSync(new URL('./previous.json', import.meta.url))),
+    });
     const writer = await login('ticket_writer');
     const worker = await login('ticket_worker');
     await installTicketReads(owner, 'ticket_writer');

@@ -4,9 +4,8 @@ import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit/pla
 import { checkListResource } from '@accesskit/plan-kysely/list';
 import { checkCursorTable, findCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
 import { ticketReadContract } from './store.mjs';
-import { createTicketHost } from './host.mjs';
+import { createResourceHost, ticketModel } from './host.mjs';
 import { pgOperations } from './pg-operations.mjs';
-import { ticketRulesHold } from '../write.mjs';
 
 // Shared with the PostgreSQL equivalence test. Both the row and the plan
 // must use exactly this mapping; the expected result reads raw columns.
@@ -29,11 +28,22 @@ const tenant = (db, tenantId, run) => withAuthzContext(db, { 'accesskit.tenant_i
 const epoch = row => 't' + row.policy_epoch + '.p' + row.epoch;
 const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileId, issuer, subject]);
 
-export async function createPgTicketHost({ db, identity, provider, corpusLanguage, bindings, writes = false, monotonicNow }) {
-  const { compiled, protection, def } = ticketReadContract();
+export async function createPgTicketHost(options) {
+  const settings = ticketReadContract();
+  return createPgResourceHost(options, settings, {
+    ...ticketModel, resource, columns, readers: 'ticket_readers', policies: 'ticket_policy', decisions: 'ticket_decisions',
+    roles: ['agent'], statuses: settings.def.schema.properties.status.anyOf.map(s => s.const),
+    allowedFields: row => ticketModel.writable.filter(key => row['write_' + key]),
+  });
+}
+
+export async function createPgResourceHost({ db, identity, provider, corpusLanguage, bindings, writes = false, monotonicNow },
+  { compiled, protection, def }, model) {
+  const { resource, columns, readers, policies, decisions } = model;
+  const { mapping, table, subjectType } = resource;
   for (const check of [await checkListResource(db, resource), await checkCursorTable(db),
-    await checkRls(db, ['ticket_readers', 'ticket_policy', 'ticket_decisions'])]) {
-    if (check.status !== 'ok') throw new Error('PostgreSQL Ticket mapping or isolation mismatch');
+    await checkRls(db, [readers, policies, decisions])]) {
+    if (check.status !== 'ok') throw new Error('PostgreSQL resource mapping or isolation mismatch');
   }
   const identities = new Map();
   for (const { verified, principalId, tenantId } of bindings) {
@@ -41,13 +51,13 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
     if (identities.has(key)) throw new TypeError('Ambiguous identity');
     identities.set(key, Object.freeze({ principalId, tenantId }));
   }
-  const readPrincipal = (tx, id, tid) => tx.selectFrom('ticket_readers as r')
-    .leftJoin('ticket_policy as p', 'r.tenant_id', 'p.tenant_id')
+  const readPrincipal = (tx, id, tid) => tx.selectFrom(readers + ' as r')
+    .leftJoin(policies + ' as p', 'r.tenant_id', 'p.tenant_id')
     .selectAll('r').select(['p.policy_epoch', 'p.policy_digest', 'p.catalog_digest', 'p.contract_version'])
     .where('r.principal_id', '=', id).where('r.tenant_id', '=', tid).executeTakeFirst();
   function eligible(row, p) {
     return row && p.tenantId === compiled.tenantId && row.active && row.member && row.read_scope &&
-      row.kind === 'human' && row.roles.includes('agent') && epoch(row) === p.accessEpoch &&
+      row.kind === 'human' && model.roles.some(role => row.roles.includes(role)) && epoch(row) === p.accessEpoch &&
       row.policy_digest === compiled.policyRef.digest && row.catalog_digest === compiled.catalogRef.digest &&
       row.contract_version === def.version;
   }
@@ -63,13 +73,13 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
   const revoked = async (tx, ref) => !!await tx.selectFrom('revoked_credentials')
     .select('credential_ref').where('credential_ref', '=', ref).executeTakeFirst();
   const lookup = (tx, p, id, lock = false) => {
-    const query = tx.selectFrom('tickets').select(columns).where('tenant_id', '=', p.tenantId).where('id', '=', id);
+    const query = tx.selectFrom(table).select(columns).where('tenant_id', '=', p.tenantId).where('id', '=', id);
     return (lock ? query.forUpdate() : query).executeTakeFirst();
   };
   function loaded(row) {
-    if (!row || !ticketRulesHold(row)) throw new Error('Invalid Ticket');
+    if (!row || !model.rulesHold(row)) throw new Error('Invalid resource');
     return {
-      resource: { type: 'Ticket', tenantId: row.tenant_id, id: row.id, version: String(row.version),
+      resource: { type: subjectType, tenantId: row.tenant_id, id: row.id, version: String(row.version),
         attributes: attributesOf(row, mapping) },
       values: Object.fromEntries(def.columns.map(c => [c.name, row[c.column]])),
     };
@@ -79,10 +89,11 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
       String((await lookup(tx, p, id))?.version) === version;
   }
   async function audit(tx, ctx, status, operation) {
-    const result = await tx.insertInto('ticket_decisions').values({
+    const result = await tx.insertInto(decisions).values({
       correlation_id: ctx.correlationId, tenant_id: ctx.principal.tenantId, principal_id: ctx.principal.id,
       access_epoch: ctx.principal.accessEpoch, operation, resource_id: ctx.id ?? null,
       resource_version: ctx.version ?? null, policy_digest: compiled.policyRef.digest, contract_version: def.version,
+      ...model.auditFields?.(ctx, status, operation),
       decision: status === 200 ? 'allow' : status >= 500 ? 'error' : 'deny',
     }).executeTakeFirst();
     if (result.numInsertedOrUpdatedRows !== 1n) throw new Error('Decision not recorded');
@@ -109,9 +120,9 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
       return bound.position;
     }
     function readPage(tx) {
-      const page = pageOf(tx.selectFrom('tickets').select(columns), plan, mapping,
+      const page = pageOf(tx.selectFrom(table).select(columns), plan, mapping,
         { filters, after, limit: query.limit + 1 });
-      if (page.status !== 'ok') throw new Error('Unsupported Ticket plan');
+      if (page.status !== 'ok') throw new Error('Unsupported list plan');
       return page.query.execute();
     }
     async function unchanged(tx) {
@@ -165,7 +176,7 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
   }
 
   const store = {
-    compiled, protection, list, statuses: def.schema.properties.status.anyOf.map(s => s.const),
+    compiled, protection, list, statuses: model.statuses,
     isRevoked: ref => revoked(db, ref),
     revoke: ref => db.insertInto('revoked_credentials').values({ credential_ref: ref })
       .onConflict(c => c.doNothing()).execute(),
@@ -187,6 +198,6 @@ export async function createPgTicketHost({ db, identity, provider, corpusLanguag
     }),
     close() {}, // the application pool belongs to the host
   };
-  if (writes) store.ops = await pgOperations({ db, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit });
-  return createTicketHost({ store, directory, identity, provider, corpusLanguage, monotonicNow });
+  if (writes) store.ops = await pgOperations({ db, model, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit });
+  return createResourceHost({ store, directory, identity, provider, corpusLanguage, monotonicNow }, model);
 }

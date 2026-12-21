@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fc from 'fast-check';
+import { params } from '../support/runs.mjs';
+import { authorize, planAccess } from '@accesskit/core';
+import { protectRead, validateWrite } from '@accesskit/protector-json';
+import { projectDefinition } from '../../examples/reference-host/config/project-contract.mjs';
+import { projectSettings } from '../../examples/reference-host/src/project/settings.mjs';
+
+const principal = { id: 'alex', tenantId: 'org-a', kind: 'human', roles: ['agent'],
+  accessEpoch: '1', active: true, membershipActive: true };
+const row = { type: 'Project', tenantId: 'org-a', id: 'a', version: '1' };
+const attributes = { ownerId: 'alex', archived: false };
+const values = { id: 'a', name: 'Atlas', contact_email: 'alex@example.test', billing_code: 'AA-1001' };
+const masked = { id: 'a', name: 'Atlas', contact_email: 'a***@example.test' };
+const clean = () => ({ mask: '***', detectorVersions: ['text@1'], redactions: [], findingCount: 0 });
+
+// Handwritten ceilings. Never derive expected rows, permissions or audit fields from the artifact.
+for (const [billing, version, read, write, expected] of [
+  ['INTERNAL', 'project/1', ['id','name','contact_email','billing_code'], ['name','billing_code'], { ...masked, billing_code: 'AA-1001' }],
+  ['RESTRICTED', 'project/2', ['id','name','contact_email'], ['name'], masked],
+]) {
+  test('V2-21: Project ' + billing + ' classification controls disclosure and update independently of role', async () => {
+    const data = JSON.parse(JSON.stringify(projectDefinition(billing)));
+    const { compiled, protection } = projectSettings(data, version);
+    const { publicSchemas } = data;
+    assert.deepEqual(Object.keys(publicSchemas.read.properties), read);
+    assert.deepEqual(Object.keys(publicSchemas.patch.properties.patch.properties), write);
+    assert.doesNotMatch(JSON.stringify(publicSchemas), /x-ak|RESTRICTED|PII|auditAccess/);
+    if (billing === 'RESTRICTED') assert.doesNotMatch(JSON.stringify(publicSchemas), /billing_code/);
+    for (const role of ['manager', 'agent']) {
+      const actor = { ...principal, roles: [role] };
+      const decide = (action, change = {}, tenantId = 'org-a') => authorize(compiled, {
+        principal: actor, resource: { ...row, tenantId, attributes: { ...attributes, ...change } },
+        action, expectedAccessEpoch: '1',
+      });
+      for (const action of ['read', 'update']) {
+        assert.equal(decide(action, { archived: true }).reasonCode, 'MANDATORY_DENY');
+        assert.equal(decide(action, {}, 'org-b').outcome, 'deny');
+        assert.equal(decide(action, { ownerId: 'other' }).outcome, role === 'manager' ? 'allow' : 'deny');
+        assert.deepEqual(decide(action).fields, action === 'read' ? read : write);
+      }
+      assert.deepEqual(planAccess(compiled, actor, 'Project', 'read', '1').disclosedFields, read);
+      const result = await protectRead(protection, decide('read'), { ...row, values }, clean);
+      assert.equal(result.status, 'protected');
+      assert.deepEqual(JSON.parse(new TextDecoder().decode(result.response.copyBytes())), expected);
+      const check = patch => validateWrite(compiled, decide('update'), { ...row, action: 'update' }, patch).status;
+      assert.equal(check({ name: 'Delta' }), 'ok');
+      assert.equal(check({ name: 'Delta', billing_code: 'BB-2222' }), billing === 'INTERNAL' ? 'ok' : 'error');
+      for (const key of ['id', 'owner_id', 'archived', 'contact_email', 'version']) assert.equal(check({ [key]: 'x' }), 'error');
+    }
+  });
+}
+
+test('V2-21: refuse a stale, mixed or unmapped Project artifact before startup', () => {
+  const old = projectDefinition('INTERNAL');
+  assert.throws(() => projectSettings(old));
+  for (const change of [
+    data => { data.catalog = old.catalog; },
+    data => { data.policy = old.policy; },
+    data => { data.readProtection.index.name.column = 'owner_id'; },
+    data => { data.readProtection.index.billing_code.meta.mask = 'none'; },
+    data => { data.publicSchemas = old.publicSchemas; },
+    data => {
+      data.readProtection.index.billing_code.meta.auditAccess = false;
+      data.readProtection.schema.properties.billing_code['x-ak'].auditAccess = false;
+    },
+  ]) {
+    const data = structuredClone(projectDefinition());
+    change(data);
+    assert.throws(() => projectSettings(data));
+  }
+});
+
+test('V2-21: independent Project row and mixed-field update expectations across both revisions', () => {
+  const old = projectSettings(JSON.parse(JSON.stringify(projectDefinition('INTERNAL'))), 'project/1');
+  const current = projectSettings();
+  fc.assert(fc.property(fc.record({
+    roles: fc.subarray(['agent', 'manager']), member: fc.boolean(), owner: fc.boolean(),
+    archived: fc.boolean(), foreign: fc.boolean(), stale: fc.boolean(),
+    keys: fc.subarray(['name', 'billing_code', 'contact_email', 'owner_id'], { minLength: 1 }),
+  }), ({ roles, member, owner, archived, foreign, stale, keys }) => {
+    const allowed = member && !foreign && !stale && !archived &&
+      (roles.includes('manager') || (roles.includes('agent') && owner));
+    const resource = { ...row, tenantId: foreign ? 'org-b' : 'org-a',
+      attributes: { ownerId: owner ? 'alex' : 'other', archived } };
+    const patch = Object.fromEntries(keys.map(k => [k, k === 'billing_code' ? 'AA-1001' : 'Delta']));
+    for (const { compiled } of [old, current]) {
+      for (const action of ['read', 'update']) {
+        const decision = authorize(compiled, { action, resource,
+          principal: { ...principal, roles, membershipActive: member }, expectedAccessEpoch: stale ? '2' : '1' });
+        assert.equal(decision.outcome === 'allow', allowed);
+        if (action === 'read' && allowed) assert.equal(decision.fields.includes('billing_code'), compiled === old.compiled);
+        if (action === 'update') {
+          const valid = allowed && keys.every(k => k === 'name' || (k === 'billing_code' && compiled === old.compiled));
+          const actual = validateWrite(compiled, decision, { ...row, tenantId: resource.tenantId, action }, patch);
+          assert.equal(actual.status === 'ok', valid);
+        }
+      }
+    }
+  }), params(2000));
+});

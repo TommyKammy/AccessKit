@@ -311,24 +311,35 @@ try {
   // documents. Never let a stale committed artifact satisfy the runtime test.
   const host = join(consumer, 'host');
   const example = join(root, 'examples/reference-host');
-  for (const part of ['src', 'config', 'db/ticket', 'build-ticket.mjs']) {
+  for (const part of ['src', 'config', 'db/ticket', 'db/project', 'build-ticket.mjs', 'build-project.mjs']) {
     cpSync(join(example, part), join(host, part), { recursive: true });
   }
-  const artifact = join(host, 'config/ticket-detail.generated.json');
-  rmSync(artifact);
-  run(process.execPath, ['build-ticket.mjs', '--write'], host);
-  check(readFileSync(artifact).equals(readFileSync(join(example, 'config/ticket-detail.generated.json'))),
-    'Ticket generated artifact differs from the reference');
-  rmSync(join(host, 'build-ticket.mjs'));
-  rmSync(join(host, 'config/ticket-contract.mjs'));
+  // Generate the previous Project revision only inside the disposable
+  // consumer. Neither running host needs its definition or TypeBox.
+  if (ticketPg) {
+    const previous = run(process.execPath, ['--input-type=module', '-e',
+      "import { projectDefinition } from './config/project-contract.mjs'; console.log(JSON.stringify(projectDefinition('INTERNAL')))"], host);
+    writeFileSync(join(consumer, 'previous.json'), previous);
+  }
+  for (const [resource, name] of [['ticket', 'ticket-detail'], ['project', 'project']]) {
+    const artifact = `config/${name}.generated.json`;
+    const script = `build-${resource}.mjs`;
+    rmSync(join(host, artifact));
+    run(process.execPath, [script, '--write'], host);
+    check(readFileSync(join(host, artifact)).equals(readFileSync(join(example, artifact))),
+      `${resource} generated artifact differs from the reference`);
+    rmSync(join(host, script));
+    rmSync(join(host, `config/${resource}-contract.mjs`));
+  }
   cpSync(join(root, 'test/consumer/ticket.mjs'), join(consumer, 'ticket.mjs'));
   if (ticketPg) {
-    cpSync(join(example, 'test/idp.mjs'), join(host, 'test/idp.mjs'));
+    for (const f of ['idp.mjs', 'project-cases.mjs']) cpSync(join(example, 'test', f), join(host, 'test', f));
     run(process.execPath, [join(root, 'packages/plan-kysely/test/run-postgres.mjs'),
       '--run', 'ticket.mjs', '--postgres'], consumer);
   } else {
     run(process.execPath, ['ticket.mjs'], consumer);
   }
+  report.consumer.project = ticketPg ? 'generated + PostgreSQL HTTP + classification change + delivery' : 'generated + loaded';
   report.consumer.ticket = ticketPg ? 'generated + PostgreSQL HTTP + delivery' : 'generated + loaded';
 
   // Resolve from the actual consumer, using NodeNext package exports for types.
