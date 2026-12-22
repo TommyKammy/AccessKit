@@ -1,6 +1,6 @@
 # REL-14　初回版の新規約 ADR-072-HTTP-1
 
-[ADR-072](../../adr/ADR-072-preview-http-performance.md)採択後に新たに固定する 0.1.0 Developer Preview 候補専用。[正式候補 `e323125`](../../measurements/REL-14-e323125-candidate.md) と検証用commit `eb8ecd5` を固定した。[f315bf9](../rel-14-f315bf9/README.md) 以前の記録には当時の手順と判定器を使う。
+[ADR-072](../../adr/ADR-072-preview-http-performance.md)採択後に新たに固定する 0.1.0 Developer Preview 候補専用。[正式候補 `e323125`](../../measurements/REL-14-e323125-candidate.md) と検証用commit `eb8ecd5` を固定した。[実行ID 51038332774の測定結果と再生記録](../../measurements/REL-14-e323125-linux.md)を参照。[f315bf9](../rel-14-f315bf9/README.md) 以前の記録には当時の手順と判定器を使う。
 
 ## 測定前に固定するもの
 

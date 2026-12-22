@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-**現在地　[REL-14の公開判定](../measurements/REL-14-decision.md)は NO-GO。** [PR #111](https://github.com/TommyKammy/AccessKit/pull/111)統合後の [`e323125`](../measurements/REL-14-e323125-candidate.md) を正式候補に固定した。前候補 [`f315bf9`](../measurements/REL-14-f315bf9-linux.md) の一覧2組は当時の上限 +5 ms を超えた。旧規約のNO-GOは維持する。[非公開の報告窓口](../../SECURITY.md)は未開設。スコープの公開権限は未確認、公開承認は未取得で、REL-15は保留する。
+**現在地　[REL-14の公開判定](../measurements/REL-14-decision.md)は NO-GO。** [PR #111](https://github.com/TommyKammy/AccessKit/pull/111)統合後の [`e323125`](../measurements/REL-14-e323125-candidate.md) を正式候補に固定した。[正式HTTP測定](../measurements/REL-14-e323125-linux.md)はGO。目標を超えた一覧1組（+9.227 ms）を[開示](../release-notes/0.1.0.md)した。前候補 [`f315bf9`](../measurements/REL-14-f315bf9-linux.md) の一覧2組は当時の上限 +5 ms を超えた。旧規約のNO-GOは維持する。[非公開の報告窓口](../../SECURITY.md)は未開設。スコープの公開権限は未確認、公開承認は未取得で、REL-15は保留する。
 
 2026-12-22にPOが[REL-12 R-06の方針C](../measurements/REL-13-R06.md)を採択した。過去の一部の実装について担当モデルを特定できないことを受容し、追加調査を終了した。固定候補 `06e553f` の[製品全体の独立レビュー](../measurements/REL-14-review.md)は **REQUEST_CHANGES**。[修正候補16b250d](../measurements/REL-14-r17-r40.md)でP1の2件を是正し、同じ担当モデルの差分再確認が完了した。POは両件の解消を承認し、残るP2・P3の修正を選択した。[25件の修正とローカル検証](../measurements/REL-14-p2-p3.md)を完了した。製品差分 `daf011c` を含む新候補の全体レビューは未実施。
 
@@ -14,7 +14,7 @@
 
 1. `f315bf9` のNO-GOを維持し、旧原票の再評価や検証ブランチの再実行を行わない。
 2. 製品機能の凍結を維持する。[新規約の判定器・標本照合・境界試験・専用ジョブ](rel-14-adr-072/README.md)を統合し、検証用commit `eb8ecd5` に候補と規約を固定した。
-3. 同じ候補と配布物で検証し、第4節の独立レビューと公開判定に進む。非公開報告窓口とnpmの権限確認は並行して進められる。
+3. [同じ候補と配布物の再検証](../measurements/REL-14-e323125-linux.md)が完了した。次に第4節の独立レビューと公開判定に進む。非公開報告窓口とnpmの権限確認は並行して進められる。
 
 ## 1. 方針から統合実装まで
 
@@ -64,7 +64,7 @@
 | REL-11 性能・障害 | [専用ジョブと再照合手順](rel-11/README.md)。[Linux x64の正式測定と障害試験](../measurements/REL-11-measurements.md)で初回NO-GOを保存。cursor保持件数の照合修正後は12差が上限内、障害・復旧試験も合格 |
 | REL-12 独立レビュー | [指摘と修正記録](../measurements/REL-12-review-fixes.md)。R-01はHTTP比較の制限を明記する方針をPOが採択。R-02〜05はコメント、[レビュー指示書](../review/v0.1-independent-review.md)、ADRの例、試験の参照を修正 |
 | REL-13 候補確定 | [固定と再検証](rel-13/README.md)、[配布用SBOM](../measurements/REL-13-distribution.cdx.json)、[レビュー範囲](../measurements/REL-13-review.md)、[当時のリリースノート](../release-notes/0.1.0-23a07c3.md)を記録。[正式測定の不合格](../measurements/REL-13-candidate.md)により公開手続きは停止。[詳細の決定監査](../measurements/REL-13-audit-fixes.md)は `3370942` の再レビューでR-08・09解消。Projectの実PG回帰を `c65c351` で常設化。[Gemini追加レビューに対する修正](../measurements/REL-13-gemini-fixes.md)は `f209a12`。再レビューで残った[R-15・16と文書の修正](../measurements/REL-13-follow-up.md)は `3e5a364`。再レビューを受けて[一覧の期限切れと終了処理](../measurements/REL-13-list-finish.md)を `fab6247` で修正。独立再レビューは合格。実Presidioの初回期限超過は後続の検証では再現せず、原因は未特定 |
-| REL-14 判定 | [判定記録](../measurements/REL-14-decision.md)に既知の不合格、不足証拠、POの承認状況と再判定手順を記載。[公開名と版](../measurements/REL-14-names.jsonl)を照合。[前候補の検証](rel-14-f315bf9/README.md)と[現候補の検証](rel-14-adr-072/README.md)を分離。`f315bf9` の測定不合格を維持する。現候補ではADR-072の正式測定と目標超過の開示、全体レビュー、非公開窓口の掲載・受付、スコープ権限を含めて再判定する |
+| REL-14 判定 | [判定記録](../measurements/REL-14-decision.md)に既知の不合格、不足証拠、POの承認状況と再判定手順を記載。[公開名と版](../measurements/REL-14-names.jsonl)を照合。[前候補の検証](rel-14-f315bf9/README.md)と[現候補の検証](rel-14-adr-072/README.md)を分離。`f315bf9` の測定不合格を維持する。現候補はADR-072の正式測定に合格し、目標超過を開示済み。全体レビュー、非公開窓口の掲載・受付、スコープ権限を含めて再判定する |
 | REL-15 公開 | 明示承認された候補・版・対象だけをタグ、GitHub Release、npm配布に反映し、公開物の同一性と新規導入を確認する |
 
 ## 4. 0.1.0の開発凍結とレビュー終了条件
