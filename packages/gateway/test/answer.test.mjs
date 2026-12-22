@@ -49,9 +49,11 @@ test('a request that ends before its deadline leaves no timer: its signal never 
   assert.deepEqual(seen.signals.map((s) => s.aborted), [false, false, false]);
 });
 
-test('the deadline still ends a request that does not answer in time (503), and its signal aborts', async () => {
+test('the deadline still ends a request that does not answer in time (503), and its signal aborts', async t => {
+  const timer = new AbortController();
+  t.after(() => timer.abort());
   // The handler answers late (not never), so a gateway whose deadline does not fire fails here, not hangs.
-  const { get, seen } = fixture({ answer: () => sleep(1500).then(() => ({ status: 200, body: {} })), limits: { deadlineMs: 100 } });
+  const { get, seen } = fixture({ answer: () => sleep(1500, undefined, { signal: timer.signal }).catch(() => {}).then(() => ({ status: 200, body: {} })), limits: { deadlineMs: 100 } });
   const res = await get();
   assert.equal(res.status, 503);
   errorBody('unavailable')(await res.text());
