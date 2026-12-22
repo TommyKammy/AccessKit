@@ -62,13 +62,13 @@ jobs:
           results="$RUNNER_TEMP/results"
           mkdir -p "$results"
           status=0
-          inputs=()
           if test -s "$results/report.json"; then
-            inputs+=("$results/report.json")
+            set -- "$results/report.json"
           else
+            set --
             echo "::warning::Missing measurement report. Recording incomplete evidence."
           fi
-          node scripts/check-measurements.mjs "${inputs[@]}" > "$results/decision.json" || status=$?
+          node scripts/check-measurements.mjs "$@" > "$results/decision.json" || status=$?
           cat "$results/decision.json"
           echo "PRIMARY_STATUS=$status" >> "$GITHUB_ENV"
       - name: Require all series, inspection deadlines and workflow identity
