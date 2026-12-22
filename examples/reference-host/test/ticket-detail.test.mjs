@@ -151,7 +151,7 @@ test('REL-13 R-08: SQLite records only the error when the deadline passes after 
 
 test('V2-06 / audit unavailable never releases success, including a silent failed insert', async t => {
   const f = await setup(t);
-  for (const failure of ["RAISE(ABORT,'offline')", 'RAISE(IGNORE)']) {
+  for (const failure of ["RAISE(ABORT,'offline')", "RAISE(ROLLBACK,'offline')", 'RAISE(IGNORE)']) {
     f.db.exec('CREATE TRIGGER offline BEFORE INSERT ON ticket_read_decisions BEGIN SELECT ' + failure + '; END');
     await refused(await f.get(1), 503);
     assert.deepEqual(decisions(f), []);
@@ -241,4 +241,12 @@ test('V2-06 / active policy and trigger checks are required at startup', async t
   assert.throws(() => openDetailStore(path), /policy not active/);
   f.db.exec('DROP TRIGGER tickets_version_forward');
   assert.throws(() => openDetailStore(path), /schema mismatch/);
+});
+
+test('REL-14 R-19: a malformed stored ticket is an error, a missing row is still a denial', async t => {
+  const f = await setup(t);
+  f.db.exec("UPDATE tickets SET version=version+1,title='' WHERE id='ticket-1'");
+  await refused(await f.get(1), 503);
+  await refused(await f.get(6), 404);
+  assert.deepEqual(decisions(f), ['error', 'deny']);
 });

@@ -168,9 +168,16 @@ function bindStore(db, { def, compiled, protection }) {
     const revoke = ref => db.prepare('INSERT OR IGNORE INTO revoked_ticket_credentials VALUES (?)').run(ref);
     const principal = db.prepare(PRINCIPAL_SNAPSHOT_SQL);
     const scope = db.prepare("SELECT 1 FROM ticket_read_scopes WHERE principal_id=? AND tenant_id=? AND scope='tickets:read'");
-    const find = db.prepare(`SELECT id,tenant_id,version,owner_id,assignee_id,restricted,title,status FROM tickets
-      WHERE tenant_id=? AND id=? AND instr(title,char(0))=0 AND instr(status,char(0))=0
-      AND instr(assignee_id,char(0))=0 AND assignee_id<>''`);
+    const find = db.prepare(`SELECT id,tenant_id,version,owner_id,assignee_id,restricted,title,status,
+      (instr(title,char(0))=0 AND instr(status,char(0))=0 AND instr(assignee_id,char(0))=0
+       AND (owner_id IS NULL OR instr(owner_id,char(0))=0)) AS valid_text
+      FROM tickets WHERE tenant_id=? AND id=? AND assignee_id IS NOT NULL AND assignee_id<>''`);
+    function checkedRow(tenantId, id) {
+      const row = find.get(tenantId, id);
+      if (row && (row.valid_text !== 1n || !ticketRulesHold(row) || ![0n, 1n].includes(row.restricted) ||
+          typeof row.version !== 'bigint' || row.version < 1n)) throw new Error('Invalid stored ticket');
+      return row;
+    }
     const record = db.prepare(`INSERT INTO ticket_read_decisions
       (correlation_id,tenant_id,principal_id,resource_id,resource_version,access_epoch,policy_digest,contract_version,decision)
       VALUES (?,?,?,?,?,?,?,?,?)`);
@@ -182,8 +189,8 @@ function bindStore(db, { def, compiled, protection }) {
 
     function load(p, id) {
       if (!eligible(p)) return undefined;
-      const r = find.get(p.tenantId, id);
-      if (!r || !ticketRulesHold(r) || ![0n, 1n].includes(r.restricted)) return undefined;
+      const r = checkedRow(p.tenantId, id);
+      if (!r) return undefined;
       const attributes = { restricted: r.restricted === 1n, assigneeId: r.assignee_id, status: r.status };
       if (r.owner_id !== null) attributes.ownerId = r.owner_id;
       return {
@@ -195,8 +202,9 @@ function bindStore(db, { def, compiled, protection }) {
     function current(p, id, version) {
       const row = principal.get(p.id, p.tenantId);
       const fresh = row && snapshotOfRow(row);
-      return !!fresh && fresh.accessEpoch === p.accessEpoch && eligible(fresh) &&
-        !!version && String(find.get(p.tenantId, id)?.version) === version;
+      if (!fresh || fresh.accessEpoch !== p.accessEpoch || !eligible(fresh) || !version) return false;
+      const ticket = checkedRow(p.tenantId, id);
+      return !!ticket && String(ticket.version) === version;
     }
 
     // A short synchronous transaction serializes the last revision check and the
@@ -218,7 +226,7 @@ function bindStore(db, { def, compiled, protection }) {
           return status;
         }
       } catch (e) {
-        db.exec('ROLLBACK');
+        if (db.isTransaction) db.exec('ROLLBACK');
         throw e;
       }
       // Only a late refusal reaches here. Once the allow is rolled back,
