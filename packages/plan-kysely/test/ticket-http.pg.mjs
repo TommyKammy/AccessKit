@@ -415,3 +415,37 @@ test('REL-13 R-13: a NULL version after startup cannot authorize detail, a page 
   }
   await ok('/ticket-1');
 });
+
+for (const table of ['revoked_credentials', 'ticket_readers']) {
+  test('REL-13 R-14: authentication storage failure returns 503 before admission for ' + table, async () => {
+    trace = text => {
+      if (text.includes('from "' + table + '"')) throw new Error('synthetic dependency outage');
+    };
+    for (const path of ['', '/ticket-1']) await refused(path, 503, 'unavailable');
+    assert.equal(await count('ticket_decisions'), 0);
+    assert.deepEqual(calls, []);
+  });
+}
+
+for (const [label, lose] of [['revocation', () => host.revoke(token)], ['expiry', () => { offset = 3700000; }]]) {
+  for (const phase of ['scan', 'audit']) {
+    test('REL-13 R-14: list ' + label + ' during ' + phase + ' records one error and no cursor', async () => {
+      if (phase === 'scan') inspect = async text => { await lose(); return clean(text); };
+      else trace = text => {
+        if (text.includes('insert into "ticket_decisions"')) {
+          trace = undefined;
+          return lose();
+        }
+      };
+      const response = await get('?limit=1');
+      assert.equal(response.status, 401);
+      const { correlationId, code } = await response.json();
+      assert.equal(code, 'unauthenticated');
+      assert.deepEqual(await owner.selectFrom('ticket_decisions').select(['correlation_id', 'operation', 'decision']).execute(),
+        [{ correlation_id: correlationId, operation: 'list', decision: 'error' }]);
+      assert.equal(await count('list_cursors'), 0);
+      await refused('', 401);
+      assert.equal(await count('ticket_decisions'), 1);
+    });
+  }
+}

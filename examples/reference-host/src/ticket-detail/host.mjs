@@ -83,7 +83,12 @@ export function createResourceHost({ store, directory, identity, provider, corpu
   const authenticate = createBearerAuthenticator({
     now: () => identity.now(),
     async verify(token, now, signal) {
-      const verified = await identity.verify(token, now, signal);
+      const unavailable = { status: 'unavailable' };
+      if (signal.aborted) return unavailable;
+      let verified;
+      try { verified = await identity.verify(token, now, signal); }
+      catch { return unavailable; }
+      if (signal.aborted) return unavailable;
       if (verified.status !== 'verified') return verified;
       // Only narrow the verified profile. No claim grants a scope or a role.
       const decoded = parseStrictJson(Buffer.from(token.split('.')[1], 'base64url'), { maxDepth: 16, maxNodes: 1000 });
@@ -93,13 +98,22 @@ export function createResourceHost({ store, directory, identity, provider, corpu
         return { status: 'rejected' };
       }
       const credential = credentialRef(token);
-      if (await store.isRevoked(credential) || c.exp * 1000 <= identity.now().getTime()) return { status: 'rejected' };
+      let revoked;
+      try { revoked = await store.isRevoked(credential); }
+      catch { return unavailable; }
+      if (signal.aborted) return unavailable;
+      if (revoked || c.exp * 1000 <= identity.now().getTime()) return { status: 'rejected' };
       Object.assign(requests.getStore(), { expires: c.exp * 1000, credential });
       return verified;
     },
-    async resolve(verified) {
-      const bound = directory.identity(verified);
-      const principal = bound && await directory.snapshotOf(bound.principalId, bound.tenantId);
+    async resolve(verified, signal) {
+      if (signal.aborted) return { status: 'unavailable' };
+      let principal;
+      try {
+        const bound = directory.identity(verified);
+        principal = bound && await directory.snapshotOf(bound.principalId, bound.tenantId);
+      } catch { return { status: 'unavailable' }; }
+      if (signal.aborted) return { status: 'unavailable' };
       return principal ? { status: 'authenticated', principal } : { status: 'rejected' };
     },
   });
@@ -178,8 +192,10 @@ export function createResourceHost({ store, directory, identity, provider, corpu
     prepare(request, query) {
       const { state, context, valid } = bind(request);
       const { principal, signal, correlationId, credential } = context;
-      state.page = { correlationId };
-      const page = store.list({ principal, correlationId, query, credential, valid,
+      const cancelled = () => signal.aborted || context.deadlineExpired();
+      const credentialLost = () => state.page.rejected || identity.now().getTime() >= context.expires;
+      state.page = { correlationId, cancelled, credentialLost };
+      const page = store.list({ principal, correlationId, query, credential, valid, cancelled, credentialLost,
         rejectCredential() { state.page.rejected = true; } });
       return {
         compiled: store.compiled, protection: store.protection, principal,
@@ -220,9 +236,10 @@ export function createResourceHost({ store, directory, identity, provider, corpu
       return response;
     }
     if (state.page) {
-      const { correlationId, rejected, confirmed } = state.page;
-      if (rejected || identity.now().getTime() >= state.expires) return failure(401, correlationId);
-      if (request.signal.aborted || (response.status === 200 && !confirmed)) return failure(503, correlationId);
+      const { correlationId, cancelled, credentialLost, confirmed } = state.page;
+      if (cancelled()) return failure(503, correlationId);
+      if (credentialLost()) return failure(401, correlationId);
+      if (response.status === 200 && !confirmed) return failure(503, correlationId);
       return response;
     }
     if (!ctx) {

@@ -30,6 +30,7 @@ const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileI
 
 // The transaction runner propagates this private signal only after rollback.
 class StaleDetail extends Error {}
+class LostPageCredential extends Error {}
 
 export async function createPgTicketHost(options) {
   const settings = ticketReadContract();
@@ -108,7 +109,7 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
       resource_version: ctx.version ?? null, policy_digest: compiled.policyRef.digest, contract_version: def.version,
       ...model.auditFields?.(ctx, status, operation, hasItems),
       decision: operation === 'read' ? detailDecision(status)
-        : status === 200 ? 'allow' : status >= 500 ? 'error' : 'deny',
+        : status === 200 ? 'allow' : status === 401 || status >= 500 ? 'error' : 'deny',
     }).executeTakeFirst();
     if (result.numInsertedOrUpdatedRows !== 1n) throw new Error('Decision not recorded');
   }
@@ -117,6 +118,7 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
     const { principal: p, query, credential, valid } = ctx;
     const run = fn => tenant(db, p.tenantId, fn);
     const allowed = async tx => {
+      if (ctx.cancelled() || ctx.credentialLost()) return false;
       if (await revoked(tx, credential)) {
         ctx.rejectCredential();
         return false;
@@ -166,7 +168,8 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
           if (!await allowed(tx)) status = 403;
           if (status === 200 && (!await continuationStands(tx) || !await sameRows(tx))) status = 503;
           // The page recheck may have outlasted the deadline before the abort timer ran.
-          if (!valid()) throw new Error('Page cancelled');
+          if (ctx.cancelled()) throw new Error('Page cancelled');
+          if (ctx.credentialLost()) status = 401;
           // Reserve one temporary slot only inside the issuing transaction.
           // A still-valid source may itself be the oldest retained cursor.
           const retention = 100;
@@ -191,9 +194,17 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
           if (nextCursor && await continuation(tx, nextCursor) !== selected[query.limit - 1].id) {
             throw new Error('Continuation not recorded');
           }
-          if (status === 200 && (!await sameRows(tx) || !await allowed(tx))) throw new Error('Stale page');
-          if (!valid()) throw new Error('Page cancelled');
-          return { status, nextCursor };
+          const current = status !== 200 || (await sameRows(tx) && await allowed(tx));
+          if (ctx.cancelled()) throw new Error('Page cancelled');
+          if (status !== 401 && ctx.credentialLost()) throw new LostPageCredential();
+          if (!current) throw new Error('Stale page');
+          // The host maps credential loss to 401. ListSetup only accepts 400/403/503 on refusal.
+          return { status: status === 401 ? 503 : status, nextCursor };
+        }).catch(async error => {
+          if (!(error instanceof LostPageCredential) || ctx.cancelled()) throw error;
+          // Only a confirmed rollback permits a replacement decision.
+          await run(tx => audit(tx, ctx, 401, 'list'));
+          return { status: 503 };
         });
       },
     };
