@@ -2,6 +2,10 @@
 
 [候補記録](../../measurements/REL-13-candidate.md)と[レビュー対象の照合](../../measurements/REL-13-review.md)を合わせて読む。製品は `23a07c3`、Linuxの検証ジョブは `f2be58c`、この文書と検証結果は後続の証跡。検証用ブランチの先端を製品として扱わない。公開判断は[REL-14](../first-release.md)で行う。
 
+## 後続のレビュー記録
+
+[詳細取得の再レビューとProjectの実PG回帰](../../measurements/REL-13-audit-fixes.md)は別コミットで確認した。[R-06の照合手順](../../measurements/REL-13-R06.md)の `python3 -B docs/plan/rel-13/review-scope.py --r06` は `c65c351` までの変更履歴をTSVで出力する。以下の正式測定の対象と判定は変わらない。
+
 ## 入力の固定
 
 信頼済みの証跡コミットがあるローカルリポジトリのルートで実行する。検証用のディレクトリはリポジトリ外に作る。Node 26.13.0、pnpm 12.23.0と審査済みの依存キャッシュを使う。

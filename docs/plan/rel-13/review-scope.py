@@ -1,4 +1,4 @@
-"""List candidate paths by the last checkpoint that changed their Git entry.
+"""List the last change per path at REL-12 or all checkpoint changes for R-06.
 
 Neither an identical blob nor a Git author identifies a reviewer or model.
 Use a complete local history. No network, file materialization or model inference.
@@ -35,17 +35,58 @@ def group(path):
     return "ルート・配布設定"
 
 
+def entries_at(commit):
+    raw = subprocess.check_output(["git", "ls-tree", "-rz", commit])
+    entries = {}
+    for record in raw.decode().split("\0")[:-1]:
+        entry, path = record.split("\t", 1)
+        entries[path] = entry
+    return entries
+
+
+def r06_inventory():
+    # Preserve earlier changes even when a reviewed fix touched the same file.
+    checkpoints = {
+        "DOC-17": CHECKPOINTS["DOC-17"],
+        "RV-03": "83838fc4d0eec48f9010da3159a6c90b4efc7c2f",
+        **{label: CHECKPOINTS[label] for label in ("#103", "#104", "#105", "#106", "#107", "REL-08")},
+        "REL-11": "7dec486fbaa0b9869349e2fac1da76893ab883d4",
+        "REL-12": CHECKPOINTS["REL-12"],
+        "REL-13-record": "cd83330e035431ed42ce10354f361e917638e6a2",
+        "R-08-09": "33709422b745ffde81685e4f0fc98673a1aa5dc4",
+        "Project": "c65c351b019527bf0da5605431ea6fbda87e811e",
+    }
+    previous, changes = {}, collections.defaultdict(list)
+    parent = None
+    for label, commit in checkpoints.items():
+        if parent:
+            subprocess.run(["git", "merge-base", "--is-ancestor", parent, commit], check=True)
+        entries = entries_at(commit)
+        for path in previous.keys() | entries.keys():
+            if previous.get(path) == entries.get(path):
+                continue
+            action = "+" if path not in previous else "-" if path not in entries else "~"
+            changes[path].append(action + label)
+        previous, parent = entries, commit
+
+    print("path", "entry", "changes", sep="\t")
+    for path in sorted(changes):
+        print(path, previous.get(path, "-"), ",".join(changes[path]), sep="\t")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--paths", action="store_true", help="list each file instead of totals")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--r06", action="store_true", help="list changes through the Project regression, including removals")
+    mode.add_argument("--paths", action="store_true", help="list each file instead of totals")
     args = parser.parse_args()
+    if args.r06:
+        r06_inventory()
+        return
     previous, last = {}, {}
     for label, commit in CHECKPOINTS.items():
-        raw = subprocess.check_output(["git", "ls-tree", "-rz", commit])
-        entries = {}
-        for record in raw.decode().split("\0")[:-1]:
-            entry, path = record.split("\t", 1)
-            entries[path] = entry
+        entries = entries_at(commit)
+        for path, entry in entries.items():
             if previous.get(path) != entry:
                 last[path] = label
         previous = entries
