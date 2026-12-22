@@ -1,13 +1,15 @@
 # REL-14　AccessKit 0.1.0 Developer Preview の公開判定
 
-2026-12-22 JST。[ADR-073](../adr/ADR-073-github-preview.md)を適用した。**GitHub Pre-release は公開前のNO-GO。npm公開は保留。** 公開のPO承認は未取得。
+2026-12-22 JST。[ADR-073](../adr/ADR-073-github-preview.md)を適用した。**GitHub Pre-release は INCOMPLETE。npm公開は保留。** 公開のPO承認は未取得。
 
 ## 現在の公開判断
 
 - **GitHub**　[公開確認票](../plan/rel-07/github-preview.md)のとおり `e323125` を対象に下書きと添付2件を準備した。公開・タグ作成は行っていない。固定候補への追加レビューは終了し、未実施の範囲を[本文](../release-notes/0.1.0-github.md)に明記した。
-- **報告窓口**　2026-12-22 20:14 JST に GitHub Private Vulnerability Reporting を無効から有効に変更した。設定の再取得と[公開画面の報告ボタン](https://github.com/TommyKammy/AccessKit/security/advisories)で確認した。テスト送信は行っていない。既定ブランチの案内には未開設と記載されており、現状と矛盾する。[案内](../../SECURITY.md)の反映と非公開受領・通知確認が必要。
+- **報告窓口**　2026-12-22 20:14 JST に GitHub Private Vulnerability Reporting を無効から有効に変更した。設定の再取得と[公開画面の報告ボタン](https://github.com/TommyKammy/AccessKit/security/advisories)で確認した。[PR #112](https://github.com/TommyKammy/AccessKit/pull/112)のマージ後、同日20:40 JST に既定ブランチの[案内](../../SECURITY.md)と[公開ページ](https://github.com/TommyKammy/AccessKit/security/policy)を照合した。未開設の記載は解消し、窓口の有効化も再確認した。同日20:43 JST、POの指定でテスト送信を保留した。非公開報告の受領と担当者への通知は未検証。
 - **npm**　PO判断で公開を保留した。スコープ、公開権限、13件の名前の再確認は[再開時の条件](../plan/rel-07/publication.md)とする。GitHub単独の可否には含めない。
-- **次の判断**　公開案内と受付を確認し、下書き・添付物・タグ案を再照合してから、POがGitHub公開の可否を決める。機械検証の成功は公開承認を含まない。
+- **次の判断**　受領と通知の両方を確認し、下書き・添付物・タグ案を再照合してから、POがGitHub公開の可否を決める。機械検証の成功は公開承認を含まない。
+
+[PR #112のCI](https://github.com/TommyKammy/AccessKit/actions/runs/51045917933)と[統合後のmain（`5523124`）のCI](https://github.com/TommyKammy/AccessKit/actions/runs/51047884280)は各7件成功。統合と窓口の確認・記録はOpenAI Codex（GPT-6）が担当。POの指定により追加の独立レビューは実施していない。
 
 | 対象 | 判定と根拠 |
 |---|---|

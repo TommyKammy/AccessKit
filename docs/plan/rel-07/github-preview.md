@@ -25,8 +25,9 @@
 - [x] 固定SHAの `git archive` を空のディレクトリに展開し、Node 26.13.0、pnpm 12.23.0で `pnpm install --offline --frozen-lockfile --ignore-scripts` と `pnpm run quickstart -- --offline` が成功した。生成した利用側で `node run.mjs` のマスクと拒否も確認した。
 - [x] 展開したソースから再生成したSBOMの59コンポーネントと依存グラフは候補保存分と一致。添付は保存分を使った。GitHub APIで下書きの対象、本文、添付2件のハッシュを照合した。
 - [x] 非公開報告を有効化した。APIで有効を確認し、未ログインの[公開画面](https://github.com/TommyKammy/AccessKit/security/advisories)にも報告ボタンが表示された。
-- [ ] 既定ブランチの[報告案内](../../../SECURITY.md)に有効な窓口を反映し、Webから確認する。固定したソースに残る古い案内はRelease本文で補う。
-- [ ] 受付担当が非公開の受領と通知を確認する。送信には別途許可が必要。合成データだけを使い、結果と確認日時だけを記録する。設定値やボタン表示では代替しない。
+- [x] [PR #112](https://github.com/TommyKammy/AccessKit/pull/112)で既定ブランチの[報告案内](../../../SECURITY.md)を更新した。2026-12-22 20:40 JST、未ログインで[Security Policy](https://github.com/TommyKammy/AccessKit/security/policy)のフォームへのリンクと初回応答の目標を確認した。固定したソースに残る古い案内はRelease本文で補う。
+- [ ] 受付担当が非公開の報告を受領したことを確認する。2026-12-22 JST、POの指定でテスト送信を保留した。再開には別途許可が必要。合成データだけを使い、受領と通知の結果・確認日時だけを記録する。
+- [ ] 受付担当が同じ報告の通知を受け取ったことを確認する。[通知設定](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository#configuring-notifications-for-private-vulnerability-reporting)や報告画面の表示だけでは完了としない。
 - [ ] 公開直前に下書きのID、対象SHA、Pre-release指定、本文、添付物、タグの未使用を再照合する。不一致があれば停止する。
 - [ ] POが上の公開対象、記載した制限、Gitタグ作成とGitHub Pre-release公開を明示承認する。
 
