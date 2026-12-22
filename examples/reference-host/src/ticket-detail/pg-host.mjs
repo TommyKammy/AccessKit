@@ -131,8 +131,8 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
       if (page.status !== 'ok') throw new Error('Unsupported list plan');
       return page.query.execute();
     }
-    async function unchanged(tx) {
-      if (query.cursor !== undefined && await continuation(tx) !== after) return false;
+    const continuationStands = async tx => query.cursor === undefined || await continuation(tx) === after;
+    async function sameRows(tx) {
       const fresh = await readPage(tx);
       return fresh.length === selected.length &&
         fresh.every((r, i) => r.id === selected[i].id && r.version === selected[i].version);
@@ -156,24 +156,34 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
         return run(async tx => {
           let status = requested;
           if (!await allowed(tx)) status = 403;
-          if (status === 200 && !await unchanged(tx)) status = 503;
+          if (status === 200 && (!await continuationStands(tx) || !await sameRows(tx))) status = 503;
           // The page recheck may have outlasted the deadline before the abort timer ran.
           if (!valid()) throw new Error('Page cancelled');
+          // Reserve one temporary slot only inside the issuing transaction.
+          // A still-valid source may itself be the oldest retained cursor.
+          const retention = 100;
           let nextCursor;
           if (status === 200 && selected.length > query.limit) {
             nextCursor = await issueCursor(tx, {
               tenantId: p.tenantId, principalId: p.id, subjectType: plan.subjectType, action: plan.action,
               policyDigest: plan.policyRef.digest, policyRevision: plan.policyRef.revision, accessEpoch: plan.accessEpoch,
               filterKey, sort: 'id', position: selected[query.limit - 1].id,
-            }, { ttlMs: 300000 });
+            }, { ttlMs: 300000, maxPerPrincipal: query.cursor === undefined ? retention : retention + 1 });
           }
           await audit(tx, ctx, status, 'list', status === 200 && selected.length > 0);
           // Both inserts may have waited. Verify persistence and freshness
           // before commit, rolling back both on a late refusal.
+          if (status === 200 && !await continuationStands(tx)) throw new Error('Stale continuation');
+          if (nextCursor && query.cursor !== undefined) {
+            const excess = tx.selectFrom('list_cursors').select('handle_digest')
+              .where('tenant_id', '=', p.tenantId).where('principal_id', '=', p.id)
+              .orderBy('issued_at', 'desc').orderBy('handle_digest').offset(retention);
+            await tx.deleteFrom('list_cursors').where('handle_digest', 'in', excess).execute();
+          }
           if (nextCursor && await continuation(tx, nextCursor) !== selected[query.limit - 1].id) {
             throw new Error('Continuation not recorded');
           }
-          if (status === 200 && (!await unchanged(tx) || !await allowed(tx))) throw new Error('Stale page');
+          if (status === 200 && (!await sameRows(tx) || !await allowed(tx))) throw new Error('Stale page');
           if (!valid()) throw new Error('Page cancelled');
           return { status, nextCursor };
         });

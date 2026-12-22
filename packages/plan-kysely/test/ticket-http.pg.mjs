@@ -362,3 +362,38 @@ test('I10: ignored cursor insert also rolls back the allow decision', async () =
     assert.equal(await count('ticket_decisions'), 0);
   } finally { await admin('DROP TRIGGER skip_cursor ON list_cursors'); }
 });
+
+test('REL-13 R-10: consuming the oldest cursor at 99 and 100, with and without a successor', async () => {
+  await admin(`INSERT INTO tickets(tenant_id,id,owner_id,assignee_id,restricted,title,status)
+    VALUES ('org-a','x-1','other','staff',false,'Maintenance','open')`);
+  const first = await cursor();
+  let latest;
+  for (let i = 1; i < 99; i++) latest = await cursor();
+  const page = handle => ok('?limit=1&cursor=' + handle).then(JSON.parse);
+  assert.equal(await count('list_cursors'), 99);
+  const middle = await page(first);
+  assert.equal(middle.items[0].id, 'ticket-4');
+  assert.equal(await count('list_cursors'), 100);
+  assert.equal(JSON.parse(await ok('?cursor=' + first)).items.length, 2);
+  const repeated = await page(first);
+  assert.deepEqual(repeated.items, middle.items);
+  assert.equal(await count('list_cursors'), 100);
+  await refused('?cursor=' + first, 400, 'invalid_cursor');
+  assert.deepEqual((await page(latest)).items, middle.items);
+  for (const handle of [middle.nextCursor, repeated.nextCursor]) {
+    assert.deepEqual(await page(handle), { items: [{ id: 'x-1', title: 'Maintenance', status: 'open' }] });
+  }
+  assert.equal(await count('list_cursors'), 100);
+});
+
+test('REL-13 R-10: deletion during audit still cancels continuation and rolls back issuance', async () => {
+  await admin(`INSERT INTO tickets(tenant_id,id,owner_id,assignee_id,restricted,title,status)
+    VALUES ('org-a','x-1','other','staff',false,'Maintenance','open')`);
+  const first = await cursor();
+  trace = text => {
+    if (text.includes('insert into "ticket_decisions"')) return admin('DELETE FROM list_cursors');
+  };
+  await refused('?limit=1&cursor=' + first, 503);
+  assert.equal(await count('list_cursors'), 0);
+  assert.equal(await count('ticket_decisions'), 1);
+});
