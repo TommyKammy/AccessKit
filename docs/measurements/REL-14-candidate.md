@@ -34,3 +34,11 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0。系列ごとにクリーンなクロ
 - [固定ハッシュ](REL-14-archives.md)と[配布用SBOM](REL-14-distribution.cdx.json)は製品13件、外部19件。旧候補から enforcement、gateway、protector-json のハッシュと利用側の実行時lockが変化した。外部依存、依存グラフとNOTICEは不変。
 - [保存物の再導入](REL-14-peers.json)は標準・PG付き各13製品176ファイル、Gateway単体2製品40ファイル。空の3構成で実ファイルとpeerを照合した。
 - 旧候補との入力取り違えを双方向で拒否した。旧保存物、別コピーのNOTICE・SBOM・梱包一覧・入力一覧・Gateway梱包を1件ずつ変えた5条件も拒否した。候補の保存原本は再照合に成功し、他候補と分けてリポジトリ外に保管した。POの承認対象には指定していない。
+
+## 後続の独立試験と証跡
+
+PO指定のAntigravity CLI 1.6.1（Gemini系列）で、取りまとめ側が `gemini-4-neon-xhigh` を選択した。文書と検証用コードの担当はOpenAI Codex（GPT-6）。実装会話を引き継がない試験専用の新規プロジェクトで、独立担当が[DOC-16 §4.1](DOC-16-independent-review-plan.md)の凍結導入と通常試験を実施した。読取り専用の各セッションとは区別する。
+
+- 最初のクローンでは、CLI内からオフライン用のキャッシュを参照できず導入が止まった。試験は未実施。別途、固定候補のlockと公式npmから `--frozen-lockfile --ignore-scripts` で専用ストアを作成した。
+- 別の新規クローンで独立担当が `git rev-parse HEAD` と作業差分を確認した。専用ストアを指定した `pnpm install --offline --frozen-lockfile --ignore-scripts` はダウンロード0件、終了0。初回の `AK_SEED=20261203 AK_RUNS=2000 pnpm test` は境界検査で子プロセス起動の `EPERM` により試験本体の開始前に停止した。同じCLIセッションで同一コマンドを再実行し、終了0、955件合格、失敗・取消・省略は各0件。実行前後の `git status --porcelain` は空。取りまとめ側が実行記録と候補の入力一致を照合した。独立担当によるDocker・実PG・欠陥注入は対象外。
+- [正式測定とLinuxの検証結果](REL-14-linux.md)と[リリースノート](../release-notes/0.1.0.md)は固定後の文書。旧ノートは[当時の候補](../release-notes/0.1.0-23a07c3.md)に対応する。
