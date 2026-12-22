@@ -20,7 +20,7 @@
 
 1. [生成入力](../../../examples/reference-host/config/project-contract.mjs)の請求コード分類から、契約版、更新の上限、内部の読取索引、外部Schema、catalogを生成する。ポリシーにはホストが定めた上限と生成された項目の積だけを渡す。新しい項目を追加しても自動的に役割に許可しない。
 2. `pnpm run build:project` は現行の `project/2` だけを[内部用の設定](../../../examples/reference-host/config/project.generated.json)に保存する。ファイル全体に分類を含むため外部に公開しない。`project/1` は試験用に生成する。実行中にリクエストやJWTから分類を選択できない。
-3. [起動時の照合](../../../examples/reference-host/src/project/settings.mjs)で既定の期待版、列、公開項目、マスク、監査対象、許可上限と保護設定を確認する。[合成DB](../../../examples/reference-host/db/project/schema.mjs)に現行のポリシーとcatalogのダイジェスト、契約版を登録する。アプリ、配送、所有者の接続を分離する。
+3. [起動時の照合](../../../examples/reference-host/src/project/settings.mjs)で既定の期待版、列、公開項目、マスク、監査対象、許可上限と保護設定を確認する。ホストは版別の読取・更新項目を独立に保持し、catalogの欄と各操作、agent・managerの4つの許可規則の項目、主体種別、所有者条件を照合する。両版の期待値は[起動試験](../../../test/contracts/v2-21-project.test.mjs)で確認する。[合成DB](../../../examples/reference-host/db/project/schema.mjs)に現行のポリシーとcatalogのダイジェスト、契約版を登録する。アプリ、配送、所有者の接続を分離する。
 4. [Projectホスト](../../../examples/reference-host/src/project/host.mjs)はDBの実列を読み、`owner_id` と `archived` を認可用の属性にする。非開示の請求コードも内部契約を検証する。名前は1〜80文字で制御文字を認めず、固定検査と英語の追加検査を通す。メールアドレスは先頭1文字とドメインが残るため匿名化とは扱わない。
 5. 版の切替ではDBの有効な参照を同時に変更して権限版を進める。旧版の処理中応答、旧cursor、旧版の新規更新を拒否する。確定済みの操作の再送は現在の許可で本文を作り直し、受領証と監査イベントを増やさない。
 
