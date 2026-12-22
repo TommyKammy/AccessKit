@@ -2,6 +2,8 @@
 
 [ADR-064第4節](../../adr/ADR-064-first-release-policy.md)のうち、共通HTTPの増分、実検査を伴う応答と検査期限、障害時の拒否・取消・復旧を検証する。[測定規約](../v2-23/migration.md)は `ADR-064-HTTP-1`。[結果と残課題](../../measurements/REL-11-measurements.md)は候補の外に記録する。
 
+[ADR-072案](../../adr/ADR-072-preview-http-performance.md) は未適用。以下の手順と判定器は `ADR-064-HTTP-1` 用であり、一覧も各組 +5 ms が上限となる。新規約はPOの採択後に別版で実装し、旧原票の再現経路を残す。
+
 ## 対象を固定する
 
 [REL-09](../rel-09/README.md)の製品候補 `80ec071c4ea72ef9b491b4a6c540e0c195deac59` と、測定器 `5a92b602f0af670ae99e703ef4cc54976fb87ae3` を別のチェックアウトに置く。[候補の読込み](candidate.mjs)は候補ルートを基準とする。測定器側に依存を導入しない。凍結lock、lifecycle script無効、[対象環境](../v2-12/runtime-matrix.md)とPG・Presidioのイメージdigestを固定する。DB接続先の持込みや外部の検査サービスを使わない。

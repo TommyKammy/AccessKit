@@ -79,3 +79,4 @@
 | [069](ADR-069-structured-read-protection.md) | 生成契約を指定した読取で、深さ2と配列、末端単位の開示・検査、部分マスクを扱う | accepted（V2-16、2026-12-21、PO決定、提案どおり） | [構造化読取の組込み](../plan/v2-16/protection.md)・[保護と封印の検証](../measurements/V2-16-protection.md) |
 | [070](ADR-070-private-route-registration.md) | 経路登録をGateway内に限定し、Facadeを同一配布単位のサブパスに移す | accepted（V2-18、2026-12-21、PO決定、提案どおり） | [強制処理](../plan/v2-18/enforcement.md)・[検証記録](../measurements/V2-18-enforcement.md) |
 | [071](ADR-071-preview-export-boundaries.md) | 初回配布からRetracedと位置換算を外し、Secretlintの範囲検査を内部化 | accepted（REL-02、2026-12-22、PO決定、提案どおり） | [配布仕様](../plan/rel-01/distribution.md)・[検証記録](../measurements/REL-02-boundaries.md)・[初回リリース計画](../plan/first-release.md) |
+| [072](ADR-072-preview-http-performance.md) | 0.1.0 Developer Previewの一覧20件に限るHTTP増分の目標と上限 | proposed（見直し方針は採択済み。数値・適用方法はPO判断待ち） | [f315bf9の正式測定](../measurements/REL-14-f315bf9-linux.md) |
