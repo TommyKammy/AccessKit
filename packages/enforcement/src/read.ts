@@ -180,10 +180,12 @@ export async function enforceRead(plan: ReadPlan): Promise<ReadEnforcement> {
       if (check === 'stale') {
         // 03 §2: the bytes are discarded; once more on a new snapshot, then refuse.
         if (staleRetry) return refuse('final_check', 'STALE_CONTEXT');
-        retried('final_check');
-        if (refresh !== undefined) {
+        // As at authorization, count a completed refresh (even no principal), never a throw or abort.
+        if (refresh === undefined) retried('final_check');
+        else {
           stage = 'authorize';
           const fresh = await refresh();
+          retried('final_check');
           // No principal now (the session ended): never fall back to the stale one.
           if (fresh === undefined) return refuse('final_check', 'STALE_CONTEXT');
           subject = { principal: fresh.principal, expectedAccessEpoch: fresh.expectedAccessEpoch };

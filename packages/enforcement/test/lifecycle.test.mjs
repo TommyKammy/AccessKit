@@ -296,7 +296,12 @@ test("E02: 'stale' at the final check discards the bytes and reads once more on 
   assert.deepEqual(bare(await enforceRead(used.plan)), { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true });
   // The refresh after a stale final check throws, or is aborted: refused at authorize.
   const thrown = readPlan({ refreshPrincipal: () => { throw new Error('x'); }, finalCheck: () => 'stale' });
-  assert.deepEqual(bare(await enforceRead(thrown.plan)), { status: 'refused', stage: 'authorize', reasonCode: 'HOST_ERROR', staleRetry: true });
+  assert.deepEqual(bare(await enforceRead(thrown.plan)), { status: 'refused', stage: 'authorize', reasonCode: 'HOST_ERROR', staleRetry: false });
+  const signal = countingSignal();
+  const aborted = readPlan({ signal, refreshPrincipal: () => { signal.abort(); }, finalCheck: () => 'stale' });
+  assert.deepEqual(bare(await enforceRead(aborted.plan)), { status: 'refused', stage: 'authorize', reasonCode: 'ABORTED', staleRetry: false });
+  const ended = readPlan({ refreshPrincipal: () => undefined, finalCheck: () => 'stale' });
+  assert.deepEqual(bare(await enforceRead(ended.plan)), { status: 'refused', stage: 'final_check', reasonCode: 'STALE_CONTEXT', staleRetry: true });
   // The write's response is never retried (the commit is not repeated): withheld.
   const w = writePlan({ respond: { protection, finalCheck: () => 'stale' } });
   assert.deepEqual(bare(JSON.parse(JSON.stringify(await enforceWrite(w.plan)))), { status: 'committed', staleRetry: false, responseRefused: { stage: 'final_check', reasonCode: 'STALE_CONTEXT' } });
