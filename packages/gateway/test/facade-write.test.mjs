@@ -421,6 +421,19 @@ test('input DLP: the content refused is 400, a scan that could not run 503, each
     assert.equal(commits(calls).length, 0, what);
   }
   assert.deepEqual(seen, [['7', 'e1', true]]);
+  for (const stop of ['abort', 'deadline']) {
+    let expired = false, checks = 0;
+    const controller = new AbortController();
+    const inputDlp = profile(async () => {
+      if (stop === 'abort') controller.abort();
+      else expired = true;
+      return { status: 'error', code: 'synthetic' };
+    });
+    const { route, outcomes, calls } = gatewayOf(() => ({ inputDlp, confirm() { checks++; return true; } }));
+    const response = await route.handle({ principal: 'agent', params: { id: 't-1' }, query: {}, body: BODY,
+      correlationId: 'c-dlp', signal: controller.signal, deadlineExpired: () => expired });
+    assert.deepEqual([response.status, checks, commits(calls).length, outcomes.map(o => o.status)], [503, 0, 0, [503]]);
+  }
 });
 
 test('the request\'s abort before the commit is 503 and calls nothing more; settled that throws changes nothing; metrics reach the port', async () => {

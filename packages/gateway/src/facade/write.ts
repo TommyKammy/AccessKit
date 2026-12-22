@@ -452,7 +452,9 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
           ...(r.status === 'rejected' && outcome?.status === 'rejected' ? { rejection: outcome.reason } : {}),
         });
         runs.push(run);
-        if (expired() || (r.status === 'refused' && (r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED'))) {
+        // The request deadline always wins. An input scanner refusal on a
+        // live request still needs the disclosure check below.
+        if (expired() || (r.status === 'refused' && r.stage !== 'dlp_input' && (r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED'))) {
           return finish(s, 503, error(503, 'unavailable'));
         }
 
