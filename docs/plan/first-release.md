@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[ADR-071](../adr/ADR-071-preview-export-boundaries.md)に従い、[REL-02](../measurements/REL-02-boundaries.md)で保留2入口を除外し、13単位・20入口を確認した。[REL-03](../measurements/REL-03-quickstart.md)で空環境からの導入と設定失敗を再現した。[REL-04](../measurements/REL-04-api.md)で利用者向けAPI文書と実例を照合した。[REL-05](../measurements/REL-05-security.md)で保護の限界と障害時の動作を整理した。報告窓口は未開設で、公開前の確認が残る。[REL-06](../measurements/REL-06-dependencies.md)で配布用SBOM・権利表示と公開名を照合した。[REL-07](../measurements/REL-07-preflight.md)で公開候補のオフライン梱包と中止手順を検証した。[REL-08](rel-08/recovery.md)で部分反映の照合、誤配布対応、監査配送の復旧手順を整備した。[REL-09](rel-09/README.md)で検証候補を `80ec071` に固定した。[REL-10](../measurements/REL-10-consumer.md)で実tarballのローカル利用側検証を完了した。スコープ権限は未確認。次はREL-11で正式な性能・障害試験に向けて同等性と実行条件を確認する。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
+**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[ADR-071](../adr/ADR-071-preview-export-boundaries.md)に従い、[REL-02](../measurements/REL-02-boundaries.md)で保留2入口を除外し、13単位・20入口を確認した。[REL-03](../measurements/REL-03-quickstart.md)で空環境からの導入と設定失敗を再現した。[REL-04](../measurements/REL-04-api.md)で利用者向けAPI文書と実例を照合した。[REL-05](../measurements/REL-05-security.md)で保護の限界と障害時の動作を整理した。報告窓口は未開設で、公開前の確認が残る。[REL-06](../measurements/REL-06-dependencies.md)で配布用SBOM・権利表示と公開名を照合した。[REL-07](../measurements/REL-07-preflight.md)で公開候補のオフライン梱包と中止手順を検証した。[REL-08](rel-08/recovery.md)で部分反映の照合、誤配布対応、監査配送の復旧手順を整備した。[REL-09](rel-09/README.md)で検証候補を `80ec071` に固定した。[REL-10](../measurements/REL-10-consumer.md)で実tarballのローカル利用側検証を完了した。スコープ権限は未確認。[REL-11](../measurements/REL-11-measurements.md)で初回不合格を記録し、測定器修正後の正式HTTP測定と障害・復旧試験が合格した。次はREL-12の独立レビュー。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
 
 2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。REL の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[当時の統合計画](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/upstream-integration.md)に記録した。
 
@@ -49,7 +49,7 @@
 | REL-08 運用と復旧 | [中断・誤配布と監査配送の復旧手順](rel-08/recovery.md)に影響範囲、告知案、修正版と再開判断を記載。[オフライン照合と実DBの検証](../measurements/REL-08-recovery.md) |
 | REL-09 候補固定・回帰 | [候補コミットと依存、梱包の照合手順](rel-09/README.md)を用意し、[回帰結果](../measurements/REL-09-regression.md)をADR-064第4節に対応付けた |
 | REL-10 利用側検証 | [保存した候補を空の3構成に再導入](rel-10/README.md)。[公開入口、型、peer、Web、Quickstart、TicketとProjectの実HTTPを照合](../measurements/REL-10-consumer.md)。Linux x64での確認は残る |
-| REL-11 性能・障害 | [計測手順](v2-23/migration.md)に沿って同等性と条件を実測前に固定し、正式な性能・障害試験の結果をADR-064第4節に対応付ける |
+| REL-11 性能・障害 | [専用ジョブと再照合手順](rel-11/README.md)。[Linux x64の正式測定と障害試験](../measurements/REL-11-measurements.md)で初回NO-GOを保存。cursor保持件数の照合修正後は12差が上限内、障害・復旧試験も合格 |
 | REL-12〜13 独立レビューと候補確定 | 修正があれば新候補で再検証。[DOC-17](../measurements/DOC-17-review-findings.md) のR-06・07・12の制限とR-14の文書・配布課題の扱いを照合し、release noteと証跡を確定する |
 | REL-14 判定 | 公開名・版・スコープ権限、POが指定した非公開窓口の掲載と受付確認の証跡を照合する。未開設のまま公開を提案しない。既知の不合格と不足証拠を列挙し、公開候補の判定とPOの公開承認を別々に記録する |
 | REL-15 公開 | 明示承認された候補・版・対象だけをタグ、GitHub Release、npm配布に反映し、公開物の同一性と新規導入を確認する |
