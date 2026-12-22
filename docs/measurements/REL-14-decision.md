@@ -22,6 +22,10 @@
 | 配布 | 標準・PG付きの[13製品のハッシュ](REL-14-archives.md)と[SBOM](REL-14-distribution.cdx.json)、NOTICEが一致。空の3構成で再導入が成功した。匿名での公開名照会とスコープ権限の確認は別で、後者は未了 |
 | レビューと説明 | [Geminiによる製品全体の独立レビュー](REL-14-review.md)は **REQUEST_CHANGES**。新規指摘への対応とPO判断が必要。[リリースノート](../release-notes/0.1.0.md)に制限を記載。非公開受付も未開設 |
 
+## 固定後の修正状況
+
+[修正候補16b250d](REL-14-r17-r40.md)でR-17・R-40の差分再確認が完了した。両件ともPOの解消確認待ち。固定候補と配布物が異なるため、正式候補の更新時には再固定と再検証を行う。
+
 ## 旧候補の照合とPR #108時点の差分
 
 - [REL-13の手順](../plan/rel-13/README.md)で `23a07c3` を別途チェックアウトし、`verify.sh --inputs`、凍結lockでのオフライン導入（`--ignore-scripts`）、`verify.sh --artifacts` を実施。commit・tree、[入力13件](REL-13-inputs.sha256)、標準とPG付き各13件の[保存梱包](REL-13-archives.md)、SBOM・NOTICEを再照合した。
