@@ -202,17 +202,21 @@ for (const [label, change, listStatus] of [
   }
 }
 
-for (const phase of ['scan', 'page recheck', 'final authority check']) {
+for (const phase of ['selection', 'scan', 'page recheck', 'final authority check']) {
   test('I10: list deadline during ' + phase + ' leaves no cursor or allow decision', async () => {
     // Advance only the Gateway clock. The abort timer has not fired.
     elapsed = 0;
-    let pages = 0, issued = false, audited = false;
+    let pages = 0, issued = false, audited = false, lateTransactions = 0;
     inspect = text => {
       if (phase === 'scan') elapsed = 5000;
       return clean(text);
     };
     trace = text => {
-      if (text.includes('from "tickets"') && ++pages === 2 && phase === 'page recheck') elapsed = 5000;
+      if (elapsed === 5000 && /^begin/i.test(text)) lateTransactions++;
+      if (text.includes('from "tickets"')) {
+        pages++;
+        if ((pages === 1 && phase === 'selection') || (pages === 2 && phase === 'page recheck')) elapsed = 5000;
+      }
       if (text.includes('insert into "list_cursors"')) issued = true;
       if (text.includes('insert into "ticket_decisions"')) audited = true;
       if (audited && text.includes('from "ticket_readers"') && phase === 'final authority check') elapsed = 5000;
@@ -222,6 +226,7 @@ for (const phase of ['scan', 'page recheck', 'final authority check']) {
     assert.deepEqual({ cursors: await count('list_cursors'), decisions: await count('ticket_decisions') },
       { cursors: 0, decisions: 0 });
     assert.equal(issued, phase === 'final authority check');
+    assert.equal(lateTransactions, 0);
   });
 }
 

@@ -149,6 +149,7 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
     }
     return {
       select(given) {
+        if (ctx.cancelled()) return { status: 'unavailable' };
         plan = given;
         return run(async tx => {
           if (!await allowed(tx)) return { status: 'forbidden' };
@@ -163,6 +164,8 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
       // Do not hold a connection during DLP. Re-read the authorized page,
       // including the lookahead, in the transaction which owns the cursor.
       finish(requested) {
+        // A cancelled page still receives finish, but has no transaction to start.
+        if (ctx.cancelled()) return { status: 503 };
         return run(async tx => {
           let status = requested;
           if (!await allowed(tx)) status = 403;

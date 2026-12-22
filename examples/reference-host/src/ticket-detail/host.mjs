@@ -197,7 +197,9 @@ export function createResourceHost({ store, directory, identity, provider, corpu
       state.page = { correlationId, cancelled, credentialLost };
       const page = store.list({ principal, correlationId, query, credential, valid, cancelled, credentialLost,
         rejectCredential() { state.page.rejected = true; } });
-      return trackSetup(state, {
+      // listRoute awaits all page work and calls finish once, even on failure.
+      // Keep one reference across the gaps between callbacks after an early 503.
+      const setup = {
         compiled: store.compiled, protection: store.protection, principal,
         expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
         select: page.select,
@@ -205,11 +207,17 @@ export function createResourceHost({ store, directory, identity, provider, corpu
           return valid() && await inspectText(provider, values[model.text], signal) === 'clean' && valid();
         },
         async finish(status) {
-          const result = await page.finish(status);
-          state.page.confirmed = result.status === 200 && valid();
-          return result;
+          try {
+            const result = await page.finish(status);
+            state.page.confirmed = result.status === 200 && valid();
+            return result;
+          } finally {
+            release(state);
+          }
         },
-      });
+      };
+      retain(state);
+      return setup;
     },
   }));
   if (store.ops) routes.push(...operationRoutes({
@@ -217,15 +225,18 @@ export function createResourceHost({ store, directory, identity, provider, corpu
     inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
     inspectText: (text, signal) => inspectText(provider, text, signal),
   }));
-  // One slot per admitted request. The response and every started callback
-  // hold independent references: either can outlive the other on cancellation.
+  // One slot per admitted request. The response and the list lifecycle
+  // (or individual callbacks on other routes) can outlive each other.
   let active = 0;
+  function retain(state) {
+    if (!state.holds) throw new Error('Request closed');
+    state.holds++;
+  }
   function release(state) {
     if (--state.holds === 0) active--;
   }
   async function track(state, run) {
-    if (!state.holds) throw new Error('Request closed');
-    state.holds++;
+    retain(state);
     try { return await run(); }
     finally { release(state); }
   }

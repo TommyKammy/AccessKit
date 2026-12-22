@@ -14,13 +14,14 @@ import { tokenFor, testIdentity } from './idp.mjs';
 import { deliverDecision, sqliteDecisions } from '../src/ticket-detail/decisions.mjs';
 import { writeCases } from '../../../test/integration/write-cases.mjs';
 
-async function open(provider, identity, monotonicNow) {
+async function open(provider, identity, monotonicNow, list) {
   const dir = mkdtempSync(join(tmpdir(), 'ak-write-'));
   const path = join(dir, 'ticket.sqlite');
   seed(path);
   const db = openReadWrite(path);
   db.exec("INSERT INTO ticket_write_scopes VALUES ('staff','org-a','tickets:write',1,1)");
   const store = openDetailStore(path, { writes: true });
+  if (list) Object.assign(store, { statuses: ['open'], list });
   let before, after;
   const transaction = store.ops.transaction;
   store.ops.transaction = async (...args) => {
@@ -212,6 +213,26 @@ test('R-15 follow-up: a delayed write permission check cannot start a late read'
   }
 });
 
+// Hold the host slot after the Gateway has already released its own slot.
+function pendingRefusals(store, get, post) {
+  const { isRevoked } = store;
+  const pending = [];
+  async function hold() {
+    const started = Promise.withResolvers();
+    let checks = 0;
+    store.isRevoked = ref => {
+      if (++checks === 1) return isRevoked(ref);
+      started.resolve();
+      return post.promise;
+    };
+    const job = get();
+    pending.push(job);
+    await Promise.race([started.promise, job.then(() => assert.fail('Refusal check did not start'))]);
+    store.isRevoked = isRevoked;
+  }
+  return { hold, pending };
+}
+
 test('R-15 follow-up: authentication, route and refusal waits share 64 slots', { timeout: 20000 }, async t => {
   const f = await open({}, testIdentity());
   const auth = Promise.withResolvers(), route = Promise.withResolvers(), post = Promise.withResolvers();
@@ -233,20 +254,7 @@ test('R-15 follow-up: authentication, route and refusal waits share 64 slots', {
   ops.lookup = lookup;
   // Both timed-out calls are still running. Occupy all remaining slots in
   // the post-Gateway credential check, without waiting on a real DB.
-  const pending = [];
-  async function hold() {
-    const started = Promise.withResolvers();
-    let checks = 0;
-    f.store.isRevoked = ref => {
-      if (++checks === 1) return isRevoked(ref);
-      started.resolve();
-      return post.promise;
-    };
-    const job = get();
-    pending.push(job);
-    await Promise.race([started.promise, job.then(() => assert.fail('Refusal check did not start'))]);
-    f.store.isRevoked = isRevoked;
-  }
+  const { hold, pending } = pendingRefusals(f.store, get, post);
   for (let i = 0; i < 62; i++) await hold();
   assert.equal((await get()).status, 503);
   auth.resolve(false);
@@ -256,4 +264,55 @@ test('R-15 follow-up: authentication, route and refusal waits share 64 slots', {
   assert.equal((await get()).status, 404);
   post.resolve(false);
   for (const r of await Promise.all(pending)) assert.equal(r.status, 404);
+});
+
+test('R-15: a timed-out list keeps its slot through finish, detail records one refusal', { timeout: 20000 }, async t => {
+  const selection = Promise.withResolvers(), finish = Promise.withResolvers(), detail = Promise.withResolvers();
+  const others = Promise.withResolvers();
+  const statuses = [];
+  let selected = 0, loaded = 0;
+  const f = await open({}, testIdentity(), undefined, () => ({
+    async select() { selected++; await selection.promise; return { status: 'unavailable' }; },
+    async finish(status) { statuses.push(status); await finish.promise; throw new Error('Page cancelled'); },
+  }));
+  t.after(async () => {
+    selection.resolve(); detail.resolve(); finish.resolve(); others.resolve(false);
+    await f.close();
+  });
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const get = path => fetch(f.base + '/v1/' + path, { headers });
+  const load = f.store.load;
+  f.store.load = async (...args) => { loaded++; await detail.promise; return load(...args); };
+  const replies = await Promise.all([get('tickets?limit=1'), get('tickets/ticket-1')]);
+  assert.deepEqual(replies.map(r => r.status), [503, 503]);
+  assert.deepEqual([selected, loaded, statuses.length], [1, 1, 0]);
+  detail.resolve();
+  selection.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(statuses, [503]);
+  assert.deepEqual(f.rows('SELECT decision FROM ticket_read_decisions').map(r => r.decision), ['error']);
+
+  const { hold, pending } = pendingRefusals(f.store, () => get('operations/missing'), others);
+  for (let i = 0; i < 63; i++) await hold();
+  assert.equal((await get('operations/missing')).status, 503);
+  finish.resolve();
+  assert.equal((await get('operations/missing')).status, 404);
+  others.resolve(false);
+  for (const response of await Promise.all(pending)) assert.equal(response.status, 404);
+  assert.deepEqual(statuses, [503]);
+  assert.deepEqual(f.rows('SELECT decision FROM ticket_read_decisions').map(r => r.decision), ['error']);
+});
+
+test('R-15: a list expiring before the timer fires still notifies finish once', async t => {
+  const statuses = [];
+  let elapsed = 0;
+  const f = await open({}, testIdentity(), () => elapsed, () => ({
+    select() { elapsed = 5000; return { status: 'ok', rows: [] }; },
+    finish(status) { statuses.push(status); return { status }; },
+  }));
+  t.after(f.close);
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const response = await fetch(f.base + '/v1/tickets?limit=1', { headers });
+  assert.equal(response.status, 503);
+  assert.deepEqual(statuses, [503]);
 });
