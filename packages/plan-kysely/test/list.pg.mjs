@@ -603,3 +603,34 @@ test('I3-04d the rows of a page share one DLP budget (04 §5: 64 KiB of text per
   assert.equal(rest.status, 'ok', JSON.stringify(rest).slice(0, 200));
   assert.equal(rest.items.length, 1);
 });
+
+test('REL-14 R-40: a lookahead version change retries once and the cursor resumes at that row', T, async () => {
+  const db = app();
+  const ids = await expected('agent-1', 'org-a');
+  assert.ok(ids.length > 3);
+  const shown = [];
+  const presenter = {
+    ...PLAIN_PRESENTER,
+    async present(input) {
+      shown.push(input.source.id);
+      if (shown.length === 1) {
+        // A separate connection commits a version change to just the lookahead.
+        const result = await sql`update tickets set version = version + 1 where tenant_id = 'org-a' and id = ${ids[2]}`.execute(owner);
+        assert.equal(result.numAffectedRows, 1n);
+      }
+      return PLAIN_PRESENTER.present(input);
+    },
+  };
+  const request = { compiled, policyEpoch: await policyEpochOf('org-a'), tenantId: 'org-a', principalId: 'agent-1', limit: 2, presenter };
+  const first = await productListPage(db, TICKET_RESOURCE, TICKET_PRINCIPALS, request);
+  assert.equal(first.status, 'ok');
+  assert.equal(first.retried, true);
+  assert.deepEqual(shown, [ids[0], ids[1], ids[0], ids[1]]);
+  assert.deepEqual(first.items.map(i => i.id), ids.slice(0, 2));
+  assert.ok(first.nextCursor);
+  const next = await productListPage(db, TICKET_RESOURCE, TICKET_PRINCIPALS, { ...request, cursor: first.nextCursor });
+  assert.equal(next.status, 'ok');
+  assert.equal(next.retried, false);
+  assert.deepEqual(next.items.map(i => i.id), ids.slice(2, 4));
+  assert.deepEqual(shown.slice(4), ids.slice(2, 4));
+});

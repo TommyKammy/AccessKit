@@ -34,7 +34,7 @@ export default {
       ],
     },
     { name: "1行多く読まない", edits: [{ file: SRC, find: "filters: pageFilters, limit: limit + 1,", replace: "filters: pageFilters, limit,"}] },
-    { name: "cursorの位置をページの最初の行にする", edits: [{ file: SRC, find: "position: decided.at(-1)!.id,", replace: "position: decided[0]!.id," }] },
+    { name: "cursorの位置をページの最初の行にする", edits: [{ file: SRC, find: "position: decided[limit - 1]!.id,", replace: "position: decided[0]!.id," }] },
     { name: "表の名前を確かめない", edits: [{ file: SRC, find: "if (typeof table !== 'string' || !COLUMN.test(table)) return 'table_name';", replace: "if (typeof table !== 'string') return 'table_name';" }] },
     { name: "列の名前を確かめない", edits: [{ file: SRC, find: "if (!columns.every((c) => typeof c === 'string' && COLUMN.test(c))) return 'column_name';", replace: "if (!columns.every((c) => typeof c === 'string')) return 'column_name';" }] },
     { name: "filterの値の型を確かめない", edits: [{ file: SRC, find: "!Object.hasOwn(allowed, f?.name) || !scalar(f.value)", replace: "!Object.hasOwn(allowed, f?.name)" }] },

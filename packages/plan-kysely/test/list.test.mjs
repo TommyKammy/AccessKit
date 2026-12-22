@@ -365,3 +365,27 @@ test('checkListResource: a malformed descriptor is listed without a query', asyn
   assert.deepEqual(await checkListResource(none, { ...CASES, filters: { s: { field: '', attribute: 'status' } } }), { status: 'mismatch', problems: ['filter'] });
   assert.deepEqual(await checkListResource(none, CASES, { schema: 'Public' }), { status: 'mismatch', problems: ['table_name'] });
 });
+
+test('REL-14 R-40: the lookahead must agree with the plan even though only page items are presented', async () => {
+  const { principals } = principalsOf('emp-3', ['t1.p1'], ['employee']);
+  const rows = [row('c-1'), row('c-2', { assignee: 'emp-4' })];
+  const { db, queries } = scripted(q => isPage(q) || isRecheck(q) ? rows : []);
+  const { presenter, calls } = recording(PLAIN.present);
+  const result = await listPage(db, CASES, principals, { ...REQUEST, principalId: 'emp-3', limit: 1, presenter });
+  assert.deepEqual(result, { status: 'unavailable', reason: 'row_refused' });
+  assert.deepEqual(calls.map(c => c.source.id), ['c-1']);
+  assert.ok(!queries.some(q => isRecheck(q) || /^insert into/.test(q.sql)));
+});
+
+test('REL-14 R-40: a changing or missing lookahead exhausts one retry without a cursor', async () => {
+  for (const fresh of [[row('c-1'), row('c-2', { rev: '2' })], [row('c-1')]]) {
+    const { principals } = principalsOf('agent-1', ['t1.p1']);
+    const { db, queries } = scripted(q => isPage(q) ? [row('c-1'), row('c-2')] : isRecheck(q) ? fresh : []);
+    const { presenter, calls } = recording(PLAIN.present);
+    const result = await listPage(db, CASES, principals, { ...REQUEST, limit: 1, presenter });
+    assert.deepEqual(result, { status: 'unavailable', reason: 'stale' });
+    assert.deepEqual(calls.map(c => c.source.id), ['c-1', 'c-1']);
+    assert.deepEqual(queries.filter(isRecheck).map(q => q.parameters[1]), [['c-1', 'c-2'], ['c-1', 'c-2']]);
+    assert.ok(!queries.some(q => /^insert into/.test(q.sql)));
+  }
+});
