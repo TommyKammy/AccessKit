@@ -26,7 +26,7 @@
 
 | 初回 → 再確認 | 初回の指摘 | 確認した結果 |
 |---|---|---|
-| decision1 → decision2 | P2 独立実行の証拠、P2 旧候補用のリリースノート、P3 計画とSBOMの参照 | [独立実行記録](REL-14-candidate.md)、[今回のノート](../release-notes/0.1.0.md)と旧ノートの分離、計画とREADMEの候補参照を照合した |
+| decision1 → decision2 | P2 独立実行の証拠、P2 旧候補用のリリースノート、P3 計画とSBOMの参照 | [独立実行記録](REL-14-candidate.md)、[今回のノート](../release-notes/0.1.0-06e553f.md)と旧ノートの分離、計画とREADMEの候補参照を照合した |
 | measure1 → measure2 | P2 原本を変更しない固定候補の再判定、P3 追加seedの件数、P3 PGの実版確認 | [再判定スクリプト](../plan/rel-14/replay.sh)が入力とrunを固定し一時コピーで照合する。追加seedでも生成HTTPの下限は2,000件。[DBランナー](../../packages/plan-kysely/test/run-postgres.mjs#L62)が実版と文字コードを確認する |
 
 ## 要対応の指摘

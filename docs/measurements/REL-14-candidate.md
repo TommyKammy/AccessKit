@@ -43,4 +43,4 @@ PO指定のAntigravity CLI 1.6.1（Gemini系列）で、取りまとめ側が `g
 
 - 最初のクローンでは、CLI内からオフライン用のキャッシュを参照できず導入が止まった。試験は未実施。別途、固定候補のlockと公式npmから `--frozen-lockfile --ignore-scripts` で専用ストアを作成した。
 - 別の新規クローンで独立担当が `git rev-parse HEAD` と作業差分を確認した。専用ストアを指定した `pnpm install --offline --frozen-lockfile --ignore-scripts` はダウンロード0件、終了0。初回の `AK_SEED=20261203 AK_RUNS=2000 pnpm test` は境界検査で子プロセス起動の `EPERM` により試験本体の開始前に停止した。同じCLIセッションで同一コマンドを再実行し、終了0、955件合格、失敗・取消・省略は各0件。実行前後の `git status --porcelain` は空。取りまとめ側が実行記録と候補の入力一致を照合した。独立担当によるDocker・実PG・欠陥注入は対象外。
-- [正式測定とLinuxの検証結果](REL-14-linux.md)と[リリースノート](../release-notes/0.1.0.md)は固定後の文書。旧ノートは[当時の候補](../release-notes/0.1.0-23a07c3.md)に対応する。
+- [正式測定とLinuxの検証結果](REL-14-linux.md)と[リリースノート](../release-notes/0.1.0-06e553f.md)は固定後の文書。旧ノートは[当時の候補](../release-notes/0.1.0-23a07c3.md)に対応する。

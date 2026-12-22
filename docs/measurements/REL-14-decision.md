@@ -6,8 +6,12 @@
 |---|---|
 | [固定候補 `23a07c3`](REL-13-candidate.md) | **NO-GO**。一覧20件の交互2組目でHTTP応答のp95増分が +5.800 ms。上限 +5 msを超えた。公開用原本には指定しない |
 | [PR #108](https://github.com/TommyKammy/AccessKit/pull/108) 統合後の [main `93d8a27`](https://github.com/TommyKammy/AccessKit/commit/93d8a2744118fe17d6fe38e08fad3edf88c281fd) | 当時は次候補の固定前で、正式性能の証跡は **INCOMPLETE**。旧候補の測定値は適用しない |
-| [PR #109統合後の正式候補 `06e553f`](REL-14-candidate.md) | [正式HTTP測定](REL-14-linux.md)は **GO**。12比較のp95増分と実検査18系列はすべて上限内。[今回のリリースノート](../release-notes/0.1.0.md)に制限を記載 |
+| [PR #109統合後の正式候補 `06e553f`](REL-14-candidate.md) | [正式HTTP測定](REL-14-linux.md)は **GO**。12比較のp95増分と実検査18系列はすべて上限内。[今回のリリースノート](../release-notes/0.1.0-06e553f.md)に制限を記載 |
 | 公開に共通の必須条件 | [SECURITY.md](../../SECURITY.md)のとおり非公開の報告窓口は未開設。[REL-05](REL-05-security.md)から続く既知の条件違反があるため、修正後も公開を停止する。受付確認とnpmの公開権限は未確認。方針Cで実施した全体レビューでも未解決の指摘がある |
+
+## PR #110 統合後の正式候補 f315bf9
+
+[新候補の固定と再検証](REL-14-f315bf9-candidate.md)でmainの通常CI、回帰、実サービス、配布と保存物の再導入が成功した。[新候補のノート](../release-notes/0.1.0.md)に変更と制限を記載した。Linux x64での専用検証と[方針C](REL-13-R06.md)による独立レビューは未完了。非公開の報告窓口と受付確認、npmの公開権限と公開直前の名前確認、POの公開承認が残る。以下は各候補の記録時点の判定であり、今回の実績に加算しない。
 
 ## 固定候補 06e553f の再判定
 
@@ -20,7 +24,7 @@
 | 結合と復旧 | [障害・復旧試験](REL-14-linux.md)と監査照合が成功。過去のPresidio初回超過は原因未特定。期限と監査に関する指摘を別途確認する |
 | 性能と検査予算 | [正式HTTP測定](REL-14-linux.md)はGO。部品予算の既定試験は成功したが、DLPの短文一覧の代表性に制限がある |
 | 配布 | 標準・PG付きの[13製品のハッシュ](REL-14-archives.md)と[SBOM](REL-14-distribution.cdx.json)、NOTICEが一致。空の3構成で再導入が成功した。匿名での公開名照会とスコープ権限の確認は別で、後者は未了 |
-| レビューと説明 | [Geminiによる製品全体の独立レビュー](REL-14-review.md)は **REQUEST_CHANGES**。新規指摘への対応とPO判断が必要。[リリースノート](../release-notes/0.1.0.md)に制限を記載。非公開受付も未開設 |
+| レビューと説明 | [Geminiによる製品全体の独立レビュー](REL-14-review.md)は **REQUEST_CHANGES**。新規指摘への対応とPO判断が必要。[リリースノート](../release-notes/0.1.0-06e553f.md)に制限を記載。非公開受付も未開設 |
 
 ## 固定後の修正状況
 
