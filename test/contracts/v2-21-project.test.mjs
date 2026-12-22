@@ -134,3 +134,51 @@ for (const [classification, version] of [['INTERNAL', 'project/1'], ['RESTRICTED
     }
   });
 }
+
+for (const [classification, version] of [['INTERNAL', 'project/1'], ['RESTRICTED', 'project/2']]) {
+  const fresh = () => JSON.parse(JSON.stringify(projectDefinition(classification)));
+  test('REL-14 R-17: Project pins the archived rule for each action and the attribute contract for ' + version, () => {
+    for (const action of ['read', 'update']) {
+      for (const change of [
+        rules => rules.splice(rules.findIndex(r => r.action === action), 1),
+        rules => { rules.find(r => r.action === action).conditions[0].value = false; },
+        rules => { rules.find(r => r.action === action).principalKinds.pop(); },
+        rules => { rules.find(r => r.action === action).roles.push('agent'); },
+      ]) {
+        const data = fresh();
+        change(data.policy.mandatoryDenies);
+        assert.throws(() => projectSettings(data, version), /Project contract mismatch/, action);
+      }
+    }
+    for (const change of [
+      r => { r.attributes.push({ name: 'category', type: 'string' }); },
+      r => { r.attributes[1].type = 'string'; },
+      r => { r.hardProhibitedFields.push('name'); },
+    ]) {
+      const data = fresh();
+      change(data.catalog.resourceTypes[0]);
+      assert.throws(() => projectSettings(data, version), /Project contract mismatch/);
+    }
+  });
+
+  test('REL-14 R-17: Project checks the entire public read, list and PATCH schema for ' + version, () => {
+    for (const change of [
+      s => { s.read.required.pop(); s.list.properties.items.items.required.pop(); },
+      s => { s.read.additionalProperties = true; s.list.properties.items.items.additionalProperties = true; },
+      s => { s.read.properties.name['x-ak'] = {}; s.list.properties.items.items.properties.name['x-ak'] = {}; },
+      s => { s.list.required = []; },
+      s => { s.list.additionalProperties = true; },
+      s => { s.list.properties.nextCursor['x-ak'] = {}; },
+      s => { s.patch.required.pop(); },
+      s => { s.patch.additionalProperties = true; },
+      s => { s.patch.properties.patch.additionalProperties = true; },
+      s => { s.patch.properties.patch.minProperties = 0; },
+      s => { s.patch.properties.patch.properties.name.maxLength = 81; },
+      s => { s.patch.properties.operationId['x-ak'] = {}; },
+    ]) {
+      const data = fresh();
+      change(data.publicSchemas);
+      assert.throws(() => projectSettings(data, version), /Project contract mismatch/, String(change));
+    }
+  });
+}

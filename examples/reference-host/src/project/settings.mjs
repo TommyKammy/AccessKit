@@ -9,15 +9,40 @@ const columns = ['id', 'name', 'contact_email', 'billing_code'];
 
 // Independent host acceptance criteria. Do not derive these from the artifact
 // being checked or load the build-time contract generator at runtime.
-function grantsMatch(catalog, policy, read, write) {
+function publicSchemasMatch(schemas, read, write) {
+  const string = { type: 'string' };
+  const token = { ...string, minLength: 1, maxLength: 256, pattern: '^[!-~]+$' };
+  const name = { ...string, minLength: 1, maxLength: 80 };
+  const properties = ids => Object.fromEntries(ids.map(id => [id, id === 'name' ? name : string]));
+  const closed = { type: 'object', additionalProperties: false };
+  const item = { ...closed, required: read, properties: properties(read) };
+  return isDeepStrictEqual(schemas, {
+    read: item,
+    list: { ...closed, required: ['items'], properties: {
+      items: { type: 'array', items: item }, nextCursor: { ...string, minLength: 1 },
+    } },
+    patch: { ...closed, required: ['operationId', 'expectedVersion', 'patch'], properties: {
+      operationId: token, expectedVersion: token,
+      patch: { ...closed, minProperties: 1, properties: properties(write) },
+    } },
+  });
+}
+
+function authorizationMatches(catalog, policy, read, write) {
   const actions = [{ id: 'read', direction: 'read', fields: read },
     { id: 'update', direction: 'write', fields: write }];
   const roles = ['agent', 'manager'];
   const [resource] = catalog.resourceTypes;
   if (catalog.resourceTypes.length !== 1 || resource.type !== 'Project' ||
       !isDeepStrictEqual(catalog.roles, roles.map(id => ({ id }))) ||
+      !isDeepStrictEqual(resource.attributes, [{ name: 'ownerId', type: 'string' }, { name: 'archived', type: 'boolean' }]) ||
+      !isDeepStrictEqual(resource.hardProhibitedFields, []) ||
       !isDeepStrictEqual(resource.fields, read.map(name => ({ name, type: 'string' }))) ||
       !isDeepStrictEqual(resource.actions, actions)) return false;
+  if (!isDeepStrictEqual(policy.mandatoryDenies, actions.map(({ id }) => ({
+    id: 'archived-' + id, action: id, subjectType: 'Project', principalKinds: ['human', 'service'], roles: [],
+    conditions: [{ field: 'archived', op: 'eq', value: true }],
+  })))) return false;
   return policy.grants.length === roles.length * actions.length && actions.every(({ id, fields }) =>
     roles.every(role => policy.grants.some(grant => isDeepStrictEqual(grant, {
       id: role + '-' + id, action: id, subjectType: 'Project', principalKinds: ['human'], roles: [role], fields,
@@ -35,11 +60,11 @@ export function projectSettings(data = readDocument(new URL('../../config/projec
   if (![1, 2].includes(revision) || version !== 'project/' + revision || catalog.revision !== revision || readProtection.version !== version ||
       !isDeepStrictEqual(fields.map(f => f.id), columns) || fields.some(f => f.id !== f.column || f.id !== f.path) ||
       !isDeepStrictEqual(Object.keys(publicSchemas.read.properties), read) ||
-      !isDeepStrictEqual(publicSchemas.list.properties.items.items, publicSchemas.read) ||
       !isDeepStrictEqual(Object.keys(publicSchemas.patch.properties.patch.properties), write) ||
       !isDeepStrictEqual(read, revision === 1 ? columns : ['id', 'name', 'contact_email']) ||
       !isDeepStrictEqual(write, revision === 1 ? ['name', 'billing_code'] : ['name']) ||
-      !grantsMatch(catalog, policy, read, write) ||
+      !publicSchemasMatch(publicSchemas, read, write) ||
+      !authorizationMatches(catalog, policy, read, write) ||
       !isDeepStrictEqual(fields.map(f => f.meta.mask), ['none', 'none', 'mask_email', revision === 1 ? 'none' : 'remove']) ||
       !isDeepStrictEqual(fields.filter(f => f.meta.auditAccess).map(f => f.id),
         revision === 1 ? ['contact_email'] : ['contact_email', 'billing_code']) ||
