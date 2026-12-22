@@ -123,6 +123,29 @@ test('deny, error, unknown row and other tenant all give the same 404 body', asy
   }
 });
 
+function assertSafeReadLogs(logs) {
+  for (const { correlationId, ...event } of logs) {
+    // Only the Gateway's top-level ID is random. Its 16 bytes encode to 22 unpadded base64url characters.
+    assert.match(correlationId, /^[A-Za-z0-9_-]{21}[AQgw]$/);
+    assert.doesNotMatch(JSON.stringify(event), /NOTE-SECRET|title org|u-emp|u-admin|u-agent|org-a|t-1|t-3|t-4|t-5|t-9|ghost-role/);
+  }
+}
+
+test('E03: a ticket ID substring is allowed only in a valid top-level Gateway correlation ID', () => {
+  const correlationId = 'A'.repeat(18) + 't-9Q';
+  const entry = { correlationId, route: 'GET /v1/tickets/:id', evidence: { outcome: 'refused' } };
+  assertSafeReadLogs([entry, { ...entry, correlationId: 'A'.repeat(22) }]);
+  for (const leak of [
+    { correlationId: 't-9' },
+    { correlationId: 'A'.repeat(21) + '!' },
+    { route: 'GET /v1/tickets/t-9' },
+    { evidence: { correlationId } },
+    { evidence: { detail: 'NOTE-SECRET' } },
+  ]) {
+    assert.throws(() => assertSafeReadLogs([entry, { ...entry, ...leak }]), assert.AssertionError);
+  }
+});
+
 test('the host log is the run\'s evidence by correlation ID: outcome and reason, without request values or IDs (E03)', async () => {
   logs.length = 0;
   const r = await get('/v1/tickets/t-3', 'u-admin');
@@ -147,7 +170,7 @@ test('the host log is the run\'s evidence by correlation ID: outcome and reason,
   assert.equal(logs.at(-1).evidence.stage, 'load');
   assert.equal(logs.at(-1).evidence.reasonCode, 'NOT_FOUND');
   assert.ok(!('decision' in logs.at(-1).evidence));
-  assert.doesNotMatch(JSON.stringify(logs), /NOTE-SECRET|title org|u-emp|u-admin|u-agent|org-a|t-1|t-3|t-4|t-5|t-9|ghost-role/);
+  assertSafeReadLogs(logs);
 });
 
 test('authentication, routes and methods: nothing outside the two routes passes', async () => {
