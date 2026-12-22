@@ -2,7 +2,7 @@
 
 AccessKit は、アプリケーションに組み込んで HTTP API の認可、応答の保護、監査を行う TypeScript ライブラリです。ホストが本人と所属を確認し、資源契約から生成した項目の分類とポリシーを使って、行と項目ごとに許可を判定します。
 
-**初回の 0.1.0（Developer Preview）を準備中です。** [配布仕様](docs/plan/rel-01/distribution.md)では13パッケージ・20入口を定めています。npm 配布、安定 API、実ホストでの運用受入は未確定です。
+**初回の 0.1.0（Developer Preview）を準備中です。** [配布仕様](docs/plan/rel-01/distribution.md)では13パッケージ・20入口を定めています。[GitHub Pre-release](docs/release-notes/0.1.0.md) はソースでの評価を対象とします。npm 公開は保留中です。安定 API や本番環境での動作は保証しません。
 
 ## Quickstart
 
@@ -48,4 +48,4 @@ Quickstart OK
 - [設計判断](docs/adr/README.md)と[初回リリース計画](docs/plan/first-release.md)
 - [旧設計、比較結果、独立レビューの履歴](docs/history/README.md)
 
-[MIT ライセンス](LICENSE) · [依存ライブラリの著作権と利用条件](NOTICE) · [候補 f315bf9 の配布用SBOM](docs/measurements/REL-14-f315bf9-distribution.cdx.json) · [候補のリリースノート](docs/release-notes/0.1.0.md)
+[MIT ライセンス](LICENSE) · [依存ライブラリの著作権と利用条件](NOTICE) · [候補 e323125 のnpm梱包検証用SBOM](docs/measurements/REL-14-e323125/distribution.cdx.json) · [候補のリリースノート](docs/release-notes/0.1.0.md)
