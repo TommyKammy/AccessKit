@@ -109,9 +109,14 @@ export interface WriteRequest<P> {
   readonly attempt: 1 | 2;
 }
 
+const RECEIPT_KEYS = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'] as const;
+type CommittedReceipt = {
+  readonly [K in typeof RECEIPT_KEYS[number]]: K extends 'status' ? 'committed' : string;
+};
+
 /** prior(): the principal's operation of the request's ID, committed already, and whether its content is the request's. */
 export type PriorOperation =
-  | { readonly status: 'replay'; readonly receipt: JsonObject }
+  | { readonly status: 'replay'; readonly receipt: CommittedReceipt }
   | { readonly status: 'conflict' };
 
 /** Why the host's transaction did not commit. */
@@ -126,8 +131,8 @@ export const COMMIT_REJECTIONS: readonly CommitRejection[] = Object.freeze(['dup
  * the same unchanged `after` object. Never commit on a refusal.
  */
 export type WriteCommit =
-  | { readonly status: 'committed'; readonly after: unknown; readonly prepared?: PreparedResponse; readonly receipt: JsonObject }
-  | { readonly status: 'rejected'; readonly reason: 'duplicate'; readonly receipt: JsonObject }
+  | { readonly status: 'committed'; readonly after: unknown; readonly prepared?: PreparedResponse; readonly receipt: CommittedReceipt }
+  | { readonly status: 'rejected'; readonly reason: 'duplicate'; readonly receipt: CommittedReceipt }
   | { readonly status: 'rejected'; readonly reason: Exclude<CommitRejection, 'duplicate'> };
 
 /** One request's composition, from the host's prepare. */
@@ -255,8 +260,7 @@ function takeSetup(given: unknown): WriteSetup | undefined {
   };
 }
 
-const RECEIPT_KEYS = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'];
-function isReceipt(value: unknown, operationId: string): value is JsonObject {
+function isReceipt(value: unknown, operationId: string): value is CommittedReceipt {
   return isJsonObject(value) && Object.keys(value).length === RECEIPT_KEYS.length &&
     RECEIPT_KEYS.every(k => Object.hasOwn(value, k) && typeof value[k] === 'string') &&
     value.operationId === operationId && value.status === 'committed';
@@ -560,7 +564,7 @@ export interface ReceiptRouteOptions<P> {
   readonly operationIdInQuery?: true;
   readonly path: string;
   prepare(request: Pick<WriteRequest<P>, 'principal' | 'signal' | 'operationId' | 'correlationId' | 'deadlineExpired'>): Awaitable<{
-    lookup(): Awaitable<JsonObject | undefined>;
+    lookup(): Awaitable<CommittedReceipt | undefined>;
     visible(): Awaitable<boolean>;
   }>;
 }

@@ -148,7 +148,10 @@ const write: GatewayRoute<Principal> = writeRoute<Principal>({
     load: () => undefined,
     commit: (command): WriteCommit => (command.changes['title'] === undefined
       ? { status: 'rejected', reason: 'invalid' }
-      : { status: 'committed', after: undefined, receipt: { operationId: request.operationId } }),
+      : { status: 'committed', after: undefined, receipt: {
+        operationId: request.operationId, status: 'committed', purpose: 'article.update', resourceType: 'Article',
+        resourceId: request.id, resourceVersion: '8', committedAt: '2026-12-19T00:00:00.000Z',
+      } }),
     finalCheck: () => true,
     prior: (): PriorOperation | undefined => undefined,
     visible: () => true,
@@ -156,6 +159,9 @@ const write: GatewayRoute<Principal> = writeRoute<Principal>({
     settled: (o: WriteOutcome) => { const status: 200 | 400 | 404 | 409 | 500 | 503 = o.status; const why: CommitRejection | undefined = o.runs[0]?.rejection; void status; void why; },
   }),
 });
+// @ts-expect-error replay must carry the committed receipt, not the operation ID alone
+const partial: PriorOperation = { status: 'replay', receipt: { operationId: 'op' } };
+void partial;
 // @ts-expect-error a duplicate carries the receipt of the operation committed meanwhile
 const dupWithout: WriteCommit = { status: 'rejected', reason: 'duplicate' };
 // @ts-expect-error the receipt's visibility is required (ADR-041 §4)
