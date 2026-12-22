@@ -1,8 +1,8 @@
 # REL-13　独立レビューの対象と未確認範囲
 
-2026-12-22 JST。対象は [23a07c3](https://github.com/TommyKammy/AccessKit/commit/23a07c32fccb500d1ff964e39c59c7893ffd9901)。[REL-12のR-01〜05](REL-12-review-fixes.md)は再レビューで解消。**REL-12 R-06（P2）は製品全体のレビュー体制に関する証拠不足で、追加レビュー後も未解消。** 旧入口を扱う[DOC-17のR-06](DOC-17-review-findings.md)とは別件。
+2026-12-22 JST。対象は [23a07c3](https://github.com/TommyKammy/AccessKit/commit/23a07c32fccb500d1ff964e39c59c7893ffd9901)。[REL-12のR-01〜05](REL-12-review-fixes.md)は再レビューで解消。REL-12 R-06（P2）は、この候補の追加レビュー時点で製品全体のレビュー体制に関する証拠が不足していた。 旧入口を扱う[DOC-17のR-06](DOC-17-review-findings.md)とは別件。
 
-**後続の確認**　[R-08・R-09](REL-13-audit-fixes.md)は `3370942` の独立再レビューで解消し、`c65c351` でProjectの回帰を常設化した。[REL-12 R-06の区間別の照合](REL-13-R06.md)では、なお実装と別モデルの確認範囲に未確定部分が残る。以下は `23a07c3` に対するレビュー時点の判定。
+**後続の確認**　[R-08・R-09](REL-13-audit-fixes.md)は `3370942` の独立再レビューで解消し、`c65c351` でProjectの回帰を常設化した。REL-14でPOが[REL-12 R-06の方針C](REL-13-R06.md)を採択し、過去の記録の制限を受容した。次の正式候補では製品全体の独立レビューを行う。以下は `23a07c3` に対するレビュー時点の判定。
 
 ## REL-12の再確認
 

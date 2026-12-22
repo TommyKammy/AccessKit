@@ -6,7 +6,7 @@
 |---|---|
 | [固定候補 `23a07c3`](REL-13-candidate.md) | **NO-GO**。一覧20件の交互2組目でHTTP応答のp95増分が +5.800 ms。上限 +5 msを超えた。公開用原本には指定しない |
 | [PR #108](https://github.com/TommyKammy/AccessKit/pull/108) 統合後の [main `93d8a27`](https://github.com/TommyKammy/AccessKit/commit/93d8a2744118fe17d6fe38e08fad3edf88c281fd) | 次候補は未固定。修正後の正式性能は未測定で、技術証跡は **INCOMPLETE**。旧候補の測定値は適用しない |
-| 公開に共通の必須条件 | [SECURITY.md](../../SECURITY.md)のとおり非公開の報告窓口は未開設。[REL-05](REL-05-security.md)から続く既知の条件違反があるため、修正後も公開を停止する。受付確認、npmの権限、R-06のPO判断も未確認 |
+| 公開に共通の必須条件 | [SECURITY.md](../../SECURITY.md)のとおり非公開の報告窓口は未開設。[REL-05](REL-05-security.md)から続く既知の条件違反があるため、修正後も公開を停止する。受付確認とnpmの公開権限は未確認。次の正式候補の全体レビューは未実施 |
 
 ## 候補と証跡の対応
 
@@ -33,7 +33,7 @@
 | 結合と復旧 | [実サービス](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440643104)で起動5条件、Projectの更新取消、Ticketの停止・復旧・再送・配送が成功 | 初回要求を含む障害試験、失効・期限、cursor、決定監査、取消・応答喪失と再送を同一候補のDB記録まで再確認 |
 | 性能と検査予算 | [部品予算](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440642904)は標準・DLPとも1,000サンプル設定で失敗0件。修正後の[正式HTTP測定](../plan/rel-11/README.md)は未実施 | Linux x64で測定条件と測定器を固定し、一覧・詳細・PATCHの単発と交互3組、実検査p95と個別期限、障害・復旧を確認。上限 +5 msと300 msは維持 |
 | 配布 | [通常・候補の梱包](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440643221)は標準・PG付きとも成功。[依存監査](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440643031)も成功 | [依存と権利](REL-06-dependencies.md)、SBOM・NOTICE、梱包ハッシュと由来、[保存物の空環境への再導入](../plan/rel-10/README.md)をLinux x64を含め再確認。型・peer、Node・Web、Quickstartと公開権限を照合 |
-| レビューと説明 | [README](../../README.md)、[API](../api/README.md)、[保護の限界](../security-guide.md)、[中断・復旧手順](../plan/rel-08/recovery.md)あり。窓口未開設、R-06継続 | PO指定の連絡先を掲載して非公開受付を確認。独立レビューとPO判断を記録し、[旧版の残件](DOC-17-review-findings.md)を含むリリースノートを次候補に合わせる |
+| レビューと説明 | [README](../../README.md)、[API](../api/README.md)、[保護の限界](../security-guide.md)、[中断・復旧手順](../plan/rel-08/recovery.md)あり。窓口未開設。R-06は方針Cで制限を受容 | PO指定の連絡先を掲載して非公開受付を確認。次の正式候補の全体レビューとPO判断を記録し、[旧版の残件](DOC-17-review-findings.md)を含むリリースノートを次候補に合わせる |
 
 | seed | 設定回数 | 通常合格 | 実PG合格 | Gate合格 | 生成HTTP | 更新確定 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -53,8 +53,9 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0で実施した。通常試験には型
 ## 独立レビューと再判定の順序
 
 1. **POと受付担当**　窓口の指定・掲載と非公開での受領を確認する。公開担当者はスコープの権限を確認する。報告本文、受信内容、資格情報は公開記録に残さない。
-2. **POとレビュー担当**　[R-01〜05・07](REL-13-review.md)、[R-08・09](REL-13-audit-fixes.md)、[R-10〜14](REL-13-follow-up.md)、[R-15・16](REL-13-list-finish.md)は各再確認範囲で解消。[REL-12 R-06（P2）](REL-13-R06.md)は #103 後からREL-11までの102件で実装モデルの相違を一括で証明できない。原記録の照合と別モデルの追加レビューで補うか、残る制限を明記するかをPOが個別判断する。モデルの指定、差分の承認、PRマージをP2受入に数えない。
-3. **開発・検証担当**　[旧候補用ノート](../release-notes/0.1.0.md)の詳細監査の制限は `23a07c3` 時点の記録として保存する。次候補では修正後の挙動、Presidioの初回失敗、[R-01の比較条件](REL-12-review-fixes.md)（詳細とPATCHでCASL基準のSQLが各4文多い）、未検証範囲を反映する。commit・tree・lock、環境と梱包を固定し、上表の全項目を再検証する。CI変更を含む未確認差分も[DOC-16](DOC-16-independent-review-plan.md)に従いレビューし、P0・P1は同じ担当の再確認とPOの解消確認、P2は各件のPO判断を残す。
-4. **公開判定と承認**　既知の必須条件違反が残ればNO-GO、違反がなくても証跡不足・省略・候補不一致があればINCOMPLETE。全項目を満たした場合だけGOを提案する。POがコミット、13件の対象名、版、ハッシュ、宛先、公開範囲、配布タグ、GitタグとGitHub Releaseの対象を明示承認した後に、[公開直前の再照合](../plan/rel-07/publication.md)を行う。
+2. **既存指摘の判断**　[R-01〜05・07](REL-13-review.md)、[R-08・09](REL-13-audit-fixes.md)、[R-10〜14](REL-13-follow-up.md)、[R-15・16](REL-13-list-finish.md)は各再確認範囲で解消。2026-12-22 JST、POは[REL-12 R-06（P2）の方針C](REL-13-R06.md)を採択した。過去の実装モデルを特定できない区間を既知の制限として受容し、追加の履歴復元を終了する。P2の個別判断は完了した。公開判定はNO-GOを維持する。
+3. **開発・検証担当**　[旧候補用ノート](../release-notes/0.1.0.md)の詳細監査の制限は `23a07c3` 時点の記録として保存する。次候補にもR-06の制限を引き継ぎ、修正後の挙動、Presidioの初回失敗、[R-01の比較条件](REL-12-review-fixes.md)（詳細とPATCHでCASL基準のSQLが各4文多い）、未検証範囲を反映する。commit・tree・lock、環境と梱包を固定し、上表の全項目を再検証する。
+4. **独立レビュー担当とPO**　[DOC-16](DOC-16-independent-review-plan.md)と[指示書](../review/v0.1-independent-review.md)に従い、固定した次の正式候補全体をレビューする。CI変更、実装とレビューの担当モデル、確認範囲と未確認事項も記録し、結果を再判定に反映する。P0・P1は同じ担当の再確認とPOの解消確認、新たなP2は各件のPO判断を残す。
+5. **公開判定と承認**　既知の必須条件違反が残ればNO-GO、違反がなくても証跡不足・省略・候補不一致があればINCOMPLETE。全項目を満たした場合だけGOを提案する。POがコミット、13件の対象名、版、ハッシュ、宛先、公開範囲、配布タグ、GitタグとGitHub Releaseの対象を明示承認した後に、[公開直前の再照合](../plan/rel-07/publication.md)を行う。
 
 今回、窓口の開設・報告送信、npmへのログイン・予約・公開、Gitタグ作成、GitHub Release作成は行っていない。性能追求の保留、旧Week 6の判定、実ホスト観測・切替の個別判断を維持する。
