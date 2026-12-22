@@ -8,9 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { load } from './candidate.mjs';
 import { measure, parity, schedule } from './trial.mjs';
 
-const rel13 = process.argv[3] === '--rel-13';
-assert.equal(process.argv.length, rel13 ? 4 : 3);
-const verifier = rel13 ? '../rel-13/verify.sh' : '../rel-09/verify.sh';
+const revisionFlag = process.argv[3];
+assert.ok(process.argv.length === 3 ||
+  (process.argv.length === 4 && (revisionFlag === '--rel-13' || revisionFlag === '--rel-14')));
+const verifier = revisionFlag === '--rel-14' ? '../rel-14/verify.sh'
+  : revisionFlag === '--rel-13' ? '../rel-13/verify.sh' : '../rel-09/verify.sh';
 const external = fileURLToPath(new URL('.', import.meta.url));
 const verify = () => execFileSync('bash', [join(external, verifier), '--inputs']);
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();

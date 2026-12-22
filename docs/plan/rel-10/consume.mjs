@@ -9,9 +9,11 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const rel13 = process.argv[3] === '--rel-13';
-assert.equal(process.argv.length, rel13 ? 4 : 3);
-const verifier = rel13 ? '../rel-13/verify.sh' : '../rel-09/verify.sh';
+const revisionFlag = process.argv[3];
+assert.ok(process.argv.length === 3 ||
+  (process.argv.length === 4 && (revisionFlag === '--rel-13' || revisionFlag === '--rel-14')));
+const verifier = revisionFlag === '--rel-14' ? '../rel-14/verify.sh'
+  : revisionFlag === '--rel-13' ? '../rel-13/verify.sh' : '../rel-09/verify.sh';
 const root = process.cwd();
 const out = realpathSync(process.argv[2]);
 const verify = fileURLToPath(new URL(verifier, import.meta.url));
