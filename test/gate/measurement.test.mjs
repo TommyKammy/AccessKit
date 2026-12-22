@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkMeasurements } from '../../scripts/check-measurements.mjs';
 
@@ -119,4 +123,42 @@ test('R-06: a deadline failure requires finite, consistent timings from the same
     assert.equal(result.decision, 'INCOMPLETE');
     assert.deepEqual(result.failed, []);
   }
+});
+
+test('REL-13 R-16: workflow evidence and individual inspections are mandatory even after primary failure', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ak-gate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const harness = 'c'.repeat(40);
+  function run(change, expected, code, complete = false) {
+    const report = { ...fixture(), harness, run: '123', platform: 'linux', arch: 'x64',
+      calls: { analyzed: 60198, anonymized: 0 } };
+    for (const row of report.series) {
+      const size = row.analyzer / row.audits;
+      row.issued = row.route === 'list' ? row.audits : 0;
+      row.retained = Math.min(100, row.issued);
+      row.dlpMs = Array(row.attempts).fill(1);
+      row.inspections = Array.from({ length: row.audits }, () => Array(size).fill(1 / size));
+    }
+    change(report);
+    const primary = checkMeasurements(report, candidate);
+    writeFileSync(join(dir, 'report.json'), JSON.stringify(report));
+    writeFileSync(join(dir, 'decision.json'), JSON.stringify({ candidate, ...primary }));
+    const result = spawnSync('python3', ['-B', 'docs/plan/rel-11/check_samples.py', dir, '--workflow',
+      candidate.commit, harness, '123', String(['GO','NO-GO','INCOMPLETE'].indexOf(primary.decision))], { encoding: 'utf8' });
+    assert.equal(result.status, code, result.stderr || result.stdout || String(result.error));
+    const gate = JSON.parse(readFileSync(join(dir, 'gate.json')));
+    assert.equal(gate.decision, expected);
+    assert.equal(gate.samplesVerified, complete);
+  }
+  run(() => {}, 'GO', 0, true);
+  run(r => { r.series[3].ms.fill(7); }, 'NO-GO', 1, true);
+  for (const change of [
+    r => { r.harness = 'e'.repeat(40); }, r => { r.run = '124'; }, r => { r.arch = 'arm64'; },
+    r => { r.platform = 'darwin'; }, r => { r.series[0].inspections.pop(); },
+    r => { r.series[0].dlpMs[0] = 2; }, r => { r.calls.analyzed--; }, r => { r.series.pop(); },
+  ]) run(change, 'INCOMPLETE', 2);
+  run(r => { r.series[3].ms.fill(7); r.series[1].inspections.pop(); }, 'NO-GO', 1);
+  run(r => { r.series[0].inspections[0][0] = 300; }, 'GO', 0, true);
+  run(r => { r.series[0].inspections[0][0] = 300.001; }, 'NO-GO', 1);
+  run(r => { r.series[0].inspections.pop(); r.series.at(-1).inspections[3][0] = 301; }, 'NO-GO', 1);
 });

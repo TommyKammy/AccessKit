@@ -59,8 +59,23 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
           bash "$GITHUB_WORKSPACE/docs/plan/rel-13/verify.sh" --inputs
-          test -s "$RUNNER_TEMP/results/report.json"
-          node scripts/check-measurements.mjs "$RUNNER_TEMP/results/report.json" | tee "$RUNNER_TEMP/results/decision.json"
+          results="$RUNNER_TEMP/results"
+          mkdir -p "$results"
+          status=0
+          node scripts/check-measurements.mjs "$results/report.json" > "$results/decision.json" || status=$?
+          cat "$results/decision.json"
+          echo "PRIMARY_STATUS=$status" >> "$GITHUB_ENV"
+      - name: Require all series, inspection deadlines and workflow identity
+        if: always() && matrix.stage == 'measure'
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/results"
+          mkdir -p "$results"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          candidate=$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)
+          python3 -B docs/plan/rel-11/check_samples.py "$results" --workflow \
+            "$candidate" "$GITHUB_SHA" "$GITHUB_RUN_ID" "${PRIMARY_STATUS:-missing}" | tee "$results/samples.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && matrix.stage == 'measure'
         with:
@@ -68,6 +83,8 @@ jobs:
           path: |
             ${{ runner.temp }}/results/report.json
             ${{ runner.temp }}/results/decision.json
+            ${{ runner.temp }}/results/samples.log
+            ${{ runner.temp }}/results/gate.json
           if-no-files-found: error
           retention-days: 30
       - name: Presidio startup, detection, deadlines, outages and Project rollback
