@@ -132,23 +132,29 @@ export function effectiveCompilerOptions(tsconfigPath) {
 // Read module references from syntax, including type-only imports and re-exports.
 function moduleReferences(file, text, report) {
   const imports = [];
+  const runtime = new Set();
   function visit(node) {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      if (node.moduleSpecifier) imports.push(node.moduleSpecifier.text);
+      if (node.moduleSpecifier) {
+        imports.push(node.moduleSpecifier.text);
+        const erased = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly : node.isTypeOnly;
+        if (!erased) runtime.add(node.moduleSpecifier.text);
+      }
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
       imports.push(node.argument.literal.text);
     } else if (ts.isExternalModuleReference(node)) {
       imports.push(node.expression.text);
+      runtime.add(node.expression.text);
     } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
       || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
       const arg = node.arguments[0];
-      if (arg && ts.isStringLiteralLike(arg)) imports.push(arg.text);
+      if (arg && ts.isStringLiteralLike(arg)) { imports.push(arg.text); runtime.add(arg.text); }
       else report('non-literal module reference');
     }
     ts.forEachChild(node, visit);
   }
   visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest));
-  return imports;
+  return { refs: imports, runtime };
 }
 
 /** Returns violation strings for one package directory. */
@@ -176,16 +182,19 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
   for (const file of walk(src, '.ts')) {
     const text = readFileSync(file, 'utf8');
     const inFacade = file.startsWith(join(src, 'facade') + sep);
-    const refs = moduleReferences(file, text, reason => v.push(rel(file) + ': ' + reason));
+    const { refs, runtime } = moduleReferences(file, text, reason => v.push(rel(file) + ': ' + reason));
     graph.set(file, refs.filter(s => s.startsWith('.')).map(s => resolve(dirname(file), s.replace(/\.js$/, '.ts'))));
     for (const spec of refs) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) {
-        if (splitGateway && (inFacade ? spec === 'hono' || spec === '@accesskit/identity-jose'
+        if (splitGateway && (inFacade ? /^(?:hono|@accesskit\/identity-jose)(?:\/|$)/.test(spec)
           : spec !== 'hono' && spec !== '@accesskit/identity-jose')) {
           v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
         }
         if (!allowedDependencies.some((d) => spec === d || spec.startsWith(`${d}/`))) v.push(`${rel(file)}: import "${spec}" is outside the package`);
         else if (rootOnly.some((d) => spec.startsWith(`${d}/`))) v.push(`${rel(file)}: import "${spec}" is a subpath of ${spec.split('/')[0]} (only its root entry is allowed)`);
+      } else if (splitGateway && inFacade && runtime.has(spec) && spec !== '../mark.js' &&
+          !resolve(dirname(file), spec).startsWith(join(src, 'facade') + sep)) {
+        v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
       } else if (splitGateway && !inFacade && resolve(dirname(file), spec).startsWith(join(src, 'facade') + sep)) {
         v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
       } else if (!resolve(dirname(file), spec).startsWith(src + sep)) {
