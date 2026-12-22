@@ -614,7 +614,11 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
       const correlationId = newCorrelationId();
       let url: URL;
       try {
-        url = new URL(request.url);
+        const serialized = request.url;
+        url = new URL(serialized);
+        // Check the representation we received, including an empty fragment.
+        if (serialized.includes('#')) return failure(400, correlationId);
+        if (serialized !== url.href) return failure(404, correlationId);
       } catch {
         return failure(400, correlationId);
       }

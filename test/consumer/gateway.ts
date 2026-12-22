@@ -9,7 +9,7 @@ import type { JwksVerifier } from '@accesskit/identity-jose/jwks';
 import { parseStrictJson, withinJsonLimits, type JsonLimits, type JsonResult } from '@accesskit/gateway/json';
 
 interface Principal { readonly id: string }
-const route: GatewayRoute<Principal> = {
+const handwritten = {
   method: 'PATCH', path: '/v1/tickets/:id', body: 'json', query: { view: { maxLength: 8 } },
   async handle(input: RouteInput<Principal>): Promise<RouteAnswer> {
     const body: JsonValue | undefined = input.body;
@@ -17,9 +17,14 @@ const route: GatewayRoute<Principal> = {
     const status: AnswerStatus = 200;
     return { status, body: { id: id ?? null, who: input.principal.id, got: body ?? null } };
   },
-};
+} as const;
+const route: GatewayRoute<Principal> = fixedRoute<Principal>({ path: '/v1/ready', body: { ok: true } });
 const authenticate = async (headers: Headers): Promise<AuthResult<Principal>> =>
   headers.get('authorization') === null ? { status: 'rejected' } : { status: 'authenticated', principal: { id: 'svc-1' } };
+// @ts-expect-error only a Facade-built route is registered
+createGateway({ routes: [handwritten], authenticate });
+// @ts-expect-error spreading a registered route drops its identity
+createGateway({ routes: [{ ...route }], authenticate });
 const gateway: Gateway = createGateway({ routes: [route], authenticate, log: (e: GatewayEvent) => void e.kind });
 const answer: Promise<Response> = gateway.fetch(new Request('http://consumer.test/v1/tickets/t-1'));
 void answer;
@@ -143,7 +148,10 @@ const write: GatewayRoute<Principal> = writeRoute<Principal>({
     load: () => undefined,
     commit: (command): WriteCommit => (command.changes['title'] === undefined
       ? { status: 'rejected', reason: 'invalid' }
-      : { status: 'committed', after: undefined, receipt: { operationId: request.operationId } }),
+      : { status: 'committed', after: undefined, receipt: {
+        operationId: request.operationId, status: 'committed', purpose: 'article.update', resourceType: 'Article',
+        resourceId: request.id, resourceVersion: '8', committedAt: '2026-12-19T00:00:00.000Z',
+      } }),
     finalCheck: () => true,
     prior: (): PriorOperation | undefined => undefined,
     visible: () => true,
@@ -151,6 +159,9 @@ const write: GatewayRoute<Principal> = writeRoute<Principal>({
     settled: (o: WriteOutcome) => { const status: 200 | 400 | 404 | 409 | 500 | 503 = o.status; const why: CommitRejection | undefined = o.runs[0]?.rejection; void status; void why; },
   }),
 });
+// @ts-expect-error replay must carry the committed receipt, not the operation ID alone
+const partial: PriorOperation = { status: 'replay', receipt: { operationId: 'op' } };
+void partial;
 // @ts-expect-error a duplicate carries the receipt of the operation committed meanwhile
 const dupWithout: WriteCommit = { status: 'rejected', reason: 'duplicate' };
 // @ts-expect-error the receipt's visibility is required (ADR-041 §4)

@@ -163,7 +163,9 @@ test('INV-11: the final check is the last await before the item is delivered, af
 });
 
 test('the body is contracts/11 §4\'s, exactly: anything else is 400 with no host call', async () => {
-  const { gateway, requests } = gatewayOf();
+  const { gateway, requests } = gatewayOf(({ operationId }) => ({
+    commit: async () => ({ status: 'committed', after: rowOf('8'), receipt: { ...RECEIPT, operationId } }),
+  }));
   for (const bad of [
     {}, [], 'null', '"x"', { ...BODY, extra: 1 }, { operationId: 'op-1', patch: {} }, { ...BODY, operationId: '' }, { ...BODY, operationId: 'a b' },
     { ...BODY, operationId: 'x'.repeat(257) }, { ...BODY, operationId: 1 }, { ...BODY, expectedVersion: 7 }, { ...BODY, expectedVersion: 'é' },
@@ -421,6 +423,19 @@ test('input DLP: the content refused is 400, a scan that could not run 503, each
     assert.equal(commits(calls).length, 0, what);
   }
   assert.deepEqual(seen, [['7', 'e1', true]]);
+  for (const stop of ['abort', 'deadline']) {
+    let expired = false, checks = 0;
+    const controller = new AbortController();
+    const inputDlp = profile(async () => {
+      if (stop === 'abort') controller.abort();
+      else expired = true;
+      return { status: 'error', code: 'synthetic' };
+    });
+    const { route, outcomes, calls } = gatewayOf(() => ({ inputDlp, confirm() { checks++; return true; } }));
+    const response = await route.handle({ principal: 'agent', params: { id: 't-1' }, query: {}, body: BODY,
+      correlationId: 'c-dlp', signal: controller.signal, deadlineExpired: () => expired });
+    assert.deepEqual([response.status, checks, commits(calls).length, outcomes.map(o => o.status)], [503, 0, 0, [503]]);
+  }
 });
 
 test('the request\'s abort before the commit is 503 and calls nothing more; settled that throws changes nothing; metrics reach the port', async () => {
@@ -471,13 +486,37 @@ test('receiptRoute confirms membership after lookup and never exposes an unrecog
 });
 
 test('ADR-063: the response budget covers the entire sealed envelope', async () => {
-  const receipt = { ...RECEIPT, extra: 'x'.repeat(900) };
-  const { route } = gatewayOf(() => ({ prior: async () => ({ status: 'replay', receipt }) }));
-  const gateway = createGateway({ routes: [route], authenticate, limits: { maxResponseBytes: 1024 } });
-  const r = await patchOf(gateway);
-  assert.equal(r.status, 500);
-  assert.equal(r.headers.get('etag'), null);
-  assert.equal((await r.json()).code, 'internal_error');
+  const title = 'x'.repeat(850);
+  const { route } = gatewayOf(() => ({
+    prior: () => ({ status: 'replay', receipt: RECEIPT }), load: () => rowOf('8', title),
+  }));
+  const send = maxResponseBytes => patchOf(createGateway({ routes: [route], authenticate, limits: { maxResponseBytes } }));
+  const large = await send(2048);
+  assert.equal(large.status, 200);
+  const body = await large.json();
+  assert.deepEqual(body.receipt, RECEIPT);
+  assert.equal(body.item.title, title);
+  assert.ok(Buffer.byteLength(JSON.stringify(body.item)) <= 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(body)) > 1024);
+  const small = await send(1024);
+  assert.equal(small.status, 500);
+  assert.equal(small.headers.get('etag'), null);
+  assert.equal((await small.json()).code, 'internal_error');
+});
+
+test('R-34: PATCH rejects malformed or unrelated receipts before delivery', async () => {
+  for (const receipt of [{ ...RECEIPT, fingerprint: 'private' }, { ...RECEIPT, operationId: 'other' },
+    { ...RECEIPT, status: 'pending' }, { ...RECEIPT, resourceVersion: 8 }]) {
+    for (const [setup, status] of [
+      [{ prior: () => ({ status: 'replay', receipt }) }, 500],
+      [{ commit: () => ({ status: 'committed', after: rowOf('8'), receipt }) }, 503],
+      [{ commit: () => ({ status: 'rejected', reason: 'duplicate', receipt }) }, 503],
+    ]) {
+      const r = await patchOf(gatewayOf(() => setup).gateway);
+      assert.equal(r.status, status);
+      assert.deepEqual(Object.keys(await r.json()).sort(), ['code', 'correlationId']);
+    }
+  }
 });
 
 test('V2-18: receipt paths share the Gateway deadline, including a lookup that outlasts it', async () => {
@@ -538,6 +577,35 @@ test('R-15 follow-up: settled and HTTP agree when receipt visibility crosses the
       const response = await patchOf(gateway);
       assert.equal(now, 5000, phase);
       assert.deepEqual([response.status, outcomes.map(o => o.status), late], [503, [503], 0], phase);
+    }
+  }
+});
+
+test('REL-14 R-31: a rejected notification cannot change the answer or escape', async () => {
+  let notified = 0;
+  const { gateway } = gatewayOf(() => ({ async settled() { notified++; throw new Error('log unavailable'); } }));
+  assert.equal((await patchOf(gateway)).status, 200);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notified, 1);
+});
+
+test('REL-14 R-21: exceptions settle once, including late failures and a failed second prepare', async () => {
+  for (const phase of ['prepare', 'prior', 'refresh', 'visible', 'retry']) {
+    for (const expired of [false, true]) {
+      let now = 0;
+      const fail = () => { if (expired) now = 5000; throw new Error('host failed'); };
+      const { route, outcomes } = gatewayOf(({ attempt }) => {
+        if (phase === 'prepare' || attempt === 2) return fail();
+        if (phase === 'prior') return { prior: fail };
+        if (phase === 'refresh') return { prior: () => ({ status: 'replay', receipt: RECEIPT }), refreshPrincipal: fail };
+        if (phase === 'visible') return { visible: fail };
+        return { confirm: () => false };
+      });
+      const gateway = createGateway({ routes: [route], authenticate, monotonicNow: () => now });
+      const result = await patchOf(gateway, phase === 'retry' ? { ...BODY, patch: { unknown: 'extra' } } : BODY);
+      assert.equal(result.status, expired ? 503 : 500, phase);
+      assert.deepEqual(outcomes.map(o => o.status), phase === 'prepare' ? [] : [result.status], phase);
+      if (phase === 'visible' || phase === 'retry') assert.equal(outcomes[0].runs.length, 1);
     }
   }
 });

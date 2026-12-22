@@ -89,6 +89,7 @@ function asRead<T extends TObject>(
 - **本人確認**　`createBearerAuthenticator<P>({ verify, now, resolve })` に検証器と壁時計を渡す。`verifyAccessToken(token, options)` または `createJwksVerifier(options).verify(token, now, signal)` の `verified` から `profileId, issuer, subject` だけを `resolve(identity, signal)` に渡す。ホストは本人、テナント、現在の有効性・所属・権限版を確認し、`authenticated`、`rejected`、`unavailable` を返す。資格情報のroleや要求のchannel指定で権限を補わない。Ticketではhumanのagent、操作に必要なscopeと担当を確認する。`resolve` にclaimsは渡らないため、[参照ホスト](../../../examples/reference-host/src/ticket-detail/host.mjs)のようにホストの `verify` 内で署名検証後に代理入力（`act`）、HTTP対象外、失効済みの資格を拒否する。資格の期限と失効確認に必要な参照は要求に束縛し、ログに残さない。
 - **判定**　`authorize(compiled, request)` は `outcome` が `allow` の項目だけを候補にする。`deny` と `error` を記録上区別し、どちらも開示・変更しない。`planAccess(compiled, principal, subjectType, action, expectedAccessEpoch)` は `status` が `ok` の計画だけを適用する。`deny`、`error`、SQL変換不能の場合に無条件検索に切り替えない。
 - **強制**　`enforceRead(plan: ReadPlan): Promise<ReadEnforcement>` は `deliver` または `refused`。`enforceWrite(plan: WritePlan): Promise<WriteEnforcement>` は `refused`, `rejected`, `commit_unknown`, `committed` を区別する。`committed` でも `response` がない場合がある。更新後の開示可否を業務更新の成否と混同しない。
+- **再試行の記録**　`staleRetry` は古い判定に対する再試行枠の使用を示す。本人の再取得を行う場合は、資格なしを含めて再取得が完了した時点で記録する。再取得自体の例外・中断では記録しない。読取の最終照合で再取得関数がない場合は、同じ本人で再読込に進む時点で記録する。再試行後の許可や配送の成功は表さない。
 
 ## 4. Ticketホストの実装契約
 
@@ -98,12 +99,20 @@ function asRead<T extends TObject>(
 |---|---|---|
 | 詳細 | `readRoute({ path, prepare })` の `prepare(request: ReadRequest<P>)` に `id`。`ReadSetup` または `undefined` | `load` で対象を取得し、`finalCheck` で所属・権限版・行版・期限を照合。[詳細の決定監査](../v2-05/ticket-contract.md)を1件記録。許可の取消を確認したときは別取引で失敗を記録。`recordRefusal` などの必須記録を通知専用の `settled` に任せない |
 | 一覧 | `listRoute({ path, statuses, prepare })` の `prepare(request, query: ListQuery)` に `limit, status?, cursor?`。`ListSetup` | `select(plan)` で認可条件とfilterをLIMIT前に適用し、ID昇順で最大 `limit + 1` 件を返す。`checkItem(row)` は返す各行の追加検査。`finish(status)` で先読みを含めて失効と行版を再確認し、cursor発行前と確定直前に期限を確認。成功時だけ続きと監査を同じ取引で確定 |
-| 更新 | `writeRoute({ path, prepare })` の `prepare(request: WriteRequest<P>)` に `id, operationId, expectedVersion, patch, attempt`（1または2）。`WriteSetup` または `undefined` | `action, inputDlp, load, prior, visible, commit, finalCheck` を用意。`prior()` とロック下で同一操作を照合。`commit(command, context, prepareResponse)` は `WriteCommit` を返す。変更前に再認可・版照合、更新後に再読取・保護を行い、業務行・受領証・成功outboxを同時確定。項目拒否では業務行を変えずdeny監査を確定 |
+| 更新 | `writeRoute({ path, prepare })` の `prepare(request: WriteRequest<P>)` に `id, operationId, expectedVersion, patch, attempt`（1または2）。`WriteSetup` または `undefined` | `action, inputDlp, load, prior, visible, commit, finalCheck` を用意。拒否理由の開示には任意の `confirm(context: FinalCheckContext)` を使う。`prior()` とロック下で同一操作を照合。`commit(command, context, prepareResponse)` は `WriteCommit` を返す。変更前に再認可・版照合、更新後に再読取・保護を行い、業務行・受領証・成功outboxを同時確定。項目拒否では業務行を変えずdeny監査を確定 |
 | 受領証 | `receiptRoute({ path, operationIdInQuery?, prepare })` の `prepare` は `principal, operationId, signal, correlationId, deadlineExpired`。`{ lookup, visible }` を返す | `lookup()` はテナントと主体で限定した受領証または `undefined`。`visible()` で現在の所属を再確認。パス形式と固定パスのクエリ形式で同じ処理を使う。クエリは `encodeURIComponent` で符号化し一度だけ復号 |
 
 [V2-18の取引内準備](../v2-18/enforcement.md)では、更新後に再取得した行で `await prepareResponse(after)` を一度実行する。拒否や必須検査の失敗は取り消す。確定成功時の `WriteCommit` は `after` と `prepared` に元の行と成功判定をそれぞれそのまま渡す。応答は確定後の開示確認を経て初めて渡す。
 
-詳細・更新で `prepare` が `undefined` なら404。内容や版に固有の拒否を返す前には `confirm` で開示権を再確認し、確認できなければ存在を明かさない。一覧の `finish` は200・400・403・503を受け取り、失敗を成功に変更しない。検査に失敗したページの部分返却は禁止。独立して `listPage(db, resource, principals, request)` を選ぶ場合は `listPresenterOf(plan)` と組み合わせ、同じページに `listRoute` を適用しない。
+詳細・更新で `prepare` が `undefined` なら404。更新の必須の `visible()` は確定受領証・操作競合を今も開示できるかを確認する。受領証は確定時・再送・単独照会とも `operationId, purpose, status, resourceType, resourceId, resourceVersion, committedAt` の文字列7項目に限り、要求と同じ操作IDと `committed` を要求する。
+
+更新の `confirm` は対象行・版・権限の判定が今も有効かを確認する。入力検査の拒否、版競合、内容不正は確認できた場合だけ400・409または検査障害503を返す。未指定なら直ちに404。確認できず再判定できる場合も全体で2回までとし、入力DLPの拒否は再判定しない。要求自体の中断・期限切れは再照会せず503を優先する。
+
+一覧の `finish` は200・400・403・503を受け取り、失敗を成功に変更しない。検査に失敗したページの部分返却は禁止。独立して `listPage(db, resource, principals, request)` を選ぶ場合は `listPresenterOf(plan)` と組み合わせ、同じページに `listRoute` を適用しない。
+
+Gatewayに登録する `GatewayRoute` はFacadeの生成関数が返した値をそのまま渡す。手書きやスプレッドで複製した経路は型検査でも拒否する。従来どおり実行時には登録された同一オブジェクトであることを確認する。
+
+独立APIの `listPage` は、継続の有無を決める先読み1行も実体判定と行版・フィルターの再確認に含める。計画と実体の不一致はページ全体を拒否する。行の変更時は一度だけ再試行し、再度変われば続きも返さない。先読み行はpresenterと出力DLPに渡さず、cursorの位置は返却した最後の行とする。
 
 ホストはDB接続、RLS、トランザクションとロック、業務制約、配送の再試行と未配送の監視を担当する。`enqueueAuditEvent(tx, event)` は同じ取引の中で呼ぶ。挿入件数が不明または1件以外なら例外となる。[ホストは例外を取引の外まで伝え、業務更新も取り消す](../v2-19/db-and-audit.md)。決定監査と成功イベントの配送を区別し、受信側で重複を除く。例外・中断時も取引と接続を解放する。必須検査器の未設定・異常・時間切れで原文を返さない。Presidioは検証済みの英語の範囲に限り、追加検査が必須なら既定300ms。日本語・混在文は保留する。[V2-17の検証用アダプター](../v2-17/dlp.md)は配布対象外。検査を要する経路で代替許可を設けない。
 

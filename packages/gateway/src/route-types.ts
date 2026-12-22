@@ -32,7 +32,12 @@ export type RouteAnswer =
   | { readonly status: AnswerStatus; readonly body: JsonValue; readonly etag?: string }
   | { readonly status: AnswerStatus; readonly bytes: Uint8Array; readonly etag?: string };
 
-export interface GatewayRoute<P> {
+// Nominal at compile time, identity checked by the private registry at runtime.
+// A copied or handwritten handler is not a registered route.
+declare class RegisteredRoute { private readonly registration: void }
+export interface GatewayRoute<P> extends RegisteredRoute, RouteDefinition<P> {}
+
+export interface RouteDefinition<P> {
   readonly method: GatewayMethod;
   /** Fixed segments and ":name" segments, e.g. "/v1/tickets/:id". */
   readonly path: string;

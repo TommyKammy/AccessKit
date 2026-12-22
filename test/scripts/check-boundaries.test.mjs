@@ -170,3 +170,15 @@ test('V2-24 includes type cycles, multiline imports and computed module loads', 
     assert.equal(violations({ src: { 'index.ts': line } }).length, 1, line);
   }
 });
+
+test('REL-14 R-25: Facade runtime shares only the mark, type links stay erased', () => {
+  const dir = fakePackage({ src: {
+    'facade/read.ts': "import type { A } from '../index.js'; import type { B } from '../upstream.js'; import { markRoute } from '../mark.js';",
+    'facade/write.ts': "import { createGateway } from '../index.js'; export * from '@accesskit/identity-jose/jwks'; import('../upstream.js');",
+  } });
+  try {
+    const errors = checkPackage(dir, BOUNDARIES.gateway);
+    assert.equal(errors.length, 3, errors.join('\n'));
+    for (const error of errors) assert.match(error, /write.ts: .*Gateway\/Facade boundary/);
+  } finally { rmSync(dir, { recursive: true }); }
+});

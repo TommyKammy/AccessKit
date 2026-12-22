@@ -1,6 +1,6 @@
 // D2-02d (docs/measurements/D2-02d-secretlint-japanese.md): faults in the Secretlint adapter's lint
 // copy (packages/dlp-secretlint/src/port.ts, index.ts; ADR-052 revision 2). The stages are the
-// adapter's tests and the evaluation gate on the synthetic corpus (scripts/dlp-eval.mjs: a miss in
+// adapter's tests and the evaluation gate on the synthetic corpus (test/dlp/eval.test.mjs: a miss in
 // the fixed group, which now holds tokens directly after a Japanese letter, fails it). The adapter is
 // TypeScript: the first stage builds it, and `after` builds the restored source again.
 
@@ -14,7 +14,7 @@ export default {
   stages: [
     build,
     { name: "secretlint.test", argv: ["node", "--test", "packages/dlp-secretlint/test/secretlint.test.mjs"] },
-    { name: "eval:dlp", argv: ["node", "scripts/dlp-eval.mjs"] },
+    { name: "eval:dlp", argv: ["node", "--test", "test/dlp/eval.test.mjs"] },
   ],
   after: [build],
   faults: [

@@ -137,8 +137,9 @@ function runStage(stage, root, timeoutMs) {
       clearTimeout(timer);
       if (active === child) active = undefined;
       // Escapes are removed as well, in case a stage colours its output anyway.
-      const fail = out.replace(/\x1b\[[0-9;]*m/g, '').match(/^ℹ fail (\d+)$/m);
-      const failed = fail === null ? undefined : Number(fail[1]);
+      const summaries = out.replace(/\x1b\[[0-9;]*m/g, '').matchAll(/^ℹ fail (\d+)$/gm);
+      const counts = Array.from(summaries, match => Number(match[1]));
+      const failed = counts.length === 0 ? undefined : counts.reduce((sum, n) => sum + n, 0);
       const outcome = error === undefined && !timedOut && signal === null && status === 0 ? 'pass'
         : error === undefined && !timedOut && signal === null && failed !== undefined && failed > 0 ? 'fail' : 'broken';
       const why = error !== undefined ? error.message : timedOut ? `no result in ${timeoutMs} ms` : signal !== null ? `ended by ${signal}` : `exit ${status}`;

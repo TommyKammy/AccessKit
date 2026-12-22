@@ -151,7 +151,7 @@ test('REL-13 R-08: SQLite records only the error when the deadline passes after 
 
 test('V2-06 / audit unavailable never releases success, including a silent failed insert', async t => {
   const f = await setup(t);
-  for (const failure of ["RAISE(ABORT,'offline')", 'RAISE(IGNORE)']) {
+  for (const failure of ["RAISE(ABORT,'offline')", "RAISE(ROLLBACK,'offline')", 'RAISE(IGNORE)']) {
     f.db.exec('CREATE TRIGGER offline BEFORE INSERT ON ticket_read_decisions BEGIN SELECT ' + failure + '; END');
     await refused(await f.get(1), 503);
     assert.deepEqual(decisions(f), []);
@@ -241,4 +241,34 @@ test('V2-06 / active policy and trigger checks are required at startup', async t
   assert.throws(() => openDetailStore(path), /policy not active/);
   f.db.exec('DROP TRIGGER tickets_version_forward');
   assert.throws(() => openDetailStore(path), /schema mismatch/);
+});
+
+test('REL-14 R-19: a malformed stored ticket is an error, a missing row is still a denial', async t => {
+  const f = await setup(t);
+  f.db.exec("UPDATE tickets SET version=version+1,title='' WHERE id='ticket-1'");
+  await refused(await f.get(1), 503);
+  await refused(await f.get(6), 404);
+  assert.deepEqual(decisions(f), ['error', 'deny']);
+});
+
+test('REL-14 R-23: check the original HTTP target before URL resolution', async t => {
+  const f = await setup(t);
+  const { hostname, port } = new URL(f.base);
+  for (const [target, status] of [
+    ['/v1/./tickets/ticket-1', 404], ['/v1/tickets/../tickets/ticket-1', 404],
+    ['/v1/%2e/tickets/ticket-1', 404], ['/v1/tickets/ticket-1#', 400],
+    ['/v1/tickets/ticket-1?' + 'a'.repeat(2048), 414],
+  ]) {
+    const response = await new Promise((resolve, reject) => {
+      const socket = connect(Number(port), hostname);
+      let data = '';
+      socket.on('error', reject);
+      socket.on('data', chunk => { data += chunk; });
+      socket.on('end', () => resolve(data));
+      socket.on('connect', () => socket.end('GET ' + target + ' HTTP/1.1\r\nHost: example.test\r\nConnection: close\r\n\r\n'));
+    });
+    assert.equal(response.split(' ')[1], String(status));
+    assert.match(response, /cache-control: no-store/i);
+  }
+  assert.deepEqual(decisions(f), []);
 });

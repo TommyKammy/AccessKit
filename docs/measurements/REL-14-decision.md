@@ -5,10 +5,28 @@
 | 対象 | 判定と根拠 |
 |---|---|
 | [固定候補 `23a07c3`](REL-13-candidate.md) | **NO-GO**。一覧20件の交互2組目でHTTP応答のp95増分が +5.800 ms。上限 +5 msを超えた。公開用原本には指定しない |
-| [PR #108](https://github.com/TommyKammy/AccessKit/pull/108) 統合後の [main `93d8a27`](https://github.com/TommyKammy/AccessKit/commit/93d8a2744118fe17d6fe38e08fad3edf88c281fd) | 次候補は未固定。修正後の正式性能は未測定で、技術証跡は **INCOMPLETE**。旧候補の測定値は適用しない |
-| 公開に共通の必須条件 | [SECURITY.md](../../SECURITY.md)のとおり非公開の報告窓口は未開設。[REL-05](REL-05-security.md)から続く既知の条件違反があるため、修正後も公開を停止する。受付確認とnpmの公開権限は未確認。次の正式候補の全体レビューは未実施 |
+| [PR #108](https://github.com/TommyKammy/AccessKit/pull/108) 統合後の [main `93d8a27`](https://github.com/TommyKammy/AccessKit/commit/93d8a2744118fe17d6fe38e08fad3edf88c281fd) | 当時は次候補の固定前で、正式性能の証跡は **INCOMPLETE**。旧候補の測定値は適用しない |
+| [PR #109統合後の正式候補 `06e553f`](REL-14-candidate.md) | [正式HTTP測定](REL-14-linux.md)は **GO**。12比較のp95増分と実検査18系列はすべて上限内。[今回のリリースノート](../release-notes/0.1.0.md)に制限を記載 |
+| 公開に共通の必須条件 | [SECURITY.md](../../SECURITY.md)のとおり非公開の報告窓口は未開設。[REL-05](REL-05-security.md)から続く既知の条件違反があるため、修正後も公開を停止する。受付確認とnpmの公開権限は未確認。方針Cで実施した全体レビューでも未解決の指摘がある |
 
-## 候補と証跡の対応
+## 固定候補 06e553f の再判定
+
+**公開はNO-GO。** 検証用のpushは `514bf0e` まで。以後の証跡は製品・lock・梱包を変更しない。旧候補と今回の測定値は合算しない。
+
+| ADR-064 第4節 | 今回の結果 |
+|---|---|
+| 構成と再利用 | [Ticket・Projectと梱包試験](REL-14-candidate.md)は成功。Projectの生成物と起動時照合の範囲について[独立レビュー](REL-14-review.md)の判断が残る |
+| 契約と保護 | 2 seedで各955件、実PG 203件、Gate 4件が成功。各2,000件の生成HTTPで正常な許可を確認し、期待値との差は0件。独立指摘のすべての条件を網羅していない |
+| 結合と復旧 | [障害・復旧試験](REL-14-linux.md)と監査照合が成功。過去のPresidio初回超過は原因未特定。期限と監査に関する指摘を別途確認する |
+| 性能と検査予算 | [正式HTTP測定](REL-14-linux.md)はGO。部品予算の既定試験は成功したが、DLPの短文一覧の代表性に制限がある |
+| 配布 | 標準・PG付きの[13製品のハッシュ](REL-14-archives.md)と[SBOM](REL-14-distribution.cdx.json)、NOTICEが一致。空の3構成で再導入が成功した。匿名での公開名照会とスコープ権限の確認は別で、後者は未了 |
+| レビューと説明 | [Geminiによる製品全体の独立レビュー](REL-14-review.md)は **REQUEST_CHANGES**。新規指摘への対応とPO判断が必要。[リリースノート](../release-notes/0.1.0.md)に制限を記載。非公開受付も未開設 |
+
+## 固定後の修正状況
+
+[修正候補16b250d](REL-14-r17-r40.md)でR-17・R-40の差分再確認が完了した。POが両件の解消を承認。[残る25件の修正記録](REL-14-p2-p3.md)にP2・P3の各判断と `daf011c` のローカル検証を示す。固定候補と配布物が異なるため、正式候補の更新時には再固定と再検証を行う。
+
+## 旧候補の照合とPR #108時点の差分
 
 - [REL-13の手順](../plan/rel-13/README.md)で `23a07c3` を別途チェックアウトし、`verify.sh --inputs`、凍結lockでのオフライン導入（`--ignore-scripts`）、`verify.sh --artifacts` を実施。commit・tree、[入力13件](REL-13-inputs.sha256)、標準とPG付き各13件の[保存梱包](REL-13-archives.md)、SBOM・NOTICEを再照合した。
 - [正式測定 run 50956712188](https://github.com/TommyKammy/AccessKit/actions/runs/50956712188)の[原票と判定](REL-13-evidence.sha256)はSHA-256が2件とも一致。候補の `node scripts/check-measurements.mjs` は終了1、`failed=["2/list"]`、`missing=[]`。保存判定とバイト一致した。`check_samples.py --rel-13` で計測7,650件、監査8,424件、個別検査60,096件、最長45.319 msを確認した。12比較のうち11件と実検査18系列の合格で超過を相殺しない。
@@ -22,7 +40,7 @@
 
 **公開権限は未確認。** 匿名照会では管理主体、非公開の既存名、新規作成・公開権限、認証条件を確認できない。公開担当者は管理画面で確認し、対象、結果、確認時刻と担当者を非公開で保管する。公開資料には結果と記録への参照だけを残す。今回の照会時点から登録状況は変わり得るため、公開直前にも再確認する。
 
-## ADR-064 第4節の照合
+## PR #108時点のADR-064 第4節の照合
 
 [PR先端のCI](https://github.com/TommyKammy/AccessKit/actions/runs/50994965803)は7ジョブ成功。先端 `8a1568a` とマージ後の `93d8a27` は同じtree `20363a449e7c48c4e98e34029e55e1877e48def9`。[mainのCI](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209)は[通常のpush設定](../../.github/workflows/ci.yml)で実行し、製品6ジョブと集約1ジョブがすべて成功した。以下は次候補の再検証に向けた照合結果である。
 
@@ -42,7 +60,7 @@
 
 実Presidioの初回ページは新規起動、両サービス再起動2回、Analyzer単独、Anonymizer単独の順で223、182、206、198、183 ms。各条件で初回一覧・詳細は200、監査各2件。[修正候補 `fab6247` のローカル初回](REL-13-list-finish.md)ではAnonymizer単独再起動後に300 msの期限に到達した。単独再検証と今回のCIでは再現しなかった。原因と再発防止は未確認。
 
-## REL-14でのローカル確認
+## 候補固定前のローカル確認
 
 macOS arm64、Node 26.13.0、pnpm 12.23.0で実施した。通常試験には型、生成物、依存境界の確認を含む。実PG・実Presidio・梱包の統合後の結果は上記のmain CIを参照した。
 
@@ -50,12 +68,12 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0で実施した。通常試験には型
 - `node docs/plan/v2-22/check.mjs`、`node docs/history/check.mjs` と凍結パックの `shasum -a 256 -c MANIFEST.sha256`（29件）が成功。
 - `python3 -B docs/plan/rel-13/review-scope.py --r06` で `c65c351` までの976パスを再集計し、[保存したSHA-256](REL-13-R06.md)と一致。`ab926d7..7dec486` の非マージ102件に共著欄は0件。Gitの著者から実装モデルを推定しない。
 
-## 独立レビューと再判定の順序
+## 独立レビューと再判定の条件
 
 1. **POと受付担当**　窓口の指定・掲載と非公開での受領を確認する。公開担当者はスコープの権限を確認する。報告本文、受信内容、資格情報は公開記録に残さない。
-2. **既存指摘の判断**　[R-01〜05・07](REL-13-review.md)、[R-08・09](REL-13-audit-fixes.md)、[R-10〜14](REL-13-follow-up.md)、[R-15・16](REL-13-list-finish.md)は各再確認範囲で解消。2026-12-22 JST、POは[REL-12 R-06（P2）の方針C](REL-13-R06.md)を採択した。過去の実装モデルを特定できない区間を既知の制限として受容し、追加の履歴復元を終了する。P2の個別判断は完了した。公開判定はNO-GOを維持する。
-3. **開発・検証担当**　[旧候補用ノート](../release-notes/0.1.0.md)の詳細監査の制限は `23a07c3` 時点の記録として保存する。次候補にもR-06の制限を引き継ぎ、修正後の挙動、Presidioの初回失敗、[R-01の比較条件](REL-12-review-fixes.md)（詳細とPATCHでCASL基準のSQLが各4文多い）、未検証範囲を反映する。commit・tree・lock、環境と梱包を固定し、上表の全項目を再検証する。
-4. **独立レビュー担当とPO**　[DOC-16](DOC-16-independent-review-plan.md)と[指示書](../review/v0.1-independent-review.md)に従い、固定した次の正式候補全体をレビューする。CI変更、実装とレビューの担当モデル、確認範囲と未確認事項も記録し、結果を再判定に反映する。P0・P1は同じ担当の再確認とPOの解消確認、新たなP2は各件のPO判断を残す。
+2. **既存指摘の判断**　[R-01〜05・07](REL-13-review.md)、[R-08・09](REL-13-audit-fixes.md)、[R-10〜14](REL-13-follow-up.md)、[R-15・16](REL-13-list-finish.md)は各再確認範囲で解消。2026-12-22 JST、POは[REL-12 R-06（P2）の方針C](REL-13-R06.md)を採択した。過去の実装モデルを特定できない区間を既知の制限として受容し、追加の履歴復元を終了する。R-06の個別判断は完了した。公開判定はNO-GOを維持する。
+3. **開発・検証担当**　[旧候補用ノート](../release-notes/0.1.0-23a07c3.md)の詳細監査の制限は `23a07c3` 時点の記録として保存する。`06e553f` の資料にもR-06の制限を引き継ぎ、修正後の挙動、Presidioの初回失敗、[R-01の比較条件](REL-12-review-fixes.md)（詳細とPATCHでCASL基準のSQLが各4文多い）、未検証範囲を反映する。[固定したcommit・tree・lock、環境と梱包](REL-14-candidate.md)を基準にし、別コミットを選ぶ場合は再固定して検証する。
+4. **独立レビュー担当とPO**　[DOC-16](DOC-16-independent-review-plan.md)と[指示書](../review/v0.1-independent-review.md)に従い、固定した `06e553f` 全体の[レビュー結果と限界](REL-14-review.md)を再判定に反映した。P0・P1は同じ担当の再確認とPOの解消確認、新たなP2は各件のPO判断を残す。
 5. **公開判定と承認**　既知の必須条件違反が残ればNO-GO、違反がなくても証跡不足・省略・候補不一致があればINCOMPLETE。全項目を満たした場合だけGOを提案する。POがコミット、13件の対象名、版、ハッシュ、宛先、公開範囲、配布タグ、GitタグとGitHub Releaseの対象を明示承認した後に、[公開直前の再照合](../plan/rel-07/publication.md)を行う。
 
 今回、窓口の開設・報告送信、npmへのログイン・予約・公開、Gitタグ作成、GitHub Release作成は行っていない。性能追求の保留、旧Week 6の判定、実ホスト観測・切替の個別判断を維持する。

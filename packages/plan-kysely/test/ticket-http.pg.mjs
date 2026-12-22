@@ -121,6 +121,21 @@ test('I04: cursor lifetime and binding, changed filters, another reader, prior v
   }
 });
 
+test('R-43: keep unmatched continuations, forget only the rejected handle', async () => {
+  const first = '?cursor=' + await cursor();
+  const second = '?cursor=' + await cursor();
+  await refused(first + '&status=open', 400, 'invalid_cursor');
+  await refused(first, 400, 'invalid_cursor', await issue('other'));
+  assert.equal(await count('list_cursors'), 2);
+  await admin("UPDATE list_cursors SET sort='title'");
+  await refused(first, 400, 'invalid_cursor');
+  assert.equal(await count('list_cursors'), 1);
+  await refused(first, 400, 'invalid_cursor');
+  assert.equal(await count('list_cursors'), 1);
+  await refused(second, 400, 'invalid_cursor');
+  assert.equal(await count('list_cursors'), 0);
+});
+
 test('I10: check current authority before cursor lookup, including a valid but revoked role', async () => {
   const suffix = '?cursor=' + await cursor();
   await admin("UPDATE ticket_readers SET roles='{}' WHERE principal_id='staff'");
@@ -261,7 +276,12 @@ const decisionInsert = text => text.includes('insert into "ticket_decisions"');
 for (const [label, change, status] of [
   ['row version', () => admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'"), 503],
   ['membership', () => admin("UPDATE ticket_readers SET member=false WHERE principal_id='staff'"), 503],
-  ['revocation', () => host.revoke(token), 503],
+  ['revocation', () => host.revoke(token), 401],
+  ['revocation and row change', async () => {
+    await admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'");
+    await host.revoke(token);
+  }, 401],
+  ['revocation at deadline', async () => { await host.revoke(token); elapsed = 5000; }, 503],
   ['expiry', () => { offset = 3700000; }, 401],
   ['deadline', () => { elapsed = 5000; }, 503],
 ]) test('REL-13 R-08: late ' + label + ' replaces rolled-back detail allow with one error', async () => {
@@ -355,7 +375,7 @@ test('I04: continuation expiring mid-page cannot issue a successor', async () =>
   const suffix = '?limit=1&cursor=' + await cursor();
   inspect = async text => { await admin('UPDATE list_cursors SET expires_at=clock_timestamp()'); return clean(text); };
   await refused(suffix, 503);
-  assert.equal(await count('list_cursors'), 1);
+  assert.equal(await count('list_cursors'), 0);
   await refused(suffix, 400, 'invalid_cursor');
 });
 
@@ -453,4 +473,29 @@ for (const [label, lose] of [['revocation', () => host.revoke(token)], ['expiry'
       assert.equal(await count('ticket_decisions'), 1);
     });
   }
+}
+
+for (const change of ['row', 'continuation']) {
+  test('R-42: late revocation and changed ' + change + ' replace only a rolled-back allow', async () => {
+    await extra();
+    const suffix = change === 'row' ? '?limit=1' : '?limit=1&cursor=' + await cursor();
+    const steps = [];
+    trace = async text => {
+      if (decisionInsert(text)) {
+        steps.push('insert');
+        if (steps.length === 1) {
+          await admin(change === 'row' ? "UPDATE tickets SET restricted=true WHERE id='ticket-1'" : 'DELETE FROM list_cursors');
+          await host.revoke(token);
+        }
+      } else if (steps.length && /^(rollback|commit)$/i.test(text)) steps.push(text.toLowerCase());
+    };
+    const response = await get(suffix);
+    assert.equal(response.status, 401);
+    const { correlationId, code } = await response.json();
+    assert.equal(code, 'unauthenticated');
+    assert.deepEqual(steps, ['insert', 'rollback', 'insert', 'commit']);
+    assert.deepEqual(await owner.selectFrom('ticket_decisions').select(['operation', 'decision'])
+      .where('correlation_id', '=', correlationId).execute(), [{ operation: 'list', decision: 'error' }]);
+    assert.equal(await count('list_cursors'), 0);
+  });
 }

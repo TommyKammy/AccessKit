@@ -1,6 +1,6 @@
 # V2-23　試験の移植と再現手順
 
-[保証照合表](../v2-22/guarantees.md)と[ADR-064](../../adr/ADR-064-first-release-policy.md)に基づく。[今回の検証結果](../../measurements/V2-23-migration.md)は合成環境の記録。既存パッケージ、公開API、ポリシー、依存とlockの変更はない。
+[保証照合表](../v2-22/guarantees.md)と[ADR-064](../../adr/ADR-064-first-release-policy.md)に基づく。[2026-12-21のV2-23検証結果](../../measurements/V2-23-migration.md)はV2-22の `45616f9` を起点に旧構成を一時退避した合成環境の記録。検証対象の2つのtreeとlockは同記録を参照。V2-23では既存パッケージ、公開API、ポリシー、依存とlockを変更していない。[V2-26の撤去後試験](../../measurements/V2-26-cleanup.md)とは時点が異なる。
 
 ## 1. 統合先での再現
 
@@ -38,7 +38,7 @@ Node 22.12.0、pnpm 12.23.0、固定コミットが読めるGit履歴と旧依�
 
 旧手順が必要な場合は[復元手順](../v2-13/deferred-mcp.md)に従う。復元先の `v2/docs/plan/d03-measurement-protocol.md` が旧正式測定の正本。`scripts/bench-d12.ts`、`scripts/bench-baseline.ts`、`scripts/week6-go-nogo.ts` は旧環境だけで使う。旧G3の未達・G5未観測・追加最適化保留を維持する。
 
-### 初回候補のHTTP計測手順
+### 初回候補のHTTP計測手順（REL-11以降の追記）
 
 [REL-11の測定器と原票照合](../rel-11/README.md)・[測定と障害試験の記録](../../measurements/REL-11-measurements.md)を参照。
 
@@ -52,4 +52,4 @@ Node 22.12.0、pnpm 12.23.0、固定コミットが読めるGit履歴と旧依�
 
 ## 3. 削除条件
 
-従来の更新試験の直接参照は解消した。V2-24でworkspace・依存と利用側lockを再審査し、V2-25で通常・夜間、実サービス、workerd、配布、性能、監査の実行条件を照合する。[V2-26](../../measurements/V2-26-cleanup.md)で復元と撤回を確認して旧入口・旧専用CIを整理した。M1〜7の再開、実ホストや期間の指定、公開は別判断とする。
+従来の更新試験の直接参照は解消した。V2-24でworkspace・依存と利用側lockを再審査し、V2-25で通常・夜間、実サービス、workerd、配布、性能、監査の実行条件を照合した。[V2-26](../../measurements/V2-26-cleanup.md)で復元と撤回を確認して旧入口・旧専用CIを整理した。M1〜7の再開、実ホストや期間の指定、公開は別判断とする。

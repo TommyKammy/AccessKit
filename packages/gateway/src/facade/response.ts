@@ -2,6 +2,7 @@
 // answers. The host sees a frozen answer and defensive copies. No public
 // API accepts caller-supplied bytes as evidence of protection.
 import type { GatewayRoute, RouteAnswer } from '../index.js';
+import type { RouteDefinition } from '../route-types.js';
 import { markRoute } from '../mark.js';
 import type { ProtectedResponse } from '@accesskit/protector-json';
 import type { JsonValue } from '../upstream.js';
@@ -20,7 +21,7 @@ function finish(bytes: Uint8Array, etag?: string): RouteAnswer {
   return answer;
 }
 
-export function protectedRoute<P>(route: GatewayRoute<P>): GatewayRoute<P> {
+export function protectedRoute<P>(route: RouteDefinition<P>): GatewayRoute<P> {
   return markRoute(route, sealed);
 }
 

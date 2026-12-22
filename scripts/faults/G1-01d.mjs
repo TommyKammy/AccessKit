@@ -30,8 +30,8 @@ export default {
     { name: "signalの型を検査しない", edits: [{ file: JWKS, find: "      if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('signal must be an AbortSignal');\n", replace: "" }] },
     // Giving up a body
     { name: "bodyOfがreaderを手放さない", edits: [{ file: JWKS, find: "  } finally {\n    reader.releaseLock();\n  }", replace: "  } finally {\n    void reader;\n  }" }] },
-    { name: "bodyOfが例外でcancelしない", equivalent: "readerを手放した後、fetchKeySetのcatchが同じstreamをcancelする", edits: [{ file: JWKS, find: "    await reader.cancel().catch(() => undefined);\n    throw e;", replace: "    throw e;" }] },
-    { name: "bodyOfもfetchKeySetもcancelしない", edits: [{ file: JWKS, find: "    await reader.cancel().catch(() => undefined);\n    throw e;", replace: "    throw e;" }, { file: JWKS, find: "    await res.body?.cancel().catch(() => undefined);\n", replace: "" }] },
+    { name: "bodyOfが例外でcancelしない", equivalent: "readerを手放した後、fetchKeySetのcatchが同じstreamをcancelする", edits: [{ file: JWKS, find: "    void reader.cancel().catch(() => undefined);\n    throw e;", replace: "    throw e;" }] },
+    { name: "bodyOfもfetchKeySetもcancelしない", edits: [{ file: JWKS, find: "    void reader.cancel().catch(() => undefined);\n    throw e;", replace: "    throw e;" }, { file: JWKS, find: "    void res.body?.cancel().catch(() => undefined);\n", replace: "" }] },
     { name: "bytesでないchunkを数える", edits: [{ file: JWKS, find: "      if (!(value instanceof Uint8Array)) throw new Failed('network');\n", replace: "" }] },
     // The gateway's Bearer authentication
     { name: "Bearerがverifyにsignalを渡さない", edits: [{ file: BEARER, find: "await verify(token, time, signal);", replace: "await verify(token, time, undefined as unknown as AbortSignal);" }] },

@@ -402,3 +402,32 @@ test('wrong options and calls are TypeErrors', async () => {
   await assert.rejects(make({})().verify(await sign(k1), Date.now()), TypeError);
   for (const signal of [{}, null, 'abort', { aborted: true }]) await assert.rejects(make({})().verify(await sign(k1), at(0), signal), TypeError, String(signal));
 });
+
+test('R-29: headers that ignore abort release the pending slot; late bodies are discarded', async () => {
+  const within = async (work, ms) => {
+    let timer;
+    try {
+      return await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), ms); })]);
+    } finally { clearTimeout(timer); }
+  };
+  const delayed = Promise.withResolvers();
+  const events = [];
+  let calls = 0;
+  let cancelled = 0;
+  const v = createJwksVerifier({
+    profiles: profilesFor(['idp-a', ISSUER, 'http://127.0.0.1:9/jwks']),
+    fetch: async () => ++calls === 1 ? delayed.promise :
+      new Response(JSON.stringify({ keys: [k1.jwk] }), { headers: { 'content-type': 'application/json' } }),
+    observe: e => events.push(e), timeoutMs: 200,
+  });
+  const token = await sign(k1);
+  assert.deepEqual(await within(v.verify(token, at(0)), 5000), { status: 'unavailable', profileId: 'idp-a' });
+  assert.deepEqual(events, [{ profileId: 'idp-a', outcome: 'timeout' }]);
+  assert.deepEqual(await within(v.verify(token, at(COOLDOWN + 1)), 5000), OK);
+  delayed.resolve(new Response(new ReadableStream({ cancel() { cancelled++; } })));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(cancelled, 1);
+  assert.deepEqual(await v.verify(token, at(COOLDOWN + 2)), OK);
+  assert.equal(calls, 2);
+  assert.equal(events.length, 2);
+});

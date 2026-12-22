@@ -109,9 +109,14 @@ export interface WriteRequest<P> {
   readonly attempt: 1 | 2;
 }
 
+const RECEIPT_KEYS = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'] as const;
+type CommittedReceipt = {
+  readonly [K in typeof RECEIPT_KEYS[number]]: K extends 'status' ? 'committed' : string;
+};
+
 /** prior(): the principal's operation of the request's ID, committed already, and whether its content is the request's. */
 export type PriorOperation =
-  | { readonly status: 'replay'; readonly receipt: JsonObject }
+  | { readonly status: 'replay'; readonly receipt: CommittedReceipt }
   | { readonly status: 'conflict' };
 
 /** Why the host's transaction did not commit. */
@@ -126,8 +131,8 @@ export const COMMIT_REJECTIONS: readonly CommitRejection[] = Object.freeze(['dup
  * the same unchanged `after` object. Never commit on a refusal.
  */
 export type WriteCommit =
-  | { readonly status: 'committed'; readonly after: unknown; readonly prepared?: PreparedResponse; readonly receipt: JsonObject }
-  | { readonly status: 'rejected'; readonly reason: 'duplicate'; readonly receipt: JsonObject }
+  | { readonly status: 'committed'; readonly after: unknown; readonly prepared?: PreparedResponse; readonly receipt: CommittedReceipt }
+  | { readonly status: 'rejected'; readonly reason: 'duplicate'; readonly receipt: CommittedReceipt }
   | { readonly status: 'rejected'; readonly reason: Exclude<CommitRejection, 'duplicate'> };
 
 /** One request's composition, from the host's prepare. */
@@ -255,21 +260,27 @@ function takeSetup(given: unknown): WriteSetup | undefined {
   };
 }
 
+function isReceipt(value: unknown, operationId: string): value is CommittedReceipt {
+  return isJsonObject(value) && Object.keys(value).length === RECEIPT_KEYS.length &&
+    RECEIPT_KEYS.every(k => Object.hasOwn(value, k) && typeof value[k] === 'string') &&
+    value.operationId === operationId && value.status === 'committed';
+}
+
 /** The host's commit outcome checked, or undefined for one of another shape. */
-function commitOf(v: unknown): WriteCommit | undefined {
+function commitOf(v: unknown, operationId: string): WriteCommit | undefined {
   if (!isPlainObject(v)) return undefined;
-  if (v.status === 'committed') return isJsonObject(v.receipt) ? (v as WriteCommit) : undefined;
+  if (v.status === 'committed') return isReceipt(v.receipt, operationId) ? (v as WriteCommit) : undefined;
   if (v.status !== 'rejected' || !(COMMIT_REJECTIONS as readonly unknown[]).includes(v.reason)) return undefined;
-  if (v.reason === 'duplicate' && !isJsonObject(v.receipt)) return undefined;
+  if (v.reason === 'duplicate' && !isReceipt(v.receipt, operationId)) return undefined;
   return v as WriteCommit;
 }
 
 /** The host's prior(), checked: undefined (none), a replay with its receipt, or a conflict. A value of another shape is the host's mistake. */
-function priorOf(v: unknown): PriorOperation | undefined | typeof HOST_ERROR {
+function priorOf(v: unknown, operationId: string): PriorOperation | undefined | typeof HOST_ERROR {
   if (v === undefined) return undefined;
   if (!isPlainObject(v)) return HOST_ERROR;
   if (v.status === 'conflict') return { status: 'conflict' };
-  if (v.status === 'replay' && isJsonObject(v.receipt)) return { status: 'replay', receipt: v.receipt };
+  if (v.status === 'replay' && isReceipt(v.receipt, operationId)) return { status: 'replay', receipt: v.receipt };
   return HOST_ERROR;
 }
 
@@ -325,20 +336,21 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
     const expired = () => signal.aborted || deadlineExpired?.() === true;
     if (expired()) return error(503, 'unavailable');
     const runs: WriteRun[] = [];
-    let setup = await prepared(1);
-    if (setup === undefined) return error(404, 'not_found');
+    let setup: WriteSetup | undefined;
+    let completed = false;
 
     // The answer and what settled gets; a 500 is thrown to the Gateway after settled.
     const settle = (s: WriteSetup, status: WriteOutcome['status'], extra: { replay?: WriteReplay; withheld?: true } = {}): void => {
       if (s.settled === undefined) return;
       const outcome: WriteOutcome = Object.freeze({ route, correlationId, status, runs: Object.freeze([...runs]), ...extra });
       try {
-        s.settled(outcome);
+        void Promise.resolve(s.settled(outcome)).catch(() => {});
       } catch {
         // the host's log never changes an answer
       }
     };
     const finish = (s: WriteSetup, status: WriteOutcome['status'], answer: RouteAnswer | undefined, extra?: { replay?: WriteReplay; withheld?: true }): RouteAnswer => {
+      completed = true;
       // A visibility check may cross the deadline before the timer fires.
       // Resolve the final status before notifying the host on every exit.
       if (expired()) {
@@ -391,131 +403,144 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       return finish(s, 200, receiptAnswer(prior.receipt, read.response, etag), done);
     };
 
-    // The same operation, committed already: answered from its receipt, before any decision.
-    if (expired()) return finish(setup, 503, error(503, 'unavailable'));
-    const first = priorOf(await call(() => setup!.prior()));
-    if (expired()) return finish(setup, 503, error(503, 'unavailable'));
-    if (first === HOST_ERROR) return finish(setup, 500, undefined);
-    if (first !== undefined) return replay(setup, first, 'prior');
-
-    for (const attempt of [1, 2] as const) {
+    try {
+      setup = await prepared(1);
+      if (setup === undefined) return expired() ? error(503, 'unavailable') : error(404, 'not_found');
+      // The same operation, committed already: answered from its receipt, before any decision.
       if (expired()) return finish(setup, 503, error(503, 'unavailable'));
-      if (attempt === 2) {
-        const again = await prepared(2);
-        if (expired()) return finish(again ?? setup, 503, error(503, 'unavailable'));
-        if (again === undefined) return finish(setup, 404, error(404, 'not_found'));
-        setup = again;
-      }
-      const s: WriteSetup = setup;
-      let outcome: WriteCommit | undefined; // the host's commit outcome of this run
-      // Whether the receipt may be shown, asked inside the response's final check, before the host's:
-      // the final check stays the last await before the item is delivered (INV-11).
-      let shown: boolean | undefined;
-      const r: WriteEnforcement = await enforceWrite({
-        compiled: s.compiled,
-        resourceType: s.protection.resourceType,
-        action: s.action,
-        resourceId: id,
-        principal: s.principal,
-        expectedAccessEpoch: s.expectedAccessEpoch,
-        input: patch,
-        signal,
-        ...(metrics === undefined ? {} : { metrics }),
-        ...(s.inputDlp === undefined ? {} : { inputDlp: s.inputDlp }),
-        // The write decides on the snapshot; the values are a replayed item's only.
-        load: async (c) => {
-          const v = await s.load(c);
-          return isPlainObject(v) && Object.hasOwn(v, 'resource') ? v.resource : v;
-        },
-        ...(s.refreshPrincipal === undefined ? {} : { refreshPrincipal: (c: CallContext) => s.refreshPrincipal!(c) }),
-        commit: async (command, c, prepareResponse): Promise<CommitOutcome> => {
-          const out = commitOf(await s.commit(command, c, prepareResponse));
-          if (out === undefined) throw BAD_COMMIT;
-          outcome = out;
-          return out.status === 'committed' ? { status: 'committed', after: out.after, ...(out.prepared === undefined ? {} : { prepared: out.prepared }) } : { status: 'rejected' };
-        },
-        respond: {
-          protection: s.protection,
-          finalCheck: async (c) => {
-            shown = (await s.visible()) === true;
-            return shown && !expired() ? s.finalCheck(c) : false;
+      const first = priorOf(await call(() => setup!.prior()), operationId);
+      if (expired()) return finish(setup, 503, error(503, 'unavailable'));
+      if (first === HOST_ERROR) return finish(setup, 500, undefined);
+      if (first !== undefined) return await replay(setup, first, 'prior');
+
+      for (const attempt of [1, 2] as const) {
+        if (expired()) return finish(setup, 503, error(503, 'unavailable'));
+        if (attempt === 2) {
+          const again = await prepared(2);
+          if (expired()) return finish(again ?? setup, 503, error(503, 'unavailable'));
+          if (again === undefined) return finish(setup, 404, error(404, 'not_found'));
+          setup = again;
+        }
+        const s: WriteSetup = setup;
+        let outcome: WriteCommit | undefined; // the host's commit outcome of this run
+        // Whether the receipt may be shown, asked inside the response's final check, before the host's:
+        // the final check stays the last await before the item is delivered (INV-11).
+        let shown: boolean | undefined;
+        const r: WriteEnforcement = await enforceWrite({
+          compiled: s.compiled,
+          resourceType: s.protection.resourceType,
+          action: s.action,
+          resourceId: id,
+          principal: s.principal,
+          expectedAccessEpoch: s.expectedAccessEpoch,
+          input: patch,
+          signal,
+          ...(metrics === undefined ? {} : { metrics }),
+          ...(s.inputDlp === undefined ? {} : { inputDlp: s.inputDlp }),
+          // The write decides on the snapshot; the values are a replayed item's only.
+          load: async (c) => {
+            const v = await s.load(c);
+            return isPlainObject(v) && Object.hasOwn(v, 'resource') ? v.resource : v;
           },
-          ...(s.dlp === undefined ? {} : { dlp: s.dlp }),
-        },
-      });
-      const run: WriteRun = Object.freeze({
-        status: r.status, retried: attempt === 2, evidence: r.evidence,
-        ...(r.status === 'rejected' && outcome?.status === 'rejected' ? { rejection: outcome.reason } : {}),
-      });
-      runs.push(run);
-      if (expired() || (r.status === 'refused' && (r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED'))) {
-        return finish(s, 503, error(503, 'unavailable'));
-      }
-
-      if (r.status === 'committed' && outcome?.status === 'committed') {
-        // No item delivered (the response was withheld, e.g. the principal left during the host's final
-        // check): asked again now, after the run, for the receipt alone (PR #90 review).
-        if (r.response === undefined || shown === undefined) shown = (await call(() => s.visible())) === true;
-        if (!shown) return finish(s, 404, error(404, 'not_found'), { withheld: true });
-        if (r.response === undefined) return finish(s, 200, receiptAnswer(outcome.receipt));
-        const etag = r.evidence.response?.decision?.resourceVersion;
-        if (etag === undefined) return finish(s, 500, undefined);
-        return finish(s, 200, receiptAnswer(outcome.receipt, r.response, etag));
-      }
-      if (r.status === 'committed') return finish(s, 500, undefined); // committed without the host's outcome: cannot be
-      if (r.status === 'rejected') {
-        const why = outcome?.status === 'rejected' ? outcome : undefined;
-        if (why === undefined) return finish(s, 503, error(503, 'unavailable'));
-        if (why.reason === 'duplicate') return replay(s, { status: 'replay', receipt: why.receipt }, 'commit');
-        if (why.reason === 'operation_conflict') {
-          return (await call(() => s.visible())) === true ? finish(s, 409, error(409, 'operation_conflict')) : finish(s, 404, error(404, 'not_found'));
+          ...(s.refreshPrincipal === undefined ? {} : { refreshPrincipal: (c: CallContext) => s.refreshPrincipal!(c) }),
+          commit: async (command, c, prepareResponse): Promise<CommitOutcome> => {
+            const out = commitOf(await s.commit(command, c, prepareResponse), operationId);
+            if (out === undefined) throw BAD_COMMIT;
+            outcome = out;
+            return out.status === 'committed' ? { status: 'committed', after: out.after, ...(out.prepared === undefined ? {} : { prepared: out.prepared }) } : { status: 'rejected' };
+          },
+          respond: {
+            protection: s.protection,
+            finalCheck: async (c) => {
+              shown = (await s.visible()) === true;
+              return shown && !expired() ? s.finalCheck(c) : false;
+            },
+            ...(s.dlp === undefined ? {} : { dlp: s.dlp }),
+          },
+        });
+        const run: WriteRun = Object.freeze({
+          status: r.status, retried: attempt === 2, evidence: r.evidence,
+          ...(r.status === 'rejected' && outcome?.status === 'rejected' ? { rejection: outcome.reason } : {}),
+        });
+        runs.push(run);
+        // The request deadline always wins. An input scanner refusal on a
+        // live request still needs the disclosure check below.
+        if (expired() || (r.status === 'refused' && r.stage !== 'dlp_input' && (r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED'))) {
+          return finish(s, 503, error(503, 'unavailable'));
         }
-        // The epoch, the policy or the permission changed between the decision and the transaction:
-        // decided once more from the start, never committed on the old decision.
-        if ((why.reason === 'stale' || why.reason === 'denied') && attempt === 1) continue;
-        if (why.reason === 'version_conflict' || why.reason === 'invalid') {
-          // 409 and 400 tell the resource exists: only while the decision still stands now (RV-01). Not
-          // confirmed (the row changed since the decision, or the host does not allow it): decided once
-          // more, as a denied transaction; the second time, 404. Without confirm nothing can confirm
-          // it: 404 at once.
-          const confirmed = await stillStands(s, r.evidence, signal);
-          if (expired()) return finish(s, 503, error(503, 'unavailable'));
-          if (confirmed) {
-            return why.reason === 'version_conflict' ? finish(s, 409, error(409, 'version_conflict')) : finish(s, 400, error(400, 'bad_request'));
+
+        if (r.status === 'committed' && outcome?.status === 'committed') {
+          // No item delivered (the response was withheld, e.g. the principal left during the host's final
+          // check): asked again now, after the run, for the receipt alone (PR #90 review).
+          if (r.response === undefined || shown === undefined) shown = (await call(() => s.visible())) === true;
+          if (!shown) return finish(s, 404, error(404, 'not_found'), { withheld: true });
+          if (r.response === undefined) return finish(s, 200, receiptAnswer(outcome.receipt));
+          const etag = r.evidence.response?.decision?.resourceVersion;
+          if (etag === undefined) return finish(s, 500, undefined);
+          return finish(s, 200, receiptAnswer(outcome.receipt, r.response, etag));
+        }
+        if (r.status === 'committed') return finish(s, 500, undefined); // committed without the host's outcome: cannot be
+        if (r.status === 'rejected') {
+          const why = outcome?.status === 'rejected' ? outcome : undefined;
+          if (why === undefined) return finish(s, 503, error(503, 'unavailable'));
+          if (why.reason === 'duplicate') return await replay(s, { status: 'replay', receipt: why.receipt }, 'commit');
+          if (why.reason === 'operation_conflict') {
+            return (await call(() => s.visible())) === true ? finish(s, 409, error(409, 'operation_conflict')) : finish(s, 404, error(404, 'not_found'));
           }
-          if (attempt === 1 && s.confirm !== undefined) continue;
-          return finish(s, 404, error(404, 'not_found'));
+          // The epoch, the policy or the permission changed between the decision and the transaction:
+          // decided once more from the start, never committed on the old decision.
+          if ((why.reason === 'stale' || why.reason === 'denied') && attempt === 1) continue;
+          if (why.reason === 'version_conflict' || why.reason === 'invalid') {
+            // 409 and 400 tell the resource exists: only while the decision still stands now (RV-01). Not
+            // confirmed (the row changed since the decision, or the host does not allow it): decided once
+            // more, as a denied transaction; the second time, 404. Without confirm nothing can confirm
+            // it: 404 at once.
+            const confirmed = await stillStands(s, r.evidence, signal);
+            if (expired()) return finish(s, 503, error(503, 'unavailable'));
+            if (confirmed) {
+              return why.reason === 'version_conflict' ? finish(s, 409, error(409, 'version_conflict')) : finish(s, 400, error(400, 'bad_request'));
+            }
+            if (attempt === 1 && s.confirm !== undefined) continue;
+            return finish(s, 404, error(404, 'not_found'));
+          }
+          if (why.reason === 'denied') return finish(s, 404, error(404, 'not_found'));
+          return finish(s, 503, error(503, 'unavailable')); // stale twice, busy
         }
-        if (why.reason === 'denied') return finish(s, 404, error(404, 'not_found'));
-        return finish(s, 503, error(503, 'unavailable')); // stale twice, busy
-      }
-      if (r.status === 'commit_unknown') return finish(s, 503, error(503, 'unavailable'));
+        if (r.status === 'commit_unknown') return finish(s, 503, error(503, 'unavailable'));
 
-      // Refused: nothing was committed by this run.
-      const dlpStage = r.stage === 'dlp_input';
-      // A validation refusal tells the resource exists, as a DLP one does: 400 only while the decision
-      // still stands now (RV-01; DOC-17 R-01). Not confirmed (the row may have changed since the
-      // decision): decided once more, as a conflict is; without confirm, 404 at once.
-      const validated = r.stage === 'validate' ? await stillStands(s, r.evidence, signal) : undefined;
-      if (validated === false && attempt === 1 && s.confirm !== undefined) continue;
-      const status: 400 | 404 | 500 | 503 = validated !== undefined ? (validated ? 400 : 404)
-        : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
-          : dlpStage && !(await stillStands(s, r.evidence, signal)) ? 404
-            : r.stage === 'commit' || (dlpStage && DLP_UNAVAILABLE.includes(r.reasonCode)) ? 503
-              : dlpStage ? 400
-                : 404;
-      if (expired()) return finish(s, 503, error(503, 'unavailable'));
-      if (status === 500) return finish(s, 500, undefined);
-      if (status === 503) return finish(s, 503, error(503, 'unavailable'));
-      // A refusal by the decision (404) or the validation (400) may come from the change of another
-      // request of this same operation, committed after the first lookup: look once more.
-      const late = priorOf(await call(() => s.prior()));
-      if (expired()) return finish(s, 503, error(503, 'unavailable'));
-      if (late === HOST_ERROR) return finish(s, 500, undefined);
-      if (late !== undefined) return replay(s, late, 'late');
-      return status === 400 ? finish(s, 400, error(400, 'bad_request')) : finish(s, 404, error(404, 'not_found'));
+        // Refused: nothing was committed by this run.
+        const dlpStage = r.stage === 'dlp_input';
+        // A validation refusal tells the resource exists, as a DLP one does: 400 only while the decision
+        // still stands now (RV-01; DOC-17 R-01). Not confirmed (the row may have changed since the
+        // decision): decided once more, as a conflict is; without confirm, 404 at once.
+        const validated = r.stage === 'validate' ? await stillStands(s, r.evidence, signal) : undefined;
+        if (validated === false && attempt === 1 && s.confirm !== undefined) continue;
+        const status: 400 | 404 | 500 | 503 = validated !== undefined ? (validated ? 400 : 404)
+          : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
+            : dlpStage && !(await stillStands(s, r.evidence, signal)) ? 404
+              : r.stage === 'commit' || (dlpStage && DLP_UNAVAILABLE.includes(r.reasonCode)) ? 503
+                : dlpStage ? 400
+                  : 404;
+        if (expired()) return finish(s, 503, error(503, 'unavailable'));
+        if (status === 500) return finish(s, 500, undefined);
+        if (status === 503) return finish(s, 503, error(503, 'unavailable'));
+        // A refusal by the decision (404) or the validation (400) may come from the change of another
+        // request of this same operation, committed after the first lookup: look once more.
+        const late = priorOf(await call(() => s.prior()), operationId);
+        if (expired()) return finish(s, 503, error(503, 'unavailable'));
+        if (late === HOST_ERROR) return finish(s, 500, undefined);
+        if (late !== undefined) return await replay(s, late, 'late');
+        return status === 400 ? finish(s, 400, error(400, 'bad_request')) : finish(s, 404, error(404, 'not_found'));
+      }
+      return finish(setup, 503, error(503, 'unavailable'));
+    } catch {
+      // finish throws on a 500 after notifying. Never notify twice, and keep
+      // the last valid setup (and its runs) if preparing a retry failed.
+      if (completed) throw HOST_ERROR;
+      if (setup !== undefined) return finish(setup, 500, undefined);
+      if (expired()) return error(503, 'unavailable');
+      throw HOST_ERROR;
     }
-    return finish(setup, 503, error(503, 'unavailable'));
   }
 
   return protectedRoute<P>({ method: 'PATCH', path, body: 'json', handle });
@@ -539,7 +564,7 @@ export interface ReceiptRouteOptions<P> {
   readonly operationIdInQuery?: true;
   readonly path: string;
   prepare(request: Pick<WriteRequest<P>, 'principal' | 'signal' | 'operationId' | 'correlationId' | 'deadlineExpired'>): Awaitable<{
-    lookup(): Awaitable<JsonObject | undefined>;
+    lookup(): Awaitable<CommittedReceipt | undefined>;
     visible(): Awaitable<boolean>;
   }>;
 }
@@ -552,7 +577,6 @@ export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P
   }
   if (operationIdInQuery && path.includes(':')) throw new TypeError('receiptRoute: expected a fixed path');
   const param = operationIdInQuery ? undefined : idParamOf(path);
-  const keys = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'];
   async function handle({ principal, params, query, signal, correlationId, deadlineExpired }: RouteInput<P>): Promise<RouteAnswer> {
     const missing: RouteAnswer = { status: 404, body: { code: 'not_found', correlationId } };
     const unavailable: RouteAnswer = { status: 503, body: { code: 'unavailable', correlationId } };
@@ -567,9 +591,7 @@ export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P
       const receipt = await s.lookup();
       if (expired()) return unavailable;
       if (receipt === undefined) return missing;
-      if (!isJsonObject(receipt) || Object.keys(receipt).length !== keys.length ||
-          keys.some(k => !Object.hasOwn(receipt, k) || typeof receipt[k] !== 'string') ||
-          receipt.operationId !== operationId || receipt.status !== 'committed') return unavailable;
+      if (!isReceipt(receipt, operationId)) return unavailable;
       const answer = receiptAnswer(receipt);
       const visible = await s.visible();
       return expired() ? unavailable : visible === true ? answer : missing;

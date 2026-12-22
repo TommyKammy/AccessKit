@@ -549,3 +549,12 @@ test('the monotonic deadline includes authentication and rejects a late answer b
     }
   }
 });
+
+test('REL-14 R-23: reject a noncanonical serialized URL and an empty fragment', async () => {
+  const { gateway } = fixture();
+  for (const [url, status] of [['https://example.test/v1/./tickets/t-1', 404], ['https://example.test/v1/tickets/t-1#', 400]]) {
+    const req = new Request(url);
+    Object.defineProperty(req, 'url', { value: url });
+    assert.equal((await gateway.fetch(req)).status, status);
+  }
+});

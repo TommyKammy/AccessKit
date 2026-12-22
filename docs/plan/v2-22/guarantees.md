@@ -66,6 +66,40 @@
 | O04 | — | — | — | X | I2の投稿と復旧。v0.2で投稿先を決め二重投稿・期限・旧revisionを検証 |
 | X01 | — | [host/presidio-detector](../../../examples/reference-host/test/presidio-detector.mjs) | [test/dlp/presidio](../../../test/dlp/presidio.test.mjs)<br>[integration/presidio/live](../../../integration/presidio/live.mjs) | U L X | 英語の検証専用。D3はモデル権利・精度・停止時拒否の審査後、D4・U1はPAP認可とUI非最終判定の受入後に再開 |
 
+### 凍結版のS番号から受入項目を引く
+
+[凍結版の脅威表](../v0.1/docs/06_Threat_Model.md)の受入IDと[不変条件の索引](../v0.1/docs/12_Security_Invariants.md)で各S番号を明記したINVを別々に転記した。直接のINVがない8件も受入IDから上表の適用範囲と保留理由を確認できる。INV-19にはS番号がない。証拠欄の記号SはSBOMを指す。
+
+| シナリオ | 脅威表の受入ID | 直接参照する不変条件 |
+|---|---|---|
+| S01 | A02 A03 I01 | INV-02 |
+| S02 | A04 A05 | INV-01 INV-03 |
+| S03 | A06 A07 | INV-04 INV-05 |
+| S04 | G01 G02 | — |
+| S05 | E02 I03 G04 | INV-11 |
+| S06 | I02 I04 | INV-12 |
+| S07 | D01 D02 | INV-08 INV-09 |
+| S08 | I05 | INV-08 INV-13 |
+| S09 | L01 L02 | INV-16 |
+| S10 | D03 E01 | INV-10 |
+| S11 | L03 | — |
+| S12 | A08 G03 L04 | — |
+| S13 | G05 O01 | INV-17 |
+| S14 | O02 | INV-20 |
+| S15 | O03 | — |
+| S16 | E03 I06 L05 | INV-14 |
+| S17 | I07 O04 | INV-15 |
+| S18 | A09 I08 | INV-18 |
+| S19 | Q01 Q02 | — |
+| S20 | G06 | INV-17 |
+| S21 | I04 E02 | INV-11 |
+| S22 | I06 I09 | — |
+| S23 | E04 G04 | INV-11 |
+| S24 | I02 O02 | — |
+| S25 | A10 | INV-06 |
+| S26 | A09 A11 | INV-07 |
+| S27 | E05 I10 | — |
+
 ## 2. 旧v2の保証
 
 [Option D](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/option-d.md)のD番号は第1節のD01〜04と別の体系。[脅威モデル](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/security/THREAT_MODEL.md)のT番号、[代理・MCPの保存表](../v2-13/deferred-mcp.md)のM番号を併記した。旧試験欄は `v2/packages/*/test/` と `v2/test/{gate,scripts}/` のファイル名。全36ファイル（TypeScript 35、Python 1）の実行根拠は検証記録の旧版欄。右側では本人HTTPで成立する部分と移植待ちの部分を区別する。
@@ -90,11 +124,42 @@
 | V14 | D10 M6 | `d10.live.test.ts` | [host/project/host](../../../examples/reference-host/src/project/host.mjs) | [v2-21-project](../../../test/contracts/v2-21-project.test.mjs)<br>[plan-kysely/project.pg](../../../packages/plan-kysely/test/project.pg.mjs)<br>[integration/presidio/project](../../../integration/presidio/project.mjs) | U P K L | Projectの本人所有・同一tenant管理者・アーカイブ拒否。機密化後は管理者も開示・更新不可。旧G4工数を転用しない |
 | V15 | D11 T-12 M6 | `shadow.test.ts`<br>`shadow-window.test.ts`<br>`d11.live.test.ts` | [host/shadow](../../../examples/reference-host/src/shadow.mjs) | [host/shadow](../../../examples/reference-host/test/shadow.test.mjs)<br>[plan-kysely/shadow.pg](../../../packages/plan-kysely/test/shadow.pg.mjs)<br>[plan-kysely/observation](../../../packages/plan-kysely/test/observation.test.mjs) | U P C | 合成Shadowの状態・観測欠落・副作用を確認。旧集計窓と全ページ差分の保存はV2-23へ。実ホスト・Dualは別判断 |
 | V16 | D12 T-08 M6 | `d12.live.test.ts` | [gateway/facade/write](../../../packages/gateway/src/facade/write.ts)<br>[host/ticket-detail/decisions](../../../examples/reference-host/src/ticket-detail/decisions.mjs) | [plan-kysely/ticket-write.pg](../../../packages/plan-kysely/test/ticket-write.pg.mjs)<br>[host/ticket-detail](../../../examples/reference-host/test/ticket-detail.test.mjs)<br>[plan-kysely/ticket-http.pg](../../../packages/plan-kysely/test/ticket-http.pg.mjs) | U P | 本人5経路で資格を検査。期限・監査障害・副作用を経路別の独立表にまとめるのはV2-23。MCPの件数は加算しない |
-| V17 | D03 D05 D12 | `candidate.test.ts`<br>`d12-results.test.ts`<br>`week6-decision.test.ts` | [scripts/bench](../../../scripts/bench.mjs)<br>[scripts/bench-dlp](../../../scripts/bench-dlp.mjs) | [seed固定](../../../test/scripts/property-seeds.test.mjs)のみ。判定器は未移植 | U B H | 標準予算と旧判定器の回帰を分離。候補・欠測・三状態・正式D03をV2-23へ。旧NO-GO維持 |
+| V17 | D03 D05 D12 | `candidate.test.ts`<br>`d12-results.test.ts`<br>`week6-decision.test.ts` | [scripts/bench](../../../scripts/bench.mjs)<br>[scripts/bench-dlp](../../../scripts/bench-dlp.mjs) | [seed固定](../../../test/scripts/property-seeds.test.mjs)のみ。V2-22時点では判定器未移植 | U B H | 標準予算と旧判定器の回帰を分離。候補・欠測・三状態・正式D03は[V2-23で再集計・境界試験と旧版の復元を分離](../v2-23/migration.md)。[実行記録](../../measurements/V2-23-migration.md)。旧NO-GO維持 |
+
+### 旧v2のT番号から保証を引く
+
+旧v2のT番号と凍結版のS番号は採番と対象が異なる。T番号から上表のV番号で移植先をたどる。同じ番号のSとの対応や全機能の合格を意味しない。
+
+| 脅威 | 保証 |
+|---|---|
+| T-01 | V03 |
+| T-02 | V03 |
+| T-03 | V04 |
+| T-04 | V04 |
+| T-05 | V09 |
+| T-06 | V05 V08 |
+| T-07 | V06 V07 V09 |
+| T-08 | V08 V09 V16 |
+| T-09 | V02 |
+| T-10 | V01 |
+| T-11 | V10 |
+| T-12 | V15 |
+| T-13 | V11 |
 
 ### 対象外の再開条件
 
-- M1〜7の代理・MCP部分は[ADR-068](../../adr/ADR-068-deferred-mcp-delegation.md)で保留。ADR-036と公開範囲の決定、SDK・lock再審査、固定履歴の復元後に、チャネル固定・空権限・多段委任・権限の積・二主体監査・実JSON-RPCを再検証する。M1→V02、M2→V03・04、M3→V04・05、M4→V05・06・08・09、M5→V12・13、M6→V10〜16、M7→V01が本人側の照合先。
+- M1〜7の代理・MCP部分は[ADR-068](../../adr/ADR-068-deferred-mcp-delegation.md)で保留。ADR-036と公開範囲の決定、SDK・lock再審査、固定履歴の復元後に、チャネル固定・空権限・多段委任・権限の積・二主体監査・実JSON-RPCを再検証する。次の表では、上の旧試験に付けたM番号、再開時に関連して点検する範囲、[V2-26で実際に確認した本人HTTP](../../measurements/V2-26-cleanup.md)を分ける。再開時の関連項目は当時の検討範囲で、再開の合格実績には含めない。
+
+| 保存ID | 旧試験の対応 | 再開時の関連項目 | 本人HTTPへの引継ぎ | 範囲の理由 |
+|---|---|---|---|---|
+| M1 | V02 | V02 | V02・04 | 資格処理に加え、本人入口の代理拒否を確認 |
+| M2 | V03・04 | V03・04 | V03・04 | 本人の行・項目の認可 |
+| M3 | V04 | V04・05 | V02・04・08 | 再開時は保護も対象。本人分は公開Schema、入口、応答を確認し、投影はM4に集約 |
+| M4 | V05・06・08 | V05・06・08・09 | V05〜09 | 更新時の保護に加え、本人分では起動確認V07も実施 |
+| M5 | V12・13 | V12・13 | V12・13 | 契約と変更伝播 |
+| M6 | V10・14〜16 | V10〜16 | V10・11・14〜16 | 本人分は復旧V11を含む。生成・変更伝播V12・13はM5で確認 |
+| M7 | V01 | V01 | V01、V2-25配布 | 現行の配布検査を追加 |
+
 - [外部検査](../v2-17/dlp.md)は英語の合成例に限定。日本語・混在文は見落とし対策、言語別のコーパス再評価とPO受入後に再開する。検証用adapterの配布はD3承認後に別途審査。固定検査器の日本語評価を外部検査の証拠に使わない。
 - 旧版の特権による原文取得・機密項目更新は[ADR-069](../../adr/ADR-069-structured-read-protection.md)の上限に従い廃止。対象を広げる場合は分類・項目権限・検査・監査の契約とADRを先に見直す。Shadow・OTelの接続はホスト責任。実ホストは対象と期間のPO指定後に観測し、Dual・切替・受信先の運用受入を分ける。
 

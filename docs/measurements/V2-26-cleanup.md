@@ -22,7 +22,7 @@
 
 ### 本人HTTPへの引継ぎ
 
-[保証照合表](../plan/v2-22/guarantees.md)の試験IDを使う。全行で下記の本人分を確認した。代理とMCPの再開条件は[保存表](../plan/v2-13/deferred-mcp.md)とADR-036に残る。
+[保証照合表](../plan/v2-22/guarantees.md)の試験IDを使う。この表は撤去時に実行した本人分だけを示す。旧試験の直接の対応や再開時の点検範囲との差は[再開条件の対照表](../plan/v2-22/guarantees.md#対象外の再開条件)に記載した。代理とMCPの再開条件は[保存表](../plan/v2-13/deferred-mcp.md)とADR-036に残る。
 
 | 保存ID | 移植先 | 合格した検査 | 保留 |
 |---|---|---|---|
@@ -47,6 +47,8 @@
 旧セッションのHTTP入口を参照ホストのsrcから外し、[合成試験用](../../examples/reference-host/test/fixture-host.mjs)に隔離した。PAP、所属管理、Workspace/Project、監査配送の固有試験と従来の検証用ベンチで利用する。配布検査の利用側にはこのホストをコピーしない。
 
 ## 削除後のローカル検証
+
+下表の919件・179件は2026-12-22のV2-26撤去後に記録した値。削除前は `e997cd5`、撤去差分と本表の初出は [a9c0916](https://github.com/TommyKammy/AccessKit/commit/a9c09165f9063d07accd9a0105864050f4452684)。[V2-27の起点](V2-27-guides.md)も同じ版で、この版の製品lockは下記と一致する。当時の各試験が実行したcheckoutのHEADは本表に記録がなく、初出コミットでの再実行とは断定しない。[REL-14の固定候補](REL-14-candidate.md)の結果は別集計。
 
 macOS arm64、Node 26.13.0、pnpm 12.23.0、PostgreSQL 17.12 UTF8。製品lockのSHA-256は `0840527f395be327117a4e1212ebca586641893b7828155d4455bf1285ed14f1`。[CI](../../.github/workflows/ci.yml)からsparse checkoutを外し、旧3ディレクトリ、旧入口と専用workflow 2本の不在を検査する。actionlint合格。
 

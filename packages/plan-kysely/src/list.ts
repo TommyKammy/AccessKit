@@ -355,14 +355,16 @@ export async function listPage<DB, Item>(db: Kysely<DB>, resource: ListResource,
       });
       if (page.status !== 'ok') return { status: 'unsupported', reason: page.reason };
       const listed: Readonly<Record<string, unknown>>[] = await page.query.execute();
-      const pageRows = listed.slice(0, limit);
       const more = listed.length > limit;
       const items: Item[] = [];
-      for (const [index, row] of pageRows.entries()) {
+      for (const [index, row] of listed.entries()) {
         const d = decide(principal, row);
         // A row the clause selected that authorize does not allow: the plan and the single decision
         // disagree; the page is refused, never filtered afterwards (INV-12).
         if (d.outcome !== 'allow') return { status: 'unavailable', reason: 'row_refused' };
+        // The lookahead determines whether to issue a cursor. Confirm it with the
+        // returned rows, but never give it to the presenter or spend its DLP budget.
+        if (index >= limit) continue;
         const fields = hostReadFields === undefined ? d.fields : d.fields.filter((f) => hostReadFields(principal, row).includes(f));
         // The item: the presenter's, right after the decision and before the confirmation.
         const presented = await presentRow({ decision: d, source: sourceOf(row, fields), row: index });
@@ -371,7 +373,7 @@ export async function listPage<DB, Item>(db: Kysely<DB>, resource: ListResource,
         items.push(presented.item);
       }
       // 1. The rows in one statement: each still at the version it was decided on and still matching the filters.
-      const decided = pageRows.map((row) => ({ id: row[mapping.idColumn] as string, version: row[versionColumn] }));
+      const decided = listed.map((row) => ({ id: row[mapping.idColumn] as string, version: row[versionColumn] }));
       const changed = await rowsChanged(t, resource, { tenantId, rows: decided, filters: pageFilters });
       // 2. Then the epoch: a revocation committed since the snapshot refuses this page.
       const epoch = await epochConfirmed(t, principals, { tenantId, principalId, accessEpoch: plan.accessEpoch, policyEpoch });
@@ -386,7 +388,7 @@ export async function listPage<DB, Item>(db: Kysely<DB>, resource: ListResource,
         ? await issueCursor(t, {
             tenantId, principalId: plan.principalId, subjectType: plan.subjectType, action: plan.action,
             policyDigest: plan.policyRef.digest, policyRevision: plan.policyRef.revision, accessEpoch: plan.accessEpoch,
-            filterKey, sort: 'id', position: decided.at(-1)!.id,
+            filterKey, sort: 'id', position: decided[limit - 1]!.id,
           }, cursorOptions)
         : undefined;
       // Aborted while the cursor was made: rolled back (the record is not kept).

@@ -434,7 +434,10 @@ const gw = gateway.createGateway({
       load: () => ({ resource: allowedUpdate.resource, values: { id: allowedUpdate.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }),
       commit: (command) => {
         committedChanges.push({ ...command.changes });
-        return { status: 'committed', after: { resource: { ...allowedUpdate.resource, version: 'v-next' }, values: { id: allowedUpdate.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }, receipt: { operationId: 'op-consumer' } };
+        return { status: 'committed', after: { resource: { ...allowedUpdate.resource, version: 'v-next' }, values: { id: allowedUpdate.resource.id, title: 'synthetic title', status: 'open', internalNote: 'synthetic note' } }, receipt: {
+          operationId: 'op-consumer', status: 'committed', purpose: 'ticket.update', resourceType: 'Ticket',
+          resourceId: allowedUpdate.resource.id, resourceVersion: 'v-next', committedAt: '2026-12-19T00:00:00.000Z',
+        } };
       },
       finalCheck: () => true, prior: () => undefined, visible: () => true,
       confirm: ({ resourceVersion, accessEpoch }) => resourceVersion === allowedUpdate.resource.version && accessEpoch === allowedUpdate.expectedAccessEpoch,
@@ -466,7 +469,10 @@ const patched = await gw.fetch(new Request(`http://consumer.test/v1/tickets/${al
 }));
 assert.equal(patched.status, 200, await patched.clone().text());
 assert.equal(patched.headers.get('etag'), '"v-next"');
-assert.deepEqual((await patched.json()).receipt, { operationId: 'op-consumer' });
+assert.deepEqual((await patched.json()).receipt, {
+  operationId: 'op-consumer', status: 'committed', purpose: 'ticket.update', resourceType: 'Ticket',
+  resourceId: allowedUpdate.resource.id, resourceVersion: 'v-next', committedAt: '2026-12-19T00:00:00.000Z',
+});
 assert.equal(committedChanges.length, 1);
 assert.equal((await at('GET', '/v1/tickets/%74-1')).status, 404);
 assert.equal((await at('GET', '/v1/tickets/t-1', {})).status, 401);

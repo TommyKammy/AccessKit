@@ -94,7 +94,7 @@ function uintBits(v: unknown): number {
 function usable(jwk: Record<string, unknown>, kid: string, algorithms: readonly AccessTokenAlgorithm[]): Record<string, string> | undefined {
   const kty = own(jwk, 'kty');
   if (typeof kty !== 'string') throw new Refused('malformed');
-  const fits = (ALGORITHMS_OF[kty] ?? []).filter((a) => algorithms.includes(a));
+  const fits = (Object.hasOwn(ALGORITHMS_OF, kty) ? ALGORITHMS_OF[kty]! : []).filter((a) => algorithms.includes(a));
   const alg = own(jwk, 'alg');
   if (alg !== undefined && typeof alg !== 'string') throw new Refused('malformed');
   const use = own(jwk, 'use');

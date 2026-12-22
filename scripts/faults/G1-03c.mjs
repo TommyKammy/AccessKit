@@ -49,7 +49,7 @@ export default {
     { name: "confirmのtrue以外も503にする", edits: [{ file: READ, find: "signal }))) === true;", replace: "signal }))) !== false;" }] },
     { name: "IDの長さを見ない", edits: [{ file: READ, find: "    if (id === undefined || id.length > MAX_ID) return notFound;", replace: "    if (id === undefined) return notFound;" }] },
     { name: "prepareの例外を404にする", edits: [{ file: READ, find: "    } catch {\n      throw HOST_ERROR;\n    }\n    if (given === undefined) return notFound;", replace: "    } catch {\n      return notFound;\n    }\n    if (given === undefined) return notFound;" }] },
-    { name: "settledの例外が答えを壊す", edits: [{ file: READ, find: "      try {\n        setup.settled(outcome);\n      } catch {\n        // the host's log never changes an answer\n      }", replace: "      setup.settled(outcome);" }] },
+    { name: "settledの例外が答えを壊す", edits: [{ file: READ, find: "      try {\n        void Promise.resolve(setup.settled(outcome)).catch(() => {});\n      } catch {\n        // the host's log never changes an answer\n      }", replace: "      setup.settled(outcome);" }] },
     // The facade: upstreamLoad (§5)
     { name: "呼ぶ前にplanAccessで拒否しない", edits: [{ file: READ, find: "        use = 'refused_before_call';\n        planReasonCode = plan.reasonCode;\n        return undefined;\n", replace: "" }] },
     // RV-02 (DOC-17 R-05) refuses a stale context before the call only after a refresh; the fault is the refusal without one.

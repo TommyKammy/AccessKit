@@ -2,7 +2,7 @@
 // supplies a checked application connection, never the fixture owner.
 import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { checkListResource } from '@accesskit/plan-kysely/list';
-import { checkCursorTable, findCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
+import { checkCursorTable, findCursor, forgetCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
 import { detailDecision, ticketReadContract } from './store.mjs';
 import { createResourceHost, ticketModel } from './host.mjs';
 import { pgOperations } from './pg-operations.mjs';
@@ -29,7 +29,9 @@ const epoch = row => 't' + row.policy_epoch + '.p' + row.epoch;
 const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileId, issuer, subject]);
 
 // The transaction runner propagates this private signal only after rollback.
-class StaleDetail extends Error {}
+class StaleDetail extends Error {
+  constructor(status) { super(); this.status = status; }
+}
 class LostPageCredential extends Error {}
 
 export async function createPgTicketHost(options) {
@@ -131,8 +133,12 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
     let plan, after, selected;
     async function continuation(tx, handle = query.cursor) {
       const bound = await findCursor(tx, handle);
-      if (refusalBeforePlan(bound, { tenantId: p.tenantId, principalId: p.id, filterKey }) ||
-          refusalAfterPlan(bound, plan) || bound.sort !== 'id') return undefined;
+      const refusal = refusalBeforePlan(bound, { tenantId: p.tenantId, principalId: p.id, filterKey }) ??
+        refusalAfterPlan(bound, plan);
+      if (refusal) {
+        if (refusal.forget) await forgetCursor(tx, handle);
+        return undefined;
+      }
       return bound.position;
     }
     function readPage(tx) {
@@ -187,8 +193,8 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
           await audit(tx, ctx, status, 'list', status === 200 && selected.length > 0);
           // Both inserts may have waited. Verify persistence and freshness
           // before commit, rolling back both on a late refusal.
-          if (status === 200 && !await continuationStands(tx)) throw new Error('Stale continuation');
-          if (nextCursor && query.cursor !== undefined) {
+          const continued = status !== 200 || await continuationStands(tx);
+          if (continued && nextCursor && query.cursor !== undefined) {
             const excess = tx.selectFrom('list_cursors').select('handle_digest')
               .where('tenant_id', '=', p.tenantId).where('principal_id', '=', p.id)
               .orderBy('issued_at', 'desc').orderBy('handle_digest').offset(retention);
@@ -197,10 +203,12 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
           if (nextCursor && await continuation(tx, nextCursor) !== selected[query.limit - 1].id) {
             throw new Error('Continuation not recorded');
           }
-          const current = status !== 200 || (await sameRows(tx) && await allowed(tx));
+          // A changed page must not short-circuit the final credential check.
+          const current = status !== 200 || (continued && await sameRows(tx));
+          const authorized = status !== 200 || await allowed(tx);
           if (ctx.cancelled()) throw new Error('Page cancelled');
           if (status !== 401 && ctx.credentialLost()) throw new LostPageCredential();
-          if (!current) throw new Error('Stale page');
+          if (!current || !authorized) throw new Error('Stale page');
           // The host maps credential loss to 401. ListSetup only accepts 400/403/503 on refusal.
           return { status: status === 401 ? 503 : status, nextCursor };
         }).catch(async error => {
@@ -232,17 +240,20 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
           if ((status === 200 || status === 503) && !await current(tx, ctx.principal, ctx.id, ctx.version)) status = 404;
           status = ctx.requestStatus(status);
           await audit(tx, ctx, status, 'read');
-          if (status === 200 && (!await current(tx, ctx.principal, ctx.id, ctx.version) ||
-              await revoked(tx, ctx.credential) || ctx.requestStatus(status) !== 200)) {
-            throw new StaleDetail();
+          if (status === 200) {
+            const fresh = await current(tx, ctx.principal, ctx.id, ctx.version);
+            const lost = await revoked(tx, ctx.credential);
+            const final = ctx.requestStatus(lost ? 401 : fresh ? 200 : 503);
+            if (final !== 200) throw new StaleDetail(final);
           }
           return status;
         });
       } catch (error) {
         // No retry on insert/rollback failure or an ambiguous COMMIT.
         if (!(error instanceof StaleDetail)) throw error;
-        await run(tx => audit(tx, ctx, 503, 'read'));
-        return 503;
+        const refusal = ctx.requestStatus(error.status);
+        await run(tx => audit(tx, ctx, refusal, 'read'));
+        return refusal;
       }
     },
     close() {}, // the application pool belongs to the host
