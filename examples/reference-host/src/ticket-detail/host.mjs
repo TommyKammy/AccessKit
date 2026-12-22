@@ -318,7 +318,21 @@ export function createResourceHost({ store, directory, identity, provider, corpu
     if (response.status !== 200 || state.detailStatus !== 200) return failure(503, ctx.correlationId);
     return response;
   }
-  const server = createServer(getRequestListener(fetch));
+  // Node still has the original request target. A Web Request may already
+  // have lost path segments during URL resolution.
+  const handle = getRequestListener(fetch);
+  const server = createServer((req, res) => {
+    const target = req.url ?? '';
+    const path = target.split('?', 1)[0];
+    const status = Buffer.byteLength(target, 'latin1') > GATEWAY_LIMITS.maxUrlBytes ? 414
+      : target.includes('#') || !path.startsWith('/') || path.includes('\\') ? 400
+        : path.startsWith('//') || path.includes('%') || path.split('/').some(s => s === '.' || s === '..') ? 404 : 0;
+    if (!status) return handle(req, res);
+    const code = { 400: 'bad_request', 404: 'not_found', 414: 'uri_too_long' }[status];
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff', connection: 'close' });
+    res.end(JSON.stringify({ code, correlationId: crypto.randomUUID() }));
+  });
   return {
     directory,
     revoke: token => store.revoke(credentialRef(token)),

@@ -250,3 +250,25 @@ test('REL-14 R-19: a malformed stored ticket is an error, a missing row is still
   await refused(await f.get(6), 404);
   assert.deepEqual(decisions(f), ['error', 'deny']);
 });
+
+test('REL-14 R-23: check the original HTTP target before URL resolution', async t => {
+  const f = await setup(t);
+  const { hostname, port } = new URL(f.base);
+  for (const [target, status] of [
+    ['/v1/./tickets/ticket-1', 404], ['/v1/tickets/../tickets/ticket-1', 404],
+    ['/v1/%2e/tickets/ticket-1', 404], ['/v1/tickets/ticket-1#', 400],
+    ['/v1/tickets/ticket-1?' + 'a'.repeat(2048), 414],
+  ]) {
+    const response = await new Promise((resolve, reject) => {
+      const socket = connect(Number(port), hostname);
+      let data = '';
+      socket.on('error', reject);
+      socket.on('data', chunk => { data += chunk; });
+      socket.on('end', () => resolve(data));
+      socket.on('connect', () => socket.end('GET ' + target + ' HTTP/1.1\r\nHost: example.test\r\nConnection: close\r\n\r\n'));
+    });
+    assert.equal(response.split(' ')[1], String(status));
+    assert.match(response, /cache-control: no-store/i);
+  }
+  assert.deepEqual(decisions(f), []);
+});
