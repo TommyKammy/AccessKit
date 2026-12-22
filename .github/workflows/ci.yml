@@ -97,6 +97,18 @@ jobs:
           pnpm run package:check -- --ticket-postgres --json "$RUNNER_TEMP/postgres.json"
           node scripts/check-distribution.mjs "$RUNNER_TEMP/standard.json" "$RUNNER_TEMP/postgres.json" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Prepare registry metadata for offline consumer policy checks
+        if: matrix.stage == 'distribution'
+        run: |
+          # Frozen installs alone can leave pnpm's offline age checks without metadata.
+          # Only resolve the private consumers. Never install or adopt proposed locks.
+          pnpm run package:check -- --prepare-lock
+          for profile in gateway-only standard postgres; do
+            lock="test/consumer/locks/$profile.yaml"
+            cmp "$lock" "$lock.proposed"
+            rm "$lock.proposed"
+          done
+
       - name: Rehearse the allowlisted candidate offline without publishing
         if: matrix.stage == 'distribution'
         run: |
