@@ -420,6 +420,16 @@ test('R-02: optional scans follow the visible free-text requirement on detail an
       assert.equal(item.status, allow ? 'deliver' : 'refuse');
       if (!allow) {
         assert.ok(!('response' in detail) && !('item' in item));
+        if (freeText && required === false) {
+          assert.deepEqual(calls, []);
+          for (const record of [detail.evidence.dlp, item.dlp]) {
+            assert.equal(record.reasonCode, 'DETECTOR_FAILED');
+            assert.equal(record.scanned, 0);
+            assert.equal(record.findingCount, 0);
+            assert.deepEqual(record.detectorVersions, []);
+            assert.deepEqual(record.skipped, []);
+          }
+        }
         continue;
       }
       assert.deepEqual(decode(detail.response), values);
@@ -455,5 +465,17 @@ test('R-02: mixed profile keeps required evidence and reports an optional failur
       assert.deepEqual(detail.evidence.dlp.detectorVersions, ['base@1']);
       assert.deepEqual(detail.evidence.dlp.skipped, ['extra']);
     }
+  }
+});
+
+test('REL-13 R-11: profile removal counts only granted fields, contract removal is mandatory', async () => {
+  for (const [grants, entries, outcome] of [
+    [['ready'], [], 'allow'], [['ready', 'tag'], [], 'redact'], [['ready'], row().entries, 'redact'],
+  ]) {
+    const { protection, decision } = prepare(grants, options, { ...profile, rules: [{ field: 'tag', effect: 'remove' }] });
+    const result = await protectRead(protection, decision, source({ ...row(), entries }));
+    assert.equal(result.status, 'protected');
+    assert.deepEqual(decode(result.response), { flags: { ready: false } });
+    assert.equal(result.response.evidence.outcome, outcome);
   }
 });
