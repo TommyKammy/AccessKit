@@ -2,7 +2,7 @@
 
 **現在地　[REL-14の公開判定](../measurements/REL-14-decision.md)は NO-GO。** [PR #109](https://github.com/TommyKammy/AccessKit/pull/109) 統合後の [`06e553f`](../measurements/REL-14-candidate.md) を正式候補に固定した。[正式HTTP測定](../measurements/REL-14-linux.md)は全12比較が基準内。旧候補 `23a07c3` の一覧の不合格は当時の記録として保存した。[非公開の報告窓口](../../SECURITY.md)は未開設。公開名13件の匿名照会では同名登録は見つからず、スコープの公開権限は未確認。公開承認は未取得で、REL-15は保留する。
 
-2026-12-22にPOが[REL-12 R-06の方針C](../measurements/REL-13-R06.md)を採択した。過去の一部の実装について担当モデルを特定できないことを受容し、追加調査を終了した。固定候補 `06e553f` の[製品全体の独立レビュー](../measurements/REL-14-review.md)は **REQUEST_CHANGES**。[修正候補16b250d](../measurements/REL-14-r17-r40.md)でP1の2件を是正し、同じ担当モデルの差分再確認が完了した。POによる解消確認、P2の個別判断と残る指摘への対応が必要。
+2026-12-22にPOが[REL-12 R-06の方針C](../measurements/REL-13-R06.md)を採択した。過去の一部の実装について担当モデルを特定できないことを受容し、追加調査を終了した。固定候補 `06e553f` の[製品全体の独立レビュー](../measurements/REL-14-review.md)は **REQUEST_CHANGES**。[修正候補16b250d](../measurements/REL-14-r17-r40.md)でP1の2件を是正し、同じ担当モデルの差分再確認が完了した。POは両件の解消を承認し、残るP2・P3の修正を選択した。
 
 [開発・検証ガイド](../README.md)からソースで動作を確認できる。[現候補のリリースノート](../release-notes/0.1.0.md)と[旧候補の記録](../release-notes/0.1.0-23a07c3.md)を分けた。追加の性能追求は保留を維持する。公開候補の判定、POの公開承認、実ホスト導入は個別に扱う。
 
