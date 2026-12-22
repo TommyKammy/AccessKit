@@ -1,0 +1,90 @@
+{
+  "commit": "23a07c32fccb500d1ff964e39c59c7893ffd9901",
+  "results": [
+    {
+      "profile": "standard",
+      "lock": "c304106d8bde786f67b5d230b559f785881a76acc7c8666b78a600618fb938c4",
+      "packages": 13,
+      "files": 176,
+      "peers": {
+        "@accesskit/core": [
+          "@accesskit/provider-casl",
+          "@accesskit/protector-json",
+          "@accesskit/enforcement",
+          "@accesskit/plan-kysely",
+          "@accesskit/gateway"
+        ],
+        "@accesskit/dlp": [
+          "@accesskit/enforcement",
+          "@accesskit/dlp-detectors",
+          "@accesskit/dlp-secretlint"
+        ],
+        "@accesskit/protector-json": [
+          "@accesskit/enforcement",
+          "@accesskit/gateway"
+        ],
+        "kysely": [
+          "@accesskit/plan-kysely",
+          "@accesskit/audit-kysely"
+        ],
+        "@accesskit/audit": [
+          "@accesskit/audit-kysely"
+        ],
+        "@accesskit/enforcement": [
+          "@accesskit/gateway"
+        ],
+        "@accesskit/identity-jose": [
+          "@accesskit/gateway"
+        ]
+      }
+    },
+    {
+      "profile": "postgres",
+      "lock": "f7486e662620e90efa050c0bca990fb11a9211199d6dedbf065c58d75c924a0c",
+      "packages": 13,
+      "files": 176,
+      "peers": {
+        "@accesskit/core": [
+          "@accesskit/provider-casl",
+          "@accesskit/protector-json",
+          "@accesskit/enforcement",
+          "@accesskit/plan-kysely",
+          "@accesskit/gateway"
+        ],
+        "@accesskit/dlp": [
+          "@accesskit/enforcement",
+          "@accesskit/dlp-detectors",
+          "@accesskit/dlp-secretlint"
+        ],
+        "@accesskit/protector-json": [
+          "@accesskit/enforcement",
+          "@accesskit/gateway"
+        ],
+        "kysely": [
+          "@accesskit/plan-kysely",
+          "@accesskit/audit-kysely"
+        ],
+        "@accesskit/audit": [
+          "@accesskit/audit-kysely"
+        ],
+        "@accesskit/enforcement": [
+          "@accesskit/gateway"
+        ],
+        "@accesskit/identity-jose": [
+          "@accesskit/gateway"
+        ]
+      }
+    },
+    {
+      "profile": "gateway-only",
+      "lock": "a061bbd30ffed4e023f75d94228190248e59461fc3f43998a6596d01ba70f2de",
+      "packages": 2,
+      "files": 40,
+      "peers": {
+        "@accesskit/identity-jose": [
+          "@accesskit/gateway"
+        ]
+      }
+    }
+  ]
+}

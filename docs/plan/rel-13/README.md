@@ -1,0 +1,60 @@
+# REL-13　固定候補の再検証
+
+[候補記録](../../measurements/REL-13-candidate.md)と[レビュー対象の照合](../../measurements/REL-13-review.md)を合わせて読む。製品は `23a07c3`、Linuxの検証ジョブは `f2be58c`、この文書と検証結果は後続の証跡。検証用ブランチの先端を製品として扱わない。公開判断は[REL-14](../first-release.md)で行う。
+
+## 入力の固定
+
+信頼済みの証跡コミットがあるローカルリポジトリのルートで実行する。検証用のディレクトリはリポジトリ外に作る。Node 26.13.0、pnpm 12.23.0と審査済みの依存キャッシュを使う。
+
+```bash
+set -eu
+root=$PWD
+verify="$root/docs/plan/rel-13/verify.sh"
+work=$(mktemp -d)
+git clone --local --no-checkout . "$work/source"
+cd "$work/source"
+git checkout --detach 23a07c32fccb500d1ff964e39c59c7893ffd9901
+bash "$verify" --inputs
+pnpm install --offline --frozen-lockfile --ignore-scripts
+bash "$verify" --inputs
+```
+
+[照合処理](verify.sh)はcommit・tree、追跡外を含む作業差分、[入力13件](../../measurements/REL-13-inputs.sha256)、ツール版を確認する。無視されたビルド出力を避けるため、[回帰](../../README.md)の系列ごとに新規クローンを使う。終了時にも入力照合を行う。ソース、lock、同梱文書などを変更して別コミットを選ぶ場合は再固定からやり直す。
+
+## 配布と再導入
+
+同じ候補で[開発ガイド](../../README.md)の通常梱包2構成を検証後、[REL-07第2節](../rel-07/publication.md)の手順で新規の `out` に候補2構成を作る。保管済みの原本を検証する場合は作成者と由来を先に照合する。以下は候補ルートから実行する。
+
+```bash
+: "${out:?REL-07 output directory required}"
+bash "$verify" --artifacts "$out"
+node "$root/docs/plan/rel-10/consume.mjs" "$out" --rel-13 > "$work/peers.json"
+cmp "$work/peers.json" "$root/docs/measurements/REL-13-peers.json"
+bash "$verify" --artifacts "$out"
+```
+
+[候補のハッシュ](../../measurements/REL-13-archives.md)、[配布用SBOM](../../measurements/REL-13-distribution.cdx.json)、NOTICE、両構成の報告と実ファイルを照合する。[再導入検査](../rel-10/README.md)は3構成で実行する。`--rel-13` を省くと旧候補の検査になり、現候補を拒否する。照合成功は保管原本の由来、npm権限、公開承認を証明しない。
+
+## 正式測定と障害試験
+
+[検証ジョブ](../../../.github/workflows/rel-13.yml)は専用ブランチで当該workflowを変更したpushにだけ反応する。Linux x64の別々のrunnerで測定と障害試験を直列実行し、一方が失敗しても他方の結果を残す。[REL-11の手順](../rel-11/README.md)を維持し、測定器には `--rel-13` を付ける。候補の入力照合先だけを変更する。比較順序、期待値、原票形式、判定基準は同じ。追加最適化、都合のよい標本の選択や取り直しは行わない。
+
+[run 50956712188](https://github.com/TommyKammy/AccessKit/actions/runs/50956712188) の試行1から取得した `rel-13-evidence` の2ファイルを同一ディレクトリに保管する。以下は `evidence` にその絶対パスを指定し、候補ルートから実行する。
+
+```bash
+(
+  set -eu
+  : "${evidence:?REL-13 evidence directory required}"
+  bash "$verify" --inputs
+  (cd "$evidence" && shasum -a 256 -c "$root/docs/measurements/REL-13-evidence.sha256")
+  code=0
+  node scripts/check-measurements.mjs "$evidence/report.json" > "$work/decision.json" || code=$?
+  cmp "$work/decision.json" "$evidence/decision.json"
+  cat "$work/decision.json"
+  bash "$verify" --inputs
+  python3 -B "$root/docs/plan/rel-11/check_samples.py" "$evidence" --rel-13
+  exit "$code"
+)
+```
+
+[候補の判定器](../../../scripts/check-measurements.mjs)の出力と保存値が一致したこと、[補助検査](../rel-11/check_samples.py)の結果、判定自体の合否は区別する。原票が不完全な場合は補助検査で完了扱いにしない。性能欄の判定と公開判断、実ホストの受入を分ける。

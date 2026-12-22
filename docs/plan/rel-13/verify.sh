@@ -32,6 +32,10 @@ check_checkout
 if [[ $mode == artifacts ]]; then
   [[ -f node_modules/typescript/package.json ]] || stop 'install the frozen workspace before checking artifacts'
   cmp -s "$records/REL-13-archives.md" "$2/checked.txt" || stop 'different distribution summary'
+  for profile in standard postgres; do
+    cmp -s "$records/REL-13-distribution.cdx.json" "$2/$profile/distribution.cdx.json" || stop 'different SBOM'
+    cmp -s NOTICE "$2/$profile/NOTICE" || stop 'different NOTICE'
+  done
   # Rebuild the summary from both reports and inspect both sets of saved files.
   node scripts/reconcile-preview.mjs "$2" --template >/dev/null
 fi

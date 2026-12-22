@@ -1,4 +1,4 @@
-"""Cross-check complete REL-11 samples offline. The candidate decides the HTTP gate."""
+"""Cross-check complete REL-11 or REL-13 samples offline. The candidate decides the HTTP gate."""
 import json
 import math
 import sys
@@ -15,10 +15,15 @@ def durations(values, count):
             and all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in values))
 
 
-def check(report, decision):
-    require(report['harness'] == '5a92b602f0af670ae99e703ef4cc54976fb87ae3'
-            and report['run'] == '50948659137' and report['platform'] == 'linux'
-            and report['arch'] == 'x64', 'workflow')
+def check(report, decision, rel13=False):
+    if rel13:
+        origin = ('23a07c32fccb500d1ff964e39c59c7893ffd9901',
+                  'f2be58c8a626ad4adafcdb7739e0e216f749c9c5', '50956712188')
+    else:
+        origin = ('80ec071c4ea72ef9b491b4a6c540e0c195deac59',
+                  '5a92b602f0af670ae99e703ef4cc54976fb87ae3', '50948659137')
+    require((report['candidate']['commit'], report['harness'], report['run']) == origin
+            and report['platform'] == 'linux' and report['arch'] == 'x64', 'workflow')
     require(report['complete'] is True and report['parity'] is True
             and report['candidate'] == decision['candidate'] and not decision['missing'], 'coverage')
     # Pair order and candidate inputs are checked by the original CLI before this pass.
@@ -74,5 +79,7 @@ def check(report, decision):
 
 
 if __name__ == '__main__':
+    require(len(sys.argv) == 2 or (len(sys.argv) == 3 and sys.argv[2] == '--rel-13'), 'arguments')
     folder = Path(sys.argv[1])
-    check(*(json.loads((folder / name).read_text()) for name in ['report.json', 'decision.json']))
+    check(json.loads((folder / 'report.json').read_text()),
+          json.loads((folder / 'decision.json').read_text()), rel13=len(sys.argv) == 3)
