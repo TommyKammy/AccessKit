@@ -6,7 +6,7 @@
 
 [詳細取得の再レビューとProjectの実PG回帰](../../measurements/REL-13-audit-fixes.md)は別コミットで確認した。[R-06の照合手順](../../measurements/REL-13-R06.md)の `python3 -B docs/plan/rel-13/review-scope.py --r06` は `c65c351` までの変更履歴をTSVで出力する。以下の正式測定の対象と判定は変わらない。
 
-[Gemini追加レビューとR-10〜R-16の修正](../../measurements/REL-13-gemini-fixes.md)は `b86d92d` を起点とする。`f209a12` と証跡 `a6d852c` の独立再レビューを受け、[R-15・16の残件と文書を修正](../../measurements/REL-13-follow-up.md)した。`3e5a364` の再レビューでは一覧の終了処理にR-15の残件があり、[修正と再現確認](../../measurements/REL-13-list-finish.md)を行った。`fab6247` は独立再レビュー・正式測定前。以下の `verify.sh` は引き続き `23a07c3` 専用である。
+[Gemini追加レビューとR-10〜R-16の修正](../../measurements/REL-13-gemini-fixes.md)は `b86d92d` を起点とする。`f209a12` と証跡 `a6d852c` の独立再レビューを受け、[R-15・16の残件と文書を修正](../../measurements/REL-13-follow-up.md)した。`3e5a364` の再レビューでは一覧の終了処理にR-15の残件があり、[修正と再現確認](../../measurements/REL-13-list-finish.md)を行った。`fab6247` の独立再レビューは合格。実Presidioは再レビュー時に初回の期限超過があり、単独検証は合格。新候補の正式測定は未実施。以下の `verify.sh` は引き続き `23a07c3` 専用である。
 
 ## 入力の固定
 
