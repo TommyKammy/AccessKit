@@ -1,0 +1,61 @@
+# REL-14　AccessKit 0.1.0 Developer Preview の公開判定
+
+2026-12-22 JST。**公開判定は NO-GO。POの公開承認は未取得。REL-15には進まない。** [ADR-064 第4節](../adr/ADR-064-first-release-policy.md)と[公開手順 第3〜4節](../plan/rel-07/publication.md)を適用した。
+
+| 対象 | 判定と根拠 |
+|---|---|
+| [固定候補 `23a07c3`](REL-13-candidate.md) | **NO-GO**。一覧20件の交互2組目でHTTP応答のp95増分が +5.800 ms。上限 +5 msを超えた。公開用原本には指定しない |
+| [PR #108](https://github.com/TommyKammy/AccessKit/pull/108) 統合後の [main `93d8a27`](https://github.com/TommyKammy/AccessKit/commit/93d8a2744118fe17d6fe38e08fad3edf88c281fd) | 次候補は未固定。修正後の正式性能は未測定で、技術証跡は **INCOMPLETE**。旧候補の測定値は適用しない |
+| 公開に共通の必須条件 | [SECURITY.md](../../SECURITY.md)のとおり非公開の報告窓口は未開設。[REL-05](REL-05-security.md)から続く既知の条件違反があるため、修正後も公開を停止する。受付確認とnpmの公開権限は未確認。次の正式候補の全体レビューは未実施 |
+
+## 候補と証跡の対応
+
+- [REL-13の手順](../plan/rel-13/README.md)で `23a07c3` を別途チェックアウトし、`verify.sh --inputs`、凍結lockでのオフライン導入（`--ignore-scripts`）、`verify.sh --artifacts` を実施。commit・tree、[入力13件](REL-13-inputs.sha256)、標準とPG付き各13件の[保存梱包](REL-13-archives.md)、SBOM・NOTICEを再照合した。
+- [正式測定 run 50956712188](https://github.com/TommyKammy/AccessKit/actions/runs/50956712188)の[原票と判定](REL-13-evidence.sha256)はSHA-256が2件とも一致。候補の `node scripts/check-measurements.mjs` は終了1、`failed=["2/list"]`、`missing=[]`。保存判定とバイト一致した。`check_samples.py --rel-13` で計測7,650件、監査8,424件、個別検査60,096件、最長45.319 msを確認した。12比較のうち11件と実検査18系列の合格で超過を相殺しない。
+- `git diff 23a07c3 93d8a27 -- 'packages/*/src/**' examples/reference-host/src` には製品3ファイル、参照ホスト5ファイルの変更がある。旧入力13件をmainと比較すると製品・利用側lockなど12件が一致し、`.github/workflows/ci.yml` が異なる。正式測定の実行元 `f2be58c` 以降に[補助検査を修正](REL-13-follow-up.md)した。旧候補専用の照合手順やハッシュを次候補に流用しない。
+
+## 公開名・版と権限
+
+[許可リスト](../../release/preview.json)の案は公式npm、`@accesskit` 配下13件、全件 `0.1.0`、公開範囲 `public`、配布タグ `preview`。製品一覧・各manifest・[公開入口の期待値](../../test/consumer/public-surface.json)と照合し、13件の名前と版、ソースの `private: true`、JS入口20件（各 `./package.json` を除く）を確認した。
+
+2026-12-22 07:08 UTC、`node scripts/check-public-names.mjs --registry` で[13件の結果](REL-14-names.jsonl)を保存した。全件が404と `Not found` で、同名の公開登録は見つからなかった。[スコープ検索](https://registry.npmjs.org/-/v1/search?text=scope%3Aaccesskit&size=250)と[組織の公開一覧](https://registry.npmjs.org/-/org/accesskit/package)も各0件。`git ls-remote --tags origin` の結果は0件。
+
+**公開権限は未確認。** 匿名照会では管理主体、非公開の既存名、新規作成・公開権限、認証条件を確認できない。公開担当者は管理画面で確認し、対象、結果、確認時刻と担当者を非公開で保管する。公開資料には結果と記録への参照だけを残す。今回の照会時点から登録状況は変わり得るため、公開直前にも再確認する。
+
+## ADR-064 第4節の照合
+
+[PR先端のCI](https://github.com/TommyKammy/AccessKit/actions/runs/50994965803)は7ジョブ成功。先端 `8a1568a` とマージ後の `93d8a27` は同じtree `20363a449e7c48c4e98e34029e55e1877e48def9`。[mainのCI](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209)は[通常のpush設定](../../.github/workflows/ci.yml)で実行し、製品6ジョブと集約1ジョブがすべて成功した。以下は次候補の再検証に向けた照合結果である。
+
+| 項目 | mainで確認した範囲 | 再判定に必要なこと |
+|---|---|---|
+| 構成と再利用 | [統合後の構成](V2-26-cleanup.md)で契約生成、型、境界、Ticket・Projectの検証が成功 | 同じ固定候補から両資源を再生成し、[Projectの分類変更](../plan/v2-21/project.md)と開示・更新・監査を配布物で照合 |
+| 契約と保護 | [保証照合表](../plan/v2-22/guarantees.md)と[通常試験](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440642561)、[実PG](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440643223)を照合。下表の両seedで失敗・取消・省略は各0 | 固定・生成・障害の期待値、正当な許可、誤許可・越境・権限外更新・未検査原文配送が各0件であることを次候補に紐付ける |
+| 結合と復旧 | [実サービス](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440643104)で起動5条件、Projectの更新取消、Ticketの停止・復旧・再送・配送が成功 | 初回要求を含む障害試験、失効・期限、cursor、決定監査、取消・応答喪失と再送を同一候補のDB記録まで再確認 |
+| 性能と検査予算 | [部品予算](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440642904)は標準・DLPとも1,000サンプル設定で失敗0件。修正後の[正式HTTP測定](../plan/rel-11/README.md)は未実施 | Linux x64で測定条件と測定器を固定し、一覧・詳細・PATCHの単発と交互3組、実検査p95と個別期限、障害・復旧を確認。上限 +5 msと300 msは維持 |
+| 配布 | [通常・候補の梱包](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440643221)は標準・PG付きとも成功。[依存監査](https://github.com/TommyKammy/AccessKit/actions/runs/50996965209/job/157440643031)も成功 | [依存と権利](REL-06-dependencies.md)、SBOM・NOTICE、梱包ハッシュと由来、[保存物の空環境への再導入](../plan/rel-10/README.md)をLinux x64を含め再確認。型・peer、Node・Web、Quickstartと公開権限を照合 |
+| レビューと説明 | [README](../../README.md)、[API](../api/README.md)、[保護の限界](../security-guide.md)、[中断・復旧手順](../plan/rel-08/recovery.md)あり。窓口未開設。R-06は方針Cで制限を受容 | PO指定の連絡先を掲載して非公開受付を確認。次の正式候補の全体レビューとPO判断を記録し、[旧版の残件](DOC-17-review-findings.md)を含むリリースノートを次候補に合わせる |
+
+| seed | 設定回数 | 通常合格 | 実PG合格 | Gate合格 | 生成HTTP | 更新確定 |
+|---|---:|---:|---:|---:|---:|---:|
+| 20261203 | 2,000 | 955 | 203 | 4 | 2,000 | 52 |
+| 20261220 | 500 | 955 | 203 | 4 | 2,000 | 67 |
+
+実Presidioの初回ページは新規起動、両サービス再起動2回、Analyzer単独、Anonymizer単独の順で223、182、206、198、183 ms。各条件で初回一覧・詳細は200、監査各2件。[修正候補 `fab6247` のローカル初回](REL-13-list-finish.md)ではAnonymizer単独再起動後に300 msの期限に到達した。単独再検証と今回のCIでは再現しなかった。原因と再発防止は未確認。
+
+## REL-14でのローカル確認
+
+macOS arm64、Node 26.13.0、pnpm 12.23.0で実施した。通常試験には型、生成物、依存境界の確認を含む。実PG・実Presidio・梱包の統合後の結果は上記のmain CIを参照した。
+
+- `pnpm install --offline --frozen-lockfile --ignore-scripts`、`pnpm run build` 後、上表の `AK_SEED` と `AK_RUNS` で `pnpm run test` を実行。各955件合格、失敗・取消・省略は各0件。
+- `node docs/plan/v2-22/check.mjs`、`node docs/history/check.mjs` と凍結パックの `shasum -a 256 -c MANIFEST.sha256`（29件）が成功。
+- `python3 -B docs/plan/rel-13/review-scope.py --r06` で `c65c351` までの976パスを再集計し、[保存したSHA-256](REL-13-R06.md)と一致。`ab926d7..7dec486` の非マージ102件に共著欄は0件。Gitの著者から実装モデルを推定しない。
+
+## 独立レビューと再判定の順序
+
+1. **POと受付担当**　窓口の指定・掲載と非公開での受領を確認する。公開担当者はスコープの権限を確認する。報告本文、受信内容、資格情報は公開記録に残さない。
+2. **既存指摘の判断**　[R-01〜05・07](REL-13-review.md)、[R-08・09](REL-13-audit-fixes.md)、[R-10〜14](REL-13-follow-up.md)、[R-15・16](REL-13-list-finish.md)は各再確認範囲で解消。2026-12-22 JST、POは[REL-12 R-06（P2）の方針C](REL-13-R06.md)を採択した。過去の実装モデルを特定できない区間を既知の制限として受容し、追加の履歴復元を終了する。P2の個別判断は完了した。公開判定はNO-GOを維持する。
+3. **開発・検証担当**　[旧候補用ノート](../release-notes/0.1.0.md)の詳細監査の制限は `23a07c3` 時点の記録として保存する。次候補にもR-06の制限を引き継ぎ、修正後の挙動、Presidioの初回失敗、[R-01の比較条件](REL-12-review-fixes.md)（詳細とPATCHでCASL基準のSQLが各4文多い）、未検証範囲を反映する。commit・tree・lock、環境と梱包を固定し、上表の全項目を再検証する。
+4. **独立レビュー担当とPO**　[DOC-16](DOC-16-independent-review-plan.md)と[指示書](../review/v0.1-independent-review.md)に従い、固定した次の正式候補全体をレビューする。CI変更、実装とレビューの担当モデル、確認範囲と未確認事項も記録し、結果を再判定に反映する。P0・P1は同じ担当の再確認とPOの解消確認、新たなP2は各件のPO判断を残す。
+5. **公開判定と承認**　既知の必須条件違反が残ればNO-GO、違反がなくても証跡不足・省略・候補不一致があればINCOMPLETE。全項目を満たした場合だけGOを提案する。POがコミット、13件の対象名、版、ハッシュ、宛先、公開範囲、配布タグ、GitタグとGitHub Releaseの対象を明示承認した後に、[公開直前の再照合](../plan/rel-07/publication.md)を行う。
+
+今回、窓口の開設・報告送信、npmへのログイン・予約・公開、Gitタグ作成、GitHub Release作成は行っていない。性能追求の保留、旧Week 6の判定、実ホスト観測・切替の個別判断を維持する。
