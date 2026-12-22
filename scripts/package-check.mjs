@@ -122,8 +122,6 @@ export const BUNDLES = Object.freeze({
     source: "export { compileDlpProfile, createScanner } from '@accesskit/dlp';\nexport { emailDetector } from '@accesskit/dlp-detectors/email';\nexport { phoneDetector } from '@accesskit/dlp-detectors/phone';",
     modules: (p) => /^(@accesskit\/(dlp|dlp-detectors)|libphonenumber-js)\//.test(p),
   },
-  // D2-02b: for Node (@secretlint/core imports node:perf_hooks, and debug imports tty and util). The
-  // adapter pulls in only fold.js of dlp-detectors, never the phone library.
   // I3-01a: the plan adapter pulls in only itself and Kysely (neutral platform: no Node built-ins).
   // I3-04a: the root entry never pulls in the cursor store.
   'plan-kysely': {
@@ -183,6 +181,8 @@ export const BUNDLES = Object.freeze({
     modules: (p) => p.startsWith('@accesskit/gateway/dist/facade/') || p === '@accesskit/gateway/dist/mark.js'
       || p.startsWith('@accesskit/enforcement/') || p.startsWith('@accesskit/protector-json/') || p.startsWith('@accesskit/core/'),
   },
+  // Node only. ADR-071 keeps UTF-16 range validation inside this adapter,
+  // so its bundle must exclude dlp-detectors and the phone library.
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",
     platform: 'node',
