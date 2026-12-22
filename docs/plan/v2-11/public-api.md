@@ -89,6 +89,7 @@ function asRead<T extends TObject>(
 - **本人確認**　`createBearerAuthenticator<P>({ verify, now, resolve })` に検証器と壁時計を渡す。`verifyAccessToken(token, options)` または `createJwksVerifier(options).verify(token, now, signal)` の `verified` から `profileId, issuer, subject` だけを `resolve(identity, signal)` に渡す。ホストは本人、テナント、現在の有効性・所属・権限版を確認し、`authenticated`、`rejected`、`unavailable` を返す。資格情報のroleや要求のchannel指定で権限を補わない。Ticketではhumanのagent、操作に必要なscopeと担当を確認する。`resolve` にclaimsは渡らないため、[参照ホスト](../../../examples/reference-host/src/ticket-detail/host.mjs)のようにホストの `verify` 内で署名検証後に代理入力（`act`）、HTTP対象外、失効済みの資格を拒否する。資格の期限と失効確認に必要な参照は要求に束縛し、ログに残さない。
 - **判定**　`authorize(compiled, request)` は `outcome` が `allow` の項目だけを候補にする。`deny` と `error` を記録上区別し、どちらも開示・変更しない。`planAccess(compiled, principal, subjectType, action, expectedAccessEpoch)` は `status` が `ok` の計画だけを適用する。`deny`、`error`、SQL変換不能の場合に無条件検索に切り替えない。
 - **強制**　`enforceRead(plan: ReadPlan): Promise<ReadEnforcement>` は `deliver` または `refused`。`enforceWrite(plan: WritePlan): Promise<WriteEnforcement>` は `refused`, `rejected`, `commit_unknown`, `committed` を区別する。`committed` でも `response` がない場合がある。更新後の開示可否を業務更新の成否と混同しない。
+- **再試行の記録**　`staleRetry` は古い判定に対する再試行枠の使用を示す。本人の再取得を行う場合は、資格なしを含めて再取得が完了した時点で記録する。再取得自体の例外・中断では記録しない。読取の最終照合で再取得関数がない場合は、同じ本人で再読込に進む時点で記録する。再試行後の許可や配送の成功は表さない。
 
 ## 4. Ticketホストの実装契約
 
