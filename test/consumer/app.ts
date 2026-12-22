@@ -197,9 +197,15 @@ export const writeEvidenceOf = (w: WriteEnforcement): WriteEvidence => w.evidenc
 export const confirmed = (e: ReadEvidence): 'final_check' | 'decision' | undefined => e.confirmedBy;
 export const decisionOf = (e: ReadEvidence): DecisionRecord | undefined => e.decision;
 export const names: readonly MetricName[] = METRIC_NAMES;
+type ContractMetric = 'authz_decision' | 'provider_error' | 'stale_retry' | 'dlp_result' | 'protection_blocked'
+  | 'enforcement_result' | 'response_withheld';
+export const allMetrics: readonly ContractMetric[] = METRIC_NAMES;
+export const supportedMetric = (name: ContractMetric): MetricName => name;
 interface ContractMetricsPort {
-  increment(name: 'authz_decision' | 'provider_error' | 'stale_retry' | 'dlp_result' | 'protection_blocked',
-            labels: Readonly<{ outcome?: string; reasonCode?: string; detectorId?: string; profileId?: string }>): void;
+  readonly increment: (name: ContractMetric, labels: Readonly<{
+    operation?: 'read' | 'write'; stage?: string; outcome?: string;
+    reasonCode?: string; detectorId?: string; profileId?: string;
+  }>) => void;
 }
 declare const contractPort: ContractMetricsPort;
 export const port: MetricsPort = contractPort;
