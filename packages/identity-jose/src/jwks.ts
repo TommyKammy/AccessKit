@@ -105,17 +105,27 @@ class Failed {
 /** The most reads of one body (empty chunks add no bytes, so the byte limit alone does not end a body). */
 const MAX_BODY_CHUNKS = 4096;
 
-/** One read of the body, or the deadline's failure: an injected fetch's stream may ignore the signal (RV-07). */
-function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal): Promise<ReadableStreamReadResult<Uint8Array>> {
-  if (signal.aborted) return Promise.reject(new Failed('timeout'));
+// Bound both the wait for headers and each read, even when a host ignores the signal.
+async function withinDeadline<T>(work: () => Promise<T>, signal: AbortSignal, late?: (value: T) => void): Promise<T> {
+  if (signal.aborted) throw new Failed('timeout');
   let onAbort: () => void = () => {};
-  const stopped = new Promise<never>((_, reject) => {
+  const promise = new Promise<never>((_, reject) => {
     onAbort = () => reject(new Failed('timeout'));
-    signal.addEventListener('abort', onAbort, { once: true });
   });
-  const read = reader.read();
-  read.catch(() => {}); // a late rejection after the deadline is dropped
-  return Promise.race([read, stopped]).finally(() => signal.removeEventListener('abort', onAbort));
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    const pending = work();
+    if (late !== undefined) {
+      void pending.then(value => { if (signal.aborted) late(value); }).catch(() => {});
+    }
+    return await Promise.race([promise, pending]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal): Promise<ReadableStreamReadResult<Uint8Array>> {
+  return withinDeadline(() => reader.read(), signal);
 }
 
 /**
@@ -141,7 +151,7 @@ async function bodyOf(res: Response, maxBytes: number, signal: AbortSignal): Pro
     }
   } catch (e) {
     // Given up (past the limit, the deadline, the network): the stream is cancelled and unlocked.
-    await reader.cancel().catch(() => undefined);
+    void reader.cancel().catch(() => undefined);
     throw e;
   } finally {
     reader.releaseLock();
@@ -160,7 +170,11 @@ async function fetchKeySet(profile: TokenProfile, fetch: JwksFetch, timeoutMs: n
   const signal = AbortSignal.timeout(timeoutMs);
   let res: Response;
   try {
-    res = await fetch(profile.jwks.url, { method: 'GET', redirect: 'manual', headers: { accept: ACCEPT, 'accept-encoding': 'identity' }, signal });
+    res = await withinDeadline(
+      () => fetch(profile.jwks.url, { method: 'GET', redirect: 'manual', headers: { accept: ACCEPT, 'accept-encoding': 'identity' }, signal }),
+      signal,
+      response => { void response.body?.cancel().catch(() => undefined); },
+    );
   } catch {
     return { outcome: signal.aborted ? 'timeout' : 'network' };
   }
@@ -181,7 +195,7 @@ async function fetchKeySet(profile: TokenProfile, fetch: JwksFetch, timeoutMs: n
     if (made.status !== 'ok') throw new Failed('bad_key');
     return { keySet: made.keySet };
   } catch (e) {
-    await res.body?.cancel().catch(() => undefined);
+    void res.body?.cancel().catch(() => undefined);
     if (e instanceof Failed) return { outcome: e.outcome };
     return { outcome: signal.aborted ? 'timeout' : 'network' };
   }
