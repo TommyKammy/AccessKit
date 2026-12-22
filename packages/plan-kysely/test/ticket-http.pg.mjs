@@ -397,3 +397,21 @@ test('REL-13 R-10: deletion during audit still cancels continuation and rolls ba
   assert.equal(await count('list_cursors'), 0);
   assert.equal(await count('ticket_decisions'), 1);
 });
+
+test('REL-13 R-13: a NULL version after startup cannot authorize detail, a page or lookahead', async () => {
+  await admin('ALTER TABLE tickets ALTER COLUMN version DROP NOT NULL');
+  try {
+    await admin(`INSERT INTO tickets(tenant_id,id,version,owner_id,assignee_id,restricted,title,status)
+      VALUES ('org-a','ticket-2a',NULL,'other','staff',false,'Maintenance','open')`);
+    await refused('/ticket-2a', 503, 'unavailable');
+    await refused('?limit=1', 503, 'unavailable');
+    await refused('?limit=3', 503, 'unavailable');
+    assert.deepEqual(calls, []);
+    assert.equal(await count('list_cursors'), 0);
+    const decisions = await owner.selectFrom('ticket_decisions').select(['decision', 'resource_version']).execute();
+    assert.deepEqual(decisions, Array(3).fill({ decision: 'error', resource_version: null }));
+  } finally {
+    await admin("DELETE FROM tickets WHERE id='ticket-2a'; ALTER TABLE tickets ALTER COLUMN version SET NOT NULL");
+  }
+  await ok('/ticket-1');
+});

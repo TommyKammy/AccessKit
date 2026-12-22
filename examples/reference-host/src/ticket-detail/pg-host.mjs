@@ -81,17 +81,25 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
     const query = tx.selectFrom(table).select(columns).where('tenant_id', '=', p.tenantId).where('id', '=', id);
     return (lock ? query.forUpdate() : query).executeTakeFirst();
   };
+  // Both reference schemas require a positive PostgreSQL integer. Do not
+  // stringify a missing, NULL or malformed version into a usable token.
+  function versionOf(row) {
+    const version = row[resource.versionColumn];
+    if (!Number.isSafeInteger(version) || version <= 0) throw new Error('Invalid resource version');
+    return String(version);
+  }
   function loaded(row) {
     if (!row || !model.rulesHold(row)) throw new Error('Invalid resource');
     return {
-      resource: { type: subjectType, tenantId: row.tenant_id, id: row.id, version: String(row.version),
+      resource: { type: subjectType, tenantId: row.tenant_id, id: row.id, version: versionOf(row),
         attributes: attributesOf(row, mapping) },
       values: Object.fromEntries(def.columns.map(c => [c.name, row[c.column]])),
     };
   }
   async function current(tx, p, id, version) {
-    return eligible(await readPrincipal(tx, p.id, p.tenantId), p) && !!version &&
-      String((await lookup(tx, p, id))?.version) === version;
+    if (!version || !eligible(await readPrincipal(tx, p.id, p.tenantId), p)) return false;
+    const row = await lookup(tx, p, id);
+    return !!row && versionOf(row) === version;
   }
   async function audit(tx, ctx, status, operation, hasItems = false) {
     const result = await tx.insertInto(decisions).values({
@@ -135,7 +143,7 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
     async function sameRows(tx) {
       const fresh = await readPage(tx);
       return fresh.length === selected.length &&
-        fresh.every((r, i) => r.id === selected[i].id && r.version === selected[i].version);
+        fresh.every((r, i) => r.id === selected[i].id && versionOf(r) === versionOf(selected[i]));
     }
     return {
       select(given) {
