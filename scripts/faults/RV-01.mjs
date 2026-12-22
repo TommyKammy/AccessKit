@@ -23,7 +23,7 @@ export default {
   faults: [
     // facade writeRoute (R-01, R-02)
     { name: "validateの拒否でconfirmを聞かずに400にする", edits: [{ file: WRITE, find: "const validated = r.stage === 'validate' ? await stillStands(s, r.evidence, signal) : undefined;", replace: "const validated = (r.stage === 'validate' ? true : undefined) as boolean | undefined;" }] },
-    { name: "version_conflictとinvalidでconfirmを聞かない", edits: [{ file: WRITE, find: "          if (await stillStands(s, r.evidence, signal)) {\n            return why.reason", replace: "          if (true) {\n            return why.reason" }] },
+    { name: "version_conflictとinvalidでconfirmを聞かない", edits: [{ file: WRITE, find: "          const confirmed = await stillStands(s, r.evidence, signal);", replace: "          const confirmed = true;" }] },
     { name: "確かめられない衝突を決め直さずに404にする", edits: [{ file: WRITE, find: "          if (attempt === 1 && s.confirm !== undefined) continue;\n          return finish(s, 404, error(404, 'not_found'));", replace: "          return finish(s, 404, error(404, 'not_found'));" }] },
     { name: "2回目も確かめられない衝突を409にする", edits: [{ file: WRITE, find: "          if (attempt === 1 && s.confirm !== undefined) continue;\n          return finish(s, 404, error(404, 'not_found'));", replace: "          if (attempt === 1 && s.confirm !== undefined) continue;\n          return finish(s, 409, error(409, 'version_conflict'));" }] },
     // N-01, N-02 (the re-check): an unconfirmed validation refusal is decided once more; without confirm, no second run

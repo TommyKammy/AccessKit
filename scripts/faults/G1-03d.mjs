@@ -31,7 +31,7 @@ export default {
     // The operation committed already (I07; ADR-041)
     { name: "先に操作を探さない", edits: [{ file: WRITE, find: "    if (first !== undefined) return replay(setup, first, 'prior');\n", replace: "" }] },
     { name: "異なる内容の同じ操作を再生する", edits: [{ file: WRITE, find: "  if (v.status === 'conflict') return { status: 'conflict' };\n", replace: "  if (v.status === 'conflict') return undefined;\n" }] },
-    { name: "再生で受領を見せてよいか確かめない", edits: [{ file: WRITE, find: "      if ((await call(() => s.visible())) !== true) return hidden();\n      if (prior.status === 'conflict')", replace: "      if (prior.status === 'conflict')" }] },
+    { name: "再生で受領を見せてよいか確かめない", edits: [{ file: WRITE, find: "      if ((await call(() => s.visible())) !== true) return hidden();\n", replace: "" }] },
     { name: "再生の項目を読んだ後に見せてよいか確かめ直さない", edits: [{ file: WRITE, find: "      if (!shown) return hidden(read.evidence);\n", replace: "" }] },
     { name: "再生で項目を渡さないとき受領の可視性を尋ね直さない", edits: [{ file: WRITE, find: "      if (read.status !== 'deliver' || shown === undefined) shown =", replace: "      if (shown === undefined) shown =" }] },
     { name: "再生の項目の最終の検査の後に受領の可視性を尋ねる", edits: [{ file: WRITE, find: "          shown = (await s.visible()) === true;\n          return shown ? s.finalCheck(c) : false;", replace: "          return s.finalCheck(c);" }] },
