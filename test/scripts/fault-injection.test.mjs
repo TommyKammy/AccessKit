@@ -126,6 +126,11 @@ test('runList: verdicts by stage, an equivalent fault, the baseline, and the fil
       if (color === undefined) delete process.env.FORCE_COLOR;
       else process.env.FORCE_COLOR = color;
     }
+    // REL-14 R-26: two test groups may have passed before the failing groups.
+    const aggregate = { ...list, stages: [{ name: 'combined', argv: ['node', '-e',
+      "console.log('ℹ fail 0'); import('./code.mjs').then(({add})=>{if(add(2,3)!==5){console.log('ℹ fail 1\\nℹ fail 2');process.exitCode=1;}})"] }] };
+    const combined = await runList(aggregate, { root: dir, allowDirty: true, only: 'subtracts' });
+    assert.equal(combined.results[0].failed, 3);
     // `after` runs once, on the restored files; its failure is reported.
     const copy = (to) => ['node', '-e', `require('node:fs').copyFileSync('code.mjs', ${JSON.stringify(to)})`];
     await runList({ ...list, after: [{ name: 'build', argv: copy('built.mjs') }] }, { root: dir, allowDirty: true, only: 'subtracts' });
