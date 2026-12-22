@@ -4,7 +4,7 @@
 
 ## 1. 空のアプリに導入する
 
-0.1.0 Developer Preview は公開準備中です。AccessKit のソースを用意し、リポジトリのルートで実行します。必要なものは Node.js 26.13.0、pnpm 12.23.0、tar です。製品の Node.js 対応範囲は `>=26.13.0 <27` です。
+[0.1.0 Developer Preview](https://github.com/TommyKammy/AccessKit/releases/tag/v0.1.0) のソースを展開し、ルートで実行します。必要なものは Node.js 26.13.0、pnpm 12.23.0、tar です。製品の Node.js 対応範囲は `>=26.13.0 <27` です。
 
 ```bash
 node --version
