@@ -256,9 +256,13 @@ export function refusalBeforePlan(
   return undefined;
 }
 
-/** The refusal of a record against the page's plan: `plan` or `stale` (forget it either way); undefined if it continues the plan. */
+/**
+ * Only after refusalBeforePlan matched the caller, tenant and filters. The plan must
+ * match that same record, and this continuation uses ascending id order.
+ * The refusal of a record against the page's plan: `plan` or `stale` (forget it either way); undefined if it continues the plan. */
 export function refusalAfterPlan(found: FoundCursor, plan: QueryPlan): CursorRefusal | undefined {
-  if (plan.status !== 'ok' || found.principalId !== plan.principalId || found.subjectType !== plan.subjectType || found.action !== plan.action) {
+  if (plan.status !== 'ok' || found.tenantId !== plan.tenantId || found.sort !== 'id' ||
+      found.principalId !== plan.principalId || found.subjectType !== plan.subjectType || found.action !== plan.action) {
     return Object.freeze({ reason: 'plan', forget: true });
   }
   if (found.accessEpoch !== plan.accessEpoch || found.policyDigest !== plan.policyRef.digest || found.policyRevision !== plan.policyRef.revision) {

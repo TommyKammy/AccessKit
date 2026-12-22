@@ -212,6 +212,13 @@ test('cursor refusals: unknown; another principal, tenant or filter (kept); expi
   assert.equal(await exists(c), true);
   assert.equal((await page({ cursor: c })).status, 'ok', 'the owner continues');
 
+  const wrongSort = await issued();
+  await sql`update list_cursors set sort = 'title' where handle_digest = ${digest(wrongSort)}`.execute(owner);
+  assert.deepEqual(await page({ cursor: wrongSort, principalId: 'agent-2' }), { status: 'invalid_cursor', reason: 'actor' });
+  assert.equal(await exists(wrongSort), true);
+  assert.deepEqual(await page({ cursor: wrongSort }), { status: 'invalid_cursor', reason: 'plan' });
+  assert.equal(await exists(wrongSort), false);
+
   const short = await issued({ cursorOptions: { ttlMs: 300 } });
   await sleep(500);
   assert.deepEqual(await page({ cursor: short }), { status: 'invalid_cursor', reason: 'expired' });

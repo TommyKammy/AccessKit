@@ -141,6 +141,8 @@ test('the refusals: before the plan (unknown, expired, actor, filter) and agains
     policyRef: { id: 'tickets', revision: 3, digest: 'sha256:abc' },
   };
   assert.equal(refusalAfterPlan(found, plan), undefined);
+  assert.deepEqual(refusalAfterPlan({ ...found, sort: 'title' }, plan), { reason: 'plan', forget: true });
+  assert.deepEqual(refusalAfterPlan(found, { ...plan, tenantId: 'org-b' }), { reason: 'plan', forget: true });
   for (const p of [{ status: 'deny', reasonCode: 'NO_MATCHING_GRANT' }, { ...plan, principalId: 'u-2' }, { ...plan, subjectType: 'Project' }, { ...plan, action: 'update' }]) {
     assert.deepEqual(refusalAfterPlan(found, p), { reason: 'plan', forget: true });
   }
