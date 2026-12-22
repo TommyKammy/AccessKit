@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-**現在地　[REL-14の公開判定](../measurements/REL-14-decision.md)は NO-GO。** [PR #111](https://github.com/TommyKammy/AccessKit/pull/111)統合後の [`e323125`](../measurements/REL-14-e323125-candidate.md) を正式候補に固定した。[正式HTTP測定](../measurements/REL-14-e323125-linux.md)はGO。目標を超えた一覧1組（+9.227 ms）を[開示](../release-notes/0.1.0.md)した。前候補 [`f315bf9`](../measurements/REL-14-f315bf9-linux.md) の一覧2組は当時の上限 +5 ms を超えた。旧規約のNO-GOは維持する。[非公開の報告窓口](../../SECURITY.md)はGitHubで有効化済み。案内の反映と受領確認が残る。GitHub Pre-releaseは下書きで、公開承認は未取得。npm公開は保留する。
+**現在地　[REL-14の公開判定](../measurements/REL-14-decision.md)は INCOMPLETE。** [PR #111](https://github.com/TommyKammy/AccessKit/pull/111)統合後の [`e323125`](../measurements/REL-14-e323125-candidate.md) を正式候補に固定した。[正式HTTP測定](../measurements/REL-14-e323125-linux.md)はGO。目標を超えた一覧1組（+9.227 ms）を[開示](../release-notes/0.1.0.md)した。前候補 [`f315bf9`](../measurements/REL-14-f315bf9-linux.md) の一覧2組は当時の上限 +5 ms を超えた。旧規約のNO-GOは維持する。[非公開の報告窓口](../../SECURITY.md)はGitHubで有効化済み。案内を公開し、受領と通知の確認が残る。GitHub Pre-releaseは下書きで、公開承認は未取得。npm公開は保留する。
 
 2026-12-22にPOが[REL-12 R-06の方針C](../measurements/REL-13-R06.md)を採択した。過去の一部の実装について担当モデルを特定できないことを受容し、追加調査を終了した。固定候補 `06e553f` の[製品全体の独立レビュー](../measurements/REL-14-review.md)は **REQUEST_CHANGES**。[修正候補16b250d](../measurements/REL-14-r17-r40.md)でP1の2件を是正し、同じ担当モデルの差分再確認が完了した。POは両件の解消を承認し、残るP2・P3の修正を選択した。[25件の修正とローカル検証](../measurements/REL-14-p2-p3.md)を完了した。製品差分 `daf011c` を含む新候補の全体レビューは未実施。
 
@@ -55,7 +55,7 @@
 | REL-02 公開境界 | [廃止2入口の実行・型の解決拒否と20入口の照合](../measurements/REL-02-boundaries.md)。梱包内容、内部API、試験用機能、合成データの混入を検査 |
 | REL-03 導入 | [Quickstart](../quickstart.md)で実tarballを空の利用側に導入し、許可・拒否・設定失敗・再導入を[検証](../measurements/REL-03-quickstart.md) |
 | REL-04 API文書 | [APIガイド](../api/README.md)と[Ticket HTTP API](../api/ticket.md)で利用例と認証・認可の責任分担を示し、[配布物で検証](../measurements/REL-04-api.md) |
-| REL-05 セキュリティ文書 | [保護の限界、対応言語、障害時動作](../security-guide.md)と[報告の案内](../../SECURITY.md)を整備し、[検査設定と照合](../measurements/REL-05-security.md)。GitHubの非公開報告を有効化した。案内の反映と受領・通知確認が残る |
+| REL-05 セキュリティ文書 | [保護の限界、対応言語、障害時動作](../security-guide.md)と[報告の案内](../../SECURITY.md)を整備し、[検査設定と照合](../measurements/REL-05-security.md)。GitHubの非公開報告を有効化した。既定ブランチの案内をWebで確認済み。受領・通知は未確認 |
 | REL-06 依存と権利表示 | [ADR-019](../adr/ADR-019-supply-chain-install-policy.md) の固定版・14日ルール・lifecycle script禁止を維持。[配布用SBOM](../measurements/REL-06-distribution.cdx.json)と[NOTICE](../../NOTICE)を生成。[19依存の権利表示と公開名13件を照合](../measurements/REL-06-dependencies.md)。公開済み同名登録なし。スコープ権限は未確認 |
 | REL-07 公開手順 | [許可リスト](../../release/preview.json)に限定した候補の梱包・再照合を[検証](../measurements/REL-07-preflight.md)。ソースと通常梱包は非公開のまま。[公開手順](rel-07/publication.md)にスコープ権限と公開名の再確認、公開前の中止、部分反映時の停止を記載 |
 | REL-08 運用と復旧 | [中断・誤配布と監査配送の復旧手順](rel-08/recovery.md)に影響範囲、告知案、修正版と再開判断を記載。[オフライン照合と実DBの検証](../measurements/REL-08-recovery.md) |
