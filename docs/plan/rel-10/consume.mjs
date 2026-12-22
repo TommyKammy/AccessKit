@@ -9,10 +9,12 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-assert.equal(process.argv.length, 3, 'Expected the trusted REL-07 directory');
+const rel13 = process.argv[3] === '--rel-13';
+assert.equal(process.argv.length, rel13 ? 4 : 3);
+const verifier = rel13 ? '../rel-13/verify.sh' : '../rel-09/verify.sh';
 const root = process.cwd();
 const out = realpathSync(process.argv[2]);
-const verify = fileURLToPath(new URL('../rel-09/verify.sh', import.meta.url));
+const verify = fileURLToPath(new URL(verifier, import.meta.url));
 const verifyPair = () => execFileSync('bash', [verify, '--artifacts', out]);
 verifyPair();
 const { consumerLock } = await import(pathToFileURL(join(root, 'scripts/consumer-lock.mjs')));

@@ -8,8 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { load } from './candidate.mjs';
 import { measure, parity, schedule } from './trial.mjs';
 
+const rel13 = process.argv[3] === '--rel-13';
+assert.equal(process.argv.length, rel13 ? 4 : 3);
+const verifier = rel13 ? '../rel-13/verify.sh' : '../rel-09/verify.sh';
 const external = fileURLToPath(new URL('.', import.meta.url));
-const verify = () => execFileSync('bash', [join(external, '../rel-09/verify.sh'), '--inputs']);
+const verify = () => execFileSync('bash', [join(external, verifier), '--inputs']);
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 const output = resolve(process.argv[2]);
 const { GITHUB_SHA, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_ACTIONS } = process.env;
