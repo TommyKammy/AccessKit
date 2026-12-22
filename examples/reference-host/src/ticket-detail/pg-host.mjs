@@ -29,7 +29,9 @@ const epoch = row => 't' + row.policy_epoch + '.p' + row.epoch;
 const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileId, issuer, subject]);
 
 // The transaction runner propagates this private signal only after rollback.
-class StaleDetail extends Error {}
+class StaleDetail extends Error {
+  constructor(status) { super(); this.status = status; }
+}
 class LostPageCredential extends Error {}
 
 export async function createPgTicketHost(options) {
@@ -232,17 +234,20 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
           if ((status === 200 || status === 503) && !await current(tx, ctx.principal, ctx.id, ctx.version)) status = 404;
           status = ctx.requestStatus(status);
           await audit(tx, ctx, status, 'read');
-          if (status === 200 && (!await current(tx, ctx.principal, ctx.id, ctx.version) ||
-              await revoked(tx, ctx.credential) || ctx.requestStatus(status) !== 200)) {
-            throw new StaleDetail();
+          if (status === 200) {
+            const fresh = await current(tx, ctx.principal, ctx.id, ctx.version);
+            const lost = await revoked(tx, ctx.credential);
+            const final = ctx.requestStatus(lost ? 401 : fresh ? 200 : 503);
+            if (final !== 200) throw new StaleDetail(final);
           }
           return status;
         });
       } catch (error) {
         // No retry on insert/rollback failure or an ambiguous COMMIT.
         if (!(error instanceof StaleDetail)) throw error;
-        await run(tx => audit(tx, ctx, 503, 'read'));
-        return 503;
+        const refusal = ctx.requestStatus(error.status);
+        await run(tx => audit(tx, ctx, refusal, 'read'));
+        return refusal;
       }
     },
     close() {}, // the application pool belongs to the host

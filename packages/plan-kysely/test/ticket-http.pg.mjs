@@ -261,7 +261,12 @@ const decisionInsert = text => text.includes('insert into "ticket_decisions"');
 for (const [label, change, status] of [
   ['row version', () => admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'"), 503],
   ['membership', () => admin("UPDATE ticket_readers SET member=false WHERE principal_id='staff'"), 503],
-  ['revocation', () => host.revoke(token), 503],
+  ['revocation', () => host.revoke(token), 401],
+  ['revocation and row change', async () => {
+    await admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'");
+    await host.revoke(token);
+  }, 401],
+  ['revocation at deadline', async () => { await host.revoke(token); elapsed = 5000; }, 503],
   ['expiry', () => { offset = 3700000; }, 401],
   ['deadline', () => { elapsed = 5000; }, 503],
 ]) test('REL-13 R-08: late ' + label + ' replaces rolled-back detail allow with one error', async () => {
