@@ -80,3 +80,4 @@
 | [070](ADR-070-private-route-registration.md) | 経路登録をGateway内に限定し、Facadeを同一配布単位のサブパスに移す | accepted（V2-18、2026-12-21、PO決定、提案どおり） | [強制処理](../plan/v2-18/enforcement.md)・[検証記録](../measurements/V2-18-enforcement.md) |
 | [071](ADR-071-preview-export-boundaries.md) | 初回配布からRetracedと位置換算を外し、Secretlintの範囲検査を内部化 | accepted（REL-02、2026-12-22、PO決定、提案どおり） | [配布仕様](../plan/rel-01/distribution.md)・[検証記録](../measurements/REL-02-boundaries.md)・[初回リリース計画](../plan/first-release.md) |
 | [072](ADR-072-preview-http-performance.md) | 0.1.0 Developer Previewの一覧20件に限るHTTP増分の目標と上限 | accepted（REL-14、2026-12-22、PO決定、提案どおり） | [新規約](../plan/rel-14-adr-072/README.md)・[f315bf9の正式測定](../measurements/REL-14-f315bf9-linux.md) |
+| [073](ADR-073-github-preview.md) | GitHub単独のDeveloper Preview、追加レビュー終了、非公開報告とnpm保留 | accepted（REL-14、2026-12-22、PO決定） | [GitHub公開確認票](../plan/rel-07/github-preview.md)・[判定](../measurements/REL-14-decision.md) |

@@ -1,6 +1,13 @@
 # REL-14　AccessKit 0.1.0 Developer Preview の公開判定
 
-2026-12-22 JST。**公開判定は NO-GO。POの公開承認は未取得。REL-15には進まない。** [ADR-064 第4節](../adr/ADR-064-first-release-policy.md)と[公開手順 第3〜4節](../plan/rel-07/publication.md)を適用した。
+2026-12-22 JST。[ADR-073](../adr/ADR-073-github-preview.md)を適用した。**GitHub Pre-release は公開前のNO-GO。npm公開は保留。** 公開のPO承認は未取得。
+
+## 現在の公開判断
+
+- **GitHub**　[公開確認票](../plan/rel-07/github-preview.md)のとおり `e323125` を対象に下書きと添付2件を準備した。公開・タグ作成は行っていない。固定候補への追加レビューは終了し、未実施の範囲を[本文](../release-notes/0.1.0-github.md)に明記した。
+- **報告窓口**　2026-12-22 20:14 JST に GitHub Private Vulnerability Reporting を無効から有効に変更した。設定の再取得と[公開画面の報告ボタン](https://github.com/TommyKammy/AccessKit/security/advisories)で確認した。テスト送信は行っていない。既定ブランチの案内には未開設と記載されており、現状と矛盾する。[案内](../../SECURITY.md)の反映と非公開受領・通知確認が必要。
+- **npm**　PO判断で公開を保留した。スコープ、公開権限、13件の名前の再確認は[再開時の条件](../plan/rel-07/publication.md)とする。GitHub単独の可否には含めない。
+- **次の判断**　公開案内と受付を確認し、下書き・添付物・タグ案を再照合してから、POがGitHub公開の可否を決める。機械検証の成功は公開承認を含まない。
 
 | 対象 | 判定と根拠 |
 |---|---|
@@ -9,11 +16,15 @@
 | [PR #109統合後の正式候補 `06e553f`](REL-14-candidate.md) | [正式HTTP測定](REL-14-linux.md)は **GO**。12比較のp95増分と実検査18系列はすべて上限内。[今回のリリースノート](../release-notes/0.1.0-06e553f.md)に制限を記載 |
 | [PR #110統合後の正式候補 `f315bf9`](REL-14-f315bf9-candidate.md) | [正式HTTP測定](REL-14-f315bf9-linux.md)は **NO-GO**。一覧20件のp95増分が交互1組目で +5.109 ms、3組目で +6.312 msとなり、上限 +5 msを超えた |
 | [PR #111統合後の正式候補 `e323125`](REL-14-e323125-candidate.md) | [正式HTTP測定](REL-14-e323125-linux.md)は **GO**。一覧20件の交互3組目のみ目標を超え、+9.227 ms。上限 +10 ms 以内で開示済み |
-| 公開に共通の必須条件 | [SECURITY.md](../../SECURITY.md)のとおり非公開の報告窓口は未開設。[REL-05](REL-05-security.md)から続く既知の条件違反があるため、修正後も公開を停止する。受付確認とnpmの公開権限は未確認。前候補の指摘は修正済み。新候補の全体レビューは未実施 |
+| 現候補の公開条件 | [GitHub用確認票](../plan/rel-07/github-preview.md)を適用する。過去の候補の判定は維持する |
 
 ## PR #111 統合後の正式候補 e323125
 
-[候補の固定・回帰・配布物検証](REL-14-e323125-candidate.md)と[リリースノート](../release-notes/0.1.0.md)を更新した。製品・参照ホストの実装と配布物は前候補と同一。[ADR-072](../adr/ADR-072-preview-http-performance.md)のHTTP比較は全12差が上限内。[Linuxでの障害・復旧試験と保存配布物の再導入](REL-14-e323125-linux.md)も初回で成功した。公開には[方針C](REL-13-R06.md)の全体レビュー、非公開報告窓口の開設・受付確認、npmの権限・名前の確認、POの承認が必要。
+[候補の固定・回帰・配布物検証](REL-14-e323125-candidate.md)と[リリースノート](../release-notes/0.1.0.md)を更新した。製品・参照ホストの実装と配布物は前候補と同一。[ADR-072](../adr/ADR-072-preview-http-performance.md)のHTTP比較は全12差が上限内。[Linuxでの障害・復旧試験と保存配布物の再導入](REL-14-e323125-linux.md)も初回で成功した。[方針C](REL-13-R06.md)で記録した過去の制限を維持し、GitHub公開には冒頭の条件を適用する。
+
+---
+
+以下は各時点の記録。窓口、追加レビュー、公開先に関する現在の判断は冒頭を参照。
 
 ## PR #110 統合後の正式候補 f315bf9
 
@@ -82,7 +93,7 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0で実施した。通常試験には型
 - `node docs/plan/v2-22/check.mjs`、`node docs/history/check.mjs` と凍結パックの `shasum -a 256 -c MANIFEST.sha256`（29件）が成功。
 - `python3 -B docs/plan/rel-13/review-scope.py --r06` で `c65c351` までの976パスを再集計し、[保存したSHA-256](REL-13-R06.md)と一致。`ab926d7..7dec486` の非マージ102件に共著欄は0件。Gitの著者から実装モデルを推定しない。
 
-## 独立レビューと再判定の条件
+## ADR-073採択前の独立レビューと再判定の条件
 
 1. **POと受付担当**　窓口の指定・掲載と非公開での受領を確認する。公開担当者はスコープの権限を確認する。報告本文、受信内容、資格情報は公開記録に残さない。
 2. **既存指摘の判断**　[R-01〜05・07](REL-13-review.md)、[R-08・09](REL-13-audit-fixes.md)、[R-10〜14](REL-13-follow-up.md)、[R-15・16](REL-13-list-finish.md)は各再確認範囲で解消。2026-12-22 JST、POは[REL-12 R-06（P2）の方針C](REL-13-R06.md)を採択した。過去の実装モデルを特定できない区間を既知の制限として受容し、追加の履歴復元を終了する。R-06の個別判断は完了した。公開判定はNO-GOを維持する。
