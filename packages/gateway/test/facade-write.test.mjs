@@ -549,3 +549,24 @@ test('REL-14 R-31: a rejected notification cannot change the answer or escape', 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(notified, 1);
 });
+
+test('REL-14 R-21: exceptions settle once, including late failures and a failed second prepare', async () => {
+  for (const phase of ['prepare', 'prior', 'refresh', 'visible', 'retry']) {
+    for (const expired of [false, true]) {
+      let now = 0;
+      const fail = () => { if (expired) now = 5000; throw new Error('host failed'); };
+      const { route, outcomes } = gatewayOf(({ attempt }) => {
+        if (phase === 'prepare' || attempt === 2) return fail();
+        if (phase === 'prior') return { prior: fail };
+        if (phase === 'refresh') return { prior: () => ({ status: 'replay', receipt: RECEIPT }), refreshPrincipal: fail };
+        if (phase === 'visible') return { visible: fail };
+        return { confirm: () => false };
+      });
+      const gateway = createGateway({ routes: [route], authenticate, monotonicNow: () => now });
+      const result = await patchOf(gateway, phase === 'retry' ? { ...BODY, patch: { unknown: 'extra' } } : BODY);
+      assert.equal(result.status, expired ? 503 : 500, phase);
+      assert.deepEqual(outcomes.map(o => o.status), phase === 'prepare' ? [] : [result.status], phase);
+      if (phase === 'visible' || phase === 'retry') assert.equal(outcomes[0].runs.length, 1);
+    }
+  }
+});
