@@ -222,7 +222,13 @@ async function child() {
 
   // 2. A list page: 100 rows × 4 string fields, each scanned on its own under one request deadline.
   const listeners = [];
-  const page = (fieldBytes) => Array.from({ length: 100 }, (_, row) => Array.from({ length: 4 }, (_, f) => fill(UNIT[(row + f) % 2 === 0 ? 'ja' : 'en'], fieldBytes)));
+  const short = { ja: '本日の打合せで次回の日程を確認しました。', en: 'The team confirmed the date of the next meeting. ' };
+  const page = (fieldBytes) => Array.from({ length: 100 }, (_, row) => Array.from({ length: 4 }, (_, f) => {
+    const lang = (row + f) % 2 === 0 ? 'ja' : 'en';
+    const field = fill(fieldBytes === 128 ? short[lang] : UNIT[lang], fieldBytes);
+    if (field.trim() === '' || Buffer.byteLength(field) !== fieldBytes) throw new Error('Invalid DLP page fixture');
+    return field;
+  }));
   for (const [name, fieldBytes, samples] of [['list.page.typical', 128, SAMPLES], ['list.page.max', 2600, LIST_MAX_SAMPLES]]) {
     const rows = page(fieldBytes);
     const total = rows.flat().reduce((n, t) => n + Buffer.byteLength(t), 0);
