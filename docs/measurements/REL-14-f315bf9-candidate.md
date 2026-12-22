@@ -8,6 +8,7 @@
 | Git tree | `d45193f67e94ba31685472a7f04a872f35fcba39`。PR先頭 `699123a` と一致 |
 | 製品lockのSHA-256 | `8f204a84995fd16e7f9aaca9df145a8256bea5908ac01673bc1ed953ad6ff896`。[固定入力13件](REL-14-f315bf9-inputs.sha256)は前候補と一致 |
 | 検証用commit | `01ced957472e07a71d675008754bc460a90b16e8`。[確認手順](../plan/rel-14-f315bf9/README.md)でこの版から製品を別checkoutに取り出す |
+| [専用run 51027282039](https://github.com/TommyKammy/AccessKit/actions/runs/51027282039) | [正式HTTP測定](REL-14-f315bf9-linux.md)は一覧2件の上限超過により **NO-GO**。欠測0件。障害・復旧と再導入は成功 |
 | mainの通常CI | [run 51026136589](https://github.com/TommyKammy/AccessKit/actions/runs/51026136589) は6区分と集約の全7ジョブ成功。正式HTTP測定は含まない |
 
 [前候補 06e553f](REL-14-candidate.md) から [R-17・R-40](REL-14-r17-r40.md) と [P2・P3の25件](REL-14-p2-p3.md) を是正した。製品・参照ホストのsrcの差分は15ファイル。製品差分の最終コミット `daf011c` からこの候補までは文書と履歴照合の変更のみ。検証用コミットは旧版の照合先を維持し、専用の確認先を追加した。測定条件・判定器・製品に変更はない。

@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-**現在地　[REL-14の公開判定](../measurements/REL-14-decision.md)は NO-GO。** [PR #110](https://github.com/TommyKammy/AccessKit/pull/110) 統合後の [`f315bf9`](../measurements/REL-14-f315bf9-candidate.md) を正式候補に固定した。[新候補の検証手順](rel-14-f315bf9/README.md)を適用する。前候補 `06e553f` の[正式HTTP測定](../measurements/REL-14-linux.md)は全12比較が基準内。旧候補 `23a07c3` の一覧の不合格は当時の記録として保存した。[非公開の報告窓口](../../SECURITY.md)は未開設。公開名13件の匿名照会では同名登録は見つからず、スコープの公開権限は未確認。公開承認は未取得で、REL-15は保留する。
+**現在地　[REL-14の公開判定](../measurements/REL-14-decision.md)は NO-GO。** [PR #110](https://github.com/TommyKammy/AccessKit/pull/110) 統合後の [`f315bf9`](../measurements/REL-14-f315bf9-candidate.md) を正式候補に固定した。[新候補の検証手順](rel-14-f315bf9/README.md)を適用した。[今回の正式HTTP測定](../measurements/REL-14-f315bf9-linux.md)では一覧2件のp95増分が上限の +5 msを超えた。前候補 `06e553f` の[正式HTTP測定](../measurements/REL-14-linux.md)は全12比較が基準内。旧候補 `23a07c3` の一覧の不合格は当時の記録として保存した。[非公開の報告窓口](../../SECURITY.md)は未開設。公開名13件の匿名照会では同名登録は見つからず、スコープの公開権限は未確認。公開承認は未取得で、REL-15は保留する。
 
 2026-12-22にPOが[REL-12 R-06の方針C](../measurements/REL-13-R06.md)を採択した。過去の一部の実装について担当モデルを特定できないことを受容し、追加調査を終了した。固定候補 `06e553f` の[製品全体の独立レビュー](../measurements/REL-14-review.md)は **REQUEST_CHANGES**。[修正候補16b250d](../measurements/REL-14-r17-r40.md)でP1の2件を是正し、同じ担当モデルの差分再確認が完了した。POは両件の解消を承認し、残るP2・P3の修正を選択した。[25件の修正とローカル検証](../measurements/REL-14-p2-p3.md)を完了した。製品差分 `daf011c` を含む新候補の全体レビューは未実施。
 

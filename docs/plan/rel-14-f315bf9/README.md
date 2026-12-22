@@ -39,3 +39,14 @@ bash "$verify" --artifacts "$out"
 ## 正式検証
 
 [検証専用workflow](../../../.github/workflows/rel-14-f315bf9.yml)は `release/rel-14-f315bf9` への当該workflowの変更を含むpushだけで起動する。専用ブランチのpushにはPOの指示が必要。試行1のUbuntu 24.04 x64で製品checkoutを毎回固定し、[REL-11の測定条件](../rel-11/README.md)でHTTP測定、障害試験、再構成した配布物のハッシュ照合・オフライン再導入を順次実施する。通常CIの予算検査と区別する。欠測や閾値超過の隠蔽につながる再測定は行わない。
+
+## 保存した測定結果の照合
+
+[専用run 51027282039](https://github.com/TommyKammy/AccessKit/actions/runs/51027282039) の `rel-14-f315bf9-evidence` を[測定記録](../../measurements/REL-14-f315bf9-linux.md)のZIPハッシュと照合して展開する。4ファイルのあるディレクトリの絶対パスを `evidence` に指定し、上記の製品クローンで実行する。
+
+```bash
+: "${evidence:?EVIDENCE_DIRECTORY required}"
+bash "$root/docs/plan/rel-14-f315bf9/replay.sh" "$evidence"
+```
+
+[再判定処理](replay.sh)は一時コピーで[原票と判定3ファイル](../../measurements/REL-14-f315bf9-evidence.sha256)のハッシュ、製品・検証用commitとrun、再作成した判定3ファイルのバイト一致を確認する。今回の原票では標本検査に成功した上でNO-GOを再現し、終了コードは1となる。終了コードだけで照合失敗と測定不合格を区別しない。
