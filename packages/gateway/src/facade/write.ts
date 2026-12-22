@@ -322,6 +322,8 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       }
     };
 
+    const expired = () => signal.aborted || deadlineExpired?.() === true;
+    if (expired()) return error(503, 'unavailable');
     const runs: WriteRun[] = [];
     let setup = await prepared(1);
     if (setup === undefined) return error(404, 'not_found');
@@ -346,10 +348,12 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
     const replay = async (s: WriteSetup, prior: PriorOperation, from: 'prior' | 'commit' | 'late'): Promise<RouteAnswer> => {
       const hidden = (evidence?: ReadEvidence): RouteAnswer => finish(s, 404, error(404, 'not_found'), { replay: { from, result: 'hidden', ...(evidence === undefined ? {} : { evidence }) } });
       if ((await call(() => s.visible())) !== true) return hidden();
+      if (expired()) return finish(s, 503, error(503, 'unavailable'));
       if (prior.status === 'conflict') return finish(s, 409, error(409, 'operation_conflict'), { replay: { from, result: 'conflict' } });
       const fresh: Subject | undefined = s.refreshPrincipal === undefined
         ? { principal: s.principal, expectedAccessEpoch: s.expectedAccessEpoch }
         : await call(() => s.refreshPrincipal!({ signal }));
+      if (expired()) return finish(s, 503, error(503, 'unavailable'));
       if (fresh === undefined) return hidden();
       // Whether the receipt may be shown is asked again inside the item's final check, before the
       // host's: the final check stays the last await before the item is delivered (INV-11).
@@ -372,6 +376,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       });
       // No item delivered (the read refused, or its final check withheld it, e.g. the principal left
       // during the host's check): asked again now, after the run, for the receipt alone (PR #90 review).
+      if (expired()) return finish(s, 503, error(503, 'unavailable'));
       if (read.status !== 'deliver' || shown === undefined) shown = (await call(() => s.visible())) === true;
       if (!shown) return hidden(read.evidence);
       const done = { replay: { from, result: 'replayed' as const, evidence: read.evidence } };
@@ -381,13 +386,17 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
     };
 
     // The same operation, committed already: answered from its receipt, before any decision.
+    if (expired()) return finish(setup, 503, error(503, 'unavailable'));
     const first = priorOf(await call(() => setup!.prior()));
+    if (expired()) return finish(setup, 503, error(503, 'unavailable'));
     if (first === HOST_ERROR) return finish(setup, 500, undefined);
     if (first !== undefined) return replay(setup, first, 'prior');
 
     for (const attempt of [1, 2] as const) {
+      if (expired()) return finish(setup, 503, error(503, 'unavailable'));
       if (attempt === 2) {
         const again = await prepared(2);
+        if (expired()) return finish(again ?? setup, 503, error(503, 'unavailable'));
         if (again === undefined) return finish(setup, 404, error(404, 'not_found'));
         setup = again;
       }
@@ -433,6 +442,9 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
         ...(r.status === 'rejected' && outcome?.status === 'rejected' ? { rejection: outcome.reason } : {}),
       });
       runs.push(run);
+      if (expired() || (r.status === 'refused' && (r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED'))) {
+        return finish(s, 503, error(503, 'unavailable'));
+      }
 
       if (r.status === 'committed' && outcome?.status === 'committed') {
         // No item delivered (the response was withheld, e.g. the principal left during the host's final
@@ -460,7 +472,9 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
           // confirmed (the row changed since the decision, or the host does not allow it): decided once
           // more, as a denied transaction; the second time, 404. Without confirm nothing can confirm
           // it: 404 at once.
-          if (await stillStands(s, r.evidence, signal)) {
+          const confirmed = await stillStands(s, r.evidence, signal);
+          if (expired()) return finish(s, 503, error(503, 'unavailable'));
+          if (confirmed) {
             return why.reason === 'version_conflict' ? finish(s, 409, error(409, 'version_conflict')) : finish(s, 400, error(400, 'bad_request'));
           }
           if (attempt === 1 && s.confirm !== undefined) continue;
@@ -481,14 +495,16 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       const status: 400 | 404 | 500 | 503 = validated !== undefined ? (validated ? 400 : 404)
         : r.stage === 'load' && r.reasonCode === 'HOST_ERROR' ? 500
           : dlpStage && !(await stillStands(s, r.evidence, signal)) ? 404
-            : r.stage === 'commit' || r.reasonCode === 'DEADLINE_EXCEEDED' || r.reasonCode === 'ABORTED' || (dlpStage && DLP_UNAVAILABLE.includes(r.reasonCode)) ? 503
+            : r.stage === 'commit' || (dlpStage && DLP_UNAVAILABLE.includes(r.reasonCode)) ? 503
               : dlpStage ? 400
                 : 404;
+      if (expired()) return finish(s, 503, error(503, 'unavailable'));
       if (status === 500) return finish(s, 500, undefined);
       if (status === 503) return finish(s, 503, error(503, 'unavailable'));
       // A refusal by the decision (404) or the validation (400) may come from the change of another
       // request of this same operation, committed after the first lookup: look once more.
       const late = priorOf(await call(() => s.prior()));
+      if (expired()) return finish(s, 503, error(503, 'unavailable'));
       if (late === HOST_ERROR) return finish(s, 500, undefined);
       if (late !== undefined) return replay(s, late, 'late');
       return status === 400 ? finish(s, 400, error(400, 'bad_request')) : finish(s, 404, error(404, 'not_found'));

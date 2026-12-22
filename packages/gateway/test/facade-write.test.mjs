@@ -503,3 +503,18 @@ test('V2-18: receipt paths share the Gateway deadline, including a lookup that o
     assert.deepEqual(Object.keys(await r.json()).sort(), ['code','correlationId']);
   }
 });
+
+test('REL-13 R-15: no late prior or retry after a PATCH confirmation runs out of time', async () => {
+  for (const confirmed of [true, false]) {
+    let now = 0;
+    const { route, calls, requests, outcomes } = gatewayOf(() => ({
+      confirm() { now = 5000; return confirmed; },
+    }));
+    const gateway = createGateway({ routes: [route], authenticate, monotonicNow: () => now });
+    const response = await patchOf(gateway, { ...BODY, patch: { unknown: 'extra' } });
+    assert.equal(response.status, 503);
+    assert.deepEqual(calls, ['prior', 'load']);
+    assert.equal(requests.length, 1);
+    assert.equal(outcomes[0].status, 503);
+  }
+});

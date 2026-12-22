@@ -33,7 +33,7 @@ async function open(provider, identity, monotonicNow) {
   let stopped;
   const stop = () => stopped ??= host.close();
   return {
-    path, base: await host.listen(), token: id => tokenFor(host.directory, id), stop,
+    path, store, base: await host.listen(), token: id => tokenFor(host.directory, id), stop,
     interleave(phase, fn) { if (phase === 'before') before = fn; else after = fn; },
     exec: s => db.exec(s), rows: s => db.prepare(s).all(),
     serialize: store.ops.serialize,
@@ -136,4 +136,53 @@ test('I03: an expired detail cannot commit allow when the queued writer finishes
   assert.deepEqual(Object.keys(await response.json()).sort(), ['code', 'correlationId']);
   await f.serialize(() => {});
   assert.deepEqual(f.rows('SELECT decision FROM ticket_read_decisions').map(r => r.decision), ['error']);
+});
+
+test('REL-13 R-15: deadline wins over late revocation on both receipt paths', async t => {
+  let now = 0;
+  const f = await open({}, testIdentity(), () => now);
+  t.after(() => f.close());
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const revoked = f.store.isRevoked;
+  for (const path of ['/missing', '?operationId=missing']) {
+    let checks = 0;
+    f.store.isRevoked = ref => {
+      if (++checks === 1) return revoked(ref);
+      now += 5000;
+      return true;
+    };
+    const r = await fetch(f.base + '/v1/operations' + path, { headers });
+    assert.equal(r.status, 503);
+    assert.equal((await r.json()).code, 'unavailable');
+    assert.equal(checks, 2);
+  }
+});
+
+test('REL-13 R-15: pending receipt refusal checks hold capacity through timeout until settlement', { timeout: 15000 }, async t => {
+  const f = await open({}, testIdentity());
+  const release = Promise.withResolvers();
+  t.after(async () => { release.resolve(false); await f.close(); });
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const get = () => fetch(f.base + '/v1/operations/missing', { headers });
+  const revoked = f.store.isRevoked;
+  const requests = [];
+  let checks = 0;
+  for (let i = 0; i < 64; i++) {
+    const started = Promise.withResolvers();
+    f.store.isRevoked = ref => {
+      if (++checks % 2) return revoked(ref);
+      started.resolve();
+      return release.promise;
+    };
+    const pending = get();
+    requests.push(pending);
+    await Promise.race([started.promise, pending.then(() => assert.fail('Missing refusal check'))]);
+  }
+  assert.equal((await get()).status, 503);
+  for (const response of await Promise.all(requests)) assert.equal(response.status, 503);
+  assert.equal((await get()).status, 503);
+  assert.equal(checks, 128);
+  release.resolve(false);
+  f.store.isRevoked = revoked;
+  assert.equal((await get()).status, 404);
 });

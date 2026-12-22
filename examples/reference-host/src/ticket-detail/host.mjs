@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
-import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
+import { createBearerAuthenticator, createGateway, GATEWAY_LIMITS } from '@accesskit/gateway';
 import { parseStrictJson } from '@accesskit/gateway/json';
 import { readRoute, listRoute } from '@accesskit/gateway/facade';
 import { sha256 } from '../policy.mjs';
@@ -80,7 +80,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
   // Keep the authenticated decision bound to this invocation across Gateway
   // and Facade. Neither the Gateway nor its unchecked result is exposed.
   const requests = new AsyncLocalStorage();
-  const authenticate = createBearerAuthenticator({
+  const bearer = createBearerAuthenticator({
     now: () => identity.now(),
     async verify(token, now, signal) {
       const unavailable = { status: 'unavailable' };
@@ -217,24 +217,59 @@ export function createResourceHost({ store, directory, identity, provider, corpu
     inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
     inspectText: (text, signal) => inspectText(provider, text, signal),
   }));
-  const gateway = createGateway({ routes, authenticate, monotonicNow });
-  const fetch = request => requests.run({}, async () => {
+  // Gateway owns its timer and slots until its answer. The host also counts
+  // admission through the last DB call, even when the caller stops waiting.
+  let active = 0;
+  const gateway = createGateway({ routes, monotonicNow, async authenticate(headers, signal) {
+    if (active >= GATEWAY_LIMITS.maxConcurrent) return { status: 'unavailable' };
+    active++;
+    requests.getStore().admitted = true;
+    return bearer(headers, signal);
+  } });
+  const fetch = request => requests.run({ end: performance.now() + GATEWAY_LIMITS.deadlineMs }, async () => {
     const state = requests.getStore();
-    const response = await gateway.fetch(request);
-    const ctx = state.context;
-    if (state.operation) {
-      const { correlationId, unknown, credential } = state.operation;
-      if (unknown || request.signal.aborted) return failure(503, correlationId);
-      if (response.status !== 200) {
-        try {
-          if (response.status === 400 && state.operation.recordDenied) await state.operation.recordDenied();
-          if (await store.isRevoked(credential)) return failure(401, correlationId);
-        } catch { return failure(503, correlationId); }
+    try {
+      const response = await gateway.fetch(request);
+      if (state.operation) return await finishOperation(state, response);
+      return finishRead(state, response);
+    } finally {
+      if (state.admitted) {
+        if (state.pending) void state.pending.finally(() => { active--; });
+        else active--;
       }
-      if (identity.now().getTime() >= state.expires) return failure(401, correlationId);
-      if (response.status === 500) return failure(503, correlationId);
-      return response;
     }
+  });
+
+  async function finishOperation(state, response) {
+    const { correlationId, unknown, credential, signal, deadlineExpired, recordDenied } = state.operation;
+    const cancelled = () => signal.aborted || deadlineExpired() || performance.now() >= state.end;
+    const unavailable = () => failure(503, correlationId);
+    if (unknown || cancelled()) return unavailable();
+    if (response.status !== 200) {
+      const { promise, resolve } = Promise.withResolvers();
+      const stop = () => resolve('unavailable');
+      const timer = setTimeout(stop, Math.ceil(state.end - performance.now()));
+      signal.addEventListener('abort', stop, { once: true });
+      try {
+        state.pending = (async () => {
+          if (response.status === 400 && recordDenied) await recordDenied();
+          if (cancelled()) return 'unavailable';
+          return await store.isRevoked(credential) ? 'revoked' : 'current';
+        })().catch(() => 'unavailable');
+        const result = await Promise.race([state.pending, promise]);
+        if (cancelled() || result === 'unavailable') return unavailable();
+        if (result === 'revoked') return failure(401, correlationId);
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+      }
+    }
+    if (identity.now().getTime() >= state.expires) return failure(401, correlationId);
+    return response.status === 500 ? unavailable() : response;
+  }
+
+  function finishRead(state, response) {
+    const ctx = state.context;
     if (state.page) {
       const { correlationId, cancelled, credentialLost, confirmed } = state.page;
       if (cancelled()) return failure(503, correlationId);
@@ -251,7 +286,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
     if (state.detailStatus === 404) return failure(404, ctx.correlationId);
     if (response.status !== 200 || state.detailStatus !== 200) return failure(503, ctx.correlationId);
     return response;
-  });
+  }
   const server = createServer(getRequestListener(fetch));
   return {
     directory,

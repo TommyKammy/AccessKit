@@ -75,3 +75,42 @@ test('REL-13 R-08: Project replaces a late stale allow with one error and no dis
     await owner.destroy();
   }
 });
+
+test('REL-13 R-15: a confirmed Project denial still counts once if its insert crosses the deadline', async t => {
+  const database = 'project_denial_wait';
+  const owner = await createDatabase(database);
+  const user = 'project_denial_writer';
+  const password = await createRole(owner, user, 'nosuperuser nobypassrls');
+  let app, db;
+  t.after(async () => { await app?.close(); await db?.destroy(); await owner.destroy(); });
+  await createRole(owner, 'project_denial_worker', 'nosuperuser nobypassrls');
+  await installProject(owner, user, 'project_denial_worker');
+  const { compiled, def } = projectSettings();
+  await owner.insertInto('project_policy').values({ tenant_id: 'org-a', policy_digest: compiled.policyRef.digest,
+    catalog_digest: compiled.catalogRef.digest, contract_version: def.version }).execute();
+  await owner.insertInto('project_readers').values({ tenant_id: 'org-a', principal_id: 'alex', active: true,
+    member: true, kind: 'human', roles: ['agent'], read_scope: true, write_scope: true }).execute();
+  await owner.insertInto('projects').values({ tenant_id: 'org-a', id: 'a', owner_id: 'alex', archived: false,
+    name: 'Atlas', contact_email: 'alex@example.test', billing_code: 'AA-1001' }).execute();
+  let now = 0, lateReads = 0;
+  db = connect({ database, user, password, trace(text) {
+    if (text.includes('insert into "project_decisions"')) now = 5000;
+    if (now && text.includes('from "revoked_credentials"')) lateReads++;
+  } });
+  app = await createPgProjectHost({ db, identity: testIdentity(), corpusLanguage: 'en', writes: true,
+    bindings: [{ principalId: 'alex', tenantId: 'org-a', verified: { profileId: PROFILE_ID, issuer: ISSUER, subject: 'alex' } }],
+    monotonicNow: () => now, provider: { anonymizeText: () => assert.fail('No output scan') } });
+  const response = await fetch(await app.listen() + '/v1/projects/a', {
+    method: 'PATCH', headers: { authorization: 'Bearer ' + await issue('alex'), 'content-type': 'application/json' },
+    body: JSON.stringify({ operationId: 'blocked', expectedVersion: '1', patch: { billing_code: 'ZZ-8000' } }),
+  });
+  assert.equal(response.status, 503);
+  const { correlationId, code } = await response.json();
+  assert.equal(code, 'unavailable');
+  assert.equal(lateReads, 0);
+  assert.deepEqual(await owner.selectFrom('project_decisions').select(['decision','operation','correlation_id','denied_fields']).execute(),
+    [{ decision: 'deny', operation: 'field_deny', correlation_id: correlationId, denied_fields: ['billing_code'] }]);
+  assert.deepEqual(await owner.selectFrom('projects').select(['version', 'billing_code']).execute(),
+    [{ version: 1, billing_code: 'AA-1001' }]);
+  for (const table of ['operation_receipts','audit_outbox']) assert.deepEqual(await owner.selectFrom(table).selectAll().execute(), []);
+});

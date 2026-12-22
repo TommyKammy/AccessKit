@@ -36,7 +36,7 @@ export function operationRoutes({ store, bind, model, inspectText, inputDlp, dlp
     const { state, context, valid } = bind(request);
     const { principal, credential, correlationId } = context;
     const { operationId } = request;
-    state.operation ??= { correlationId, credential };
+    state.operation ??= { correlationId, credential, signal: context.signal, deadlineExpired: context.deadlineExpired };
     const visible = async () => valid() && await ops.visible(principal, credential) && valid();
     const lookup = () => ops.lookup(principal, operationId);
     return { state, valid, visible, lookup, credential };
@@ -74,7 +74,7 @@ export function operationRoutes({ store, bind, model, inspectText, inputDlp, dlp
         return loaded;
       },
       async confirm(c) {
-        return await ops.writable(p, credential) && await current(c);
+        return valid() && await ops.writable(p, credential) && await current(c);
       },
       async finalCheck(c) {
         if (!await current(c)) return false;
