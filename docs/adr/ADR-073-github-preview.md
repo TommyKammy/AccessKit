@@ -1,6 +1,6 @@
 # ADR-073 | 初回 Developer Preview の GitHub 公開と npm 配布の分離
 
-- 状態　**accepted**（2026-12-22 JST、PO決定）。下書きの準備まで承認済み。タグ作成と公開の承認は未取得。
+- 状態　**accepted**（2026-12-22 JST、PO決定）。POが下記の限定例外を採択し、固定候補へのタグ作成とGitHub Pre-release公開を承認した。
 - 対象　[AccessKit 0.1.0 の製品候補 e323125](../measurements/REL-14-e323125-candidate.md) とその GitHub Pre-release に限定する。
 - 関連　[ADR-064 §4](ADR-064-first-release-policy.md)、[ADR-072](ADR-072-preview-http-performance.md)、[初回リリース計画](../plan/first-release.md)、[公開判定](../measurements/REL-14-decision.md)。
 
@@ -24,6 +24,8 @@ POは追加の独立レビューを終了し、npm公開を保留した。GitHub
 ## 3. 公開に進む条件
 
 [GitHub用の確認票](../plan/rel-07/github-preview.md)で対象、受付確認、検証結果、制限と添付物を照合する。公開中の案内と実際の窓口の矛盾を解消する。既知の必須条件違反はNO-GO、必要な証跡不足のみならINCOMPLETEとする。条件成立後も、POが明示承認するまでGitタグ作成、下書きの公開、外部への告知を行わない。
+
+**2026-12-22 JST の限定例外。** POは GitHub 版 `v0.1.0` に限り、非公開報告の受領確認と同じ報告の通知確認を公開後に繰り延べる。担当者が報告を見落とす可能性が残る。両項目は未検証として記録し、テスト送信は別途指示があるまで保留する。窓口の有効化と案内の確認、その他の公開条件は維持する。次版やnpm配布には適用しない。
 
 npm再開時には、同じ版・スコープの利用可否と配布承認を改めて判断する。GitHubでの承認は転用しない。安定版の条件は別途決める。
 
