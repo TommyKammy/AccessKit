@@ -121,6 +121,21 @@ test('I04: cursor lifetime and binding, changed filters, another reader, prior v
   }
 });
 
+test('R-43: keep unmatched continuations, forget only the rejected handle', async () => {
+  const first = '?cursor=' + await cursor();
+  const second = '?cursor=' + await cursor();
+  await refused(first + '&status=open', 400, 'invalid_cursor');
+  await refused(first, 400, 'invalid_cursor', await issue('other'));
+  assert.equal(await count('list_cursors'), 2);
+  await admin("UPDATE list_cursors SET sort='title'");
+  await refused(first, 400, 'invalid_cursor');
+  assert.equal(await count('list_cursors'), 1);
+  await refused(first, 400, 'invalid_cursor');
+  assert.equal(await count('list_cursors'), 1);
+  await refused(second, 400, 'invalid_cursor');
+  assert.equal(await count('list_cursors'), 0);
+});
+
 test('I10: check current authority before cursor lookup, including a valid but revoked role', async () => {
   const suffix = '?cursor=' + await cursor();
   await admin("UPDATE ticket_readers SET roles='{}' WHERE principal_id='staff'");
@@ -360,7 +375,7 @@ test('I04: continuation expiring mid-page cannot issue a successor', async () =>
   const suffix = '?limit=1&cursor=' + await cursor();
   inspect = async text => { await admin('UPDATE list_cursors SET expires_at=clock_timestamp()'); return clean(text); };
   await refused(suffix, 503);
-  assert.equal(await count('list_cursors'), 1);
+  assert.equal(await count('list_cursors'), 0);
   await refused(suffix, 400, 'invalid_cursor');
 });
 

@@ -2,7 +2,7 @@
 // supplies a checked application connection, never the fixture owner.
 import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { checkListResource } from '@accesskit/plan-kysely/list';
-import { checkCursorTable, findCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
+import { checkCursorTable, findCursor, forgetCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
 import { detailDecision, ticketReadContract } from './store.mjs';
 import { createResourceHost, ticketModel } from './host.mjs';
 import { pgOperations } from './pg-operations.mjs';
@@ -133,8 +133,12 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
     let plan, after, selected;
     async function continuation(tx, handle = query.cursor) {
       const bound = await findCursor(tx, handle);
-      if (refusalBeforePlan(bound, { tenantId: p.tenantId, principalId: p.id, filterKey }) ||
-          refusalAfterPlan(bound, plan) || bound.sort !== 'id') return undefined;
+      const refusal = refusalBeforePlan(bound, { tenantId: p.tenantId, principalId: p.id, filterKey }) ??
+        refusalAfterPlan(bound, plan);
+      if (refusal) {
+        if (refusal.forget) await forgetCursor(tx, handle);
+        return undefined;
+      }
       return bound.position;
     }
     function readPage(tx) {
