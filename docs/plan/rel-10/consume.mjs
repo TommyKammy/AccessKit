@@ -11,8 +11,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const revisionFlag = process.argv[3];
 assert.ok(process.argv.length === 3 ||
-  (process.argv.length === 4 && (revisionFlag === '--rel-13' || revisionFlag === '--rel-14')));
-const verifier = revisionFlag === '--rel-14' ? '../rel-14/verify.sh'
+  (process.argv.length === 4 && (revisionFlag === '--rel-13' || revisionFlag === '--rel-14' || revisionFlag === '--rel-14-f315bf9')));
+const verifier = revisionFlag === '--rel-14-f315bf9' ? '../rel-14-f315bf9/verify.sh'
+  : revisionFlag === '--rel-14' ? '../rel-14/verify.sh'
   : revisionFlag === '--rel-13' ? '../rel-13/verify.sh' : '../rel-09/verify.sh';
 const root = process.cwd();
 const out = realpathSync(process.argv[2]);
