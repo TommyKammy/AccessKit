@@ -48,6 +48,8 @@
 
 ## 削除後のローカル検証
 
+下表の919件・179件は2026-12-22のV2-26撤去後に記録した値。削除前は `e997cd5`、撤去差分と本表の初出は [a9c0916](https://github.com/TommyKammy/AccessKit/commit/a9c09165f9063d07accd9a0105864050f4452684)。[V2-27の起点](V2-27-guides.md)も同じ版で、この版の製品lockは下記と一致する。当時の各試験が実行したcheckoutのHEADは本表に記録がなく、初出コミットでの再実行とは断定しない。[REL-14の固定候補](REL-14-candidate.md)の結果は別集計。
+
 macOS arm64、Node 26.13.0、pnpm 12.23.0、PostgreSQL 17.12 UTF8。製品lockのSHA-256は `0840527f395be327117a4e1212ebca586641893b7828155d4455bf1285ed14f1`。[CI](../../.github/workflows/ci.yml)からsparse checkoutを外し、旧3ディレクトリ、旧入口と専用workflow 2本の不在を検査する。actionlint合格。
 
 同じ候補を依存・生成出力のない新規チェックアウト3か所に展開し、各環境で `pnpm install --offline --frozen-lockfile --ignore-scripts` を実行した。さらにGit履歴のない展開先でも `build:validators`、`build:ticket`、`build:project`、`check:generated`、`build`、`check:boundaries` の順に実行し、追跡対象の内容に差がないことを確認した。
