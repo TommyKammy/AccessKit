@@ -7,14 +7,11 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load } from './candidate.mjs';
 import { measure, parity, schedule } from './trial.mjs';
+import { revision } from './revision.mjs';
 
-const revisionFlag = process.argv[3];
-assert.ok(process.argv.length === 3 ||
-  (process.argv.length === 4 && (revisionFlag === '--rel-13' || revisionFlag === '--rel-14')));
-const verifier = revisionFlag === '--rel-14' ? '../rel-14/verify.sh'
-  : revisionFlag === '--rel-13' ? '../rel-13/verify.sh' : '../rel-09/verify.sh';
+const { protocol, verifier, mode } = revision(process.argv.slice(3));
 const external = fileURLToPath(new URL('.', import.meta.url));
-const verify = () => execFileSync('bash', [join(external, verifier), '--inputs']);
+const verify = () => execFileSync('bash', [verifier, mode]);
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 const output = resolve(process.argv[2]);
 const { GITHUB_SHA, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_ACTIONS } = process.env;
@@ -30,7 +27,8 @@ assert.equal(git(external, 'status', '--porcelain'), '');
 verify();
 mkdirSync(output);
 const report = {
-  protocol: 'ADR-064-HTTP-1', candidate: { commit: git('.', 'rev-parse', 'HEAD'),
+  protocol,
+  candidate: { commit: git('.', 'rev-parse', 'HEAD'),
     lock: createHash('sha256').update(readFileSync('pnpm-lock.yaml')).digest('hex') },
   harness: GITHUB_SHA, run: GITHUB_RUN_ID, node: process.versions.node, pnpm: '12.23.0', pg: '17.12',
   platform: process.platform, arch: process.arch, timeoutMs: 300, complete: false, series: [],

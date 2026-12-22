@@ -2,6 +2,8 @@
 
 [ADR-064第4節](../../adr/ADR-064-first-release-policy.md)のうち、共通HTTPの増分、実検査を伴う応答と検査期限、障害時の拒否・取消・復旧を検証する。[測定規約](../v2-23/migration.md)は `ADR-064-HTTP-1`。[結果と残課題](../../measurements/REL-11-measurements.md)は候補の外に記録する。
 
+以下は旧規約での再現手順。採択済みの[ADR-072](../../adr/ADR-072-preview-http-performance.md)は、今後固定する初回版候補に[別の手順](../rel-14-adr-072/README.md)で適用する。旧原票に新規約を適用しない。
+
 ## 対象を固定する
 
 [REL-09](../rel-09/README.md)の製品候補 `80ec071c4ea72ef9b491b4a6c540e0c195deac59` と、測定器 `5a92b602f0af670ae99e703ef4cc54976fb87ae3` を別のチェックアウトに置く。[候補の読込み](candidate.mjs)は候補ルートを基準とする。測定器側に依存を導入しない。凍結lock、lifecycle script無効、[対象環境](../v2-12/runtime-matrix.md)とPG・Presidioのイメージdigestを固定する。DB接続先の持込みや外部の検査サービスを使わない。
@@ -71,4 +73,4 @@ bash "$verify" --inputs
 )
 ```
 
-[候補の判定器](../../../scripts/check-measurements.mjs)は順位 `ceil(0.95 × n)` のp95を使う。D−Aは12差すべて +5 ms以内、Dと実検査系列の応答p95は300 ms以内。[補助検査](check_samples.py)は完全な原票を対象に、実行元、検査数、個別期限、要求との時間関係、再計算した差と実検査系列のp95を照合する。合格を上書きする別の判定器には使わない。既知の失敗はNO-GO（1）、不足のみはINCOMPLETE（2）。GO（0）は測定欄に限る。旧Week 6の判定、追加最適化の保留、実ホスト受入、公開承認は変更しない。
+[候補の判定器](../../../scripts/check-measurements.mjs)は順位 `ceil(0.95 × n)` のp95を使う。旧規約のD−Aは12差すべて +5 ms以内、Dと実検査系列の応答p95は300 ms以内。[補助検査](check_samples.py)は完全な原票を対象に、実行元、検査数、個別期限、要求との時間関係、再計算した差と実検査系列のp95を照合する。合格を上書きする別の判定器には使わない。既知の失敗はNO-GO（1）、不足のみはINCOMPLETE（2）。GO（0）は測定欄に限る。旧Week 6の判定、追加最適化の保留、実ホスト受入、公開承認は変更しない。
