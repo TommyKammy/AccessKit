@@ -4,6 +4,8 @@
 
 [run 51007497705](https://github.com/TommyKammy/AccessKit/actions/runs/51007497705) 試行1。Ubuntu 24.04 x64、Node 26.13.0、pnpm 12.23.0、使い捨てPG 17.12、固定版の実Presidioを使用。製品 `06e553f`、検証手順 `514bf0e`。[計測規約](../plan/rel-11/README.md)と[再照合手順](../plan/rel-14/README.md)を参照。
 
+[測定ジョブの起動処理](../../.github/workflows/rel-14.yml#L53)は製品側の[使い捨てDBランナー](../../packages/plan-kysely/test/run-postgres.mjs#L62)を通す。ランナーは実DBに `SHOW server_version_num` と `SHOW server_encoding` を発行し、170012・UTF8以外では停止する。[原票のpg欄](../plan/rel-11/measure.mjs#L35)は規定値で、DBから転記した値ではない。版の確認根拠はランナーの検査と固定イメージである。
+
 ## 正式HTTP測定
 
 [測定ジョブ](https://github.com/TommyKammy/AccessKit/actions/runs/51007497705/job/157475242409)は同等性確認後の42系列を完了した。組0は単発、交互3組の順序はA→D、D→A、A→D。AはCASL基準、Dは統合版。同時要求1、各系列で準備30回、測定300回。一覧20件。単位はms。丸め前のp95から差を求めた。

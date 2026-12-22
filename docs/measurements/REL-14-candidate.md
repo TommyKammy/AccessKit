@@ -21,6 +21,8 @@ macOS arm64、Node 26.13.0、pnpm 12.23.0。系列ごとにクリーンなクロ
 | 20261203 | 2,000 | 955 | 203 | 4 | 2,000 | 960 | 972 | 68 | 52 |
 | 20261220 | 500 | 955 | 203 | 4 | 2,000 | 909 | 1,025 | 66 | 67 |
 
+各行の `AK_SEED` と `AK_RUNS` を環境変数に設定して `pnpm run test` と `pnpm run test:postgres` を実行した。後者はGateも含む。追加seedの500回は[通常CIの移植確認設定](../../.github/workflows/ci.yml#L76)に合わせた。[生成HTTP](../../test/gate/ticket.pg.mjs#L131)は両seedとも `Math.max(2000, RUNS)` が適用され、実行ログの合計もそれぞれ2,000件だった。
+
 - 両seedとも失敗・取消・省略は0件。生成HTTPの拒否・エラーは期待値と一致した応答。別クローンでも凍結導入後の `pnpm test` が955件合格した。実行はOpenAI Codex（GPT-6）が担当し、独立担当の実行件数には含めない。
 - `pnpm run test:presidio` は新規起動、両サービス再起動2回、Analyzer単独、Anonymizer単独の順に初回ページ151、123、110、127、118 ms。初回一覧・詳細は各200、監査各2件、Analyzer各31回、Anonymizer各20回。[過去の初回期限超過](REL-13-list-finish.md)は今回再現せず、原因は未特定。英語の検出と非検出各3件、応答異常・期限・停止各2件、Projectのマスクと更新取消を確認した。
 - `pnpm run test:ticket` は詳細・一覧・更新、停止時取消、再起動後の受領証再送と配送が合格。[事前試験](../plan/rel-11/preflight.mjs)は同等性確認でAnalyzer 102回、Anonymizer 0回。A・Dとも101件発行、直近100件保持を確認した。
