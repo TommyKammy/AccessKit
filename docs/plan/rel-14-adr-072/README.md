@@ -1,6 +1,6 @@
 # REL-14　初回版の新規約 ADR-072-HTTP-1
 
-[ADR-072](../../adr/ADR-072-preview-http-performance.md)採択後に新たに固定する 0.1.0 Developer Preview 候補専用。候補・検証用commit・実行IDはまだ未確定。[f315bf9](../rel-14-f315bf9/README.md) 以前の記録には当時の手順と判定器を使う。
+[ADR-072](../../adr/ADR-072-preview-http-performance.md)採択後に新たに固定する 0.1.0 Developer Preview 候補専用。[正式候補 `e323125`](../../measurements/REL-14-e323125-candidate.md) と検証用commit `eb8ecd5` を固定した。[f315bf9](../rel-14-f315bf9/README.md) 以前の記録には当時の手順と判定器を使う。
 
 ## 測定前に固定するもの
 
@@ -50,4 +50,4 @@ bash "$h/docs/plan/rel-14-adr-072/replay.sh" "$evidence" "$run_id" "$manifest"
 - `node --test test/gate/measurement.test.mjs` は11件合格。凍結依存をオフライン導入したクローンで `pnpm run test` を実行し、AK_SEED / AK_RUNS が 20261203 / 2000 と 20261220 / 500 で各975件合格、スキップなし。
 - YAML読み込みと全runステップのBash構文を確認した。仮の候補・検証用commitと合成標本で、workflowの一次判定、標本照合、サマリーをローカル実行した。逆順の組で +10 ms は開示付きGO、+10.0001 ms はNO-GOとなり、再生結果も一致した。原票なしはINCOMPLETE。異なる規約、予定外の追加ファイルを拒否した。
 - 保存済みの旧規約で `06e553f` のGO、`f315bf9` のNO-GOを再現。両候補の一次判定は今回の判定器の既定動作でも保存分とバイト一致した。旧候補 `f315bf9` の保存物をオフラインで再導入し、3構成のpeer記録が一致した。
-- 新候補の固定、GitHub Actionsでの実行、実PG・Presidioを含む正式検証、独立レビュー、公開は未実施。
+- 実装時点では候補固定、正式検証、独立レビュー、公開は未実施。採択後の検証状況は冒頭の候補記録に分けた。
