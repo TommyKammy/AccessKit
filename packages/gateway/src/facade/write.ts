@@ -339,6 +339,12 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       }
     };
     const finish = (s: WriteSetup, status: WriteOutcome['status'], answer: RouteAnswer | undefined, extra?: { replay?: WriteReplay; withheld?: true }): RouteAnswer => {
+      // A visibility check may cross the deadline before the timer fires.
+      // Resolve the final status before notifying the host on every exit.
+      if (expired()) {
+        settle(s, 503);
+        return error(503, 'unavailable');
+      }
       settle(s, status, extra);
       if (status === 500 || answer === undefined) throw HOST_ERROR;
       return answer;
@@ -371,7 +377,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
         ...(s.refreshPrincipal === undefined ? {} : { refreshPrincipal: (c: CallContext) => s.refreshPrincipal!(c) }),
         finalCheck: async (c) => {
           shown = (await s.visible()) === true;
-          return shown ? s.finalCheck(c) : false;
+          return shown && !expired() ? s.finalCheck(c) : false;
         },
       });
       // No item delivered (the read refused, or its final check withheld it, e.g. the principal left
@@ -432,7 +438,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
           protection: s.protection,
           finalCheck: async (c) => {
             shown = (await s.visible()) === true;
-            return shown ? s.finalCheck(c) : false;
+            return shown && !expired() ? s.finalCheck(c) : false;
           },
           ...(s.dlp === undefined ? {} : { dlp: s.dlp }),
         },

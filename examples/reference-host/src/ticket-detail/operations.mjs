@@ -29,7 +29,7 @@ function records(request, evidence, version, fields, fingerprint, { purpose, typ
   return { event, row };
 }
 
-export function operationRoutes({ store, bind, model, inspectText, inputDlp, dlp }) {
+export function operationRoutes({ store, bind, trackSetup, model, inspectText, inputDlp, dlp }) {
   const { compiled, protection, ops } = store;
   const { purpose, type, path, writable, rulesHold } = model;
   function operation(request) {
@@ -57,9 +57,10 @@ export function operationRoutes({ store, bind, model, inspectText, inputDlp, dlp
     let replay = false;
     let checkedVersion;
     let text;
+    const canWrite = async () => valid() && await ops.writable(p, credential) && valid();
     const current = async c => c.accessEpoch === expectedAccessEpoch && valid() &&
       await store.current(p, id, c.resourceVersion) && await visible();
-    return {
+    return trackSetup(state, {
       compiled, protection, action: 'update', principal: p, expectedAccessEpoch, inputDlp, dlp,
       visible,
       async prior() {
@@ -68,13 +69,13 @@ export function operationRoutes({ store, bind, model, inspectText, inputDlp, dlp
         return result;
       },
       async load() {
-        if (!valid() || (!replay && !await ops.writable(p, credential))) return undefined;
+        if (replay ? !valid() : !await canWrite()) return undefined;
         const loaded = await store.load(p, id);
         text = loaded?.values[model.text];
         return loaded;
       },
       async confirm(c) {
-        return valid() && await ops.writable(p, credential) && await current(c);
+        return await canWrite() && await current(c);
       },
       async finalCheck(c) {
         if (!await current(c)) return false;
@@ -150,20 +151,20 @@ export function operationRoutes({ store, bind, model, inspectText, inputDlp, dlp
           }
           // A known pre-commit failure may reveal that a row exists.
           // Reconfirm the original authorization on the rolled-back row.
-          if (!valid() || !await ops.writable(p, credential) || !await store.current(p, id, target.version)) {
+          if (!await canWrite() || !await store.current(p, id, target.version)) {
             return rejected('denied');
           }
           throw error;
         }
       },
-    };
+    });
   }
   function prepareReceipt(request) {
-    const { lookup, visible } = operation(request);
-    return { visible, async lookup() {
+    const { state, lookup, visible } = operation(request);
+    return trackSetup(state, { visible, async lookup() {
       const row = await lookup();
       return row?.purpose === purpose && row.resource_type === type ? receiptOf(row) : undefined;
-    } };
+    } });
   }
   return [
     writeRoute({ path: path + '/:id', prepare }),

@@ -158,7 +158,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
           principal.accessEpoch === accessEpoch && state.version === resourceVersion &&
           store.current(principal, id, resourceVersion);
       }
-      return {
+      return trackSetup(state, {
         compiled: store.compiled, protection: store.protection, principal,
         expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
         async load() {
@@ -183,7 +183,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
           await recording;
         },
         confirm: current,
-      };
+      });
     },
   });
   const routes = [detail];
@@ -197,7 +197,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
       state.page = { correlationId, cancelled, credentialLost };
       const page = store.list({ principal, correlationId, query, credential, valid, cancelled, credentialLost,
         rejectCredential() { state.page.rejected = true; } });
-      return {
+      return trackSetup(state, {
         compiled: store.compiled, protection: store.protection, principal,
         expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
         select: page.select,
@@ -209,22 +209,40 @@ export function createResourceHost({ store, directory, identity, provider, corpu
           state.page.confirmed = result.status === 200 && valid();
           return result;
         },
-      };
+      });
     },
   }));
   if (store.ops) routes.push(...operationRoutes({
-    store, bind, model, dlp: fixed,
+    store, bind, trackSetup, model, dlp: fixed,
     inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
     inspectText: (text, signal) => inspectText(provider, text, signal),
   }));
-  // Gateway owns its timer and slots until its answer. The host also counts
-  // admission through the last DB call, even when the caller stops waiting.
+  // One slot per admitted request. The response and every started callback
+  // hold independent references: either can outlive the other on cancellation.
   let active = 0;
+  function release(state) {
+    if (--state.holds === 0) active--;
+  }
+  async function track(state, run) {
+    if (!state.holds) throw new Error('Request closed');
+    state.holds++;
+    try { return await run(); }
+    finally { release(state); }
+  }
+  // Only the host's own async setup callbacks. Configuration and protected
+  // values pass through unchanged; the Facade still owns route construction.
+  function trackSetup(state, setup) {
+    for (const [name, callback] of Object.entries(setup)) {
+      if (typeof callback === 'function') setup[name] = (...args) => track(state, () => callback(...args));
+    }
+    return setup;
+  }
   const gateway = createGateway({ routes, monotonicNow, async authenticate(headers, signal) {
     if (active >= GATEWAY_LIMITS.maxConcurrent) return { status: 'unavailable' };
     active++;
-    requests.getStore().admitted = true;
-    return bearer(headers, signal);
+    const state = requests.getStore();
+    state.holds = 1;
+    return track(state, () => bearer(headers, signal));
   } });
   const fetch = request => requests.run({ end: performance.now() + GATEWAY_LIMITS.deadlineMs }, async () => {
     const state = requests.getStore();
@@ -233,10 +251,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
       if (state.operation) return await finishOperation(state, response);
       return finishRead(state, response);
     } finally {
-      if (state.admitted) {
-        if (state.pending) void state.pending.finally(() => { active--; });
-        else active--;
-      }
+      if (state.holds) release(state);
     }
   });
 
@@ -251,12 +266,12 @@ export function createResourceHost({ store, directory, identity, provider, corpu
       const timer = setTimeout(stop, Math.ceil(state.end - performance.now()));
       signal.addEventListener('abort', stop, { once: true });
       try {
-        state.pending = (async () => {
+        const pending = track(state, async () => {
           if (response.status === 400 && recordDenied) await recordDenied();
           if (cancelled()) return 'unavailable';
           return await store.isRevoked(credential) ? 'revoked' : 'current';
-        })().catch(() => 'unavailable');
-        const result = await Promise.race([state.pending, promise]);
+        }).catch(() => 'unavailable');
+        const result = await Promise.race([pending, promise]);
         if (cancelled() || result === 'unavailable') return unavailable();
         if (result === 'revoked') return failure(401, correlationId);
       } finally {

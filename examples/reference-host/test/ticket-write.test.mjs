@@ -186,3 +186,74 @@ test('REL-13 R-15: pending receipt refusal checks hold capacity through timeout 
   f.store.isRevoked = revoked;
   assert.equal((await get()).status, 404);
 });
+
+test('R-15 follow-up: a delayed write permission check cannot start a late read', async t => {
+  let now = 0;
+  const f = await open({}, testIdentity(), () => now);
+  t.after(() => f.close());
+  const headers = { authorization: 'Bearer ' + await f.token('staff'), 'content-type': 'application/json' };
+  const { ops, load, current } = f.store;
+  const { writable } = ops;
+  for (const phase of [1, 2]) {
+    let checks = 0, late = 0;
+    now = 0;
+    ops.writable = async (...args) => {
+      const result = await writable(...args);
+      if (++checks === phase) now = 5000;
+      return result;
+    };
+    f.store.load = (...args) => { if (now) late++; return load(...args); };
+    f.store.current = (...args) => { if (now) late++; return current(...args); };
+    const r = await fetch(f.base + '/v1/tickets/ticket-1', { method: 'PATCH', headers,
+      body: JSON.stringify({ operationId: 'delayed-' + phase, expectedVersion: '1', patch: { unknown: 'extra' } }) });
+    assert.equal(r.status, 503);
+    assert.equal(checks, phase);
+    assert.equal(late, 0);
+  }
+});
+
+test('R-15 follow-up: authentication, route and refusal waits share 64 slots', { timeout: 20000 }, async t => {
+  const f = await open({}, testIdentity());
+  const auth = Promise.withResolvers(), route = Promise.withResolvers(), post = Promise.withResolvers();
+  t.after(async () => { auth.resolve(false); route.resolve(); post.resolve(false); await f.close(); });
+  const headers = { authorization: 'Bearer ' + await f.token('staff') };
+  const get = () => fetch(f.base + '/v1/operations/missing', { headers });
+  const { isRevoked, ops } = f.store;
+  const { lookup } = ops;
+  const entered = Promise.withResolvers();
+  f.store.isRevoked = () => { entered.resolve(); return auth.promise; };
+  const first = get();
+  await entered.promise;
+  f.store.isRevoked = isRevoked;
+  let routing = false;
+  ops.lookup = () => { routing = true; return route.promise; };
+  const second = get();
+  assert.deepEqual((await Promise.all([first, second])).map(r => r.status), [503, 503]);
+  assert.ok(routing);
+  ops.lookup = lookup;
+  // Both timed-out calls are still running. Occupy all remaining slots in
+  // the post-Gateway credential check, without waiting on a real DB.
+  const pending = [];
+  async function hold() {
+    const started = Promise.withResolvers();
+    let checks = 0;
+    f.store.isRevoked = ref => {
+      if (++checks === 1) return isRevoked(ref);
+      started.resolve();
+      return post.promise;
+    };
+    const job = get();
+    pending.push(job);
+    await Promise.race([started.promise, job.then(() => assert.fail('Refusal check did not start'))]);
+    f.store.isRevoked = isRevoked;
+  }
+  for (let i = 0; i < 62; i++) await hold();
+  assert.equal((await get()).status, 503);
+  auth.resolve(false);
+  await hold();
+  assert.equal((await get()).status, 503);
+  route.resolve();
+  assert.equal((await get()).status, 404);
+  post.resolve(false);
+  for (const r of await Promise.all(pending)) assert.equal(r.status, 404);
+});
