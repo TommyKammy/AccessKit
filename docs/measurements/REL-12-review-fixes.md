@@ -12,7 +12,7 @@ PO指定のClaude Code Opus 5.6が、OpenAI Codexによる修正 `23a07c3` を�
 
 | ID | 重要度 | 確認内容と対応 |
 |---|---|---|
-| R-01 | P2 | CASL基準の詳細とPATCHでSQLが各4文多い。POは比較の限界を明記し、追加の性能追求を保留する方針を採択した。[計測手順](../plan/rel-11/README.md)、[結果](REL-11-measurements.md)、[リリースノート草案](../release-notes/0.1.0.md)に反映した。 |
+| R-01 | P2 | CASL基準の詳細とPATCHでSQLが各4文多い。POは比較の限界を明記し、追加の性能追求を保留する方針を採択した。[計測手順](../plan/rel-11/README.md)、[結果](REL-11-measurements.md)、[リリースノート草案](../release-notes/0.1.0-23a07c3.md)に反映した。 |
 | R-02 | P3 | [配布検査](../../scripts/package-check.mjs)でSecretlintが旧依存の `fold.js` を取り込むとのコメントを削除した。[ADR-071](../adr/ADR-071-preview-export-boundaries.md)によるアダプター内部の範囲検査を対象の規則の直前に記し、許可規則を維持した。 |
 | R-03 | P3 | [レビュー指示書](../review/v0.1-independent-review.md)で統合版と旧版の対象を区別した。Gatewayの5経路、旧経路の隔離、配布用SBOMと候補ごとの再生成を明示した。 |
 | R-04 | P3 | [JSON処理のコメント](../../packages/gateway/src/json.ts)と[ADR-059](../adr/ADR-059-hono-gateway.md)で、同じキーを表す異なる表記 `"a"` と `"\u0061"` を例示した。パーサーの動作は変更していない。 |
