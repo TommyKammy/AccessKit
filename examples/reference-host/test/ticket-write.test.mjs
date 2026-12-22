@@ -281,6 +281,9 @@ test('R-15: a timed-out list keeps its slot through finish, detail records one r
   });
   const headers = { authorization: 'Bearer ' + await f.token('staff') };
   const get = path => fetch(f.base + '/v1/' + path, { headers });
+  const originalFinish = f.store.finish;
+  let recorded = 0;
+  f.store.finish = (...args) => { recorded++; return originalFinish(...args); };
   const load = f.store.load;
   f.store.load = async (...args) => { loaded++; await detail.promise; return load(...args); };
   const replies = await Promise.all([get('tickets?limit=1'), get('tickets/ticket-1')]);
@@ -300,6 +303,7 @@ test('R-15: a timed-out list keeps its slot through finish, detail records one r
   others.resolve(false);
   for (const response of await Promise.all(pending)) assert.equal(response.status, 404);
   assert.deepEqual(statuses, [503]);
+  assert.equal(recorded, 1, 'REL-14 R-20: one detail audit after early timeout, with no slot leaked');
   assert.deepEqual(f.rows('SELECT decision FROM ticket_read_decisions').map(r => r.decision), ['error']);
 });
 

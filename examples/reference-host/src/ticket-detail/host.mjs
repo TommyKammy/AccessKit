@@ -158,7 +158,10 @@ export function createResourceHost({ store, directory, identity, provider, corpu
           principal.accessEpoch === accessEpoch && state.version === resourceVersion &&
           store.current(principal, id, resourceVersion);
       }
-      return trackSetup(state, {
+      const setup = trackSetup(state, {
+        // Keep the detail alive across callback gaps until the Facade has
+        // joined the decision audit. Late callbacks still own their own hold.
+        settled() { release(state); },
         compiled: store.compiled, protection: store.protection, principal,
         expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
         async load() {
@@ -184,6 +187,8 @@ export function createResourceHost({ store, directory, identity, provider, corpu
         },
         confirm: current,
       });
+      retain(state);
+      return setup;
     },
   });
   const routes = [detail];
@@ -225,7 +230,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
     inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
     inspectText: (text, signal) => inspectText(provider, text, signal),
   }));
-  // One slot per admitted request. The response and the list lifecycle
+  // One slot per admitted request. The response and the read lifecycles
   // (or individual callbacks on other routes) can outlive each other.
   let active = 0;
   function retain(state) {
