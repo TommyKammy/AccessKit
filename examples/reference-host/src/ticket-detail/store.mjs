@@ -114,6 +114,12 @@ export function ticketReadContract() {
   return { def, compiled, protection };
 }
 
+// Detail decisions start after admission. A lost credential is an
+// authentication error, distinct from a resource authorization denial.
+export function detailDecision(status) {
+  return status === 200 ? 'allow' : status === 404 ? 'deny' : 'error';
+}
+
 export function openDetailStore(path, { writes = false } = {}) {
   const contract = ticketReadContract();
   const db = openReadWrite(path);
@@ -196,22 +202,30 @@ function bindStore(db, { def, compiled, protection }) {
     // A short synchronous transaction serializes the last revision check and the
     // decision audit. No detector or network work under the SQLite writer lock.
     function finish({ correlationId, principal: p, id, version, credential, requestStatus }, status) {
+      const insert = code => {
+        const result = record.run(correlationId, p.tenantId, p.id, id, version ?? null, p.accessEpoch,
+          compiled.policyRef.digest, def.version, detailDecision(code));
+        if (result.changes !== 1n) throw new Error('Decision not recorded');
+      };
       db.exec('BEGIN IMMEDIATE');
       try {
         if (isRevoked(credential)) status = 401;
         if ((status === 200 || status === 503) && !current(p, id, version)) status = 404;
         status = requestStatus(status);
-        const decision = status === 200 ? 'allow' : status === 404 ? 'deny' : 'error';
-        const result = record.run(correlationId, p.tenantId, p.id, id, version ?? null, p.accessEpoch,
-          compiled.policyRef.digest, def.version, decision);
-        if (result.changes !== 1n) throw new Error('Decision not recorded');
-        if (status === 200 && requestStatus(status) !== 200) throw new Error('Stale detail');
-        db.exec('COMMIT');
-        return status;
+        insert(status);
+        if (status !== 200 || requestStatus(status) === 200) {
+          db.exec('COMMIT');
+          return status;
+        }
       } catch (e) {
         db.exec('ROLLBACK');
         throw e;
       }
+      // Only a late refusal reaches here. Once the allow is rolled back,
+      // the error insert owns a separate implicit SQLite transaction.
+      db.exec('ROLLBACK');
+      insert(503);
+      return 503;
     }
     return { compiled, protection, load, current, isRevoked, revoke, finish, close: () => db.close() };
   } catch (e) { db.close(); throw e; }

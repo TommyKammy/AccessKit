@@ -13,6 +13,7 @@ const noBody = async (response, status, code) => {
   const body = await response.json();
   assert.deepEqual(Object.keys(body).sort(), ['code', 'correlationId']);
   if (code) assert.equal(body.code, code);
+  return body;
 };
 export function writeCases(engine, open) {
   const pg = engine === 'PostgreSQL';
@@ -265,6 +266,17 @@ export function writeCases(engine, open) {
       await f.check(expire ? 1 : 2, expire ? 0 : 1);
     });
   }
+
+  scenario('REL-13 R-09: detail expiry during inspection delivers a single read error', async f => {
+    f.scan(text => { f.expire(); return clean(text); });
+    const { correlationId } = await noBody(await f.read(), 401, 'unauthenticated');
+    const seen = [];
+    const sink = { deliver(event) { seen.push(event); return { status: 'delivered' }; } };
+    assert.equal(await deliverDecision(f.decisions, sink), 'delivered');
+    assert.equal(await deliverDecision(f.decisions, sink), 'empty');
+    assert.deepEqual(seen.map(e => [e.eventId, e.type, e.outcome]), [['decision.' + correlationId, 'read', 'error']]);
+    await f.check(1, 0);
+  });
 
   scenario('I05/I06: field denial commits only a decision and delivery survives shutdown', async f => {
     await f.limitFields();

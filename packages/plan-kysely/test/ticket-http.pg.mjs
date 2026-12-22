@@ -225,6 +225,98 @@ for (const phase of ['scan', 'page recheck', 'final authority check']) {
   });
 }
 
+// REL-13. Observe the committed decision from a separate connection.
+async function detailFailure(status, expected) {
+  const response = await get('/ticket-1');
+  assert.equal(response.status, status);
+  assert.equal(response.headers.has('etag'), false);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ['code', 'correlationId']);
+  assert.equal(body.code, status === 401 ? 'unauthenticated' : 'unavailable');
+  const rows = await owner.selectFrom('ticket_decisions')
+    .select(['correlation_id', 'tenant_id', 'operation', 'resource_id', 'decision']).execute();
+  assert.deepEqual(rows, expected.map(decision => ({
+    correlation_id: body.correlationId, tenant_id: 'org-a', operation: 'read', resource_id: 'ticket-1', decision,
+  })));
+}
+
+for (const [label, change] of [
+  ['revocation', () => host.revoke(token)],
+  ['expiry', () => { offset = 3700000; }],
+]) test('REL-13 R-09: ' + label + ' during detail inspection records one error', async () => {
+  inspect = async text => { await change(); return clean(text); };
+  await detailFailure(401, ['error']);
+  await refused('/ticket-1', 401);
+  assert.equal(await count('ticket_decisions'), 1);
+  assert.equal(calls.length, 1);
+});
+
+const decisionInsert = text => text.includes('insert into "ticket_decisions"');
+for (const [label, change, status] of [
+  ['row version', () => admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'"), 503],
+  ['membership', () => admin("UPDATE ticket_readers SET member=false WHERE principal_id='staff'"), 503],
+  ['revocation', () => host.revoke(token), 503],
+  ['expiry', () => { offset = 3700000; }, 401],
+  ['deadline', () => { elapsed = 5000; }, 503],
+]) test('REL-13 R-08: late ' + label + ' replaces rolled-back detail allow with one error', async () => {
+  elapsed = 0;
+  const steps = [];
+  trace = text => {
+    if (decisionInsert(text)) {
+      steps.push('insert');
+      if (steps.length === 1) return change();
+    } else if (steps.length && /^(rollback|commit)$/i.test(text)) steps.push(text.toLowerCase());
+  };
+  await detailFailure(status, ['error']);
+  assert.deepEqual(steps, ['insert', 'rollback', 'insert', 'commit']);
+  assert.equal(calls.length, 1);
+});
+
+test('REL-13 R-08: a host cannot borrow an outer transaction for its detail audit', async () => {
+  await db.transaction().execute(tx => assert.rejects(
+    createPgTicketHost({ db: tx, bindings, identity: testIdentity(), corpusLanguage: 'en' }),
+    /requires a pool/,
+  ));
+});
+
+test('REL-13 R-08: an unconfirmed rollback cannot start a second audit', async () => {
+  let inserts = 0, interrupted = false;
+  trace = text => {
+    if (decisionInsert(text) && ++inserts === 1) return admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'");
+    if (inserts && text.toLowerCase() === 'rollback') {
+      interrupted = true;
+      throw new Error('Rollback acknowledgement lost');
+    }
+  };
+  await detailFailure(503, []);
+  assert.equal(interrupted, true);
+  assert.equal(inserts, 1);
+});
+
+test('REL-13 R-08: no second decision after a lost commit acknowledgement', async () => {
+  let inserts = 0;
+  trace = text => {
+    if (decisionInsert(text)) inserts++;
+    if (inserts && text.toLowerCase() === 'commit') throw new Error('Acknowledgement lost');
+  };
+  await detailFailure(503, ['allow']);
+  assert.equal(inserts, 1);
+});
+
+test('REL-13 R-08: a missing error insert fails closed without another retry', async () => {
+  await admin(`CREATE TRIGGER ignore_error BEFORE INSERT ON ticket_decisions
+    FOR EACH ROW WHEN (NEW.decision='error') EXECUTE FUNCTION ignore_decision()`);
+  let inserts = 0;
+  try {
+    trace = text => {
+      if (decisionInsert(text) && ++inserts === 1) return admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'");
+    };
+    await detailFailure(503, []);
+    assert.equal(inserts, 2);
+  } finally { await admin('DROP TRIGGER ignore_error ON ticket_decisions'); }
+});
+
 test('I10: silent decision failure rolls back cursor issuance', async () => {
   await admin(`CREATE TRIGGER ignore BEFORE INSERT ON ticket_decisions FOR EACH ROW EXECUTE FUNCTION ignore_decision()`);
   try {

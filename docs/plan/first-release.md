@@ -51,6 +51,6 @@
 | REL-10 利用側検証 | [保存した候補を空の3構成に再導入](rel-10/README.md)。[公開入口、型、peer、Web、Quickstart、TicketとProjectの実HTTPを照合](../measurements/REL-10-consumer.md)。Linux x64での確認は残る |
 | REL-11 性能・障害 | [専用ジョブと再照合手順](rel-11/README.md)。[Linux x64の正式測定と障害試験](../measurements/REL-11-measurements.md)で初回NO-GOを保存。cursor保持件数の照合修正後は12差が上限内、障害・復旧試験も合格 |
 | REL-12 独立レビュー | [指摘と修正記録](../measurements/REL-12-review-fixes.md)。R-01はHTTP比較の制限を明記する方針をPOが採択。R-02〜05はコメント、[レビュー指示書](../review/v0.1-independent-review.md)、ADRの例、試験の参照を修正 |
-| REL-13 候補確定 | [固定と再検証](rel-13/README.md)、[配布用SBOM](../measurements/REL-13-distribution.cdx.json)、[レビュー範囲](../measurements/REL-13-review.md)、[リリースノート](../release-notes/0.1.0.md)を記録。[正式測定の不合格](../measurements/REL-13-candidate.md)により公開手続きは停止 |
+| REL-13 候補確定 | [固定と再検証](rel-13/README.md)、[配布用SBOM](../measurements/REL-13-distribution.cdx.json)、[レビュー範囲](../measurements/REL-13-review.md)、[リリースノート](../release-notes/0.1.0.md)を記録。[正式測定の不合格](../measurements/REL-13-candidate.md)により公開手続きは停止。[詳細の決定監査の修正](../measurements/REL-13-audit-fixes.md)は後続差分。再レビューと次候補の固定は未実施 |
 | REL-14 判定 | 公開名・版・スコープ権限、POが指定した非公開窓口の掲載と受付確認の証跡を照合する。未開設のまま公開を提案しない。既知の不合格と不足証拠を列挙し、公開候補の判定とPOの公開承認を別々に記録する |
 | REL-15 公開 | 明示承認された候補・版・対象だけをタグ、GitHub Release、npm配布に反映し、公開物の同一性と新規導入を確認する |

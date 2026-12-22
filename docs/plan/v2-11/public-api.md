@@ -96,7 +96,7 @@ function asRead<T extends TObject>(
 
 | 操作 | ホストが受け取る引数と返すもの | 確定前の責任 |
 |---|---|---|
-| 詳細 | `readRoute({ path, prepare })` の `prepare(request: ReadRequest<P>)` に `id`。`ReadSetup` または `undefined` | `load` で対象を取得し、`finalCheck` で所属・権限版・行版・期限を照合。許可・拒否のうち該当する決定を1件記録。`recordRefusal` などの必須記録を通知専用の `settled` に任せない |
+| 詳細 | `readRoute({ path, prepare })` の `prepare(request: ReadRequest<P>)` に `id`。`ReadSetup` または `undefined` | `load` で対象を取得し、`finalCheck` で所属・権限版・行版・期限を照合。[詳細の決定監査](../v2-05/ticket-contract.md)を1件記録。許可の取消を確認したときは別取引で失敗を記録。`recordRefusal` などの必須記録を通知専用の `settled` に任せない |
 | 一覧 | `listRoute({ path, statuses, prepare })` の `prepare(request, query: ListQuery)` に `limit, status?, cursor?`。`ListSetup` | `select(plan)` で認可条件とfilterをLIMIT前に適用し、ID昇順で最大 `limit + 1` 件を返す。`checkItem(row)` は返す各行の追加検査。`finish(status)` で先読みを含めて失効と行版を再確認し、cursor発行前と確定直前に期限を確認。成功時だけ続きと監査を同じ取引で確定 |
 | 更新 | `writeRoute({ path, prepare })` の `prepare(request: WriteRequest<P>)` に `id, operationId, expectedVersion, patch, attempt`（1または2）。`WriteSetup` または `undefined` | `action, inputDlp, load, prior, visible, commit, finalCheck` を用意。`prior()` とロック下で同一操作を照合。`commit(command, context, prepareResponse)` は `WriteCommit` を返す。変更前に再認可・版照合、更新後に再読取・保護を行い、業務行・受領証・成功outboxを同時確定。項目拒否では業務行を変えずdeny監査を確定 |
 | 受領証 | `receiptRoute({ path, operationIdInQuery?, prepare })` の `prepare` は `principal, operationId, signal, correlationId, deadlineExpired`。`{ lookup, visible }` を返す | `lookup()` はテナントと主体で限定した受領証または `undefined`。`visible()` で現在の所属を再確認。パス形式と固定パスのクエリ形式で同じ処理を使う。クエリは `encodeURIComponent` で符号化し一度だけ復号 |

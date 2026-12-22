@@ -3,7 +3,7 @@
 import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { checkListResource } from '@accesskit/plan-kysely/list';
 import { checkCursorTable, findCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
-import { ticketReadContract } from './store.mjs';
+import { detailDecision, ticketReadContract } from './store.mjs';
 import { createResourceHost, ticketModel } from './host.mjs';
 import { pgOperations } from './pg-operations.mjs';
 
@@ -28,6 +28,9 @@ const tenant = (db, tenantId, run) => withAuthzContext(db, { 'accesskit.tenant_i
 const epoch = row => 't' + row.policy_epoch + '.p' + row.epoch;
 const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileId, issuer, subject]);
 
+// The transaction runner propagates this private signal only after rollback.
+class StaleDetail extends Error {}
+
 export async function createPgTicketHost(options) {
   const settings = ticketReadContract();
   return createPgResourceHost(options, settings, {
@@ -39,6 +42,8 @@ export async function createPgTicketHost(options) {
 
 export async function createPgResourceHost({ db, identity, provider, corpusLanguage, bindings, writes = false, monotonicNow },
   { compiled, protection, def }, model) {
+  // A caller-owned transaction cannot confirm rollback before we record a refusal.
+  if (db.isTransaction) throw new TypeError('Resource host requires a pool');
   const { resource, columns, readers, policies, decisions } = model;
   const { mapping, table, subjectType } = resource;
   for (const check of [await checkListResource(db, resource), await checkCursorTable(db),
@@ -94,7 +99,8 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
       access_epoch: ctx.principal.accessEpoch, operation, resource_id: ctx.id ?? null,
       resource_version: ctx.version ?? null, policy_digest: compiled.policyRef.digest, contract_version: def.version,
       ...model.auditFields?.(ctx, status, operation, hasItems),
-      decision: status === 200 ? 'allow' : status >= 500 ? 'error' : 'deny',
+      decision: operation === 'read' ? detailDecision(status)
+        : status === 200 ? 'allow' : status >= 500 ? 'error' : 'deny',
     }).executeTakeFirst();
     if (result.numInsertedOrUpdatedRows !== 1n) throw new Error('Decision not recorded');
   }
@@ -186,16 +192,27 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
       return row && loaded(row);
     }),
     current: (p, id, version) => tenant(db, p.tenantId, tx => current(tx, p, id, version)),
-    finish: (ctx, status) => tenant(db, ctx.principal.tenantId, async tx => {
-      if (await revoked(tx, ctx.credential)) status = 401;
-      if ((status === 200 || status === 503) && !await current(tx, ctx.principal, ctx.id, ctx.version)) status = 404;
-      status = ctx.requestStatus(status);
-      await audit(tx, ctx, status, 'read');
-      if (status === 200 && (!await current(tx, ctx.principal, ctx.id, ctx.version) || await revoked(tx, ctx.credential) || ctx.requestStatus(status) !== 200)) {
-        throw new Error('Stale detail');
+    async finish(ctx, status) {
+      const run = fn => tenant(db, ctx.principal.tenantId, fn);
+      try {
+        return await run(async tx => {
+          if (await revoked(tx, ctx.credential)) status = 401;
+          if ((status === 200 || status === 503) && !await current(tx, ctx.principal, ctx.id, ctx.version)) status = 404;
+          status = ctx.requestStatus(status);
+          await audit(tx, ctx, status, 'read');
+          if (status === 200 && (!await current(tx, ctx.principal, ctx.id, ctx.version) ||
+              await revoked(tx, ctx.credential) || ctx.requestStatus(status) !== 200)) {
+            throw new StaleDetail();
+          }
+          return status;
+        });
+      } catch (error) {
+        // No retry on insert/rollback failure or an ambiguous COMMIT.
+        if (!(error instanceof StaleDetail)) throw error;
+        await run(tx => audit(tx, ctx, 503, 'read'));
+        return 503;
       }
-      return status;
-    }),
+    },
     close() {}, // the application pool belongs to the host
   };
   if (writes) store.ops = await pgOperations({ db, model, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit });
