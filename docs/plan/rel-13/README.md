@@ -1,6 +1,6 @@
 # REL-13　固定候補の再検証
 
-[候補記録](../../measurements/REL-13-candidate.md)と[レビュー対象の照合](../../measurements/REL-13-review.md)を合わせて読む。製品は `23a07c3`、Linuxの検証ジョブは `f2be58c`、この文書と検証結果は後続の証跡。検証用ブランチの先端を製品として扱わない。公開判断は[REL-14](../first-release.md)で行う。
+[候補記録](../../measurements/REL-13-candidate.md)と[レビュー対象の照合](../../measurements/REL-13-review.md)を合わせて読む。製品は `23a07c3`、Linuxの検証ジョブは `f2be58c`、この文書と検証結果は後続の証跡。検証用ブランチの先端を製品として扱わない。[REL-14の公開判定](../../measurements/REL-14-decision.md)はNO-GO。PR #108統合後のmainの検証結果と、この候補の正式測定を分けて記録した。
 
 ## 後続のレビュー記録
 
