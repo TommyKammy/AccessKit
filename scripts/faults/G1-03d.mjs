@@ -40,7 +40,7 @@ export default {
     { name: "重複の受領を再生せず200の受領だけにする", edits: [{ file: WRITE, find: "          if (why.reason === 'duplicate') return await replay(s, { status: 'replay', receipt: why.receipt }, 'commit');", replace: "        if (why.reason === 'duplicate') return finish(s, 200, receiptAnswer(why.receipt));" }] },
     // The commit's outcomes and the answer table (ADR-040)
     { name: "commitの結果の形を確かめない", edits: [{ file: WRITE, find: "          if (out === undefined) throw BAD_COMMIT;\n", replace: "          if (out === undefined) return { status: 'committed', after: undefined };\n" }] },
-    { name: "受領のないcommittedを受ける", edits: [{ file: WRITE, find: "  if (v.status === 'committed') return isJsonObject(v.receipt) ? (v as WriteCommit) : undefined;", replace: "  if (v.status === 'committed') return v as WriteCommit;" }] },
+    { name: "受領のないcommittedを受ける", edits: [{ file: WRITE, find: "  if (v.status === 'committed') return isReceipt(v.receipt, operationId) ? (v as WriteCommit) : undefined;", replace: "  if (v.status === 'committed') return v as WriteCommit;" }] },
     { name: "commit後に受領を見せてよいか確かめない", edits: [{ file: WRITE, find: "        if (!shown) return finish(s, 404, error(404, 'not_found'), { withheld: true });\n", replace: "" }] },
     { name: "応答を渡さないとき受領の可視性を尋ね直さない", edits: [{ file: WRITE, find: "        if (r.response === undefined || shown === undefined) shown =", replace: "        if (shown === undefined) shown =" }] },
     { name: "応答の最終の検査の後に受領の可視性を尋ねる", edits: [{ file: WRITE, find: "              shown = (await s.visible()) === true;\n              return shown && !expired() ? s.finalCheck(c) : false;", replace: "            return s.finalCheck(c);" }] },

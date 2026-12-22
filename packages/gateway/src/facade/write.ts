@@ -255,21 +255,28 @@ function takeSetup(given: unknown): WriteSetup | undefined {
   };
 }
 
+const RECEIPT_KEYS = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'];
+function isReceipt(value: unknown, operationId: string): value is JsonObject {
+  return isJsonObject(value) && Object.keys(value).length === RECEIPT_KEYS.length &&
+    RECEIPT_KEYS.every(k => Object.hasOwn(value, k) && typeof value[k] === 'string') &&
+    value.operationId === operationId && value.status === 'committed';
+}
+
 /** The host's commit outcome checked, or undefined for one of another shape. */
-function commitOf(v: unknown): WriteCommit | undefined {
+function commitOf(v: unknown, operationId: string): WriteCommit | undefined {
   if (!isPlainObject(v)) return undefined;
-  if (v.status === 'committed') return isJsonObject(v.receipt) ? (v as WriteCommit) : undefined;
+  if (v.status === 'committed') return isReceipt(v.receipt, operationId) ? (v as WriteCommit) : undefined;
   if (v.status !== 'rejected' || !(COMMIT_REJECTIONS as readonly unknown[]).includes(v.reason)) return undefined;
-  if (v.reason === 'duplicate' && !isJsonObject(v.receipt)) return undefined;
+  if (v.reason === 'duplicate' && !isReceipt(v.receipt, operationId)) return undefined;
   return v as WriteCommit;
 }
 
 /** The host's prior(), checked: undefined (none), a replay with its receipt, or a conflict. A value of another shape is the host's mistake. */
-function priorOf(v: unknown): PriorOperation | undefined | typeof HOST_ERROR {
+function priorOf(v: unknown, operationId: string): PriorOperation | undefined | typeof HOST_ERROR {
   if (v === undefined) return undefined;
   if (!isPlainObject(v)) return HOST_ERROR;
   if (v.status === 'conflict') return { status: 'conflict' };
-  if (v.status === 'replay' && isJsonObject(v.receipt)) return { status: 'replay', receipt: v.receipt };
+  if (v.status === 'replay' && isReceipt(v.receipt, operationId)) return { status: 'replay', receipt: v.receipt };
   return HOST_ERROR;
 }
 
@@ -397,7 +404,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       if (setup === undefined) return expired() ? error(503, 'unavailable') : error(404, 'not_found');
       // The same operation, committed already: answered from its receipt, before any decision.
       if (expired()) return finish(setup, 503, error(503, 'unavailable'));
-      const first = priorOf(await call(() => setup!.prior()));
+      const first = priorOf(await call(() => setup!.prior()), operationId);
       if (expired()) return finish(setup, 503, error(503, 'unavailable'));
       if (first === HOST_ERROR) return finish(setup, 500, undefined);
       if (first !== undefined) return await replay(setup, first, 'prior');
@@ -433,7 +440,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
           },
           ...(s.refreshPrincipal === undefined ? {} : { refreshPrincipal: (c: CallContext) => s.refreshPrincipal!(c) }),
           commit: async (command, c, prepareResponse): Promise<CommitOutcome> => {
-            const out = commitOf(await s.commit(command, c, prepareResponse));
+            const out = commitOf(await s.commit(command, c, prepareResponse), operationId);
             if (out === undefined) throw BAD_COMMIT;
             outcome = out;
             return out.status === 'committed' ? { status: 'committed', after: out.after, ...(out.prepared === undefined ? {} : { prepared: out.prepared }) } : { status: 'rejected' };
@@ -515,7 +522,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
         if (status === 503) return finish(s, 503, error(503, 'unavailable'));
         // A refusal by the decision (404) or the validation (400) may come from the change of another
         // request of this same operation, committed after the first lookup: look once more.
-        const late = priorOf(await call(() => s.prior()));
+        const late = priorOf(await call(() => s.prior()), operationId);
         if (expired()) return finish(s, 503, error(503, 'unavailable'));
         if (late === HOST_ERROR) return finish(s, 500, undefined);
         if (late !== undefined) return await replay(s, late, 'late');
@@ -566,7 +573,6 @@ export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P
   }
   if (operationIdInQuery && path.includes(':')) throw new TypeError('receiptRoute: expected a fixed path');
   const param = operationIdInQuery ? undefined : idParamOf(path);
-  const keys = ['operationId', 'purpose', 'status', 'resourceType', 'resourceId', 'resourceVersion', 'committedAt'];
   async function handle({ principal, params, query, signal, correlationId, deadlineExpired }: RouteInput<P>): Promise<RouteAnswer> {
     const missing: RouteAnswer = { status: 404, body: { code: 'not_found', correlationId } };
     const unavailable: RouteAnswer = { status: 503, body: { code: 'unavailable', correlationId } };
@@ -581,9 +587,7 @@ export function receiptRoute<P>(options: ReceiptRouteOptions<P>): GatewayRoute<P
       const receipt = await s.lookup();
       if (expired()) return unavailable;
       if (receipt === undefined) return missing;
-      if (!isJsonObject(receipt) || Object.keys(receipt).length !== keys.length ||
-          keys.some(k => !Object.hasOwn(receipt, k) || typeof receipt[k] !== 'string') ||
-          receipt.operationId !== operationId || receipt.status !== 'committed') return unavailable;
+      if (!isReceipt(receipt, operationId)) return unavailable;
       const answer = receiptAnswer(receipt);
       const visible = await s.visible();
       return expired() ? unavailable : visible === true ? answer : missing;
