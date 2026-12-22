@@ -141,7 +141,7 @@ test('key sets: only public, usable keys with a unique kid are kept', async () =
 
   const rsaOnly = compile([profileDef({ algorithms: ['RS256'] })]).profiles[0];
   const weak = { jwk: { ...generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' }), kid: 'weak' } };
-  const left = createKeySet({ keys: [keysRS.jwk, keysES.jwk, keysED.jwk, weak.jwk, { ...keysRS2.jwk, use: 'enc' }, { ...keysPS.jwk, alg: 'PS256' }, { ...keysB.jwk, key_ops: ['sign'] }, { kty: 'oct', kid: 'k-1' }] }, rsaOnly);
+  const left = createKeySet({ keys: [keysRS.jwk, keysES.jwk, keysED.jwk, weak.jwk, { ...keysRS2.jwk, use: 'enc' }, { ...keysPS.jwk, alg: 'PS256' }, { ...keysB.jwk, key_ops: ['sign'] }, { kty: 'oct', kid: 'k-1' }, { kty: 'toString', kid: 'unknown' }] }, rsaOnly);
   assert.equal(left.status, 'ok');
   assert.deepEqual([...left.keySet.kids], ['rs-1'], 'other types, weak RSA, enc keys, other algs and sign-only keys are left out');
 
