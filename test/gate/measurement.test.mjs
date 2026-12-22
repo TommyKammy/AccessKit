@@ -125,20 +125,25 @@ test('R-06: a deadline failure requires finite, consistent timings from the same
   }
 });
 
+const harness = 'c'.repeat(40);
+function workflowFixture() {
+  const report = { ...fixture(), harness, run: '123', platform: 'linux', arch: 'x64',
+    calls: { analyzed: 60198, anonymized: 0 } };
+  for (const row of report.series) {
+    const size = row.analyzer / row.audits;
+    row.issued = row.route === 'list' ? row.audits : 0;
+    row.retained = Math.min(100, row.issued);
+    row.dlpMs = Array(row.attempts).fill(1);
+    row.inspections = Array.from({ length: row.audits }, () => Array(size).fill(1 / size));
+  }
+  return report;
+}
+
 test('REL-13 R-16: workflow evidence and individual inspections are mandatory even after primary failure', t => {
   const dir = mkdtempSync(join(tmpdir(), 'ak-gate-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const harness = 'c'.repeat(40);
   function run(change, expected, code, complete = false) {
-    const report = { ...fixture(), harness, run: '123', platform: 'linux', arch: 'x64',
-      calls: { analyzed: 60198, anonymized: 0 } };
-    for (const row of report.series) {
-      const size = row.analyzer / row.audits;
-      row.issued = row.route === 'list' ? row.audits : 0;
-      row.retained = Math.min(100, row.issued);
-      row.dlpMs = Array(row.attempts).fill(1);
-      row.inspections = Array.from({ length: row.audits }, () => Array(size).fill(1 / size));
-    }
+    const report = workflowFixture();
     change(report);
     const primary = checkMeasurements(report, candidate);
     writeFileSync(join(dir, 'report.json'), JSON.stringify(report));
@@ -183,4 +188,153 @@ test('REL-13 R-16: workflow evidence and individual inspections are mandatory ev
   ]) run(r => change(r, overrun(r, 'list')), 'INCOMPLETE', 2);
   run(r => { r.series[0].inspections.push(Array(20).fill(301)); }, 'INCOMPLETE', 2);
   run(r => { r.series[0].inspections[0] = [301]; }, 'INCOMPLETE', 2);
+});
+
+const preview = 'ADR-072-HTTP-1';
+const runPreview = report => checkMeasurements(report, candidate, preview);
+function common(report, pair, route, a, d) {
+  for (const row of report.series) {
+    if (row.pair === pair && row.route === route && row.arm !== 'live')
+      row.ms.fill(row.arm === 'A' ? a : d);
+  }
+}
+
+test('ADR-072: only Ticket list (20) has a separate target and ceiling, including DA', () => {
+  const report = { ...fixture(), protocol: preview };
+  common(report, 1, 'list', 1, 6.0001);
+  common(report, 2, 'list', 290, 300);
+  common(report, 3, 'list', 2, 1);
+  const result = runPreview(report);
+  assert.equal(result.decision, 'GO');
+  assert.equal(result.protocol, preview);
+  assert.equal(result.deltas.length, 12);
+  assert.deepEqual(result.listOverTarget, [
+    { pair: 1, order: 'AD', aP95: 1, dP95: 6.0001, ms: 5.0001 },
+    { pair: 2, order: 'DA', aP95: 290, dP95: 300, ms: 10 },
+  ]);
+  for (const row of report.series.filter(row => row.arm === 'live')) {
+    row.ms[0] = row.ms[1] = 300.0001;
+    assert.deepEqual(runPreview(report).failed, [[row.pair, row.arm, row.resource, row.route].join('/')]);
+    row.ms[0] = row.ms[1] = 300;
+  }
+  for (let pair = 0; pair < 4; pair++) common(report, pair, 'list', 1, 11);
+  assert.equal(runPreview(report).decision, 'GO');
+  assert.deepEqual(runPreview(report).listOverTarget.map(item => item.order), ['AD', 'AD', 'DA', 'AD']);
+  common(report, 0, 'list', 295, 301);
+  assert.deepEqual(runPreview(report).failed, ['0/D/Ticket/list']);
+});
+
+test('ADR-072: the 285th unrounded observation decides every pair and route independently', () => {
+  for (let pair = 0; pair < 4; pair++) for (const route of ['list', 'detail', 'patch']) {
+    const report = { ...fixture(), protocol: preview };
+    const limit = route === 'list' ? 10 : 5;
+    const d = report.series.find(row => row.pair === pair && row.arm === 'D' && row.route === route);
+    d.ms.fill(1 + limit).fill(1 + limit + 0.0001, 0, 15);
+    assert.equal(runPreview(report).decision, 'GO');
+    d.ms[15] = 1 + limit + 0.0001;
+    assert.deepEqual(runPreview(report).failed, [pair + '/' + route]);
+    assert.equal(runPreview(report).listOverTarget.length, route === 'list' ? 1 : 0);
+    report.series.push({ ...d, ms: Array(300).fill(1) });
+    report.series.at(-2).ms.pop();
+    const result = runPreview(report);
+    assert.equal(result.decision, 'NO-GO');
+    assert.ok(result.missing.length);
+  }
+});
+
+test('ADR-072: no implicit upgrades, downgrades or mixed candidates', () => {
+  const legacy = fixture();
+  common(legacy, 0, 'list', 1, 6.0001);
+  assert.equal(checkMeasurements(legacy, candidate).decision, 'NO-GO');
+  assert.equal(runPreview(legacy).decision, 'INCOMPLETE');
+  const report = { ...legacy, protocol: preview };
+  assert.equal(checkMeasurements(report, candidate).decision, 'INCOMPLETE');
+  assert.equal(runPreview(report).decision, 'GO');
+  for (const protocol of [null, '', 'ADR-072-HTTP-2']) {
+    assert.equal(checkMeasurements({ ...report, protocol }, candidate, protocol).decision, 'INCOMPLETE');
+  }
+  assert.equal(runPreview({ ...report, candidate: { ...candidate, lock: 'e'.repeat(64) } }).decision, 'INCOMPLETE');
+  report.series[0].ms.pop();
+  assert.equal(runPreview(report).decision, 'INCOMPLETE');
+});
+
+test('ADR-072: workflow recomputes disclosures, verifies identity and keeps inspection failures', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ak-072-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  function run(change, expected, edit = () => {}, flag = '--workflow-072') {
+    const report = { ...workflowFixture(), protocol: preview };
+    common(report, 2, 'list', 290, 300);
+    change(report);
+    const decision = { candidate, ...runPreview(report) };
+    edit(decision, report);
+    writeFileSync(join(dir, 'report.json'), JSON.stringify(report));
+    writeFileSync(join(dir, 'decision.json'), JSON.stringify(decision));
+    const result = spawnSync('python3', ['-B', 'docs/plan/rel-11/check_samples.py', dir, flag,
+      candidate.commit, harness, '123', String(['GO','NO-GO','INCOMPLETE'].indexOf(decision.decision))],
+      { encoding: 'utf8' });
+    assert.equal(result.status, ['GO','NO-GO','INCOMPLETE'].indexOf(expected), result.stderr || result.stdout);
+    const gate = JSON.parse(readFileSync(join(dir, 'gate.json')));
+    assert.equal(gate.decision, expected);
+    if (flag === '--workflow-072') {
+      assert.equal(gate.protocol, preview);
+      assert.deepEqual(gate.listOverTarget, gate.samplesVerified ? decision.listOverTarget : null);
+      if (gate.samplesVerified) assert.match(result.stdout, /pair 2 DA A=290 ms D=300 ms delta=\+10 ms/);
+    }
+    return gate;
+  }
+  const unchanged = () => {};
+  const atDeadline = r => {
+    const row = r.series.at(-1);
+    row.dlpMs[0] = row.inspections[3][0] = 300;
+  };
+  assert.equal(run(atDeadline, 'GO').samplesVerified, true);
+  const slow = r => common(r, 0, 'list', 1, 11.0001);
+  assert.equal(run(slow, 'NO-GO').samplesVerified, true);
+  const contradicted = run(slow, 'NO-GO', d => { d.decision = 'GO'; d.failed = []; });
+  assert.equal(contradicted.samplesVerified, false);
+  run(r => common(r, 0, 'list', 295, 301), 'NO-GO');
+  run(r => common(r, 3, 'patch', 1, 6.0001), 'NO-GO');
+  run(r => { r.series.pop(); }, 'INCOMPLETE');
+  run(r => { slow(r); r.series.pop(); }, 'NO-GO');
+  run(r => { r.harness = 'd'.repeat(40); }, 'INCOMPLETE');
+  run(unchanged, 'INCOMPLETE', unchanged, '--workflow');
+  for (const edit of [
+    d => { d.protocol = 'ADR-064-HTTP-1'; }, (d, r) => { r.protocol = 'ADR-064-HTTP-1'; },
+    d => { delete d.listOverTarget; }, d => { d.listOverTarget = []; },
+    d => { d.listOverTarget[0].order = 'AD'; }, d => { d.listOverTarget[0].aP95++; },
+    (d, r) => { r.series.reverse(); },
+  ]) run(unchanged, 'INCOMPLETE', edit);
+  for (const resource of ['Ticket', 'Project']) {
+    const gate = run(r => {
+      const row = r.series.find(s => s.arm === 'live' && s.resource === resource && s.route === 'list');
+      row.ms[0] = 310;
+      row.dlpMs[0] = row.inspections[3][0] = 300.0001;
+      r.series[0].ms.pop();
+    }, 'NO-GO');
+    assert.equal(gate.primary, 'INCOMPLETE');
+    assert.equal(gate.inspectionOverDeadline, true);
+  }
+});
+
+test('ADR-072: only the dedicated workflow selects the new protocol and external pin', async () => {
+  const { revision } = await import('../../docs/plan/rel-11/revision.mjs');
+  const current = revision(['--adr-072']);
+  assert.equal(current.protocol, preview);
+  assert.equal(current.mode, '--workflow');
+  assert.ok(current.verifier.endsWith('/rel-14-adr-072/verify.sh'));
+  for (const args of [[], ['--rel-13'], ['--rel-14'], ['--rel-14-f315bf9']]) {
+    assert.equal(revision(args).protocol, 'ADR-064-HTTP-1');
+    assert.notEqual(revision(args).verifier, current.verifier);
+  }
+  assert.throws(() => revision(['--other']));
+  assert.throws(() => revision(['--adr-072', '--rel-14']));
+  const workflow = readFileSync('.github/workflows/rel-14-adr-072.yml', 'utf8');
+  for (const part of [
+    'branches: [release/rel-14-adr-072]', 'docs/measurements/REL-14-adr-072/candidate.txt',
+    'test "$GITHUB_RUN_ATTEMPT" = 1', 'git checkout --detach "$GITHUB_SHA^"',
+    'rel-14-adr-072/verify.sh" --workflow', 'max-parallel: 1', 'stage: [measure, faults, consumer]',
+    'measure.mjs" "$RUNNER_TEMP/results" --adr-072', 'scripts/check-measurements.mjs --adr-072',
+    'check_samples.py "$results" --workflow-072', 'consume.mjs" "$out" --adr-072',
+    'cat "$results/samples.log"', 'GITHUB_STEP_SUMMARY', 'exit "$status"', '/results/gate.json',
+  ]) assert.ok(workflow.includes(part), part);
 });

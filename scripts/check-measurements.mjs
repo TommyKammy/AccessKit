@@ -1,4 +1,4 @@
-// ADR-064 §4. Offline check of the HTTP timing evidence only, never a release decision.
+// ADR-064 §4 and ADR-072. Offline check of the HTTP timing evidence only, never a release decision.
 // No network, DB, warmup or retry. The runner and evidence must belong to the same candidate.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -11,14 +11,20 @@ const duration = n => Number.isFinite(n) && n > 0;
 const samples = (values, count) => Array.isArray(values) && values.length === count &&
   Array.from(values).every(duration);
 
-export function checkMeasurements(report, candidate) {
+const legacy = 'ADR-064-HTTP-1';
+const preview = 'ADR-072-HTTP-1';
+
+// The caller selects the protocol before collection. A report cannot opt into a higher limit.
+export function checkMeasurements(report, candidate, protocol = legacy) {
+  const listOverTarget = [];
   const missing = [], failed = [], deltas = [], live = [];
   const result = () => ({ decision: failed.length ? 'NO-GO' : missing.length ? 'INCOMPLETE' : 'GO',
-    missing, failed, deltas, live });
+    missing, failed, deltas, live,
+    ...(protocol === preview ? { protocol, listOverTarget } : {}) });
   if (!/^[0-9a-f]{40}$/.test(candidate?.commit) || !/^[0-9a-f]{64}$/.test(candidate?.lock) ||
       typeof candidate.commit !== 'string' || typeof candidate.lock !== 'string' ||
       report?.candidate?.commit !== candidate.commit || report.candidate.lock !== candidate.lock ||
-      report.protocol !== 'ADR-064-HTTP-1' || !Array.isArray(report.series)) {
+      ![legacy, preview].includes(protocol) || report.protocol !== protocol || !Array.isArray(report.series)) {
     missing.push('candidate or protocol');
     return result();
   }
@@ -87,8 +93,12 @@ export function checkMeasurements(report, candidate) {
     const a = seen.get(pair + '/A/Ticket/' + route);
     const d = seen.get(pair + '/D/Ticket/' + route);
     if (a === undefined || d === undefined) continue;
-    deltas.push({ pair, route, ms: d - a });
-    if (d - a > 5) failed.push(pair + '/' + route);
+    const ms = d - a;
+    deltas.push({ pair, route, ms });
+    const previewList = protocol === preview && route === 'list';
+    if (previewList && ms > 5)
+      listOverTarget.push({ pair, order: pair === 0 ? 'AD' : orders[pair - 1], aP95: a, dP95: d, ms });
+    if (ms > (previewList ? 10 : 5)) failed.push(pair + '/' + route);
   }
   return result();
 }
@@ -98,8 +108,18 @@ if (import.meta.main) {
   if (git('status', '--porcelain')) throw new Error('Check against a clean candidate with evidence outside the checkout');
   const candidate = { commit: git('rev-parse', 'HEAD'),
     lock: createHash('sha256').update(readFileSync('pnpm-lock.yaml')).digest('hex') };
-  const report = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : null;
-  const result = checkMeasurements(report, candidate);
+  const args = process.argv.slice(2);
+  const protocol = args[0] === '--adr-072' ? preview : legacy;
+  if (protocol === preview) args.shift();
+  let report = null;
+  if (args.length === 1 && !args[0].startsWith('--')) {
+    try {
+      report = JSON.parse(readFileSync(args[0], 'utf8'));
+    } catch (error) {
+      console.error('Cannot read measurement report:', error.name);
+    }
+  }
+  const result = checkMeasurements(report, candidate, protocol);
   console.log(JSON.stringify({ candidate, ...result }));
   process.exitCode = { GO: 0, 'NO-GO': 1, INCOMPLETE: 2 }[result.decision];
 }

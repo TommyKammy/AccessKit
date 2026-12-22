@@ -1,0 +1,155 @@
+name: REL-14 ADR-072
+on:
+  push:
+    branches: [release/rel-14-adr-072]
+    paths:
+      - 'docs/measurements/REL-14-adr-072/candidate.txt'
+permissions:
+  contents: read
+concurrency:
+  group: accesskit-rel-11
+  cancel-in-progress: false
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        stage: [measure, faults, consumer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.13.0'
+          package-manager-cache: false
+      - name: Pin both checkouts and prepare isolated services
+        run: |
+          set -eu
+          test "$RUNNER_ARCH" = X64
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git clone --local --no-checkout . "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git checkout --detach "$GITHUB_SHA^"
+          bash "$GITHUB_WORKSPACE/docs/plan/rel-14-adr-072/verify.sh" --workflow
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+          docker pull postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+          for image in $(awk '/image: / {print $2}' integration/presidio/compose.yml); do
+            docker pull "$image"
+          done
+          bash "$GITHUB_WORKSPACE/docs/plan/rel-14-adr-072/verify.sh" --workflow
+      - name: Verify parity and collect all HTTP series sequentially
+        if: matrix.stage == 'measure'
+        run: |
+          set -eu
+          unset DATABASE_URL RUN_LIVE_PRESIDIO
+          cd "$RUNNER_TEMP/source"
+          node packages/plan-kysely/test/run-postgres.mjs --run "$GITHUB_WORKSPACE/docs/plan/rel-11/measure.mjs" "$RUNNER_TEMP/results" --adr-072
+      - name: Evaluate the recorded candidate even after an interrupted run
+        if: always() && matrix.stage == 'measure'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          bash "$GITHUB_WORKSPACE/docs/plan/rel-14-adr-072/verify.sh" --workflow
+          results="$RUNNER_TEMP/results"
+          mkdir -p "$results"
+          status=0
+          if test -s "$results/report.json"; then
+            set -- "$results/report.json"
+          else
+            set --
+            echo "::warning::Missing measurement report. Recording incomplete evidence."
+          fi
+          node scripts/check-measurements.mjs --adr-072 "$@" > "$results/decision.json" || status=$?
+          cat "$results/decision.json"
+          echo "PRIMARY_STATUS=$status" >> "$GITHUB_ENV"
+      - name: Require all series, inspection deadlines and workflow identity
+        if: always() && matrix.stage == 'measure'
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/results"
+          mkdir -p "$results"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          candidate=$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)
+          status=0
+          python3 -B docs/plan/rel-11/check_samples.py "$results" --workflow-072 \
+            "$candidate" "$GITHUB_SHA" "$GITHUB_RUN_ID" "${PRIMARY_STATUS:-missing}" > "$results/samples.log" || status=$?
+          cat "$results/samples.log"
+          {
+            echo '### ADR-072-HTTP-1 · Ticket list (20) · target +5 ms · limit +10 ms'
+            echo '```'
+            cat "$results/samples.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && matrix.stage == 'measure'
+        with:
+          name: rel-14-adr-072-evidence
+          path: |
+            ${{ runner.temp }}/results/report.json
+            ${{ runner.temp }}/results/decision.json
+            ${{ runner.temp }}/results/samples.log
+            ${{ runner.temp }}/results/gate.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Presidio startup, detection, deadlines, outages and Project rollback
+        if: matrix.stage == 'faults'
+        working-directory: ${{ runner.temp }}/source
+        run: pnpm run test:presidio
+      - name: Ticket refusal, rollback, restart, replay and audit delivery
+        if: matrix.stage == 'faults'
+        working-directory: ${{ runner.temp }}/source
+        run: pnpm run test:ticket
+      - name: PostgreSQL faults and HTTP contract gates
+        if: matrix.stage == 'faults'
+        working-directory: ${{ runner.temp }}/source
+        env:
+          AK_SEED: '20261203'
+          AK_RUNS: '2000'
+        run: pnpm run test:postgres
+      - name: Confirm candidate after service tests
+        if: always() && matrix.stage == 'faults'
+        working-directory: ${{ runner.temp }}/source
+        run: bash "$GITHUB_WORKSPACE/docs/plan/rel-14-adr-072/verify.sh" --workflow
+      - name: Check private packages and prepare frozen consumer metadata
+        if: matrix.stage == 'consumer'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          pnpm run package:check -- --json "$RUNNER_TEMP/standard.json"
+          pnpm run package:check -- --ticket-postgres --json "$RUNNER_TEMP/postgres.json"
+          node scripts/check-distribution.mjs "$RUNNER_TEMP/standard.json" "$RUNNER_TEMP/postgres.json"
+          pnpm run package:check -- --prepare-lock
+          for profile in gateway-only standard postgres; do
+            lock="test/consumer/locks/$profile.yaml"
+            cmp "$lock" "$lock.proposed"
+            rm "$lock.proposed"
+          done
+          bash "$GITHUB_WORKSPACE/docs/plan/rel-14-adr-072/verify.sh" --workflow
+      - name: Rebuild both copies, match pinned bytes and reinstall saved tarballs offline
+        if: matrix.stage == 'consumer'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d)
+          git rev-parse HEAD > "$out/commit"
+          shasum -a 256 release/preview.json pnpm-lock.yaml test/consumer/locks/*.json test/consumer/locks/*.yaml > "$out/inputs.sha256"
+          pnpm run package:check -- --candidate --offline --release-dir "$out/standard" --json "$out/standard.json"
+          pnpm run package:check -- --candidate --offline --ticket-postgres --release-dir "$out/postgres" --json "$out/postgres.json"
+          node scripts/check-distribution.mjs --candidate "$out/standard.json" "$out/postgres.json" "$out/standard" "$out/postgres" > "$out/checked.txt"
+          bash "$GITHUB_WORKSPACE/docs/plan/rel-14-adr-072/verify.sh" --artifacts "$out"
+          node "$GITHUB_WORKSPACE/docs/plan/rel-10/consume.mjs" "$out" --adr-072 > "$RUNNER_TEMP/peers.json"
+          cmp "$RUNNER_TEMP/peers.json" "$GITHUB_WORKSPACE/docs/measurements/REL-14-adr-072/peers.json"
+          bash "$GITHUB_WORKSPACE/docs/plan/rel-14-adr-072/verify.sh" --artifacts "$out"
+          cat "$out/checked.txt" >> "$GITHUB_STEP_SUMMARY"
