@@ -121,7 +121,7 @@ export function snapshot(
       const effect = internal.effects.get(node.id);
       if (allowed.has(node.id) && effect === 'block') blocked = true;
       if (!visible.has(node)) {
-        redacted ||= node.mask === 'remove' || effect === 'remove';
+        redacted ||= node.mask === 'remove' || (allowed.has(node.id) && effect === 'remove');
         return undefined;
       }
       if (typeof value !== 'string') return () => value as boolean | number | null;

@@ -2,7 +2,11 @@
 
 [ADR-066](../../adr/ADR-066-public-api.md)の付属資料。2026-12-21にPOが提案どおり採択した。対象は[ADR-065](../../adr/ADR-065-unified-architecture.md)の統合製品。以下は利用者が直接importする名前を定めるものであり、npmで導入可能な版を示すものではない。
 
+初めて組み込むときは[APIガイド](../../api/README.md)、クライアントからの利用には[Ticket HTTP API](../../api/ticket.md)を参照してください。
+
 ## 1. 最小の組込み
+
+[Quickstart](../../quickstart.md)は契約、認可、応答の保護を手元で確認する例です。HTTPの組込みには次の参照ホストを使用します。
 
 [V2-20の利用側試験](../../../test/consumer/ticket.mjs)では、製品のtarballで契約を生成し、[参照ホスト](../../../examples/reference-host/README.md)を起動する。PostgreSQLを使う場合は4操作と配送まで実行する。[V2-21のProject](../v2-21/project.md)でも同じ配布物を使い、旧分類で確定した操作を新分類で再送する。
 
@@ -49,8 +53,6 @@ const gateway = createGateway<PrincipalSnapshot>({
 | `audit-kysely` | `checkOutboxTable`, `enqueueAuditEvent`, `deliverOnce`, `claimNext`, `markDelivered`, `markRetry`, `markDead`, `release`, `outboxTableStatements`, `outboxGrantStatements` | `OutboxTable`, `OutboxCheck`, `DeliveryOptions`, `Delivery`, `DeliveryResult`, `ClaimedEvent` | 取引内の記録と独立した配送処理 |
 | `gateway/json` | `parseStrictJson`, `withinJsonLimits` | `JsonLimits`, `JsonResult`, `JsonValue` | ホスト境界での入力検査 |
 | `gateway/upstream` | `createUpstream` | `UpstreamOptions`, `UpstreamEndpoint`, `Upstream`, `UpstreamResult` | 登録した上流の取得。Ticketの必須依存にはしない |
-| `dlp-detectors/offsets` | — | — | 検査器間の内部連携専用。文字位置の換算 |
-| `audit/retraced` | — | — | [ADR-048](../../adr/ADR-048-retraced-real-integration.md)の採否待ち。初回の標準配送先にしない |
 
 ### 定義専用パッケージ（V2-14）
 
@@ -94,7 +96,7 @@ function asRead<T extends TObject>(
 
 | 操作 | ホストが受け取る引数と返すもの | 確定前の責任 |
 |---|---|---|
-| 詳細 | `readRoute({ path, prepare })` の `prepare(request: ReadRequest<P>)` に `id`。`ReadSetup` または `undefined` | `load` で対象を取得し、`finalCheck` で所属・権限版・行版・期限を照合。許可・拒否のうち該当する決定を1件記録。`recordRefusal` などの必須記録を通知専用の `settled` に任せない |
+| 詳細 | `readRoute({ path, prepare })` の `prepare(request: ReadRequest<P>)` に `id`。`ReadSetup` または `undefined` | `load` で対象を取得し、`finalCheck` で所属・権限版・行版・期限を照合。[詳細の決定監査](../v2-05/ticket-contract.md)を1件記録。許可の取消を確認したときは別取引で失敗を記録。`recordRefusal` などの必須記録を通知専用の `settled` に任せない |
 | 一覧 | `listRoute({ path, statuses, prepare })` の `prepare(request, query: ListQuery)` に `limit, status?, cursor?`。`ListSetup` | `select(plan)` で認可条件とfilterをLIMIT前に適用し、ID昇順で最大 `limit + 1` 件を返す。`checkItem(row)` は返す各行の追加検査。`finish(status)` で先読みを含めて失効と行版を再確認し、cursor発行前と確定直前に期限を確認。成功時だけ続きと監査を同じ取引で確定 |
 | 更新 | `writeRoute({ path, prepare })` の `prepare(request: WriteRequest<P>)` に `id, operationId, expectedVersion, patch, attempt`（1または2）。`WriteSetup` または `undefined` | `action, inputDlp, load, prior, visible, commit, finalCheck` を用意。`prior()` とロック下で同一操作を照合。`commit(command, context, prepareResponse)` は `WriteCommit` を返す。変更前に再認可・版照合、更新後に再読取・保護を行い、業務行・受領証・成功outboxを同時確定。項目拒否では業務行を変えずdeny監査を確定 |
 | 受領証 | `receiptRoute({ path, operationIdInQuery?, prepare })` の `prepare` は `principal, operationId, signal, correlationId, deadlineExpired`。`{ lookup, visible }` を返す | `lookup()` はテナントと主体で限定した受領証または `undefined`。`visible()` で現在の所属を再確認。パス形式と固定パスのクエリ形式で同じ処理を使う。クエリは `encodeURIComponent` で符号化し一度だけ復号 |
@@ -123,6 +125,8 @@ function asRead<T extends TObject>(
 | 503 | `unavailable` | 必須サービス・監査の失敗、期限超過、確定結果不明。COMMIT前の失敗は取消。開始後は受領証照会か同じ操作ID・同じ内容の再送で照合 |
 
 ## 6. 利用側から除外するもの
+
+[ADR-071](../../adr/ADR-071-preview-export-boundaries.md)で `@accesskit/dlp-detectors/offsets` と `@accesskit/audit/retraced` を配布から除外した。Secretlintの範囲検査は内部で行う。Retracedは試験専用で、実結合の判断は[ADR-048](../../adr/ADR-048-retraced-real-integration.md)で保留する。13単位・20入口の実行時exportと型の全件は[配布検査用の一覧](../../../test/consumer/public-surface.json)で照合する。
 
 `markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。[V2-11時点の検証範囲](../../measurements/V2-11-public-api.md)に続き、[V2-16](../../measurements/V2-16-protection.md)で下書きと封印操作を公開入口から除外した。[ADR-070](../../adr/ADR-070-private-route-registration.md)でGatewayの経路登録と送信長管理も内部に移した。旧 `@accesskit/facade` と `@accesskit/gateway/route` は使えない。
 

@@ -4,7 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateAuditEvent } from '@accesskit/audit';
-import { createRetracedSink, retracedEventOf, retracedTargetIdOf, DEFAULT_CRUD, RETRACED_API } from '@accesskit/audit/retraced';
+import { createRetracedSink, retracedEventOf, retracedTargetIdOf, DEFAULT_CRUD, RETRACED_API } from '../../../test/support/retraced.ts';
 import { startRetracedMock, createEventRequestProblem } from '../../../test/support/retraced-mock.mjs';
 import { ticketEvent, publishEvent, activateEvent, DIGEST_A, DIGEST_B } from './support.mjs';
 

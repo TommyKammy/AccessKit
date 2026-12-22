@@ -6,6 +6,7 @@
 //    sets are exactly the allowed ones (the core has none).
 // 2. Install the tarballs into an empty consumer outside the workspace (ADR-019 settings, no
 //    lifecycle scripts) and, from there:
+//    - type-check and run the Quickstart, including the invalid-policy example;
 //    - run test/consumer/app.mjs: imports resolve inside the consumer, the export surface, no deep
 //      imports, the authorization-cases fixtures through the CASL provider;
 //    - type-check test/consumer/app.ts against the published .d.ts files (strict, skipLibCheck off);
@@ -13,25 +14,44 @@
 //      modules each bundle pulls in, the gzip budgets (08 §2) and the third-party licenses.
 //
 // Usage: node scripts/package-check.mjs [--keep] [--json <file>] [--ticket-postgres] [--offline] [--prepare-lock]
+//        node scripts/package-check.mjs --quickstart [--offline]  (retain the standard example only)
 import { createHash } from 'node:crypto';
+import { checkQuickstart } from './quickstart.mjs';
 import { checkWeb } from './web-check.mjs';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 import ts from 'typescript';
 import { PACKAGES } from './product-packages.mjs';
+import { checkProductManifest, productExports } from './product-manifest.mjs';
+import { checkArchive, checkDeclarations } from './public-surface.mjs';
+import { checkPreview, packPreview, archiveName } from './preview.mjs';
+import { checkWorkspace } from './check-workspace.mjs';
+import { releaseInventory } from './release-inventory.mjs';
 import { consumerLock } from './consumer-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
+const quickstart = args.includes('--quickstart');
+if (quickstart && args.some(a => !['--', '--quickstart', '--offline'].includes(a))) {
+  throw new Error('Usage: pnpm run quickstart [-- --offline]');
+}
 const prepare = args.includes('--prepare-lock');
 const offline = args.includes('--offline');
 const keep = args.includes('--keep');
+const releaseDir = args.includes('--release-dir') ? args[args.indexOf('--release-dir') + 1] : undefined;
+if (args.includes('--release-dir') && (!releaseDir || releaseDir.startsWith('-') || prepare || existsSync(releaseDir))) {
+  throw new Error('--release-dir requires a new directory and a reviewed lock');
+}
 const ticketPg = args.includes('--ticket-postgres');
+const candidate = args.includes('--candidate');
+if (candidate && (!offline || keep || (!prepare && !releaseDir))) {
+  throw new Error('Candidate requires --offline, no --keep and a fresh --release-dir or --prepare-lock');
+}
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : undefined;
 
 /** Third-party schema builder and peers the consumer installs itself, as a host would (from the registry, ADR-019 settings). */
@@ -78,14 +98,10 @@ export const BUNDLES = Object.freeze({
     modules: (p) => /^(@accesskit\/(core|provider-casl|protector-json|enforcement)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
     gzipBudget: 100 * 1024, // AuthZ + projection + protection + enforcement (redact not adopted: ADR-026), provisional (08 §2)
   },
-  // I1-07: the port alone has no adapter in it; the adapter pulls in only the audit package.
+  // I1-07: the audit port includes no adapter.
   'audit-port': {
     source: "export { validateAuditEvent } from '@accesskit/audit';",
     modules: (p) => p === '@accesskit/audit/dist/index.js' || p === '@accesskit/audit/dist/event.js',
-  },
-  'audit-retraced': {
-    source: "export { validateAuditEvent } from '@accesskit/audit';\nexport { createRetracedSink } from '@accesskit/audit/retraced';",
-    modules: (p) => p.startsWith('@accesskit/audit/'),
   },
   // D2-01: the scanner alone pulls in only the dlp package (no core, no detector).
   dlp: {
@@ -106,8 +122,6 @@ export const BUNDLES = Object.freeze({
     source: "export { compileDlpProfile, createScanner } from '@accesskit/dlp';\nexport { emailDetector } from '@accesskit/dlp-detectors/email';\nexport { phoneDetector } from '@accesskit/dlp-detectors/phone';",
     modules: (p) => /^(@accesskit\/(dlp|dlp-detectors)|libphonenumber-js)\//.test(p),
   },
-  // D2-02b: for Node (@secretlint/core imports node:perf_hooks, and debug imports tty and util). The
-  // adapter pulls in only fold.js of dlp-detectors, never the phone library.
   // I3-01a: the plan adapter pulls in only itself and Kysely (neutral platform: no Node built-ins).
   // I3-04a: the root entry never pulls in the cursor store.
   'plan-kysely': {
@@ -167,10 +181,12 @@ export const BUNDLES = Object.freeze({
     modules: (p) => p.startsWith('@accesskit/gateway/dist/facade/') || p === '@accesskit/gateway/dist/mark.js'
       || p.startsWith('@accesskit/enforcement/') || p.startsWith('@accesskit/protector-json/') || p.startsWith('@accesskit/core/'),
   },
+  // Node only. ADR-071 keeps UTF-16 range validation inside this adapter,
+  // so its bundle must exclude dlp-detectors and the phone library.
   'dlp-secretlint': {
     source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",
     platform: 'node',
-    modules: (p) => p.startsWith('@accesskit/dlp-secretlint/') || p === '@accesskit/dlp-detectors/dist/offsets.js' || p === '@accesskit/dlp-detectors/dist/fold.js'
+    modules: (p) => p.startsWith('@accesskit/dlp-secretlint/')
       || /^(@secretlint\/(core|profiler|types)|@textlint\/regexp-string-matcher|debug|ms|picomatch|structured-source|boundary)\//.test(p),
   },
 });
@@ -189,41 +205,55 @@ export function packagePath(input) {
 }
 const packageOf = (p) => p.split('/').slice(0, p.startsWith('@') ? 2 : 1).join('/');
 
-const work = mkdtempSync(join(tmpdir(), 'ak-package-check-'));
-const report = { packages: {}, consumer: {}, bundles: {} };
+const work = mkdtempSync(join(tmpdir(), quickstart ? 'ak-quickstart-' : 'ak-package-check-'));
+const consumer = join(work, 'consumer');
+const report = { mode: candidate ? 'candidate' : 'private', packages: {}, consumer: {}, bundles: {} };
 async function checkDistribution() {
   const manifests = new Map();
+  if (candidate) {
+    report.preview = checkPreview();
+    if (releaseDir && (realpathSync(dirname(releaseDir)) + sep).startsWith(realpathSync(root) + sep)) {
+      throw new Error('Keep candidate archives outside the workspace');
+    }
+    if (JSON.parse(readFileSync(join(root, 'poc/g0/package.json'))).private !== true) {
+      throw new Error('The isolated PoC must remain private');
+    }
+    const errors = checkWorkspace(root);
+    if (errors.length) throw new Error(errors.join(', '));
+  }
   // 1. Tarballs.
   const tarballs = join(work, 'tarballs');
   mkdirSync(tarballs);
+  const initial = candidate ? join(work, 'private') : tarballs;
+  if (candidate) mkdirSync(initial);
   for (const [dir, spec] of Object.entries(PACKAGES)) {
-    const before = new Set(readdirSync(tarballs));
-    run('pnpm', ['pack', '--pack-destination', tarballs], join(root, 'packages', dir));
-    const file = readdirSync(tarballs).find((f) => !before.has(f));
-    const entries = run('tar', ['-tzf', join(tarballs, file)]).trim().split('\n').sort();
+    const before = new Set(readdirSync(initial));
+    run('pnpm', ['pack', '--ignore-scripts', '--pack-destination', initial], join(root, 'packages', dir));
+    const file = readdirSync(initial).find((f) => !before.has(f));
+    if (file !== archiveName(spec.name)) throw new Error('Unexpected archive name for ' + dir);
+    const entries = run('tar', ['-tzf', join(initial, file)]).trim().split('\n').sort();
     for (const e of entries) {
       check(/^package\/(package\.json|LICENSE|dist\/[A-Za-z0-9/_-]+(\.d\.ts|\.js))$/.test(e), `${spec.name}: unexpected file in tarball: ${e}`);
     }
-    for (const ep of spec.entries ?? ['index']) {
-      check(entries.includes(`package/dist/${ep}.js`) && entries.includes(`package/dist/${ep}.d.ts`), `${spec.name}: entry point ${ep} missing`);
+    for (const [key, entry] of Object.entries(productExports(spec))) {
+      if (key === './package.json') continue;
+      for (const file of [entry.types, entry.default]) {
+        check(entries.includes('package/' + file.slice(2)), `${spec.name}: ${key} missing ${file}`);
+      }
     }
-    const manifest = JSON.parse(run('tar', ['-xzOf', join(tarballs, file), 'package/package.json']));
+    checkArchive(spec.name, entries);
+    const manifest = JSON.parse(run('tar', ['-xzOf', join(initial, file), 'package/package.json']));
     if (manifest.name !== spec.name) throw new Error('Wrong packed name for ' + dir);
-    manifests.set(spec.name, manifest);
     check(!JSON.stringify(manifest).includes('workspace:'), `${spec.name}: workspace: specifier left in the packed package.json`);
     check(JSON.stringify(manifest.dependencies ?? {}) === JSON.stringify(spec.dependencies), `${spec.name}: dependencies ${JSON.stringify(manifest.dependencies ?? {})}`);
     check(JSON.stringify(manifest.peerDependencies ?? {}) === JSON.stringify(spec.peerDependencies), `${spec.name}: peerDependencies ${JSON.stringify(manifest.peerDependencies ?? {})}`);
-    if (dir === 'gateway') {
-      check(JSON.stringify(Object.keys(manifest.exports).sort()) === JSON.stringify(['.', './facade', './json', './package.json', './upstream']),
-        'gateway: unexpected public entry');
-    }
-    check(manifest.private === true, `${spec.name}: must stay private (no publish before PO approval)`);
+    failures.push(...checkProductManifest(manifest, spec));
     // Every import in the packed files: relative, or a declared package (or one of its subpaths). Runtime code may use the
     // dependencies and its runtime peers; declarations may also name the other peers (provider-casl
     // uses core for types only).
     const unpacked = join(work, 'unpacked', dir);
     mkdirSync(unpacked, { recursive: true });
-    run('tar', ['-xzf', join(tarballs, file), '-C', unpacked]);
+    run('tar', ['-xzf', join(initial, file), '-C', unpacked]);
     for (const e of entries.filter((x) => /\.(js|d\.ts)$/.test(x))) {
       const allowed = Object.keys(spec.dependencies).concat(e.endsWith('.d.ts') ? Object.keys(spec.peerDependencies) : (spec.runtimePeers ?? []));
       for (const [, , s] of readFileSync(join(unpacked, e), 'utf8').matchAll(SPECIFIER)) {
@@ -237,6 +267,8 @@ async function checkDistribution() {
         check(s.startsWith('./') || s.startsWith('../') || allowed.includes(s) || allowed.includes(packageOf(s)), `${spec.name}: ${e.slice('package/'.length)} imports "${s}"`);
       }
     }
+    if (failures.length) return;
+    manifests.set(spec.name, candidate ? packPreview({ source: manifest, unpacked, destination: tarballs, run }) : manifest);
     const bytes = readFileSync(join(tarballs, file));
     report.packages[spec.name] = { tarball: file, files: entries.length, bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex') };
@@ -245,7 +277,6 @@ async function checkDistribution() {
   // 2. Install only reviewed locks. Preparing proposals never installs or runs them.
   if (failures.length) return;
   const tarballOf = (name) => 'file:../tarballs/' + report.packages[name].tarball;
-  const consumer = join(work, 'consumer');
   const minimal = join(work, 'gateway-only');
   function setup(dir, profile, names, external) {
     mkdirSync(dir);
@@ -260,16 +291,26 @@ async function checkDistribution() {
       minimumReleaseAge: 20160, onlyBuiltDependencies: [], ignoreScripts: true, strictPeerDependencies: true,
       overrides: archives,
     }));
-    return consumerLock({ root, dir, profile, manifests, run, prepare, offline });
+    return consumerLock({ root, dir, profile, manifests, run, prepare, offline, candidate });
   }
   const all = Object.keys(report.packages);
-  report.consumer.gatewayLock = setup(minimal, 'gateway-only', ['@accesskit/gateway', '@accesskit/identity-jose'], {});
+  if (!quickstart) report.consumer.gatewayLock = setup(minimal, 'gateway-only', ['@accesskit/gateway', '@accesskit/identity-jose'], {});
   if (prepare || !ticketPg) report.consumer.lock = setup(consumer, 'standard', all, CONSUMER_DEPENDENCIES);
   if (prepare || ticketPg) report.consumer.lock = setup(prepare ? join(work, 'postgres') : consumer,
     'postgres', all, { ...CONSUMER_DEPENDENCIES, pg: '8.23.1' });
   if (prepare) return;
-  for (const f of ['app.mjs', 'structured.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'ticket-http.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
   check(!existsSync(join(consumer, 'node_modules/.ignored')), 'consumer: ignored builds');
+  if (failures.length) return;
+  const output = checkQuickstart(root, consumer, run);
+  report.consumer.quickstart = 'ok';
+  if (quickstart) {
+    process.stdout.write(output);
+    console.log('Quickstart OK');
+    console.log('cd ' + "'" + consumer.replaceAll("'", "'\\''") + "'");
+    console.log('node run.mjs');
+    return;
+  }
+  for (const f of ['app.mjs', 'public-surface.json', 'structured.mjs', 'app.ts', 'tsconfig.json', 'plan-kysely.ts', 'audit-kysely.ts', 'identity-jose.ts', 'gateway.ts', 'ticket-http.ts', 'tsconfig.plan-kysely.json']) cpSync(join(root, 'test/consumer', f), join(consumer, f));
 
   report.consumer.web = await checkWeb(root, consumer, run);
 
@@ -299,6 +340,10 @@ async function checkDistribution() {
   }
   cpSync(join(root, 'test/consumer/ticket.mjs'), join(consumer, 'ticket.mjs'));
   if (ticketPg) {
+    // Pass only the four JSON examples. The guide cannot select requests or provide executable code.
+    const guide = readFileSync(join(root, 'docs/api/ticket.md'), 'utf8');
+    const examples = [...guide.matchAll(/^```json\n([\s\S]*?)^```$/gm)].map(m => JSON.parse(m[1]));
+    writeFileSync(join(consumer, 'ticket-examples.json'), JSON.stringify(examples));
     for (const f of ['idp.mjs', 'project-cases.mjs']) cpSync(join(example, 'test', f), join(host, 'test', f));
     run(process.execPath, [join(root, 'packages/plan-kysely/test/run-postgres.mjs'),
       '--run', 'ticket.mjs', '--postgres'], consumer);
@@ -309,12 +354,24 @@ async function checkDistribution() {
   report.consumer.ticket = ticketPg ? 'generated + PostgreSQL HTTP + delivery' : 'generated + loaded';
 
   // Resolve from the actual consumer, using NodeNext package exports for types.
+  const declarations = new Map();
   const resolves = name => ts.resolveModuleName(name, join(consumer, 'gateway.ts'), {
     module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
   }, ts.sys, undefined, undefined, ts.ModuleKind.ESNext).resolvedModule;
-  check(!!resolves('@accesskit/gateway/facade'), 'gateway: missing route composer types');
-  for (const hidden of ['@accesskit/facade', '@accesskit/gateway/route', '@accesskit/gateway/dist/mark.js']) {
-    check(!resolves(hidden), `gateway: internal type resolution for ${hidden}`);
+  for (const spec of Object.values(PACKAGES)) {
+    for (const [key, entry] of Object.entries(productExports(spec))) {
+      if (key === './package.json') continue;
+      const name = spec.name + (key === '.' ? '' : key.slice(1));
+      const resolved = resolves(name);
+      check(resolved?.resolvedFileName.endsWith('/' + spec.name + '/' + entry.types.slice(2)),
+        name + ': unexpected installed declaration');
+      declarations.set(name, resolved?.resolvedFileName);
+    }
+  }
+  report.consumer.surface = checkDeclarations(declarations);
+  for (const hidden of ['@accesskit/audit/retraced', '@accesskit/dlp-detectors/offsets',
+    '@accesskit/dlp-secretlint/dist/range.js', '@accesskit/facade', '@accesskit/gateway/route', '@accesskit/gateway/dist/mark.js']) {
+    check(!resolves(hidden), `consumer: internal type resolution for ${hidden}`);
   }
   report.consumer.runtime = JSON.parse(run(process.execPath, ['app.mjs', join(root, 'docs/plan/v0.1/fixtures')], consumer).trim().split('\n').pop());
   try {
@@ -339,6 +396,7 @@ async function checkDistribution() {
 
   // Third-party packages in the consumer's install tree, with their licenses.
   const installed = {};
+  const inventory = new Map();
   const store = join(consumer, 'node_modules/.pnpm');
   for (const entry of readdirSync(store)) {
     const nm = join(store, entry, 'node_modules');
@@ -352,12 +410,20 @@ async function checkDistribution() {
         // V2-13: include transitive dependencies and aliases in the installed consumer.
         check(pkg.name !== '@accesskit/adapter-mcp' && !pkg.name.startsWith('@modelcontextprotocol/'),
           `consumer: MCP package outside the initial release scope: ${pkg.name}`);
+        if (inventory.has(name) && inventory.get(name).pkg.version !== pkg.version) {
+          throw new Error('Multiple installed versions of ' + name);
+        }
+        inventory.set(name, { dir, pkg });
         if (name.startsWith('@accesskit/')) continue;
         installed[name] = { version: pkg.version, license: pkg.license, notice: readdirSync(dir).some((f) => /^NOTICE/i.test(f)) };
       }
     }
   }
   report.consumer.thirdParty = installed;
+  const bom = JSON.parse(run('pnpm', ['sbom', '--sbom-format', 'cyclonedx'], consumer));
+  const release = releaseInventory(bom, inventory,
+    name => readFileSync(join(tarballs, report.packages[name].tarball)), readFileSync(join(root, 'LICENSE'), 'utf8'));
+  report.release = release.hashes;
 
   // 3. Bundles.
   for (const [name, spec] of Object.entries(BUNDLES)) {
@@ -380,6 +446,14 @@ async function checkDistribution() {
       licenses: Object.fromEntries(packages.filter((p) => installed[p]).map((p) => [p, installed[p].license + (installed[p].notice ? ' (NOTICE)' : '')])),
     };
   }
+  // Export for review only. A generated NOTICE does not approve changes to the tracked one.
+  if (releaseDir && failures.length === 0) {
+    mkdirSync(releaseDir);
+    writeFileSync(join(releaseDir, 'distribution.cdx.json'), release.sbom);
+    writeFileSync(join(releaseDir, 'NOTICE'), release.notice);
+  }
+  check(release.notice === readFileSync(join(root, 'NOTICE'), 'utf8'), 'Review third-party NOTICE changes');
+  if (candidate && failures.length === 0) cpSync(tarballs, join(releaseDir, 'tarballs'), { recursive: true });
 }
 
 try {
@@ -387,11 +461,15 @@ try {
 } catch (e) {
   failures.push(`${e.message}\n${e.stdout ?? ''}${e.stderr ?? ''}`);
 } finally {
-  if (keep) console.error(`kept: ${work}`);
+  if (quickstart && failures.length === 0) {
+    // Leave just the editable example, its reviewed installation and sibling archives.
+    rmSync(join(work, 'unpacked'), { recursive: true, force: true });
+  } else if (keep) console.error(`kept: ${work}`);
   else rmSync(work, { recursive: true, force: true });
 }
 
 const out = JSON.stringify({ ok: !prepare && failures.length === 0, prepare, failures, ...report }, null, 2);
 if (jsonOut) writeFileSync(jsonOut, `${out}\n`);
-console.log(out);
+if (!quickstart) console.log(out);
+else if (failures.length) console.error('Quickstart failed', ...failures);
 process.exitCode = failures.length === 0 ? 0 : 1;

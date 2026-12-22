@@ -55,10 +55,8 @@ import {
   type WritePlan,
 } from '@accesskit/enforcement';
 import { validateAuditEvent, type AbortSignalLike as AuditSignal, type AuditDeliveryResult, type AuditEvent, type AuditSink } from '@accesskit/audit';
-import { createRetracedSink, retracedEventOf, type FetchLike, type RetracedEvent } from '@accesskit/audit/retraced';
 import { emailDetector, findEmails, EMAIL_DETECTOR_VERSION } from '@accesskit/dlp-detectors/email';
 import { phoneDetector, findPhones, PHONE_DETECTOR_VERSION } from '@accesskit/dlp-detectors/phone';
-import { codePointRangeToUtf16, isRangeOf } from '@accesskit/dlp-detectors/offsets';
 import { secretlintDetector, SECRETLINT_DETECTOR_VERSION, SECRETLINT_RULE_IDS } from '@accesskit/dlp-secretlint';
 import { compileDlpProfile, createScanner, type AbortSignalLike as DlpSignal, type DetectorPort, type DlpScanner, type DlpScanResult, type RegisteredDetector } from '@accesskit/dlp';
 
@@ -214,16 +212,13 @@ export const badName: MetricName = 'tenant_requests';
 // @ts-expect-error a read plan needs a protection (the read's type and action)
 export const noProtection: ReadPlan = { compiled: {} as CompiledPolicy, resourceId: 't', principal: {} as never, expectedAccessEpoch: 'e', load: () => undefined };
 
-// I1-07: the audit port and the Retraced adapter.
+// I1-07: the host supplies its audit sink.
 declare const auditInput: unknown;
-declare const fetchLike: FetchLike;
 declare const auditSignal: AuditSignal;
 const auditChecked = validateAuditEvent(auditInput);
-export const auditSink: AuditSink = createRetracedSink({ baseUrl: 'https://audit.example.invalid', projectId: 'p', token: 't', fetch: fetchLike });
+declare const auditSink: AuditSink;
 if (auditChecked.status === 'ok') {
   const ev: AuditEvent = auditChecked.event;
-  const body: RetracedEvent | undefined = retracedEventOf(ev);
-  void body;
   void auditSink.deliver(ev, { signal: auditSignal }).then((r: AuditDeliveryResult) => {
     if (r.status === 'retry') void (r.reason satisfies string);
   });
@@ -262,8 +257,6 @@ export const noRanges = (r: Extract<DlpScanResult, { status: 'allow' }>): unknow
 export const fixedDetectors: readonly RegisteredDetector[] = [emailDetector(), phoneDetector()];
 export const detectorVersions: readonly [string, string] = [EMAIL_DETECTOR_VERSION, PHONE_DETECTOR_VERSION];
 export const contactRanges = (text: string): [number, number][] => [...findEmails(text), ...findPhones(text)];
-export const toUtf16 = (text: string): readonly [number, number] | undefined => codePointRangeToUtf16(text, 0, 1);
-export const checked: boolean = isRangeOf('text', 0 as unknown, 1 as unknown);
 // @ts-expect-error a version is a constant of the detector
 export const wrongVersion: '1' = PHONE_DETECTOR_VERSION;
 // D2-02b: the Secretlint adapter is a detector like the others; its rule list is read-only.
@@ -418,3 +411,10 @@ import type { ReadDraft } from '@accesskit/protector-json';
 import { sealDraft } from '@accesskit/protector-json';
 // @ts-expect-error - no public operation can return a draft.
 import { draftRead } from '@accesskit/protector-json';
+
+// @ts-expect-error ADR-071: the adapter is for repository tests only
+import('@accesskit/audit/retraced');
+// @ts-expect-error ADR-071: character offsets are internal
+import('@accesskit/dlp-detectors/offsets');
+// @ts-expect-error ADR-071: the local range check is private
+import('@accesskit/dlp-secretlint/dist/range.js');

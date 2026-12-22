@@ -2,23 +2,34 @@
 
 AccessKit は、アプリケーションに組み込んで HTTP API の認可、応答の保護、監査を行う TypeScript ライブラリです。ホストが本人と所属を確認し、資源契約から生成した項目の分類とポリシーを使って、行と項目ごとに許可を判定します。
 
-**初回の 0.1.0（Developer Preview）を準備中です。** 以下はソースから参照例を動かす手順です。npm 配布、安定 API、実ホストでの運用受入は未確定です。
+**初回の 0.1.0（Developer Preview）を準備中です。** [配布仕様](docs/plan/rel-01/distribution.md)では13パッケージ・20入口を定めています。npm 配布、安定 API、実ホストでの運用受入は未確定です。
 
-## ソースから試す
+## Quickstart
 
-Node.js 26.13.0、pnpm 12.23.0 を使い、リポジトリのルートで実行します。Docker や DB は不要です。依存を初めて取得する場合は公式 npm レジストリへの接続が必要です。
+[連絡先の読取例](docs/quickstart.md)で、項目のマスクと別テナントの拒否を確認できます。Node.js 26.13.0、pnpm 12.23.0、tar を使い、リポジトリのルートで実行します。Docker と DB は不要です。外部依存の初回取得には公式 npm レジストリへの接続が必要です。
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm run test
-pnpm run package:check
+pnpm run quickstart
 ```
 
-`test` は型、生成物の一致、依存境界、単体・契約試験を検査します。`package:check` は製品13単位を梱包し、一時的な利用環境で Ticket と Project の契約を生成して読み込みます。結果の JSON で `ok` が `true`、`failures` が空であることを確認します。キャッシュ済みの依存だけで実行する方法と、PostgreSQL・Presidio を使う手順は[開発・検証ガイド](docs/README.md)にあります。
+製品を梱包し、空のアプリに導入して実行します。成功すると次の結果と、例を編集して再実行するためのコマンドが表示されます。
+
+```text
+org-a {"email":"a***@example.test"}
+org-b DENY
+Quickstart OK
+```
+
+[Quickstart の詳細](docs/quickstart.md)にオフライン手順、設定ミスの再現、別ディレクトリへの再導入をまとめました。型・契約・配布試験と実サービスの起動手順は[開発・検証ガイド](docs/README.md)にあります。
+
+## アプリに組み込む
+
+[APIガイド](docs/api/README.md)に13パッケージ・20入口の使い分け、認証・認可の責任分担、Gatewayへの登録例をまとめました。Quickstart の作業先で `node scan.ts` を実行すると、自由文に含まれるメールの置換を確認できます。
 
 ## Ticket の動作を確認する
 
-[参照ホスト](examples/reference-host/README.md)は合成データを使います。本人の Bearer 資格をホストが検証し、Gateway と `@accesskit/gateway/facade` が次の処理をつなぎます。
+[Ticket HTTP API](docs/api/ticket.md)では、1件のチケットを読み、状態を更新して受領証を照会する例を示します。[参照ホスト](examples/reference-host/README.md)は合成データを使います。本人の Bearer 資格をホストが検証し、Gateway と `@accesskit/gateway/facade` が次の処理をつなぎます。
 
 | 操作 | 確認できること |
 |---|---|
@@ -28,6 +39,8 @@ pnpm run package:check
 
 必須の検査が完了しなければ原文を返しません。Presidio の検証範囲は英語の合成例です。日本語・混在文の自由文検査、MCP、代理実行は初回の対象外です。
 
+[保護の限界と障害時の動作](docs/security-guide.md)を組込み前に確認してください。問題を見つけた場合は、公開の場に詳細を書かず、[セキュリティ報告の案内](SECURITY.md)を参照してください。
+
 ## 次に読む資料
 
 - [組込みの型と実装例](test/consumer/ticket-http.ts)と[公開 API の設計](docs/plan/v2-11/public-api.md)
@@ -35,4 +48,4 @@ pnpm run package:check
 - [設計判断](docs/adr/README.md)と[初回リリース計画](docs/plan/first-release.md)
 - [旧設計、比較結果、独立レビューの履歴](docs/history/README.md)
 
-[MIT ライセンス](LICENSE)
+[MIT ライセンス](LICENSE) · [依存ライブラリの著作権と利用条件](NOTICE) · [配布対象のSBOM](docs/measurements/REL-06-distribution.cdx.json)

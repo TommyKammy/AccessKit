@@ -2,7 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { PACKAGES } from './product-packages.mjs';
+import { NODE_RANGE, PACKAGES } from './product-packages.mjs';
+import { checkProductManifest } from './product-manifest.mjs';
 
 const host = 'examples/reference-host';
 const products = Object.entries(PACKAGES);
@@ -64,7 +65,7 @@ export function checkWorkspace(root) {
     }
     const manifest = read(join(path, 'package.json'));
     if (manifest.private !== true) errors.push(name + ': must stay private');
-    if (!paths.has(name) && manifest.engines?.node !== '>=26.13.0 <27') errors.push(name + ': development Node range');
+    if (!paths.has(name) && manifest.engines?.node !== NODE_RANGE) errors.push(name + ': development Node range');
     errors.push(...checkPins(manifest));
   }
   const graph = new Map();
@@ -77,6 +78,7 @@ export function checkWorkspace(root) {
   for (const [dir, spec] of products) {
     const path = 'packages/' + dir;
     const pkg = read(join(root, path, 'package.json'));
+    errors.push(...checkProductManifest(pkg, spec));
     for (const field of ['dependencies', 'peerDependencies']) {
       const wanted = Object.entries(spec[field]).map(([n, v]) => [n, paths.has(n) ? 'workspace:*' : v]);
       if (!same(Object.entries(pkg[field] ?? {}), wanted)) errors.push(path + ': unexpected ' + field);

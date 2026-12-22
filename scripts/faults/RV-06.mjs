@@ -2,7 +2,7 @@
 // Retraced sink takes https by default (plain http only with allowHttp: true) and validates each event
 // at deliver; deliverOnce claims nothing, and calls no sink, once the host's signal has ended.
 
-const RETRACED = "packages/audit/src/retraced.ts";
+const RETRACED = "test/support/retraced.ts";
 const OUTBOX = "packages/audit-kysely/src/index.ts";
 const build = { name: "build", argv: ["node", "node_modules/typescript/bin/tsc", "-b", "packages/audit", "packages/audit-kysely"] };
 const unit = { name: "audit.test", argv: ["node", "--test", "packages/audit/test/retraced.test.mjs", "packages/audit-kysely/test/outbox.test.mjs"] };

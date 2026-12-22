@@ -1,13 +1,13 @@
 {
   "name": "@accesskit/audit-kysely",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "AccessKit audit outbox on PostgreSQL through Kysely (I3-04c, ADR-057, ADR-055 P3): the outbox table, its rules and privileges, the start-up check, the write of an audit event in the host's business transaction (INV-15), and the delivery of one event at a time to an AuditSink of @accesskit/audit: a claim with a lease on the database clock (FOR UPDATE SKIP LOCKED), marks guarded by the claim, the stored event checked against its row before each send, and a deadline on the send. The host keeps the retry delays, the loop and the receipts. The host's Kysely instance and PostgreSQL driver are used.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "engines": {
-    "node": ">=26"
+    "node": ">=26.13.0 <27"
   },
   "exports": {
     ".": {

@@ -1,5 +1,7 @@
 # ADR-052 | Secretlintのadapter（選択rules、文中の無効化の排除、Node専用の別パッケージ）
 
+> [ADR-071](ADR-071-preview-export-boundaries.md)（2026-12-22）による変更。初回配布では `./offsets` を廃止し、SecretlintはUTF-16の範囲を内部で検査する。固定検査器との依存を外し、検査条件を維持する。
+
 - Status: accepted（DOC-06、2026-12-17 PO決定「日本語の文字のすぐ後のtokenの見落とし（D2-03a §4）をadapterで直してから採る」に従い、D2-02dの修正（§7、改訂2）とともに採る）。起案: D2-02b、2026-12-06
 - Date: 2026-12-06
 - Owner: PO（G0-05 D9。体制ができたら見直す）

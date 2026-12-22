@@ -1,0 +1,930 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "AccessKit",
+      "version": "0.1.0",
+      "bom-ref": "accesskit-preview"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/audit-kysely@0.1.0",
+      "group": "@accesskit",
+      "name": "audit-kysely",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/audit-kysely@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fe29290764f29e5c535126d0419e0bc1f918e42c12d82f972db2d066b7040b60"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "ee499bf5111934436eaf0d1e1aa39d235af9511675fd6353ca8375c2329b45a7521c9a3ef8fbbae9b078c8e128d86ca3d520ea9d3b459bc52700462aa99e7df8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/audit@0.1.0",
+      "group": "@accesskit",
+      "name": "audit",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/audit@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "00c7477b450fdcf3cbdd3d019cac2780932a8d49580259869ede356757d30af0"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "28f352be2ddc11530596fc8f272fa6f241e647e41e2ec54506d0ed677ee16e0c7fd204611e0a928d2a375ca3fb89361532ec859468a9db193882d33cfdb9b031"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/contract@0.1.0",
+      "group": "@accesskit",
+      "name": "contract",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/contract@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a02e3c052c263e79a2f46f40cf7c02f11be020426bd3fff6fea7e563a30b937d"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "86b5bb2d4b8fae67435cd1a8fb6cb0f8e53e77cda28a7d9c02cd27e78681e028bebe594a7a68ffa1e2b6a7673a2b8b77a8ec0649df20b2254eb47a5b1194c2fe"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/core@0.1.0",
+      "group": "@accesskit",
+      "name": "core",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/core@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3dda237b813c10c6d1b27541afc1afd52f34004568f9988bccc6a2a6f11b03ba"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "b38eb926b298208173d04435703dbf8aa4b9795d0fcaa3d5804fd7c3db5dfdddd1ce2a3fb65229bb1be5c83829d81bd2be9c27fd705fccd8ed7bb48679d330fd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/dlp-detectors@0.1.0",
+      "group": "@accesskit",
+      "name": "dlp-detectors",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/dlp-detectors@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c8250cb1197d235f700309aa7eacec5d78e8b84cf82b9d1d8244d4d96c306e42"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "8b377e1452f219e0564f99ee9e99b564307572b7a32b28920aae0252571e1564f06d92682031e3ee3c1a8be8320e77ac44fb70540d3282a079b42ddcf5a1c244"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/dlp-secretlint@0.1.0",
+      "group": "@accesskit",
+      "name": "dlp-secretlint",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/dlp-secretlint@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a6f66f2a90816bde4d49b55a217174bab350e5d0bef8faeab92e407e2647ae8a"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "025baea4a8ce0315ed43795c05c98cf5c02b7fd29a5e1de5fe61fabc089431d7abdfb3384077e6994aa2304297bf055193447f24f4b62fc2faaa573a327ff7c3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/dlp@0.1.0",
+      "group": "@accesskit",
+      "name": "dlp",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/dlp@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4ccaabe5375ae2a761f85954d91b78155016f7d50ba397f2e103231d60235f21"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "33072b20f71a2ff7a53a26324dfb0310e22b996d09ed9910afa4cda92f018f948946f9aa51f8281d6f558be6db51e8f1901f00f9d340b984bd8ac71d6d0f4fe1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/enforcement@0.1.0",
+      "group": "@accesskit",
+      "name": "enforcement",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/enforcement@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5c37c6489f5ffb2d1e4d05dd4e79d657c2b58de4e82308748ad5d3b8abb249b6"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "ef1ec04cdb242a3dda5cdf5e8650e89b140f4a77cd873cde8e59627236c30dcad7cc195301d2b98f730637618bbd9a18252f9de4ad62cf78a4cf6f6d939781ea"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/gateway@0.1.0",
+      "group": "@accesskit",
+      "name": "gateway",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/gateway@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a53c23fd165e9adf9b59d746cbbf1e1ece350e19939055c39c2633d8108fd744"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "5a5c1dd12e7c1dad89d834eea46235b3dd2c63074053dc9d7fcd05d6f4ab138444aaea14b356ef52634f71667fab2f57df6d67f049e3d04bd7aab9d2bb289f32"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/identity-jose@0.1.0",
+      "group": "@accesskit",
+      "name": "identity-jose",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/identity-jose@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "97501ce8321a9f4e6fc615e46f1443b67903c16a1f606a904692bdc02dbe0f1e"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "965b87d27f80c7404bb9face3276607facd6250b5ca95202b2463f747b24e941c9ef8d62e6371419c075a78384bd39d97f8912bccf3876cbe8e11df66226206f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/plan-kysely@0.1.0",
+      "group": "@accesskit",
+      "name": "plan-kysely",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/plan-kysely@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d24830f6693af03cec5f41726d9e3afed2d24a140bc76c36c887f278d06f846c"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "d89ed2952643fc2fc4c354754b8cc9811b07f2d72f5fedb9430cb6a70762651992b4c0b4bf8bb3dba3fb5cc5ed024d43686e143fa2e3be730f43ba46c570455a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/protector-json@0.1.0",
+      "group": "@accesskit",
+      "name": "protector-json",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/protector-json@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "260b25fd50a280ad671ff50f57eeafda327d56b769a28073a4693fa46f30033b"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "74c072b02e496d33508856e6375f1a0294b9b9740c97d61a0940eb194760c1017da7746e3b44c750379605dfe10766e79c917635095eafdc66f37bd8dcf6f4ad"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40accesskit/provider-casl@0.1.0",
+      "group": "@accesskit",
+      "name": "provider-casl",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40accesskit/provider-casl@0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "470ee6e651afe32fb87ff8d5ba6bbad582c59afd254e6fa78a0be6aebc8c99e2"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "72b1424a4f70b12a348049263353c3fed62212d7eb79416b3b1648dd0b454fd7c4e8d88c4d71140dfb6b66893ad136af2ce5e5f633cfe970892268343a9ce548"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40casl/ability@7.1.3",
+      "group": "@casl",
+      "name": "ability",
+      "version": "7.1.3",
+      "purl": "pkg:npm/%40casl/ability@7.1.3",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e15ec447543baf46def5dc29250b9203df426b393a827144a58a62095d4c092901a0b03270c82ba578ecac5474e8e1c1b5695378628084045740a83ea70ddf6e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40secretlint/core@14.1.0",
+      "group": "@secretlint",
+      "name": "core",
+      "version": "14.1.0",
+      "purl": "pkg:npm/%40secretlint/core@14.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2b97e2f7f2dd14a2fd33fb25761206454299ae14563933bf0114aa8231739904be3d7e3223822cde36739bec29417659c6bff90bd1273adacd57441aaed6c4be"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40secretlint/profiler@14.1.0",
+      "group": "@secretlint",
+      "name": "profiler",
+      "version": "14.1.0",
+      "purl": "pkg:npm/%40secretlint/profiler@14.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4d689ae2a3725b76944d1e6731c1a1bb7b5ceea14730103d535e8f07fb020aa670bae73cb72be082a44d88faff1543b314266c9c2c0bebdb6ef24e73f8ef6cbd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40secretlint/types@14.1.0",
+      "group": "@secretlint",
+      "name": "types",
+      "version": "14.1.0",
+      "purl": "pkg:npm/%40secretlint/types@14.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "678549939ba97cb7da9eb8c36d8c1324dd562be2a66728280a88b592f3dd7d2d4ac8db0b408a82046dc02cd24b415fa1847283d6a0f70df4fe44b0a1687c9719"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40sinclair/typebox@0.34.52",
+      "group": "@sinclair",
+      "name": "typebox",
+      "version": "0.34.52",
+      "purl": "pkg:npm/%40sinclair/typebox@0.34.52",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5e231087baaa565c59cdc543fa490630d18ccdc4eb0cc2d623b4b8c7bcf53240a46c33eb7a4a595c450ad1e66a64532e1d08366b60d939c0c887da39bf71a89f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+      "group": "@textlint",
+      "name": "regexp-string-matcher",
+      "version": "2.0.4",
+      "purl": "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c0afd1ad43bf52c7f129afc5961bb6e7cde7d8e9b7f30e03b39ba1e2731e7485fffb02f5b8bf451fcbe02bd60396c3b88cd929e4b6e34e9e570e74137755583e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40ucast/core@2.0.0",
+      "group": "@ucast",
+      "name": "core",
+      "version": "2.0.0",
+      "purl": "pkg:npm/%40ucast/core@2.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e17571e8bccf5d91af9d93b98e9dfd726fc6e14beec2f11db6683ef7ee3ece5eae16409c07b50969cbed318781139e862554fdf59ab2e8f8a2edd189ab72b3f5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40ucast/js@4.0.1",
+      "group": "@ucast",
+      "name": "js",
+      "version": "4.0.1",
+      "purl": "pkg:npm/%40ucast/js@4.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f4ee713c1bf0116424d96bceebd121d96241f10963559daf455745bdf9ca8e5670597718c69d65a8b061c17054d40b6e4a00af2a124f91776328982052602641"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "group": "@ucast",
+      "name": "mongo2js",
+      "version": "2.0.0",
+      "purl": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "bcd059cd19ec7cbaff4d2c44a31cfa5ba847439b665ac7c4782d270aae73f117b30b502a211cb771f1e6f001af946b5c9fe71348541c66b7a67ea9f3eb09be9d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40ucast/mongo@3.0.0",
+      "group": "@ucast",
+      "name": "mongo",
+      "version": "3.0.0",
+      "purl": "pkg:npm/%40ucast/mongo@3.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "930b921fe91d0781824742c6872fcf1039b83c27e5babf3d0252bcda4362603d05bec03c03fa7ed2cc7b9befd1f263050259a5900777557a7bb0cfdc2cb61662"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/boundary@2.0.0",
+      "name": "boundary",
+      "version": "2.0.0",
+      "purl": "pkg:npm/boundary@2.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ac92a7e68a02f6ef2ad7720c0ab5b4452a77d69c41087137cbd57fb69dd375648b7fc126de9e838b8341a5fcdb2607bd6238c512c0f446d1448edbc72f957210"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/debug@4.4.3",
+      "name": "debug",
+      "version": "4.4.3",
+      "purl": "pkg:npm/debug@4.4.3",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "446c305a7c10be455f6af295b76d8518bc3ec5849dcc04709b4aeee83853540dee994e6165cdbc57790ee2cb6062bcab4e52e9baf808f468a28e5b408cd6dca8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/hono@4.13.23",
+      "name": "hono",
+      "version": "4.13.23",
+      "purl": "pkg:npm/hono@4.13.23",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "392f74763edd72c7ed10458239e7fc8d16e71c4e656eb3aad21351aa34b23ec3a768666fbdfa1fd4a4b4e6140d6f89143827c3ab5986dcf987a17dfb0cc9c742"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/jose@6.2.19",
+      "name": "jose",
+      "version": "6.2.19",
+      "purl": "pkg:npm/jose@6.2.19",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3674e12b374ae1d253510381a0c0746c5dd79b0e04b5b153a38c7378b6a807072e39d0550d070a077ffce835135a354c5e464e75aa99568d8e53a0e59614bef5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/kysely@0.29.9",
+      "name": "kysely",
+      "version": "0.29.9",
+      "purl": "pkg:npm/kysely@0.29.9",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2b8f04aecc02dcc948701a91d2960820497e9fdac8830c60cda3351712873179fb7a0c6bd4d1e3edb09e17df265e5f40dff4282f923b9a8e52fe62d781e0e018"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libphonenumber-js@1.13.17",
+      "name": "libphonenumber-js",
+      "version": "1.13.17",
+      "purl": "pkg:npm/libphonenumber-js@1.13.17",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "57dd9dc511e1613b0717907a22347caed296eaa2fbc4ab8444f145a99b7b5d097c03e36291bc04ce38711a933e47a2675a368beffc2891649d4c6fdec9802c71"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ms@2.1.3",
+      "name": "ms",
+      "version": "2.1.3",
+      "purl": "pkg:npm/ms@2.1.3",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e85973b9b4cb646dc9d9afcd542025784863ceae68c601f268253dc985ef70bb2fa1568726afece715c8ebf5d73fab73ed1f7100eb479d23bfb57b45dd645394"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/picomatch@4.0.7",
+      "name": "picomatch",
+      "version": "4.0.7",
+      "purl": "pkg:npm/picomatch@4.0.7",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a9c26ef3c436216a89b030f9dbd24a31dc069bf76f2275b81ef427470887f49b62849bf318eb1c0ed1c4df1d6904a794393cac43c91598b9c9da426eef285c18"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/structured-source@4.0.0",
+      "name": "structured-source",
+      "version": "4.0.0",
+      "purl": "pkg:npm/structured-source@4.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a86cd114d2438c589e42497fb15388d9d5231ca4722fd740262da008f1892db247048932387c63ba87292047db2e2a17faa489a6f6d8753e3dfd809d3339cac4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "accesskit-preview",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/audit-kysely@0.1.0",
+        "pkg:npm/%40accesskit/audit@0.1.0",
+        "pkg:npm/%40accesskit/contract@0.1.0",
+        "pkg:npm/%40accesskit/core@0.1.0",
+        "pkg:npm/%40accesskit/dlp-detectors@0.1.0",
+        "pkg:npm/%40accesskit/dlp-secretlint@0.1.0",
+        "pkg:npm/%40accesskit/dlp@0.1.0",
+        "pkg:npm/%40accesskit/enforcement@0.1.0",
+        "pkg:npm/%40accesskit/gateway@0.1.0",
+        "pkg:npm/%40accesskit/identity-jose@0.1.0",
+        "pkg:npm/%40accesskit/plan-kysely@0.1.0",
+        "pkg:npm/%40accesskit/protector-json@0.1.0",
+        "pkg:npm/%40accesskit/provider-casl@0.1.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/audit-kysely@0.1.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/audit@0.1.0",
+        "pkg:npm/kysely@0.29.9"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/audit@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/contract@0.1.0",
+      "dependsOn": [
+        "pkg:npm/%40sinclair/typebox@0.34.52"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/core@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/dlp-detectors@0.1.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/dlp@0.1.0",
+        "pkg:npm/libphonenumber-js@1.13.17"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/dlp-secretlint@0.1.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/dlp@0.1.0",
+        "pkg:npm/%40secretlint/core@14.1.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/dlp@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/enforcement@0.1.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.1.0",
+        "pkg:npm/%40accesskit/dlp@0.1.0",
+        "pkg:npm/%40accesskit/protector-json@0.1.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/gateway@0.1.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.1.0",
+        "pkg:npm/%40accesskit/enforcement@0.1.0",
+        "pkg:npm/%40accesskit/identity-jose@0.1.0",
+        "pkg:npm/%40accesskit/protector-json@0.1.0",
+        "pkg:npm/hono@4.13.23"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/identity-jose@0.1.0",
+      "dependsOn": [
+        "pkg:npm/jose@6.2.19"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/plan-kysely@0.1.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.1.0",
+        "pkg:npm/kysely@0.29.9"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/protector-json@0.1.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.1.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40accesskit/provider-casl@0.1.0",
+      "dependsOn": [
+        "pkg:npm/%40accesskit/core@0.1.0",
+        "pkg:npm/%40casl/ability@7.1.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40casl/ability@7.1.3",
+      "dependsOn": [
+        "pkg:npm/%40ucast/mongo2js@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40secretlint/core@14.1.0",
+      "dependsOn": [
+        "pkg:npm/%40secretlint/profiler@14.1.0",
+        "pkg:npm/%40secretlint/types@14.1.0",
+        "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+        "pkg:npm/debug@4.4.3",
+        "pkg:npm/picomatch@4.0.7",
+        "pkg:npm/structured-source@4.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40secretlint/profiler@14.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40secretlint/types@14.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40sinclair/typebox@0.34.52",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40textlint/regexp-string-matcher@2.0.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40ucast/core@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40ucast/js@4.0.1",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40ucast/mongo2js@2.0.0",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0",
+        "pkg:npm/%40ucast/js@4.0.1",
+        "pkg:npm/%40ucast/mongo@3.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40ucast/mongo@3.0.0",
+      "dependsOn": [
+        "pkg:npm/%40ucast/core@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/boundary@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/debug@4.4.3",
+      "dependsOn": [
+        "pkg:npm/ms@2.1.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/hono@4.13.23",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/jose@6.2.19",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/kysely@0.29.9",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/libphonenumber-js@1.13.17",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/ms@2.1.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/picomatch@4.0.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/structured-source@4.0.0",
+      "dependsOn": [
+        "pkg:npm/boundary@2.0.0"
+      ]
+    }
+  ]
+}

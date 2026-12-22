@@ -100,3 +100,37 @@ test('V2-21: independent Project row and mixed-field update expectations across 
     }
   }), params(2000));
 });
+
+for (const [classification, version] of [['INTERNAL', 'project/1'], ['RESTRICTED', 'project/2']]) {
+  test('REL-13 R-12: Project startup pins both role ceilings and the catalog for ' + version, () => {
+    const fresh = () => JSON.parse(JSON.stringify(projectDefinition(classification)));
+    for (const change of [
+      data => { data.catalog.resourceTypes[0].actions[1].fields.push('id'); },
+      data => { data.catalog.resourceTypes[0].actions[0].fields.push('extra'); },
+      data => { data.policy.grants.find(g => g.id === 'agent-read').conditions = []; },
+      data => { data.policy.grants.find(g => g.id === 'manager-update').roles = ['agent']; },
+      data => { data.policy.grants.find(g => g.id === 'manager-read').fields.pop(); },
+      data => { data.policy.grants.find(g => g.id === 'agent-update').fields.push('id'); },
+      data => { data.policy.grants.pop(); },
+      data => {
+        data.readProtection.index.contact_email.meta.mask = 'remove';
+        data.readProtection.schema.properties.contact_email['x-ak'].mask = 'remove';
+        delete data.publicSchemas.read.properties.contact_email;
+        delete data.publicSchemas.list.properties.items.items.properties.contact_email;
+      },
+      data => {
+        const next = classification === 'INTERNAL' ? 'remove' : 'none';
+        data.readProtection.index.billing_code.meta.mask = next;
+        data.readProtection.schema.properties.billing_code['x-ak'].mask = next;
+        for (const schema of [data.publicSchemas.read, data.publicSchemas.list.properties.items.items]) {
+          if (next === 'remove') delete schema.properties.billing_code;
+          else schema.properties.billing_code = { type: 'string' };
+        }
+      },
+    ]) {
+      const data = fresh();
+      change(data);
+      assert.throws(() => projectSettings(data, version), /Project contract mismatch/);
+    }
+  });
+}

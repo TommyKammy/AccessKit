@@ -3,7 +3,7 @@
 import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { checkListResource } from '@accesskit/plan-kysely/list';
 import { checkCursorTable, findCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
-import { ticketReadContract } from './store.mjs';
+import { detailDecision, ticketReadContract } from './store.mjs';
 import { createResourceHost, ticketModel } from './host.mjs';
 import { pgOperations } from './pg-operations.mjs';
 
@@ -28,6 +28,10 @@ const tenant = (db, tenantId, run) => withAuthzContext(db, { 'accesskit.tenant_i
 const epoch = row => 't' + row.policy_epoch + '.p' + row.epoch;
 const identityKey = ({ profileId, issuer, subject }) => JSON.stringify([profileId, issuer, subject]);
 
+// The transaction runner propagates this private signal only after rollback.
+class StaleDetail extends Error {}
+class LostPageCredential extends Error {}
+
 export async function createPgTicketHost(options) {
   const settings = ticketReadContract();
   return createPgResourceHost(options, settings, {
@@ -39,6 +43,8 @@ export async function createPgTicketHost(options) {
 
 export async function createPgResourceHost({ db, identity, provider, corpusLanguage, bindings, writes = false, monotonicNow },
   { compiled, protection, def }, model) {
+  // A caller-owned transaction cannot confirm rollback before we record a refusal.
+  if (db.isTransaction) throw new TypeError('Resource host requires a pool');
   const { resource, columns, readers, policies, decisions } = model;
   const { mapping, table, subjectType } = resource;
   for (const check of [await checkListResource(db, resource), await checkCursorTable(db),
@@ -76,17 +82,25 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
     const query = tx.selectFrom(table).select(columns).where('tenant_id', '=', p.tenantId).where('id', '=', id);
     return (lock ? query.forUpdate() : query).executeTakeFirst();
   };
+  // Both reference schemas require a positive PostgreSQL integer. Do not
+  // stringify a missing, NULL or malformed version into a usable token.
+  function versionOf(row) {
+    const version = row[resource.versionColumn];
+    if (!Number.isSafeInteger(version) || version <= 0) throw new Error('Invalid resource version');
+    return String(version);
+  }
   function loaded(row) {
     if (!row || !model.rulesHold(row)) throw new Error('Invalid resource');
     return {
-      resource: { type: subjectType, tenantId: row.tenant_id, id: row.id, version: String(row.version),
+      resource: { type: subjectType, tenantId: row.tenant_id, id: row.id, version: versionOf(row),
         attributes: attributesOf(row, mapping) },
       values: Object.fromEntries(def.columns.map(c => [c.name, row[c.column]])),
     };
   }
   async function current(tx, p, id, version) {
-    return eligible(await readPrincipal(tx, p.id, p.tenantId), p) && !!version &&
-      String((await lookup(tx, p, id))?.version) === version;
+    if (!version || !eligible(await readPrincipal(tx, p.id, p.tenantId), p)) return false;
+    const row = await lookup(tx, p, id);
+    return !!row && versionOf(row) === version;
   }
   async function audit(tx, ctx, status, operation, hasItems = false) {
     const result = await tx.insertInto(decisions).values({
@@ -94,7 +108,8 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
       access_epoch: ctx.principal.accessEpoch, operation, resource_id: ctx.id ?? null,
       resource_version: ctx.version ?? null, policy_digest: compiled.policyRef.digest, contract_version: def.version,
       ...model.auditFields?.(ctx, status, operation, hasItems),
-      decision: status === 200 ? 'allow' : status >= 500 ? 'error' : 'deny',
+      decision: operation === 'read' ? detailDecision(status)
+        : status === 200 ? 'allow' : status === 401 || status >= 500 ? 'error' : 'deny',
     }).executeTakeFirst();
     if (result.numInsertedOrUpdatedRows !== 1n) throw new Error('Decision not recorded');
   }
@@ -103,6 +118,7 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
     const { principal: p, query, credential, valid } = ctx;
     const run = fn => tenant(db, p.tenantId, fn);
     const allowed = async tx => {
+      if (ctx.cancelled() || ctx.credentialLost()) return false;
       if (await revoked(tx, credential)) {
         ctx.rejectCredential();
         return false;
@@ -125,14 +141,15 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
       if (page.status !== 'ok') throw new Error('Unsupported list plan');
       return page.query.execute();
     }
-    async function unchanged(tx) {
-      if (query.cursor !== undefined && await continuation(tx) !== after) return false;
+    const continuationStands = async tx => query.cursor === undefined || await continuation(tx) === after;
+    async function sameRows(tx) {
       const fresh = await readPage(tx);
       return fresh.length === selected.length &&
-        fresh.every((r, i) => r.id === selected[i].id && r.version === selected[i].version);
+        fresh.every((r, i) => r.id === selected[i].id && versionOf(r) === versionOf(selected[i]));
     }
     return {
       select(given) {
+        if (ctx.cancelled()) return { status: 'unavailable' };
         plan = given;
         return run(async tx => {
           if (!await allowed(tx)) return { status: 'forbidden' };
@@ -147,29 +164,50 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
       // Do not hold a connection during DLP. Re-read the authorized page,
       // including the lookahead, in the transaction which owns the cursor.
       finish(requested) {
+        // A cancelled page still receives finish, but has no transaction to start.
+        if (ctx.cancelled()) return { status: 503 };
         return run(async tx => {
           let status = requested;
           if (!await allowed(tx)) status = 403;
-          if (status === 200 && !await unchanged(tx)) status = 503;
+          if (status === 200 && (!await continuationStands(tx) || !await sameRows(tx))) status = 503;
           // The page recheck may have outlasted the deadline before the abort timer ran.
-          if (!valid()) throw new Error('Page cancelled');
+          if (ctx.cancelled()) throw new Error('Page cancelled');
+          if (ctx.credentialLost()) status = 401;
+          // Reserve one temporary slot only inside the issuing transaction.
+          // A still-valid source may itself be the oldest retained cursor.
+          const retention = 100;
           let nextCursor;
           if (status === 200 && selected.length > query.limit) {
             nextCursor = await issueCursor(tx, {
               tenantId: p.tenantId, principalId: p.id, subjectType: plan.subjectType, action: plan.action,
               policyDigest: plan.policyRef.digest, policyRevision: plan.policyRef.revision, accessEpoch: plan.accessEpoch,
               filterKey, sort: 'id', position: selected[query.limit - 1].id,
-            }, { ttlMs: 300000 });
+            }, { ttlMs: 300000, maxPerPrincipal: query.cursor === undefined ? retention : retention + 1 });
           }
           await audit(tx, ctx, status, 'list', status === 200 && selected.length > 0);
           // Both inserts may have waited. Verify persistence and freshness
           // before commit, rolling back both on a late refusal.
+          if (status === 200 && !await continuationStands(tx)) throw new Error('Stale continuation');
+          if (nextCursor && query.cursor !== undefined) {
+            const excess = tx.selectFrom('list_cursors').select('handle_digest')
+              .where('tenant_id', '=', p.tenantId).where('principal_id', '=', p.id)
+              .orderBy('issued_at', 'desc').orderBy('handle_digest').offset(retention);
+            await tx.deleteFrom('list_cursors').where('handle_digest', 'in', excess).execute();
+          }
           if (nextCursor && await continuation(tx, nextCursor) !== selected[query.limit - 1].id) {
             throw new Error('Continuation not recorded');
           }
-          if (status === 200 && (!await unchanged(tx) || !await allowed(tx))) throw new Error('Stale page');
-          if (!valid()) throw new Error('Page cancelled');
-          return { status, nextCursor };
+          const current = status !== 200 || (await sameRows(tx) && await allowed(tx));
+          if (ctx.cancelled()) throw new Error('Page cancelled');
+          if (status !== 401 && ctx.credentialLost()) throw new LostPageCredential();
+          if (!current) throw new Error('Stale page');
+          // The host maps credential loss to 401. ListSetup only accepts 400/403/503 on refusal.
+          return { status: status === 401 ? 503 : status, nextCursor };
+        }).catch(async error => {
+          if (!(error instanceof LostPageCredential) || ctx.cancelled()) throw error;
+          // Only a confirmed rollback permits a replacement decision.
+          await run(tx => audit(tx, ctx, 401, 'list'));
+          return { status: 503 };
         });
       },
     };
@@ -186,16 +224,27 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
       return row && loaded(row);
     }),
     current: (p, id, version) => tenant(db, p.tenantId, tx => current(tx, p, id, version)),
-    finish: (ctx, status) => tenant(db, ctx.principal.tenantId, async tx => {
-      if (await revoked(tx, ctx.credential)) status = 401;
-      if ((status === 200 || status === 503) && !await current(tx, ctx.principal, ctx.id, ctx.version)) status = 404;
-      status = ctx.requestStatus(status);
-      await audit(tx, ctx, status, 'read');
-      if (status === 200 && (!await current(tx, ctx.principal, ctx.id, ctx.version) || await revoked(tx, ctx.credential) || ctx.requestStatus(status) !== 200)) {
-        throw new Error('Stale detail');
+    async finish(ctx, status) {
+      const run = fn => tenant(db, ctx.principal.tenantId, fn);
+      try {
+        return await run(async tx => {
+          if (await revoked(tx, ctx.credential)) status = 401;
+          if ((status === 200 || status === 503) && !await current(tx, ctx.principal, ctx.id, ctx.version)) status = 404;
+          status = ctx.requestStatus(status);
+          await audit(tx, ctx, status, 'read');
+          if (status === 200 && (!await current(tx, ctx.principal, ctx.id, ctx.version) ||
+              await revoked(tx, ctx.credential) || ctx.requestStatus(status) !== 200)) {
+            throw new StaleDetail();
+          }
+          return status;
+        });
+      } catch (error) {
+        // No retry on insert/rollback failure or an ambiguous COMMIT.
+        if (!(error instanceof StaleDetail)) throw error;
+        await run(tx => audit(tx, ctx, 503, 'read'));
+        return 503;
       }
-      return status;
-    }),
+    },
     close() {}, // the application pool belongs to the host
   };
   if (writes) store.ops = await pgOperations({ db, model, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit });

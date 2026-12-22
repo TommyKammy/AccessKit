@@ -133,6 +133,22 @@ test('V2-06 / expiration during DLP withholds bytes and records no allow', async
   assert.deepEqual(decisions(f), ['error']);
 });
 
+test('REL-13 R-08: SQLite records only the error when the deadline passes after the insert', async t => {
+  const f = await setup(t);
+  const store = openDetailStore(f.db.location());
+  try {
+    const principal = f.directory.snapshotOf('staff', 'org-a');
+    let checks = 0;
+    const status = store.finish({
+      principal, version: '1', id: 'ticket-1', credential: 'fixture', correlationId: 'late',
+      requestStatus: code => ++checks === 1 ? code : 503,
+    }, 200);
+    assert.equal(status, 503);
+    assert.equal(checks, 2);
+    assert.deepEqual(decisions(f), ['error']);
+  } finally { store.close(); }
+});
+
 test('V2-06 / audit unavailable never releases success, including a silent failed insert', async t => {
   const f = await setup(t);
   for (const failure of ["RAISE(ABORT,'offline')", 'RAISE(IGNORE)']) {

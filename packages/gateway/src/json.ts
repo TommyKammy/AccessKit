@@ -8,7 +8,7 @@
  *
  * Depth and values are counted as in the reference host (04 §5): the top value has depth 1, a
  * member or element one more than its container, and every value (containers and scalars, not keys)
- * counts once. Keys are compared after JSON.parse of the key's own text, so "a" and "a" are the
+ * counts once. Keys are compared after JSON.parse of the key's own text, so "a" and "\u0061" are the
  * same key (the reference host's hasDuplicateKeys, promoted: ADR-059 decision 4).
  *
  * DOC-10 (c): this module is also the entry @accesskit/gateway/json, so the reference host can use the

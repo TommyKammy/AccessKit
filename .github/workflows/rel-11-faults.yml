@@ -1,0 +1,59 @@
+name: REL-11 faults
+on:
+  push:
+    branches: [release/rel-11-measurements]
+    paths:
+      - '.github/workflows/rel-11-faults.yml'
+permissions:
+  contents: read
+concurrency:
+  group: accesskit-rel-11
+  cancel-in-progress: false
+jobs:
+  faults:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.13.0'
+          package-manager-cache: false
+      - name: Pin both checkouts and prepare isolated services
+        run: |
+          set -eu
+          test "$RUNNER_ARCH" = X64
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          git clone --local --no-checkout . "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git checkout --detach 80ec071c4ea72ef9b491b4a6c540e0c195deac59
+          bash "$GITHUB_WORKSPACE/docs/plan/rel-09/verify.sh" --inputs
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+          docker pull postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+          for image in $(awk '/image: / {print $2}' integration/presidio/compose.yml); do
+            docker pull "$image"
+          done
+          bash "$GITHUB_WORKSPACE/docs/plan/rel-09/verify.sh" --inputs
+      - name: Presidio startup, detection, deadlines, outages and Project rollback
+        working-directory: ${{ runner.temp }}/source
+        run: pnpm run test:presidio
+      - name: Ticket refusal, rollback, restart, replay and audit delivery
+        working-directory: ${{ runner.temp }}/source
+        run: pnpm run test:ticket
+      - name: PostgreSQL faults and HTTP contract gates
+        working-directory: ${{ runner.temp }}/source
+        env:
+          AK_SEED: '20261203'
+          AK_RUNS: '2000'
+        run: pnpm run test:postgres
+      - name: Confirm candidate after service tests
+        if: always()
+        working-directory: ${{ runner.temp }}/source
+        run: bash "$GITHUB_WORKSPACE/docs/plan/rel-09/verify.sh" --inputs

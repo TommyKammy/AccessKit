@@ -1,12 +1,12 @@
 # 開発・検証ガイド
 
-[概要と最初の試験](../README.md) · [参照ホスト](../examples/reference-host/README.md) · [初回リリース計画](plan/first-release.md) · [過去の検証記録](history/README.md)
+[概要](../README.md) · [Quickstart](quickstart.md) · [APIガイド](api/README.md) · [Ticket HTTP API](api/ticket.md) · [保護の限界と障害対応](security-guide.md) · [セキュリティ報告](../SECURITY.md) · [参照ホスト](../examples/reference-host/README.md) · [初回リリース計画](plan/first-release.md) · [過去の検証記録](history/README.md)
 
 ## 1. 新規チェックアウトで始める
 
-全コマンドをリポジトリのルートで実行します。通常のビルドや試験に Git 履歴、旧 workspace、別リポジトリは不要です。[検証基準](plan/v2-12/runtime-matrix.md)は Linux x64、Node.js 26.13.0、pnpm 12.23.0 です。macOS arm64 はローカル検証の対象です。
+全コマンドをリポジトリのルートで実行します。通常試験では性能原票の照合に Python 3（`python3`、標準ライブラリのみ）も使います。通常のビルドや試験に Git 履歴、旧 workspace、別リポジトリは不要です。[検証基準](plan/v2-12/runtime-matrix.md)は Linux x64、Node.js 26.13.0、pnpm 12.23.0 です。macOS arm64 はローカル検証の対象です。
 
-最初の依存取得は [README](../README.md) の手順に従います。審査済みの依存をキャッシュ済みの場合は次の手順でオフライン検査ができます。利用側の依存も必要です。キャッシュ不足で失敗した場合は [lock の審査手順](plan/v2-24/workspace.md)を確認し、固定版やインストール時の制約を維持してください。
+最初の依存取得は [README](../README.md) の手順に従います。`pnpm run quickstart` と `pnpm run package:check` はビルド出力を消してから再生成するので、同じ作業ディレクトリでは順に実行します。審査済みの依存をキャッシュ済みの場合は次の手順でオフライン検査ができます。利用側の依存も必要です。キャッシュ不足で失敗した場合は [lock の審査手順](plan/v2-24/workspace.md)を確認し、固定版やインストール時の制約を維持してください。
 
 ```bash
 set -e
@@ -47,13 +47,25 @@ pnpm run test:ticket
 ```bash
 set -e
 reports=$(mktemp -d)
-pnpm run package:check -- --offline --json "$reports/standard.json"
-pnpm run package:check -- --offline --ticket-postgres --json "$reports/postgres.json"
+pnpm run package:check -- --offline --release-dir "$reports/standard" --json "$reports/standard.json"
+pnpm run package:check -- --offline --ticket-postgres --release-dir "$reports/postgres" --json "$reports/postgres.json"
 node scripts/check-distribution.mjs "$reports/standard.json" "$reports/postgres.json"
+cmp "$reports/standard/distribution.cdx.json" "$reports/postgres/distribution.cdx.json"
+cmp "$reports/standard/NOTICE" NOTICE
 pnpm run sbom:workspace -- "$reports/workspace.cdx.json"
 ```
 
-[照合処理](../scripts/check-distribution.mjs)は13配布物と利用側3構成を照合します。PG 付きでは Ticket と Project の実 HTTP、分類変更、監査配送まで検証します。SBOM はローカル導入分です。配布版の確定は REL-06 で行います。
+[照合処理](../scripts/check-distribution.mjs)は13配布物と利用側3構成を照合します。標準と PG 付きの両方で、他の試験ファイルを置く前に [Quickstart](quickstart.md) の型検査、許可・拒否、設定エラーと自由文の置換を確認します。両方の JSON で `consumer.quickstart` が `ok` であることが必要です。PG 付きでは Ticket と Project の実 HTTP、分類変更、監査配送まで検証し、[Ticket HTTP API](api/ticket.md) のJSON例も実際の要求・応答と照合します。
+
+**配布用と開発用のSBOM**　[配布用](measurements/REL-06-distribution.cdx.json)は導入した13製品から依存とpeerをたどり、各梱包のハッシュを記録します。ホストだけの依存や開発ツールを含めません。`sbom:workspace` はローカルに導入した開発環境の検査用です。公開候補を作るときは毎回その候補から再生成してください。
+
+通常の配布検査でも、両構成で生成した配布用SBOMと[NOTICE](../NOTICE)のハッシュを照合し、NOTICEが保存版と違えば失敗します。`--release-dir` は審査用ファイルを新しいディレクトリに保存します。差が出たら[依存審査](plan/v2-24/workspace.md)と[権利表示](measurements/REL-06-dependencies.md)を確認し、変更理由と対象を記録してください。出力だけで審査済みとは扱いません。
+
+### 公開候補を確認する
+
+[公開候補の作成・中止手順](plan/rel-07/publication.md)では通常検査の後、[許可した13件](../release/preview.json)を一時領域で梱包して両構成から再検証します。候補形式のtarballは公開設定を含むので、通常の試験用アーカイブと分けて保管してください。元のworkspaceは非公開のままです。
+
+公開途中で応答が途切れたら再送を止め、[中断・誤配布と監査配送の復旧手順](plan/rel-08/recovery.md)で保存した候補と反映先を照合してください。
 
 ## 4. CI と同じ条件を選ぶ
 

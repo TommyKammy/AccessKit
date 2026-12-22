@@ -21,7 +21,7 @@ export function verifyReview(candidate, reviewed) {
   if (reviewed !== digest(candidate)) throw new Error('Consumer inputs or lock changed. Review the proposed lock first.');
 }
 
-export function consumerLock({ root, dir, profile, manifests, run, prepare, offline }) {
+export function consumerLock({ root, dir, profile, manifests, run, prepare, offline, candidate = false }) {
   const path = join(dir, 'pnpm-lock.yaml');
   const fixture = join(root, 'test/consumer/locks', profile + '.yaml');
   const read = file => readFileSync(file, 'utf8');
@@ -40,12 +40,14 @@ export function consumerLock({ root, dir, profile, manifests, run, prepare, offl
   if (prepare) {
     run('pnpm', ['install', '--ignore-scripts', mode, '--lockfile-only'], dir);
     const lock = bindArchives(read(path), archives, true);
-    writeFileSync(fixture + '.proposed', lock, { flag: 'wx' });
+    if (candidate) {
+      if (lock !== read(fixture)) throw new Error('Preview changed the reviewed graph: ' + profile);
+    } else writeFileSync(fixture + '.proposed', lock, { flag: 'wx' });
     console.log(profile + ' proposed review SHA-256 ' + digest(fingerprint(lock)));
     return;
   }
   const template = read(fixture);
-  const reviewed = JSON.parse(read(join(root, 'test/consumer/locks/review.json')))[profile];
+  const reviewed = JSON.parse(read(join(root, 'test/consumer/locks', candidate ? 'candidate-review.json' : 'review.json')))[profile];
   verifyReview(fingerprint(template), reviewed);
   const lock = bindArchives(template, archives);
   writeFileSync(path, lock);

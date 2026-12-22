@@ -1,5 +1,7 @@
 # ADR-057 | 監査outboxの配送を製品APIに上げる（ADR-055のP3）
 
+> [ADR-071](ADR-071-preview-export-boundaries.md)（2026-12-22）による変更。初回配布ではRetraced adapterを試験専用に移し、監査イベントと送信先の契約を維持する。
+
 - Status: accepted（DOC-05、2026-12-16 PO決定。提案どおり: P3はoutboxの配送だけ、置き場所は新しいパッケージ`@accesskit/audit-kysely`、送信の期限は案A（パッケージが作る）。sinkの答えの正規化は後で決める）。起案: DOC-05、2026-12-16
 - Date: 2026-12-16
 - Owner: PO（G0-05 D9。体制ができたら見直す）

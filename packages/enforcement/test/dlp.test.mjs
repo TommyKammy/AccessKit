@@ -426,3 +426,14 @@ test('V2-18: output failure or exhausted input + output budget refuses inside th
     assert.deepEqual(calls, ['load']);
   }
 });
+
+test('REL-13 R-11: an unsatisfied mandatory profile consumes no shared budget', async () => {
+  const { runDlp } = await import('../dist/dlp.js');
+  const seen = [];
+  const scanner = scannerOf([finder('opt', PHONE, 'contact.phone', seen)], [false]);
+  const budget = { textBytes: 10, findings: 1 };
+  const result = await runDlp(scanner, undefined, [{ field: 'body', text: PHONE }], budget, true);
+  assert.equal(result.reasonCode, 'DETECTOR_FAILED');
+  assert.deepEqual(budget, { textBytes: 10, findings: 1 });
+  assert.deepEqual(seen, []);
+});

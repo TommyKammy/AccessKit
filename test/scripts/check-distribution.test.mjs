@@ -7,9 +7,12 @@ import reviews from '../consumer/locks/review.json' with { type: 'json' };
 const hash = 'a'.repeat(64);
 const lock = profile => ({ profile, sha256: hash, reviewed: reviews[profile] });
 const report = profile => ({
-  ok: true,
+  mode: 'private', ok: true,
+  release: { sbom: hash, notice: hash },
   packages: Object.fromEntries(Object.values(PACKAGES).map(spec => [spec.name, { sha256: hash }])),
   consumer: {
+    quickstart: 'ok',
+    surface: { entries: 20, values: 128, types: 229 },
     lock: lock(profile), gatewayLock: lock('gateway-only'), gatewayOnly: 'ok',
     web: { node: 'ok', browserBundle: 'ok', workerd: '2026-12-03' },
   },
@@ -20,6 +23,14 @@ test('CI accepts matching archives and rejects incomplete or mixed consumer evid
   assert.match(compareDistribution(standard, report('postgres')), /gateway-only/);
   for (const change of [
     r => { r.ok = false; },
+    r => { r.mode = 'candidate'; },
+    r => { delete r.release; },
+    r => { r.release.sbom = 'b'.repeat(64); },
+    r => { r.release.notice = 'b'.repeat(64); },
+    r => { delete r.consumer.quickstart; },
+    r => { r.consumer.quickstart = 'skipped'; },
+    r => { delete r.consumer.surface; },
+    r => { r.consumer.surface.types--; },
     r => { r.packages['@accesskit/core'].sha256 = 'b'.repeat(64); },
     r => { delete r.packages['@accesskit/audit']; },
     r => { r.consumer.lock = lock('standard'); },

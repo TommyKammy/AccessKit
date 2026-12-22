@@ -202,17 +202,21 @@ for (const [label, change, listStatus] of [
   }
 }
 
-for (const phase of ['scan', 'page recheck', 'final authority check']) {
+for (const phase of ['selection', 'scan', 'page recheck', 'final authority check']) {
   test('I10: list deadline during ' + phase + ' leaves no cursor or allow decision', async () => {
     // Advance only the Gateway clock. The abort timer has not fired.
     elapsed = 0;
-    let pages = 0, issued = false, audited = false;
+    let pages = 0, issued = false, audited = false, lateTransactions = 0;
     inspect = text => {
       if (phase === 'scan') elapsed = 5000;
       return clean(text);
     };
     trace = text => {
-      if (text.includes('from "tickets"') && ++pages === 2 && phase === 'page recheck') elapsed = 5000;
+      if (elapsed === 5000 && /^begin/i.test(text)) lateTransactions++;
+      if (text.includes('from "tickets"')) {
+        pages++;
+        if ((pages === 1 && phase === 'selection') || (pages === 2 && phase === 'page recheck')) elapsed = 5000;
+      }
       if (text.includes('insert into "list_cursors"')) issued = true;
       if (text.includes('insert into "ticket_decisions"')) audited = true;
       if (audited && text.includes('from "ticket_readers"') && phase === 'final authority check') elapsed = 5000;
@@ -222,8 +226,101 @@ for (const phase of ['scan', 'page recheck', 'final authority check']) {
     assert.deepEqual({ cursors: await count('list_cursors'), decisions: await count('ticket_decisions') },
       { cursors: 0, decisions: 0 });
     assert.equal(issued, phase === 'final authority check');
+    assert.equal(lateTransactions, 0);
   });
 }
+
+// REL-13. Observe the committed decision from a separate connection.
+async function detailFailure(status, expected) {
+  const response = await get('/ticket-1');
+  assert.equal(response.status, status);
+  assert.equal(response.headers.has('etag'), false);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ['code', 'correlationId']);
+  assert.equal(body.code, status === 401 ? 'unauthenticated' : 'unavailable');
+  const rows = await owner.selectFrom('ticket_decisions')
+    .select(['correlation_id', 'tenant_id', 'operation', 'resource_id', 'decision']).execute();
+  assert.deepEqual(rows, expected.map(decision => ({
+    correlation_id: body.correlationId, tenant_id: 'org-a', operation: 'read', resource_id: 'ticket-1', decision,
+  })));
+}
+
+for (const [label, change] of [
+  ['revocation', () => host.revoke(token)],
+  ['expiry', () => { offset = 3700000; }],
+]) test('REL-13 R-09: ' + label + ' during detail inspection records one error', async () => {
+  inspect = async text => { await change(); return clean(text); };
+  await detailFailure(401, ['error']);
+  await refused('/ticket-1', 401);
+  assert.equal(await count('ticket_decisions'), 1);
+  assert.equal(calls.length, 1);
+});
+
+const decisionInsert = text => text.includes('insert into "ticket_decisions"');
+for (const [label, change, status] of [
+  ['row version', () => admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'"), 503],
+  ['membership', () => admin("UPDATE ticket_readers SET member=false WHERE principal_id='staff'"), 503],
+  ['revocation', () => host.revoke(token), 503],
+  ['expiry', () => { offset = 3700000; }, 401],
+  ['deadline', () => { elapsed = 5000; }, 503],
+]) test('REL-13 R-08: late ' + label + ' replaces rolled-back detail allow with one error', async () => {
+  elapsed = 0;
+  const steps = [];
+  trace = text => {
+    if (decisionInsert(text)) {
+      steps.push('insert');
+      if (steps.length === 1) return change();
+    } else if (steps.length && /^(rollback|commit)$/i.test(text)) steps.push(text.toLowerCase());
+  };
+  await detailFailure(status, ['error']);
+  assert.deepEqual(steps, ['insert', 'rollback', 'insert', 'commit']);
+  assert.equal(calls.length, 1);
+});
+
+test('REL-13 R-08: a host cannot borrow an outer transaction for its detail audit', async () => {
+  await db.transaction().execute(tx => assert.rejects(
+    createPgTicketHost({ db: tx, bindings, identity: testIdentity(), corpusLanguage: 'en' }),
+    /requires a pool/,
+  ));
+});
+
+test('REL-13 R-08: an unconfirmed rollback cannot start a second audit', async () => {
+  let inserts = 0, interrupted = false;
+  trace = text => {
+    if (decisionInsert(text) && ++inserts === 1) return admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'");
+    if (inserts && text.toLowerCase() === 'rollback') {
+      interrupted = true;
+      throw new Error('Rollback acknowledgement lost');
+    }
+  };
+  await detailFailure(503, []);
+  assert.equal(interrupted, true);
+  assert.equal(inserts, 1);
+});
+
+test('REL-13 R-08: no second decision after a lost commit acknowledgement', async () => {
+  let inserts = 0;
+  trace = text => {
+    if (decisionInsert(text)) inserts++;
+    if (inserts && text.toLowerCase() === 'commit') throw new Error('Acknowledgement lost');
+  };
+  await detailFailure(503, ['allow']);
+  assert.equal(inserts, 1);
+});
+
+test('REL-13 R-08: a missing error insert fails closed without another retry', async () => {
+  await admin(`CREATE TRIGGER ignore_error BEFORE INSERT ON ticket_decisions
+    FOR EACH ROW WHEN (NEW.decision='error') EXECUTE FUNCTION ignore_decision()`);
+  let inserts = 0;
+  try {
+    trace = text => {
+      if (decisionInsert(text) && ++inserts === 1) return admin("UPDATE tickets SET restricted=true WHERE id='ticket-1'");
+    };
+    await detailFailure(503, []);
+    assert.equal(inserts, 2);
+  } finally { await admin('DROP TRIGGER ignore_error ON ticket_decisions'); }
+});
 
 test('I10: silent decision failure rolls back cursor issuance', async () => {
   await admin(`CREATE TRIGGER ignore BEFORE INSERT ON ticket_decisions FOR EACH ROW EXECUTE FUNCTION ignore_decision()`);
@@ -270,3 +367,90 @@ test('I10: ignored cursor insert also rolls back the allow decision', async () =
     assert.equal(await count('ticket_decisions'), 0);
   } finally { await admin('DROP TRIGGER skip_cursor ON list_cursors'); }
 });
+
+test('REL-13 R-10: consuming the oldest cursor at 99 and 100, with and without a successor', async () => {
+  await admin(`INSERT INTO tickets(tenant_id,id,owner_id,assignee_id,restricted,title,status)
+    VALUES ('org-a','x-1','other','staff',false,'Maintenance','open')`);
+  const first = await cursor();
+  let latest;
+  for (let i = 1; i < 99; i++) latest = await cursor();
+  const page = handle => ok('?limit=1&cursor=' + handle).then(JSON.parse);
+  assert.equal(await count('list_cursors'), 99);
+  const middle = await page(first);
+  assert.equal(middle.items[0].id, 'ticket-4');
+  assert.equal(await count('list_cursors'), 100);
+  assert.equal(JSON.parse(await ok('?cursor=' + first)).items.length, 2);
+  const repeated = await page(first);
+  assert.deepEqual(repeated.items, middle.items);
+  assert.equal(await count('list_cursors'), 100);
+  await refused('?cursor=' + first, 400, 'invalid_cursor');
+  assert.deepEqual((await page(latest)).items, middle.items);
+  for (const handle of [middle.nextCursor, repeated.nextCursor]) {
+    assert.deepEqual(await page(handle), { items: [{ id: 'x-1', title: 'Maintenance', status: 'open' }] });
+  }
+  assert.equal(await count('list_cursors'), 100);
+});
+
+test('REL-13 R-10: deletion during audit still cancels continuation and rolls back issuance', async () => {
+  await admin(`INSERT INTO tickets(tenant_id,id,owner_id,assignee_id,restricted,title,status)
+    VALUES ('org-a','x-1','other','staff',false,'Maintenance','open')`);
+  const first = await cursor();
+  trace = text => {
+    if (text.includes('insert into "ticket_decisions"')) return admin('DELETE FROM list_cursors');
+  };
+  await refused('?limit=1&cursor=' + first, 503);
+  assert.equal(await count('list_cursors'), 0);
+  assert.equal(await count('ticket_decisions'), 1);
+});
+
+test('REL-13 R-13: a NULL version after startup cannot authorize detail, a page or lookahead', async () => {
+  await admin('ALTER TABLE tickets ALTER COLUMN version DROP NOT NULL');
+  try {
+    await admin(`INSERT INTO tickets(tenant_id,id,version,owner_id,assignee_id,restricted,title,status)
+      VALUES ('org-a','ticket-2a',NULL,'other','staff',false,'Maintenance','open')`);
+    await refused('/ticket-2a', 503, 'unavailable');
+    await refused('?limit=1', 503, 'unavailable');
+    await refused('?limit=3', 503, 'unavailable');
+    assert.deepEqual(calls, []);
+    assert.equal(await count('list_cursors'), 0);
+    const decisions = await owner.selectFrom('ticket_decisions').select(['decision', 'resource_version']).execute();
+    assert.deepEqual(decisions, Array(3).fill({ decision: 'error', resource_version: null }));
+  } finally {
+    await admin("DELETE FROM tickets WHERE id='ticket-2a'; ALTER TABLE tickets ALTER COLUMN version SET NOT NULL");
+  }
+  await ok('/ticket-1');
+});
+
+for (const table of ['revoked_credentials', 'ticket_readers']) {
+  test('REL-13 R-14: authentication storage failure returns 503 before admission for ' + table, async () => {
+    trace = text => {
+      if (text.includes('from "' + table + '"')) throw new Error('synthetic dependency outage');
+    };
+    for (const path of ['', '/ticket-1']) await refused(path, 503, 'unavailable');
+    assert.equal(await count('ticket_decisions'), 0);
+    assert.deepEqual(calls, []);
+  });
+}
+
+for (const [label, lose] of [['revocation', () => host.revoke(token)], ['expiry', () => { offset = 3700000; }]]) {
+  for (const phase of ['scan', 'audit']) {
+    test('REL-13 R-14: list ' + label + ' during ' + phase + ' records one error and no cursor', async () => {
+      if (phase === 'scan') inspect = async text => { await lose(); return clean(text); };
+      else trace = text => {
+        if (text.includes('insert into "ticket_decisions"')) {
+          trace = undefined;
+          return lose();
+        }
+      };
+      const response = await get('?limit=1');
+      assert.equal(response.status, 401);
+      const { correlationId, code } = await response.json();
+      assert.equal(code, 'unauthenticated');
+      assert.deepEqual(await owner.selectFrom('ticket_decisions').select(['correlation_id', 'operation', 'decision']).execute(),
+        [{ correlation_id: correlationId, operation: 'list', decision: 'error' }]);
+      assert.equal(await count('list_cursors'), 0);
+      await refused('', 401);
+      assert.equal(await count('ticket_decisions'), 1);
+    });
+  }
+}

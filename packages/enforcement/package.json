@@ -1,13 +1,13 @@
 {
   "name": "@accesskit/enforcement",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "AccessKit enforcement (E1, ADR-028): composes authorization, projection, protection and the host's read or guarded command in a fixed order, and delivers only sealed bytes; optional input and output DLP with @accesskit/dlp scanners (ADR-050). No runtime dependencies. listPresenterOf (I3-04d, DOC-11) is a list page's presenter: each row through the same protection, output DLP and seal as a read, one DLP budget per request.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "engines": {
-    "node": ">=26"
+    "node": ">=26.13.0 <27"
   },
   "exports": {
     ".": {

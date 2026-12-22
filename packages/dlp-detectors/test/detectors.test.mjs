@@ -11,18 +11,17 @@ import { params } from '../../../test/support/runs.mjs';
 import { compileDlpProfile, createScanner } from '@accesskit/dlp';
 import * as emailEntry from '@accesskit/dlp-detectors/email';
 import * as phoneEntry from '@accesskit/dlp-detectors/phone';
-import * as offsets from '@accesskit/dlp-detectors/offsets';
+import { isRangeOf, widthFold } from '../dist/fold.js';
+import { codePointRangeToUtf16 } from '../../../test/support/offsets.ts';
 
 const { emailDetector, findEmails } = emailEntry;
 const { phoneDetector, findPhones, phoneFold } = phoneEntry;
-const { codePointRangeToUtf16, isRangeOf, widthFold } = offsets;
 const slices = (text, ranges) => ranges.map(([s, e]) => text.slice(s, e));
 const K64 = 64 * 1024;
 
 test('entries: each detector on its own entry, with its fixed ID, version and classification; nothing else is exported', () => {
   assert.deepEqual(Object.keys(emailEntry).sort(), ['EMAIL_CLASSIFICATION', 'EMAIL_DETECTOR_ID', 'EMAIL_DETECTOR_VERSION', 'emailDetector', 'findEmails']);
   assert.deepEqual(Object.keys(phoneEntry).sort(), ['PHONE_CLASSIFICATION', 'PHONE_DETECTOR_ID', 'PHONE_DETECTOR_VERSION', 'findPhones', 'phoneDetector', 'phoneFold']);
-  assert.deepEqual(Object.keys(offsets).sort(), ['codePointRangeToUtf16', 'isRangeOf', 'widthFold']);
   const e = emailDetector();
   const p = phoneDetector();
   assert.ok(Object.isFrozen(e) && Object.isFrozen(p));

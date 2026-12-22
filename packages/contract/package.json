@@ -1,6 +1,6 @@
 {
   "name": "@accesskit/contract",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Build-time resource definitions, classification and schema generation for AccessKit.",
   "license": "MIT",

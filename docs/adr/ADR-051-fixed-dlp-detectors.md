@@ -1,5 +1,7 @@
 # ADR-051 | 定型Detector（メール・国内電話）と、正規化・offsetの規則
 
+> [ADR-071](ADR-071-preview-export-boundaries.md)（2026-12-22）による変更。初回配布では `./offsets` を廃止し、SecretlintはUTF-16の範囲を内部で検査する。固定検査器との依存を外し、検査条件を維持する。
+
 - Status: accepted（DOC-06、2026-12-17 PO決定。提案どおり。variantの見落としと電話の誤検出は残余として受け入れる（D2-03a、08 §3））。起案: D2-02a、2026-12-06
 - Date: 2026-12-06
 - Owner: PO（G0-05 D9。体制ができたら見直す）

@@ -1,5 +1,7 @@
 # ADR-010 | ホストoutboxからRetracedへ配送する
 
+> [ADR-071](ADR-071-preview-export-boundaries.md)（2026-12-22）による変更。初回配布ではRetraced adapterを試験専用に移し、監査イベントと送信先の契約を維持する。
+
 - Status: accepted（DOC-02、2026-12-16 PO決定。根拠は下のVerification evidence。細部はADR-041・043・046・048）
 - Date: 2026-12-03
 - Owner: PO（G0-05 D9。体制ができたら見直す）

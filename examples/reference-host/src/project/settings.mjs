@@ -7,6 +7,24 @@ import { readDocument, sha256 } from '../policy.mjs';
 const reference = doc => ({ id: doc.id, revision: doc.revision, digest: sha256(JSON.stringify(doc)) });
 const columns = ['id', 'name', 'contact_email', 'billing_code'];
 
+// Independent host acceptance criteria. Do not derive these from the artifact
+// being checked or load the build-time contract generator at runtime.
+function grantsMatch(catalog, policy, read, write) {
+  const actions = [{ id: 'read', direction: 'read', fields: read },
+    { id: 'update', direction: 'write', fields: write }];
+  const roles = ['agent', 'manager'];
+  const [resource] = catalog.resourceTypes;
+  if (catalog.resourceTypes.length !== 1 || resource.type !== 'Project' ||
+      !isDeepStrictEqual(catalog.roles, roles.map(id => ({ id }))) ||
+      !isDeepStrictEqual(resource.fields, read.map(name => ({ name, type: 'string' }))) ||
+      !isDeepStrictEqual(resource.actions, actions)) return false;
+  return policy.grants.length === roles.length * actions.length && actions.every(({ id, fields }) =>
+    roles.every(role => policy.grants.some(grant => isDeepStrictEqual(grant, {
+      id: role + '-' + id, action: id, subjectType: 'Project', principalKinds: ['human'], roles: [role], fields,
+      conditions: role === 'agent' ? [{ field: 'ownerId', op: 'eqPrincipalId' }] : [],
+    }))));
+}
+
 export function projectSettings(data = readDocument(new URL('../../config/project.generated.json', import.meta.url)).value,
   version = 'project/2') {
   const { readProtection, catalog, policy, publicSchemas } = data;
@@ -19,10 +37,13 @@ export function projectSettings(data = readDocument(new URL('../../config/projec
       !isDeepStrictEqual(Object.keys(publicSchemas.read.properties), read) ||
       !isDeepStrictEqual(publicSchemas.list.properties.items.items, publicSchemas.read) ||
       !isDeepStrictEqual(Object.keys(publicSchemas.patch.properties.patch.properties), write) ||
+      !isDeepStrictEqual(read, revision === 1 ? columns : ['id', 'name', 'contact_email']) ||
       !isDeepStrictEqual(write, revision === 1 ? ['name', 'billing_code'] : ['name']) ||
+      !grantsMatch(catalog, policy, read, write) ||
+      !isDeepStrictEqual(fields.map(f => f.meta.mask), ['none', 'none', 'mask_email', revision === 1 ? 'none' : 'remove']) ||
+      !isDeepStrictEqual(fields.filter(f => f.meta.auditAccess).map(f => f.id),
+        revision === 1 ? ['contact_email'] : ['contact_email', 'billing_code']) ||
       readProtection.index.billing_code.meta.sensitivity !== (revision === 1 ? 'INTERNAL' : 'RESTRICTED') ||
-      readProtection.index.billing_code.meta.auditAccess !== (revision === 2) ||
-      readProtection.index.contact_email.meta.mask !== 'mask_email' || !readProtection.index.contact_email.meta.auditAccess ||
       !readProtection.index.name.meta.freeText) {
     throw new Error('Project contract mismatch');
   }

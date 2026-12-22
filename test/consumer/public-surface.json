@@ -1,0 +1,628 @@
+{
+  "@accesskit/contract": {
+    "modules": [
+      "index",
+      "resource",
+      "schema"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "akField",
+          "defineResourceContract",
+          "stripAkMeta"
+        ],
+        "types": [
+          "AkFieldMeta",
+          "CompiledField",
+          "CompiledResourceContract",
+          "FieldMapping",
+          "FieldType",
+          "ResourceContractDefinition",
+          "SensitivityLevel",
+          "StructuredMaskStrategy",
+          "TWithAkMeta"
+        ]
+      }
+    }
+  },
+  "@accesskit/core": {
+    "modules": [
+      "authorize",
+      "candidates",
+      "compile",
+      "compiled-registry",
+      "constants",
+      "contract",
+      "describe",
+      "generated/schema-validators",
+      "index",
+      "limits",
+      "plan",
+      "principal",
+      "schema-runtime"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "ATTRIBUTE_TYPES",
+          "CATALOG_VERSION",
+          "CONDITION_OPS",
+          "PRINCIPAL_KINDS",
+          "REASON_CODES",
+          "SCHEMA_VERSION",
+          "SEMANTICS_VERSION",
+          "authorize",
+          "compilePolicy",
+          "describeAction",
+          "planAccess"
+        ],
+        "types": [
+          "ActionDescription",
+          "AttributeType",
+          "AuthorizationDecision",
+          "AuthorizationRequest",
+          "CatalogDefinition",
+          "CatalogRef",
+          "CompileResult",
+          "CompiledPolicy",
+          "Condition",
+          "DecisionEvidence",
+          "ErrorEvidence",
+          "Grant",
+          "JsonValue",
+          "PlanCondition",
+          "PolicyDefinition",
+          "PolicyRef",
+          "PrincipalKind",
+          "PrincipalSnapshot",
+          "QueryPlan",
+          "ReasonCode",
+          "ResourceSnapshot",
+          "Rule",
+          "RuleMatchProvider",
+          "Scalar"
+        ]
+      }
+    }
+  },
+  "@accesskit/provider-casl": {
+    "modules": [
+      "index",
+      "provider"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "CASL_VERSION",
+          "PACKAGE_VERSION",
+          "PROVIDER_VERSION",
+          "createCaslProvider"
+        ],
+        "types": []
+      }
+    }
+  },
+  "@accesskit/protector-json": {
+    "modules": [
+      "binding",
+      "index",
+      "profile",
+      "project",
+      "protect",
+      "record",
+      "schema",
+      "structure",
+      "structured-read",
+      "utf8",
+      "write"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "MAX_DETECTOR_VERSIONS",
+          "MAX_MASK_LENGTH",
+          "MAX_OUTPUT_BYTES",
+          "PROFILE_ERROR_DETAILS",
+          "PROJECTION_ERROR_CODES",
+          "PROTECTION_ERROR_CODES",
+          "WRITE_ERROR_CODES",
+          "compileProtectionProfile",
+          "outputSchemaOf",
+          "projectRead",
+          "protectRead",
+          "protectedSchemaOf",
+          "validateWrite",
+          "writeSchemaOf"
+        ],
+        "types": [
+          "CompileProtectionResult",
+          "CompiledProtection",
+          "FieldSource",
+          "FlatDto",
+          "JsonProtectionProfile",
+          "OutputSchema",
+          "ProfileErrorDetail",
+          "ProjectionErrorCode",
+          "ProjectionResult",
+          "PropertySchema",
+          "ProtectedResponse",
+          "ProtectionEffect",
+          "ProtectionErrorCode",
+          "ProtectionEvidence",
+          "ProtectionOptions",
+          "ProtectionResult",
+          "WriteErrorCode",
+          "WriteSchema",
+          "WriteTarget",
+          "WriteValidationResult"
+        ]
+      }
+    }
+  },
+  "@accesskit/enforcement": {
+    "modules": [
+      "common",
+      "dlp",
+      "evidence",
+      "index",
+      "lifecycle",
+      "list",
+      "owner",
+      "read",
+      "write"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "ENFORCEMENT_REASON_CODES",
+          "METRIC_NAMES",
+          "createOwner",
+          "enforceRead",
+          "enforceWrite",
+          "listPresenterOf"
+        ],
+        "types": [
+          "AbortSignalLike",
+          "Awaitable",
+          "CallContext",
+          "Claim",
+          "CommitOutcome",
+          "ConfirmedBy",
+          "DecisionReasonCode",
+          "DecisionRecord",
+          "DlpBlockReasonCode",
+          "DlpRecord",
+          "EnforcementReasonCode",
+          "FinalCheckContext",
+          "FinalCheckVerdict",
+          "HaltReasonCode",
+          "InputDlpReasonCode",
+          "ListPresenterPlan",
+          "LoadedResource",
+          "MetricLabels",
+          "MetricName",
+          "MetricsPort",
+          "Owner",
+          "PrepareResponse",
+          "PreparedResponse",
+          "PresentReasonCode",
+          "PresentStage",
+          "Presented",
+          "ProtectionRecord",
+          "ReadEnforcement",
+          "ReadEvidence",
+          "ReadPlan",
+          "ReadPresenter",
+          "ReadReasonCode",
+          "ReadStage",
+          "ResponseEvidence",
+          "ResponseReasonCode",
+          "ResponseStage",
+          "RetryStage",
+          "Subject",
+          "WriteCommand",
+          "WriteEnforcement",
+          "WriteEvidence",
+          "WritePlan",
+          "WriteReasonCode",
+          "WriteStage"
+        ]
+      }
+    }
+  },
+  "@accesskit/audit": {
+    "modules": [
+      "event",
+      "index",
+      "sink"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "validateAuditEvent"
+        ],
+        "types": [
+          "AbortSignalLike",
+          "AuditDecision",
+          "AuditDeliveryResult",
+          "AuditEvent",
+          "AuditEventValidation",
+          "AuditOperation",
+          "AuditPolicyRef",
+          "AuditRejectReason",
+          "AuditRetryReason",
+          "AuditScope",
+          "AuditSink"
+        ]
+      }
+    }
+  },
+  "@accesskit/dlp": {
+    "modules": [
+      "detector",
+      "index",
+      "profile",
+      "scan",
+      "text"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "DLP_LIMITS",
+          "compileDlpProfile",
+          "createScanner"
+        ],
+        "types": [
+          "AbortSignalLike",
+          "CompiledDlpProfile",
+          "DetectionResult",
+          "DetectorContext",
+          "DetectorPort",
+          "DetectorStatus",
+          "DlpDetectorRecord",
+          "DlpEffect",
+          "DlpEvidence",
+          "DlpMetricsPort",
+          "DlpProfileDetector",
+          "DlpProfileDocument",
+          "DlpProfileResult",
+          "DlpRange",
+          "DlpReasonCode",
+          "DlpScanResult",
+          "DlpScanner",
+          "Finding",
+          "RegisteredDetector"
+        ]
+      }
+    }
+  },
+  "@accesskit/dlp-detectors": {
+    "modules": [
+      "email",
+      "fold",
+      "phone"
+    ],
+    "entries": {
+      "./email": {
+        "values": [
+          "EMAIL_CLASSIFICATION",
+          "EMAIL_DETECTOR_ID",
+          "EMAIL_DETECTOR_VERSION",
+          "emailDetector",
+          "findEmails"
+        ],
+        "types": []
+      },
+      "./phone": {
+        "values": [
+          "PHONE_CLASSIFICATION",
+          "PHONE_DETECTOR_ID",
+          "PHONE_DETECTOR_VERSION",
+          "findPhones",
+          "phoneDetector",
+          "phoneFold"
+        ],
+        "types": []
+      }
+    }
+  },
+  "@accesskit/dlp-secretlint": {
+    "modules": [
+      "index",
+      "port",
+      "range"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "SECRETLINT_CLASSIFICATION",
+          "SECRETLINT_DETECTOR_ID",
+          "SECRETLINT_DETECTOR_VERSION",
+          "SECRETLINT_RULE_IDS",
+          "secretlintDetector"
+        ],
+        "types": []
+      }
+    }
+  },
+  "@accesskit/plan-kysely": {
+    "modules": [
+      "cursor",
+      "index",
+      "list",
+      "names"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "attributesOf",
+          "checkMapping",
+          "checkRls",
+          "pageOf",
+          "whereOf",
+          "withAuthzContext"
+        ],
+        "types": [
+          "ColumnType",
+          "MappedAttribute",
+          "PageFilter",
+          "PageSpec",
+          "PlanMapping",
+          "Unsupported"
+        ]
+      },
+      "./cursor": {
+        "values": [
+          "checkCursorTable",
+          "cursorTableStatements",
+          "findCursor",
+          "forgetCursor",
+          "issueCursor",
+          "refusalAfterPlan",
+          "refusalBeforePlan",
+          "sweepExpired"
+        ],
+        "types": [
+          "CursorRecord",
+          "CursorRefusal",
+          "CursorTable",
+          "FoundCursor"
+        ]
+      },
+      "./list": {
+        "values": [
+          "MAX_LIST_LIMIT",
+          "checkListResource",
+          "epochConfirmed",
+          "listPage",
+          "policyHolds",
+          "rowsChanged"
+        ],
+        "types": [
+          "DecidedRow",
+          "ListFilter",
+          "ListPage",
+          "ListPresentInput",
+          "ListPresented",
+          "ListPresenter",
+          "ListRequest",
+          "ListResource",
+          "ListRowSource",
+          "PrincipalSource"
+        ]
+      }
+    }
+  },
+  "@accesskit/audit-kysely": {
+    "modules": [
+      "index"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "checkOutboxTable",
+          "claimNext",
+          "deliverOnce",
+          "enqueueAuditEvent",
+          "markDead",
+          "markDelivered",
+          "markRetry",
+          "outboxGrantStatements",
+          "outboxTableStatements",
+          "release"
+        ],
+        "types": [
+          "ClaimedEvent",
+          "Delivery",
+          "DeliveryOptions",
+          "DeliveryResult",
+          "OutboxCheck",
+          "OutboxTable"
+        ]
+      }
+    }
+  },
+  "@accesskit/identity-jose": {
+    "modules": [
+      "index",
+      "jwks",
+      "keys",
+      "profile"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "ACCESS_TOKEN_ALGORITHMS",
+          "MAX_AUDIENCES",
+          "MAX_CLOCK_TOLERANCE_SECONDS",
+          "MAX_KEYS",
+          "MAX_PROFILES",
+          "MAX_SUBJECT_LENGTH",
+          "MAX_TOKEN_AGE_SECONDS",
+          "MAX_TOKEN_LENGTH",
+          "REJECT_REASONS",
+          "compileTokenProfiles",
+          "createKeySet",
+          "isTokenProfiles",
+          "verifyAccessToken"
+        ],
+        "types": [
+          "AccessTokenAlgorithm",
+          "CompileTokenProfilesOptions",
+          "KeySet",
+          "KeySetInvalidReason",
+          "KeySetResult",
+          "RejectReason",
+          "TokenProfile",
+          "TokenProfileDefinition",
+          "TokenProfiles",
+          "TokenProfilesResult",
+          "TokenType",
+          "VerifyOptions",
+          "VerifyResult"
+        ]
+      },
+      "./jwks": {
+        "values": [
+          "JWKS_DEFAULTS",
+          "JWKS_OUTCOMES",
+          "createJwksVerifier"
+        ],
+        "types": [
+          "JwksFetch",
+          "JwksOutcome",
+          "JwksRequestInit",
+          "JwksVerifier",
+          "JwksVerifierOptions"
+        ]
+      }
+    }
+  },
+  "@accesskit/gateway": {
+    "modules": [
+      "bearer",
+      "body",
+      "facade/fixed",
+      "facade/index",
+      "facade/list",
+      "facade/read",
+      "facade/response",
+      "facade/write",
+      "index",
+      "json",
+      "mark",
+      "route",
+      "route-types",
+      "upstream"
+    ],
+    "entries": {
+      ".": {
+        "values": [
+          "ANSWER_STATUSES",
+          "ERROR_CODES",
+          "GATEWAY_EVENT_KINDS",
+          "GATEWAY_LIMITS",
+          "METHODS",
+          "UNMATCHED_ROUTE",
+          "bearerToken",
+          "createBearerAuthenticator",
+          "createGateway"
+        ],
+        "types": [
+          "AnswerStatus",
+          "AuthResult",
+          "BearerAuthenticator",
+          "BearerOptions",
+          "Gateway",
+          "GatewayAnswerLabels",
+          "GatewayEvent",
+          "GatewayEventKind",
+          "GatewayLimits",
+          "GatewayMethod",
+          "GatewayMetricsPort",
+          "GatewayOptions",
+          "GatewayRoute",
+          "JsonValue",
+          "QueryRule",
+          "RouteAnswer",
+          "RouteInput",
+          "VerifiedIdentity"
+        ]
+      },
+      "./json": {
+        "values": [
+          "parseStrictJson",
+          "withinJsonLimits"
+        ],
+        "types": [
+          "JsonLimits",
+          "JsonResult",
+          "JsonValue"
+        ]
+      },
+      "./facade": {
+        "values": [
+          "COMMIT_REJECTIONS",
+          "MAX_FIXED_BYTES",
+          "UPSTREAM_USES",
+          "fixedRoute",
+          "listRoute",
+          "readRoute",
+          "receiptRoute",
+          "upstreamLoad",
+          "writeRoute"
+        ],
+        "types": [
+          "CommitRejection",
+          "FixedRouteOptions",
+          "JsonObject",
+          "ListQuery",
+          "ListRouteOptions",
+          "ListSelection",
+          "ListSetup",
+          "PriorOperation",
+          "ReadLoad",
+          "ReadOutcome",
+          "ReadRequest",
+          "ReadRouteOptions",
+          "ReadSetup",
+          "ReceiptRouteOptions",
+          "UpstreamLoad",
+          "UpstreamLoadOptions",
+          "UpstreamReadRequest",
+          "UpstreamUse",
+          "WriteCommit",
+          "WriteOutcome",
+          "WriteReplay",
+          "WriteRequest",
+          "WriteRouteOptions",
+          "WriteRun",
+          "WriteSetup"
+        ]
+      },
+      "./upstream": {
+        "values": [
+          "UNAVAILABLE_REASONS",
+          "UPSTREAM_LIMITS",
+          "USER_AGENT",
+          "createUpstream"
+        ],
+        "types": [
+          "JsonValue",
+          "StatusMeaning",
+          "UnavailableReason",
+          "Upstream",
+          "UpstreamEndpoint",
+          "UpstreamEvent",
+          "UpstreamFetch",
+          "UpstreamLimits",
+          "UpstreamOptions",
+          "UpstreamOutcome",
+          "UpstreamRequestInit",
+          "UpstreamResult"
+        ]
+      }
+    }
+  }
+}

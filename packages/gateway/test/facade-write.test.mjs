@@ -503,3 +503,41 @@ test('V2-18: receipt paths share the Gateway deadline, including a lookup that o
     assert.deepEqual(Object.keys(await r.json()).sort(), ['code','correlationId']);
   }
 });
+
+test('REL-13 R-15: no late prior or retry after a PATCH confirmation runs out of time', async () => {
+  for (const confirmed of [true, false]) {
+    let now = 0;
+    const { route, calls, requests, outcomes } = gatewayOf(() => ({
+      confirm() { now = 5000; return confirmed; },
+    }));
+    const gateway = createGateway({ routes: [route], authenticate, monotonicNow: () => now });
+    const response = await patchOf(gateway, { ...BODY, patch: { unknown: 'extra' } });
+    assert.equal(response.status, 503);
+    assert.deepEqual(calls, ['prior', 'load']);
+    assert.equal(requests.length, 1);
+    assert.equal(outcomes[0].status, 503);
+  }
+});
+
+test('R-15 follow-up: settled and HTTP agree when receipt visibility crosses the deadline', async () => {
+  for (const phase of ['prior', 'replay fallback', 'commit fallback', 'conflict', 'final check']) {
+    for (const answer of [false, true]) {
+      let now = 0, checks = 0, late = 0;
+      const { route, outcomes } = gatewayOf(() => ({
+        ...(['prior', 'replay fallback'].includes(phase)
+          ? { prior: () => ({ status: 'replay', receipt: RECEIPT }) } : {}),
+        ...(phase === 'conflict' ? { commit: () => ({ status: 'rejected', reason: 'operation_conflict' }) } : {}),
+        visible() {
+          if (++checks < (phase.endsWith('fallback') ? (phase === 'replay fallback' ? 3 : 2) : 1)) return true;
+          now = 5000;
+          return answer;
+        },
+        finalCheck() { if (now) late++; return false; },
+      }));
+      const gateway = createGateway({ routes: [route], authenticate, monotonicNow: () => now });
+      const response = await patchOf(gateway);
+      assert.equal(now, 5000, phase);
+      assert.deepEqual([response.status, outcomes.map(o => o.status), late], [503, [503], 0], phase);
+    }
+  }
+});

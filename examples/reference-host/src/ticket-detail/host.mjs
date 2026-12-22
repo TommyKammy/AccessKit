@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
-import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
+import { createBearerAuthenticator, createGateway, GATEWAY_LIMITS } from '@accesskit/gateway';
 import { parseStrictJson } from '@accesskit/gateway/json';
 import { readRoute, listRoute } from '@accesskit/gateway/facade';
 import { sha256 } from '../policy.mjs';
@@ -80,10 +80,15 @@ export function createResourceHost({ store, directory, identity, provider, corpu
   // Keep the authenticated decision bound to this invocation across Gateway
   // and Facade. Neither the Gateway nor its unchecked result is exposed.
   const requests = new AsyncLocalStorage();
-  const authenticate = createBearerAuthenticator({
+  const bearer = createBearerAuthenticator({
     now: () => identity.now(),
     async verify(token, now, signal) {
-      const verified = await identity.verify(token, now, signal);
+      const unavailable = { status: 'unavailable' };
+      if (signal.aborted) return unavailable;
+      let verified;
+      try { verified = await identity.verify(token, now, signal); }
+      catch { return unavailable; }
+      if (signal.aborted) return unavailable;
       if (verified.status !== 'verified') return verified;
       // Only narrow the verified profile. No claim grants a scope or a role.
       const decoded = parseStrictJson(Buffer.from(token.split('.')[1], 'base64url'), { maxDepth: 16, maxNodes: 1000 });
@@ -93,13 +98,22 @@ export function createResourceHost({ store, directory, identity, provider, corpu
         return { status: 'rejected' };
       }
       const credential = credentialRef(token);
-      if (await store.isRevoked(credential) || c.exp * 1000 <= identity.now().getTime()) return { status: 'rejected' };
+      let revoked;
+      try { revoked = await store.isRevoked(credential); }
+      catch { return unavailable; }
+      if (signal.aborted) return unavailable;
+      if (revoked || c.exp * 1000 <= identity.now().getTime()) return { status: 'rejected' };
       Object.assign(requests.getStore(), { expires: c.exp * 1000, credential });
       return verified;
     },
-    async resolve(verified) {
-      const bound = directory.identity(verified);
-      const principal = bound && await directory.snapshotOf(bound.principalId, bound.tenantId);
+    async resolve(verified, signal) {
+      if (signal.aborted) return { status: 'unavailable' };
+      let principal;
+      try {
+        const bound = directory.identity(verified);
+        principal = bound && await directory.snapshotOf(bound.principalId, bound.tenantId);
+      } catch { return { status: 'unavailable' }; }
+      if (signal.aborted) return { status: 'unavailable' };
       return principal ? { status: 'authenticated', principal } : { status: 'rejected' };
     },
   });
@@ -144,7 +158,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
           principal.accessEpoch === accessEpoch && state.version === resourceVersion &&
           store.current(principal, id, resourceVersion);
       }
-      return {
+      return trackSetup(state, {
         compiled: store.compiled, protection: store.protection, principal,
         expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
         async load() {
@@ -169,7 +183,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
           await recording;
         },
         confirm: current,
-      };
+      });
     },
   });
   const routes = [detail];
@@ -178,10 +192,14 @@ export function createResourceHost({ store, directory, identity, provider, corpu
     prepare(request, query) {
       const { state, context, valid } = bind(request);
       const { principal, signal, correlationId, credential } = context;
-      state.page = { correlationId };
-      const page = store.list({ principal, correlationId, query, credential, valid,
+      const cancelled = () => signal.aborted || context.deadlineExpired();
+      const credentialLost = () => state.page.rejected || identity.now().getTime() >= context.expires;
+      state.page = { correlationId, cancelled, credentialLost };
+      const page = store.list({ principal, correlationId, query, credential, valid, cancelled, credentialLost,
         rejectCredential() { state.page.rejected = true; } });
-      return {
+      // listRoute awaits all page work and calls finish once, even on failure.
+      // Keep one reference across the gaps between callbacks after an early 503.
+      const setup = {
         compiled: store.compiled, protection: store.protection, principal,
         expectedAccessEpoch: principal.accessEpoch, dlp: fixed,
         select: page.select,
@@ -189,40 +207,100 @@ export function createResourceHost({ store, directory, identity, provider, corpu
           return valid() && await inspectText(provider, values[model.text], signal) === 'clean' && valid();
         },
         async finish(status) {
-          const result = await page.finish(status);
-          state.page.confirmed = result.status === 200 && valid();
-          return result;
+          try {
+            const result = await page.finish(status);
+            state.page.confirmed = result.status === 200 && valid();
+            return result;
+          } finally {
+            release(state);
+          }
         },
       };
+      retain(state);
+      return setup;
     },
   }));
   if (store.ops) routes.push(...operationRoutes({
-    store, bind, model, dlp: fixed,
+    store, bind, trackSetup, model, dlp: fixed,
     inputDlp: dlpScanners({ input: new URL('../../config/ticket-input.dlp.json', import.meta.url) }).input,
     inspectText: (text, signal) => inspectText(provider, text, signal),
   }));
-  const gateway = createGateway({ routes, authenticate, monotonicNow });
-  const fetch = request => requests.run({}, async () => {
-    const state = requests.getStore();
-    const response = await gateway.fetch(request);
-    const ctx = state.context;
-    if (state.operation) {
-      const { correlationId, unknown, credential } = state.operation;
-      if (unknown || request.signal.aborted) return failure(503, correlationId);
-      if (response.status !== 200) {
-        try {
-          if (response.status === 400 && state.operation.recordDenied) await state.operation.recordDenied();
-          if (await store.isRevoked(credential)) return failure(401, correlationId);
-        } catch { return failure(503, correlationId); }
-      }
-      if (identity.now().getTime() >= state.expires) return failure(401, correlationId);
-      if (response.status === 500) return failure(503, correlationId);
-      return response;
+  // One slot per admitted request. The response and the list lifecycle
+  // (or individual callbacks on other routes) can outlive each other.
+  let active = 0;
+  function retain(state) {
+    if (!state.holds) throw new Error('Request closed');
+    state.holds++;
+  }
+  function release(state) {
+    if (--state.holds === 0) active--;
+  }
+  async function track(state, run) {
+    retain(state);
+    try { return await run(); }
+    finally { release(state); }
+  }
+  // Only the host's own async setup callbacks. Configuration and protected
+  // values pass through unchanged; the Facade still owns route construction.
+  function trackSetup(state, setup) {
+    for (const [name, callback] of Object.entries(setup)) {
+      if (typeof callback === 'function') setup[name] = (...args) => track(state, () => callback(...args));
     }
+    return setup;
+  }
+  const gateway = createGateway({ routes, monotonicNow, async authenticate(headers, signal) {
+    if (active >= GATEWAY_LIMITS.maxConcurrent) return { status: 'unavailable' };
+    active++;
+    const state = requests.getStore();
+    state.holds = 1;
+    return track(state, () => bearer(headers, signal));
+  } });
+  const fetch = request => requests.run({ end: performance.now() + GATEWAY_LIMITS.deadlineMs }, async () => {
+    const state = requests.getStore();
+    try {
+      const response = await gateway.fetch(request);
+      if (state.operation) return await finishOperation(state, response);
+      return finishRead(state, response);
+    } finally {
+      if (state.holds) release(state);
+    }
+  });
+
+  async function finishOperation(state, response) {
+    const { correlationId, unknown, credential, signal, deadlineExpired, recordDenied } = state.operation;
+    const cancelled = () => signal.aborted || deadlineExpired() || performance.now() >= state.end;
+    const unavailable = () => failure(503, correlationId);
+    if (unknown || cancelled()) return unavailable();
+    if (response.status !== 200) {
+      const { promise, resolve } = Promise.withResolvers();
+      const stop = () => resolve('unavailable');
+      const timer = setTimeout(stop, Math.ceil(state.end - performance.now()));
+      signal.addEventListener('abort', stop, { once: true });
+      try {
+        const pending = track(state, async () => {
+          if (response.status === 400 && recordDenied) await recordDenied();
+          if (cancelled()) return 'unavailable';
+          return await store.isRevoked(credential) ? 'revoked' : 'current';
+        }).catch(() => 'unavailable');
+        const result = await Promise.race([pending, promise]);
+        if (cancelled() || result === 'unavailable') return unavailable();
+        if (result === 'revoked') return failure(401, correlationId);
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+      }
+    }
+    if (identity.now().getTime() >= state.expires) return failure(401, correlationId);
+    return response.status === 500 ? unavailable() : response;
+  }
+
+  function finishRead(state, response) {
+    const ctx = state.context;
     if (state.page) {
-      const { correlationId, rejected, confirmed } = state.page;
-      if (rejected || identity.now().getTime() >= state.expires) return failure(401, correlationId);
-      if (request.signal.aborted || (response.status === 200 && !confirmed)) return failure(503, correlationId);
+      const { correlationId, cancelled, credentialLost, confirmed } = state.page;
+      if (cancelled()) return failure(503, correlationId);
+      if (credentialLost()) return failure(401, correlationId);
+      if (response.status === 200 && !confirmed) return failure(503, correlationId);
       return response;
     }
     if (!ctx) {
@@ -234,7 +312,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
     if (state.detailStatus === 404) return failure(404, ctx.correlationId);
     if (response.status !== 200 || state.detailStatus !== 200) return failure(503, ctx.correlationId);
     return response;
-  });
+  }
   const server = createServer(getRequestListener(fetch));
   return {
     directory,

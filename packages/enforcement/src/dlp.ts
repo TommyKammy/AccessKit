@@ -143,6 +143,8 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
     skipped: Object.freeze(profile.detectors.map((d) => d.id).filter((id) => skipped.has(id))),
   });
   const block = (reasonCode: InputDlpReasonCode): DlpRun => Object.freeze({ status: 'blocked', reasonCode, record: record('blocked', reasonCode) });
+  // Reject an unsatisfiable profile before charging text or invoking optional detectors.
+  if (requiresDetector && required?.length === 0 && values.length > 0) return block('DETECTOR_FAILED');
   for (const { field, text } of values) {
     // The run's text budget, before the detectors see the text.
     const left = DLP_REQUEST_LIMITS.textBytes - budget.textBytes;
@@ -157,11 +159,6 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
     if (typeof evidence !== 'object' || evidence === null) throw new TypeError('result');
     const e = evidence as { detectorVersions?: unknown; skipped?: unknown; findingCount?: unknown; redactedRanges?: unknown };
     const versions = strings(e.detectorVersions, order.length);
-    if (required && status !== 'blocked') {
-      if ((requiresDetector && !required.length) || required.some(d => !versions.includes(d.id + '@' + d.version))) {
-        return block('DETECTOR_FAILED');
-      }
-    }
     for (const v of versions) {
       if (!order.includes(v)) throw new TypeError('evidence');
       used.add(v);
@@ -175,6 +172,7 @@ export async function runDlp(scanner: DlpScanner, signal: AbortSignalLike | unde
       if (typeof reasonCode !== 'string' || !BLOCK_CODES.has(reasonCode)) throw new TypeError('result');
       return block(reasonCode as DlpBlockReasonCode);
     }
+    if (required?.some(d => !versions.includes(d.id + '@' + d.version))) return block('DETECTOR_FAILED');
     // The run's findings budget: over the total, nothing of them is used.
     if (budget.findings > DLP_REQUEST_LIMITS.findings) return block('TOO_MANY_FINDINGS');
     if (status === 'redact') {

@@ -2,7 +2,7 @@
 
 [開発・検証ガイド](../README.md) · [初回リリース計画](../plan/first-release.md) · [旧 Option D の ADR と判断履歴](../history/README.md)
 
-この一覧は統合先の番号です。旧 Option D の ADR-001・002 は別系統です。初回の範囲は [064](ADR-064-first-release-policy.md)、構成と API は [065](ADR-065-unified-architecture.md)・[066](ADR-066-public-api.md)・[070](ADR-070-private-route-registration.md)、対応環境と保留範囲は [067](ADR-067-runtime-support.md)・[068](ADR-068-deferred-mcp-delegation.md)、構造化読取は [069](ADR-069-structured-read-protection.md) から確認できます。
+この一覧は統合先の番号です。旧 Option D の ADR-001・002 は別系統です。初回の範囲は [064](ADR-064-first-release-policy.md)、構成と API は [065](ADR-065-unified-architecture.md)・[066](ADR-066-public-api.md)・[070](ADR-070-private-route-registration.md)・[071](ADR-071-preview-export-boundaries.md)、対応環境と保留範囲は [067](ADR-067-runtime-support.md)・[068](ADR-068-deferred-mcp-delegation.md)、構造化読取は [069](ADR-069-structured-read-protection.md) から確認できます。
 
 採否はPOが決める。G0-05のPO決定（2026-12-03、D1〜D9）と、A1-02・A1-03のPO決定（ADR-021、ADR-022）、DOC-01のPO決定（2026-12-05、D11〜D18。[記録](../measurements/DOC-01-fit-gap-review.md)）、DOC-02のPO決定（2026-12-16。[記録](../measurements/DOC-02-adr-review.md) §11）を反映済み。Ownerは当面すべてPO。statusは `proposed` / `draft` / `accepted` / `deferred` / `rejected` / `superseded`。G0の証跡は `docs/measurements/` を参照。
 
@@ -78,3 +78,4 @@
 | [068](ADR-068-deferred-mcp-delegation.md) | MCPと代理実行の隔離、試験の保存と再開条件。ADR-036は保留を維持 | accepted（V2-13、2026-12-21、PO決定、提案どおり） | [保存表・復元手順](../plan/v2-13/deferred-mcp.md)・[検証記録](../measurements/V2-13-scope.md)・[初回リリース計画](../plan/first-release.md) |
 | [069](ADR-069-structured-read-protection.md) | 生成契約を指定した読取で、深さ2と配列、末端単位の開示・検査、部分マスクを扱う | accepted（V2-16、2026-12-21、PO決定、提案どおり） | [構造化読取の組込み](../plan/v2-16/protection.md)・[保護と封印の検証](../measurements/V2-16-protection.md) |
 | [070](ADR-070-private-route-registration.md) | 経路登録をGateway内に限定し、Facadeを同一配布単位のサブパスに移す | accepted（V2-18、2026-12-21、PO決定、提案どおり） | [強制処理](../plan/v2-18/enforcement.md)・[検証記録](../measurements/V2-18-enforcement.md) |
+| [071](ADR-071-preview-export-boundaries.md) | 初回配布からRetracedと位置換算を外し、Secretlintの範囲検査を内部化 | accepted（REL-02、2026-12-22、PO決定、提案どおり） | [配布仕様](../plan/rel-01/distribution.md)・[検証記録](../measurements/REL-02-boundaries.md)・[初回リリース計画](../plan/first-release.md) |

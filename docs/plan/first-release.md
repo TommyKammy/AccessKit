@@ -1,6 +1,6 @@
 # AccessKit 初回リリース計画
 
-**現在地**　統合と旧構成の整理を終え、次は REL-01〜03 で配布仕様と導入手順を確定する。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
+**現在地**　[REL-01](rel-01/distribution.md)で13単位の版と配布仕様を揃えた。[ADR-071](../adr/ADR-071-preview-export-boundaries.md)に従い、[REL-02](../measurements/REL-02-boundaries.md)で保留2入口を除外し、13単位・20入口を確認した。[REL-03](../measurements/REL-03-quickstart.md)で空環境からの導入と設定失敗を再現した。[REL-04](../measurements/REL-04-api.md)で利用者向けAPI文書と実例を照合した。[REL-05](../measurements/REL-05-security.md)で保護の限界と障害時の動作を整理した。報告窓口は未開設で、公開前の確認が残る。[REL-06](../measurements/REL-06-dependencies.md)で配布用SBOM・権利表示と公開名を照合した。[REL-07](../measurements/REL-07-preflight.md)で公開候補のオフライン梱包と中止手順を検証した。[REL-08](rel-08/recovery.md)で部分反映の照合、誤配布対応、監査配送の復旧手順を整備した。[REL-09](rel-09/README.md)で検証候補を `80ec071` に固定した。[REL-10](../measurements/REL-10-consumer.md)で実tarballのローカル利用側検証を完了した。スコープ権限は未確認。[REL-11](../measurements/REL-11-measurements.md)で初回不合格を記録し、測定器修正後の正式HTTP測定と障害・復旧試験が合格した。[REL-12](../measurements/REL-12-review-fixes.md)で独立レビューの5件に対応した。POは性能比較の制限を明記し、追加の性能追求を保留する方針を採択した。[REL-13](../measurements/REL-13-candidate.md)で新候補 `23a07c3` を固定した。正式HTTP測定で一覧のp95増分が +5.800 msとなり、公開はNO-GO。その後の[追加レビューとR-10〜R-16の修正](../measurements/REL-13-gemini-fixes.md)を再レビューし、[R-15・16の残件と文書を修正](../measurements/REL-13-follow-up.md)した。`3e5a364` の再レビューで残った[R-15 一覧の終了処理](../measurements/REL-13-list-finish.md)を `fab6247` で修正した。独立再レビューでR-15の解消を確認した。実Presidioは再レビュー時に初回の期限超過があり、単独検証は合格。正式測定は未実施。[レビュー証跡](../measurements/REL-13-review.md)と[候補のリリースノート](../release-notes/0.1.0.md)を参照。ソースからの動作確認は[開発・検証ガイド](../README.md)に従う。公開候補の判定、公開承認、実ホスト導入は個別に扱う。
 
 2026-12-21、POが [ADR-064](../adr/ADR-064-first-release-policy.md) を提案どおり採択した。REL の番号は作業を分けるための案で、GitHub Issueの登録や公開の承認を示さない。移植中の分離は[当時の統合計画](https://github.com/TommyKammy/AccessKit/blob/e997cd51ee06c00a06bf88283c9eb51cd5f42267/v2/docs/plan/upstream-integration.md)に記録した。
 
@@ -39,11 +39,18 @@
 
 | 作業 | 完了条件 |
 |---|---|
-| REL-01〜03 配布仕様と導入 | 公開パッケージ一覧、版、exports、peer範囲と導入手順を確定。試験用機能の混入を検査し、空環境でQuickstartを再現する |
-| REL-04〜05 API・セキュリティ文書 | 利用例、認証・認可の責任分界、保護の限界、対応言語、障害時動作、報告窓口を公開資料にまとめる |
-| REL-06 依存と権利表示 | [ADR-019](../adr/ADR-019-supply-chain-install-policy.md) の固定版・14日ルール・lifecycle script禁止を維持。配布対象からSBOMを再作成し、NOTICE、著作権表示、Apache依存の条件、名前の衝突を照合する |
-| REL-07〜08 公開手順と運用 | [現行の公開防止検査](../../scripts/package-check.mjs)から公開許可リストへの変更を審査。対象外を非公開に保ち、公開前の中止、誤配布時の告知・修正版、監査配送の復旧手順を用意する |
-| REL-09〜11 候補検証 | 検証開始時に候補と依存を固定し、回帰試験、実tarballの利用側試験、正式な性能・障害試験の結果をADR-064第4節に対応付ける |
-| REL-12〜13 独立レビューと候補確定 | 修正があれば新候補で再検証。[DOC-17](../measurements/DOC-17-review-findings.md) のR-06・07・12の制限とR-14の文書・配布課題の扱いを照合し、release noteと証跡を確定する |
-| REL-14 判定 | 既知の不合格と不足証拠を列挙し、公開候補の判定とPOの公開承認を別々に記録する |
+| REL-01 配布仕様 | [13単位の名前、版、Node範囲、入口とpeer](rel-01/distribution.md)を定め、公開防止を維持して[実tarballと利用側3構成を検証](../measurements/REL-01-distribution.md) |
+| REL-02 公開境界 | [廃止2入口の実行・型の解決拒否と20入口の照合](../measurements/REL-02-boundaries.md)。梱包内容、内部API、試験用機能、合成データの混入を検査 |
+| REL-03 導入 | [Quickstart](../quickstart.md)で実tarballを空の利用側に導入し、許可・拒否・設定失敗・再導入を[検証](../measurements/REL-03-quickstart.md) |
+| REL-04 API文書 | [APIガイド](../api/README.md)と[Ticket HTTP API](../api/ticket.md)で利用例と認証・認可の責任分担を示し、[配布物で検証](../measurements/REL-04-api.md) |
+| REL-05 セキュリティ文書 | [保護の限界、対応言語、障害時動作](../security-guide.md)と[報告の案内](../../SECURITY.md)を整備し、[検査設定と照合](../measurements/REL-05-security.md)。PO指定まで窓口は未開設。開設と受付確認が残る |
+| REL-06 依存と権利表示 | [ADR-019](../adr/ADR-019-supply-chain-install-policy.md) の固定版・14日ルール・lifecycle script禁止を維持。[配布用SBOM](../measurements/REL-06-distribution.cdx.json)と[NOTICE](../../NOTICE)を生成。[19依存の権利表示と公開名13件を照合](../measurements/REL-06-dependencies.md)。公開済み同名登録なし。スコープ権限は未確認 |
+| REL-07 公開手順 | [許可リスト](../../release/preview.json)に限定した候補の梱包・再照合を[検証](../measurements/REL-07-preflight.md)。ソースと通常梱包は非公開のまま。[公開手順](rel-07/publication.md)にスコープ権限と公開名の再確認、公開前の中止、部分反映時の停止を記載 |
+| REL-08 運用と復旧 | [中断・誤配布と監査配送の復旧手順](rel-08/recovery.md)に影響範囲、告知案、修正版と再開判断を記載。[オフライン照合と実DBの検証](../measurements/REL-08-recovery.md) |
+| REL-09 候補固定・回帰 | [候補コミットと依存、梱包の照合手順](rel-09/README.md)を用意し、[回帰結果](../measurements/REL-09-regression.md)をADR-064第4節に対応付けた |
+| REL-10 利用側検証 | [保存した候補を空の3構成に再導入](rel-10/README.md)。[公開入口、型、peer、Web、Quickstart、TicketとProjectの実HTTPを照合](../measurements/REL-10-consumer.md)。Linux x64での確認は残る |
+| REL-11 性能・障害 | [専用ジョブと再照合手順](rel-11/README.md)。[Linux x64の正式測定と障害試験](../measurements/REL-11-measurements.md)で初回NO-GOを保存。cursor保持件数の照合修正後は12差が上限内、障害・復旧試験も合格 |
+| REL-12 独立レビュー | [指摘と修正記録](../measurements/REL-12-review-fixes.md)。R-01はHTTP比較の制限を明記する方針をPOが採択。R-02〜05はコメント、[レビュー指示書](../review/v0.1-independent-review.md)、ADRの例、試験の参照を修正 |
+| REL-13 候補確定 | [固定と再検証](rel-13/README.md)、[配布用SBOM](../measurements/REL-13-distribution.cdx.json)、[レビュー範囲](../measurements/REL-13-review.md)、[リリースノート](../release-notes/0.1.0.md)を記録。[正式測定の不合格](../measurements/REL-13-candidate.md)により公開手続きは停止。[詳細の決定監査](../measurements/REL-13-audit-fixes.md)は `3370942` の再レビューでR-08・09解消。Projectの実PG回帰を `c65c351` で常設化。[Gemini追加レビューに対する修正](../measurements/REL-13-gemini-fixes.md)は `f209a12`。再レビューで残った[R-15・16と文書の修正](../measurements/REL-13-follow-up.md)は `3e5a364`。再レビューを受けて[一覧の期限切れと終了処理](../measurements/REL-13-list-finish.md)を `fab6247` で修正。独立再レビューは合格。実Presidioの初回期限超過の確認、[R-06の判断](../measurements/REL-13-R06.md)と次候補の固定が残る |
+| REL-14 判定 | 公開名・版・スコープ権限、POが指定した非公開窓口の掲載と受付確認の証跡を照合する。未開設のまま公開を提案しない。既知の不合格と不足証拠を列挙し、公開候補の判定とPOの公開承認を別々に記録する |
 | REL-15 公開 | 明示承認された候補・版・対象だけをタグ、GitHub Release、npm配布に反映し、公開物の同一性と新規導入を確認する |

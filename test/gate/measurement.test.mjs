@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkMeasurements } from '../../scripts/check-measurements.mjs';
 
@@ -119,4 +123,64 @@ test('R-06: a deadline failure requires finite, consistent timings from the same
     assert.equal(result.decision, 'INCOMPLETE');
     assert.deepEqual(result.failed, []);
   }
+});
+
+test('REL-13 R-16: workflow evidence and individual inspections are mandatory even after primary failure', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ak-gate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const harness = 'c'.repeat(40);
+  function run(change, expected, code, complete = false) {
+    const report = { ...fixture(), harness, run: '123', platform: 'linux', arch: 'x64',
+      calls: { analyzed: 60198, anonymized: 0 } };
+    for (const row of report.series) {
+      const size = row.analyzer / row.audits;
+      row.issued = row.route === 'list' ? row.audits : 0;
+      row.retained = Math.min(100, row.issued);
+      row.dlpMs = Array(row.attempts).fill(1);
+      row.inspections = Array.from({ length: row.audits }, () => Array(size).fill(1 / size));
+    }
+    change(report);
+    const primary = checkMeasurements(report, candidate);
+    writeFileSync(join(dir, 'report.json'), JSON.stringify(report));
+    writeFileSync(join(dir, 'decision.json'), JSON.stringify({ candidate, ...primary }));
+    const result = spawnSync('python3', ['-B', 'docs/plan/rel-11/check_samples.py', dir, '--workflow',
+      candidate.commit, harness, '123', String(['GO','NO-GO','INCOMPLETE'].indexOf(primary.decision))], { encoding: 'utf8' });
+    assert.equal(result.status, code, result.stderr || result.stdout || String(result.error));
+    const gate = JSON.parse(readFileSync(join(dir, 'gate.json')));
+    assert.equal(gate.decision, expected);
+    assert.equal(gate.samplesVerified, complete);
+  }
+  run(() => {}, 'GO', 0, true);
+  run(r => { r.series[3].ms.fill(7); }, 'NO-GO', 1, true);
+  for (const change of [
+    r => { r.harness = 'e'.repeat(40); }, r => { r.run = '124'; }, r => { r.arch = 'arm64'; },
+    r => { r.platform = 'darwin'; }, r => { r.series[0].inspections.pop(); },
+    r => { r.series[0].dlpMs[0] = 2; }, r => { r.calls.analyzed--; }, r => { r.series.pop(); },
+  ]) run(change, 'INCOMPLETE', 2);
+  run(r => { r.series[3].ms.fill(7); r.series[1].inspections.pop(); }, 'NO-GO', 1);
+  run(r => { r.series[0].inspections[0][0] = 300; }, 'GO', 0, true);
+  run(r => { r.series[0].inspections[0][0] = 300.001; }, 'NO-GO', 1);
+  // The first timed request follows three warmups. Missing samples elsewhere
+  // do not erase a supported violation. An inconsistent request is not proof.
+  function overrun(report, route = 'patch') {
+    const row = report.series.findLast(r => r.route === route);
+    row.ms[0] = 310;
+    row.dlpMs[0] = 301;
+    row.inspections[3][0] = 301;
+    return row;
+  }
+  run(r => { r.series[0].inspections.pop(); overrun(r); }, 'NO-GO', 1);
+  run(r => { r.series[0].inspections.pop(); overrun(r, 'list'); }, 'NO-GO', 1);
+  run(r => { overrun(r, 'list').ms[1] = null; }, 'NO-GO', 1);
+  run(r => { r.series[0].inspections.pop(); r.series.at(-1).inspections[3][0] = 301; }, 'INCOMPLETE', 2);
+  run(r => { overrun(r).ms[0] = 300; }, 'INCOMPLETE', 2);
+  for (const change of [
+    (r, row) => { r.protocol = 'other'; }, (r, row) => { r.timeoutMs = 400; },
+    (r, row) => { row.realPresidio = false; }, (r, row) => { row.pair = 0; },
+    (r, row) => { row.warmup = 4; }, (r, row) => { row.inspections[3].pop(); },
+    (r, row) => { row.inspections[3][1] = null; }, (r, row) => { row.dlpMs[0] = 300; },
+    (r, row) => { row.ms[0] = null; }, (r, row) => { row.dlpMs[0] = null; },
+  ]) run(r => change(r, overrun(r, 'list')), 'INCOMPLETE', 2);
+  run(r => { r.series[0].inspections.push(Array(20).fill(301)); }, 'INCOMPLETE', 2);
+  run(r => { r.series[0].inspections[0] = [301]; }, 'INCOMPLETE', 2);
 });
