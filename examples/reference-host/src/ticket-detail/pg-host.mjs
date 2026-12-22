@@ -193,8 +193,8 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
           await audit(tx, ctx, status, 'list', status === 200 && selected.length > 0);
           // Both inserts may have waited. Verify persistence and freshness
           // before commit, rolling back both on a late refusal.
-          if (status === 200 && !await continuationStands(tx)) throw new Error('Stale continuation');
-          if (nextCursor && query.cursor !== undefined) {
+          const continued = status !== 200 || await continuationStands(tx);
+          if (continued && nextCursor && query.cursor !== undefined) {
             const excess = tx.selectFrom('list_cursors').select('handle_digest')
               .where('tenant_id', '=', p.tenantId).where('principal_id', '=', p.id)
               .orderBy('issued_at', 'desc').orderBy('handle_digest').offset(retention);
@@ -203,10 +203,12 @@ export async function createPgResourceHost({ db, identity, provider, corpusLangu
           if (nextCursor && await continuation(tx, nextCursor) !== selected[query.limit - 1].id) {
             throw new Error('Continuation not recorded');
           }
-          const current = status !== 200 || (await sameRows(tx) && await allowed(tx));
+          // A changed page must not short-circuit the final credential check.
+          const current = status !== 200 || (continued && await sameRows(tx));
+          const authorized = status !== 200 || await allowed(tx);
           if (ctx.cancelled()) throw new Error('Page cancelled');
           if (status !== 401 && ctx.credentialLost()) throw new LostPageCredential();
-          if (!current) throw new Error('Stale page');
+          if (!current || !authorized) throw new Error('Stale page');
           // The host maps credential loss to 401. ListSetup only accepts 400/403/503 on refusal.
           return { status: status === 401 ? 503 : status, nextCursor };
         }).catch(async error => {

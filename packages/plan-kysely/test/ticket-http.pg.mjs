@@ -474,3 +474,28 @@ for (const [label, lose] of [['revocation', () => host.revoke(token)], ['expiry'
     });
   }
 }
+
+for (const change of ['row', 'continuation']) {
+  test('R-42: late revocation and changed ' + change + ' replace only a rolled-back allow', async () => {
+    await extra();
+    const suffix = change === 'row' ? '?limit=1' : '?limit=1&cursor=' + await cursor();
+    const steps = [];
+    trace = async text => {
+      if (decisionInsert(text)) {
+        steps.push('insert');
+        if (steps.length === 1) {
+          await admin(change === 'row' ? "UPDATE tickets SET restricted=true WHERE id='ticket-1'" : 'DELETE FROM list_cursors');
+          await host.revoke(token);
+        }
+      } else if (steps.length && /^(rollback|commit)$/i.test(text)) steps.push(text.toLowerCase());
+    };
+    const response = await get(suffix);
+    assert.equal(response.status, 401);
+    const { correlationId, code } = await response.json();
+    assert.equal(code, 'unauthenticated');
+    assert.deepEqual(steps, ['insert', 'rollback', 'insert', 'commit']);
+    assert.deepEqual(await owner.selectFrom('ticket_decisions').select(['operation', 'decision'])
+      .where('correlation_id', '=', correlationId).execute(), [{ operation: 'list', decision: 'error' }]);
+    assert.equal(await count('list_cursors'), 0);
+  });
+}
