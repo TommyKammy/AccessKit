@@ -76,7 +76,7 @@ export async function measure(spec, services, save) {
         }
       }
       const field = { list: 'lists', detail: 'reads', patch: 'writes' }[route];
-      row.audits = await f.audit({ [field]: warmup + attempts });
+      Object.assign(row, await f.audit({ [field]: warmup + attempts }));
     });
   } catch (error) {
     row.errors.push('series_failed');

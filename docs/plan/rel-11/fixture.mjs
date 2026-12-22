@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { host, pg, idp, ticketReadContract } from './candidate.mjs';
 import { caslHost } from './casl.mjs';
 
@@ -52,6 +53,7 @@ export async function isolated(arm, resource, services, run) {
     const token = await idp.issue('alex');
     const denied = await idp.issue('alex', { claims: { ak_ch: ['mcp'] } });
     const calls = services.calls;
+    const issued = [];
     let durations, texts, first, last;
     const provider = { async anonymizeText(text, signal) {
       const start = performance.now();
@@ -84,6 +86,10 @@ export async function isolated(arm, resource, services, run) {
       assert.equal(durations.length, scans.length);
       assert.ok(durations.every(t => Number.isFinite(t) && t > 0 && t <= 300));
       const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      if (data.nextCursor !== undefined) {
+        assert.equal(typeof data.nextCursor, 'string');
+        issued.push(createHash('sha256').update(data.nextCursor).digest('hex'));
+      }
       if (status !== 200) {
         assert.deepEqual(Object.keys(data).sort(), ['code','correlationId']);
         assert.equal(data.code, status === 401 ? 'unauthenticated' : 'not_found');
@@ -104,7 +110,15 @@ export async function isolated(arm, resource, services, run) {
         assert.equal(d.policy_digest, compiled.policyRef.digest);
         assert.equal(d.contract_version, def.version);
       }
-      assert.equal((await all('list_cursors')).length, cursors);
+      // issueCursor evicts older handles after 100 for our single principal.
+      // Every list decision must still be present, including the evicted pages.
+      assert.equal(issued.length, cursors);
+      assert.equal(new Set(issued).size, cursors);
+      const retained = await all('list_cursors');
+      assert.equal(retained.length, Math.min(100, cursors));
+      const digests = new Set(retained.map(r => r.handle_digest.toString('hex')));
+      assert.ok(issued.slice(-100).every(digest => digests.has(digest)));
+      assert.ok(retained.every(r => r.tenant_id === 'org-a' && r.principal_id === 'alex'));
       const receipts = await all('operation_receipts');
       const events = new Map((await all('audit_outbox')).map(r => [r.event_id, r.event]));
       assert.equal(receipts.length, writes);
@@ -128,7 +142,7 @@ export async function isolated(arm, resource, services, run) {
       if (writes) Object.assign(expected[1], { version: writes + 1,
         [project ? 'name' : 'title']: writes % 2 ? 'Repair complete' : 'Repair ticket' });
       assert.deepEqual(stored, expected);
-      return decisions.length + events.size;
+      return { audits: decisions.length + events.size, issued: issued.length, retained: retained.length };
     }
     await audit({});
     return await run({ request, audit, project, resource });
