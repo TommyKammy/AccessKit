@@ -9,7 +9,7 @@ import type { JwksVerifier } from '@accesskit/identity-jose/jwks';
 import { parseStrictJson, withinJsonLimits, type JsonLimits, type JsonResult } from '@accesskit/gateway/json';
 
 interface Principal { readonly id: string }
-const route: GatewayRoute<Principal> = {
+const handwritten = {
   method: 'PATCH', path: '/v1/tickets/:id', body: 'json', query: { view: { maxLength: 8 } },
   async handle(input: RouteInput<Principal>): Promise<RouteAnswer> {
     const body: JsonValue | undefined = input.body;
@@ -17,9 +17,14 @@ const route: GatewayRoute<Principal> = {
     const status: AnswerStatus = 200;
     return { status, body: { id: id ?? null, who: input.principal.id, got: body ?? null } };
   },
-};
+} as const;
+const route: GatewayRoute<Principal> = fixedRoute<Principal>({ path: '/v1/ready', body: { ok: true } });
 const authenticate = async (headers: Headers): Promise<AuthResult<Principal>> =>
   headers.get('authorization') === null ? { status: 'rejected' } : { status: 'authenticated', principal: { id: 'svc-1' } };
+// @ts-expect-error only a Facade-built route is registered
+createGateway({ routes: [handwritten], authenticate });
+// @ts-expect-error spreading a registered route drops its identity
+createGateway({ routes: [{ ...route }], authenticate });
 const gateway: Gateway = createGateway({ routes: [route], authenticate, log: (e: GatewayEvent) => void e.kind });
 const answer: Promise<Response> = gateway.fetch(new Request('http://consumer.test/v1/tickets/t-1'));
 void answer;

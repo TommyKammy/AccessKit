@@ -11,7 +11,7 @@
  * This module loads nothing at run time (not even the root entry's router): both entries share it.
  */
 // A type-only import: the root entry is not loaded by this module.
-import type { GatewayRoute } from './route-types.js';
+import type { GatewayRoute, RouteDefinition } from './route-types.js';
 
 const ROUTE_KEYS: readonly string[] = Object.freeze(['method', 'path', 'body', 'query', 'handle']);
 const marked = new WeakSet<object>();
@@ -23,7 +23,7 @@ const lengths = new WeakMap<object, WeakMap<object, number>>();
  * A frozen copy of `route` that createGateway accepts. Its fields are checked again when the gateway is
  * created; here only the shape: a plain object of known keys and a handle function (else a TypeError).
  */
-export function markRoute<P>(route: GatewayRoute<P>, answers?: WeakMap<object, number>): GatewayRoute<P> {
+export function markRoute<P>(route: RouteDefinition<P>, answers?: WeakMap<object, number>): GatewayRoute<P> {
   if (typeof route !== 'object' || route === null || Object.getPrototypeOf(route) !== Object.prototype) {
     throw new TypeError('markRoute: a route must be a plain object');
   }
