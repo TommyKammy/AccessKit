@@ -354,7 +354,7 @@ export function readRoute<P>(options: ReadRouteOptions<P>): GatewayRoute<P> {
         ...(planReasonCode === undefined ? {} : { planReasonCode }),
       });
       try {
-        setup.settled(outcome);
+        void Promise.resolve(setup.settled(outcome)).catch(() => {});
       } catch {
         // the host's log never changes an answer
       }

@@ -701,3 +701,11 @@ test('a pending refusal audit holds the gateway slot beyond the response deadlin
   assert.equal((await read()).status, 404);
   assert.equal(requests.length, 2);
 });
+
+test('REL-14 R-31: a rejected notification cannot change the answer or escape', async () => {
+  let notified = 0;
+  const { gateway } = gatewayOf(() => ({ async settled() { notified++; throw new Error('log unavailable'); } }));
+  assert.equal((await get(gateway, '/v1/tickets/t-1')).status, 200);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notified, 1);
+});

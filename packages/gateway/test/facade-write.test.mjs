@@ -541,3 +541,11 @@ test('R-15 follow-up: settled and HTTP agree when receipt visibility crosses the
     }
   }
 });
+
+test('REL-14 R-31: a rejected notification cannot change the answer or escape', async () => {
+  let notified = 0;
+  const { gateway } = gatewayOf(() => ({ async settled() { notified++; throw new Error('log unavailable'); } }));
+  assert.equal((await patchOf(gateway)).status, 200);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notified, 1);
+});

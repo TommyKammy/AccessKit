@@ -244,7 +244,7 @@ export function createResourceHost({ store, directory, identity, provider, corpu
   // values pass through unchanged; the Facade still owns route construction.
   function trackSetup(state, setup) {
     for (const [name, callback] of Object.entries(setup)) {
-      if (typeof callback === 'function') setup[name] = (...args) => track(state, () => callback(...args));
+      if (name !== 'settled' && typeof callback === 'function') setup[name] = (...args) => track(state, () => callback(...args));
     }
     return setup;
   }

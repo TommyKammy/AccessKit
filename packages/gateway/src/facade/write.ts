@@ -333,7 +333,7 @@ export function writeRoute<P>(options: WriteRouteOptions<P>): GatewayRoute<P> {
       if (s.settled === undefined) return;
       const outcome: WriteOutcome = Object.freeze({ route, correlationId, status, runs: Object.freeze([...runs]), ...extra });
       try {
-        s.settled(outcome);
+        void Promise.resolve(s.settled(outcome)).catch(() => {});
       } catch {
         // the host's log never changes an answer
       }
