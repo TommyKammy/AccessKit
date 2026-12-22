@@ -1,6 +1,5 @@
 """Cross-check complete REL-11 or REL-13 samples offline. The candidate decides the HTTP gate."""
 import json
-import math
 import sys
 from pathlib import Path
 
@@ -10,9 +9,49 @@ def require(ok, label):
         raise SystemExit("Evidence mismatch: " + label)
 
 
+def duration(x):
+    return type(x) in (int, float) and 0 < x <= sys.float_info.max
+
+
 def durations(values, count):
-    return (isinstance(values, list) and len(values) == count
-            and all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in values))
+    return isinstance(values, list) and len(values) == count and all(map(duration, values))
+
+
+def shape(row):
+    warm, n, size = (3, 25, 10) if row['arm'] == 'live' else (30, 300, 20)
+    return warm, n, size if row['route'] == 'list' else 1
+
+
+def consistent(row, j, calls, warm, width):
+    if not durations(calls, width):
+        return False
+    if j < warm:
+        return True  # Warmups have no recorded HTTP or DLP interval.
+    i = j - warm
+    http, spans = row.get('ms'), row.get('dlpMs')
+    if not all(isinstance(a, list) and i < len(a) and duration(a[i]) for a in (http, spans)):
+        return False
+    return max(calls) <= spans[i] <= http[i] and (width > 1 or calls[0] == spans[i])
+
+
+def inspection_overdue(row):
+    # Inspect valid requests even when another request or series is missing.
+    if not isinstance(row, dict) or row.get('realPresidio') is not True:
+        return False
+    pair, arm, resource = row.get('pair'), row.get('arm'), row.get('resource')
+    if type(pair) is not int or row.get('route') not in ('list', 'detail', 'patch'):
+        return False
+    if arm == 'live':
+        if pair not in range(1, 4) or resource not in ('Ticket', 'Project'):
+            return False
+    elif arm not in ('A', 'D') or pair not in range(4) or resource != 'Ticket':
+        return False
+    warm, n, width = shape(row)
+    inspections = row.get('inspections')
+    if row.get('warmup') != warm or row.get('attempts') != n or not isinstance(inspections, list):
+        return False
+    return any(consistent(row, j, calls, warm, width) and max(calls) > 300
+               for j, calls in enumerate(inspections[:warm + n]))
 
 
 def check(report, decision, rel13=False, origin=None):
@@ -36,8 +75,7 @@ def check(report, decision, rel13=False, origin=None):
         arm, resource, route = row['arm'], row['resource'], row['route']
         key = (row['pair'], arm, resource, route)
         label = 'series ' + str(i + 1)
-        warm, n, size = (3, 25, 10) if arm == 'live' else (30, 300, 20)
-        width = size if route == 'list' else 1
+        warm, n, width = shape(row)
         issued = warm + n if route == 'list' else 0
         require(row['issued'] == issued and row['retained'] == min(100, issued), label)
         require(key not in p95 and not row['errors'] and row['realPresidio'] is True
@@ -47,12 +85,8 @@ def check(report, decision, rel13=False, origin=None):
                 and durations(row['ms'], n) and durations(row['dlpMs'], n), label)
         for j, calls in enumerate(row['inspections']):
             at = label + ' request ' + str(j + 1)
-            require(durations(calls, width) and max(calls) <= 300, at)
+            require(consistent(row, j, calls, warm, width) and max(calls) <= 300, at)
             longest = max(longest, max(calls))
-            if j >= warm:
-                span = row['dlpMs'][j - warm]
-                require(max(calls) <= span <= row['ms'][j - warm]
-                        and (width > 1 or calls[0] == span), at)
         p95[key] = sorted(row['ms'])[(95 * n - 1) // 100]
         total += n
         audits += row['audits']
@@ -90,15 +124,11 @@ def workflow(folder, origin, status):
                 and report['platform'] == 'linux' and report['arch'] == 'x64', 'workflow')
         require(status in ('0', '1', '2') and decision['decision'] ==
                 {'0': 'GO', '1': 'NO-GO', '2': 'INCOMPLETE'}[status], 'primary status')
+        require(report['protocol'] == 'ADR-064-HTTP-1' and report['timeoutMs'] == 300
+                and report['node'] == '26.13.0' and report['pg'] == '17.12'
+                and report['pnpm'] == '12.23.0' and isinstance(report['series'], list), 'conditions')
         primary = decision['decision']
-        # An absent sample elsewhere must not hide a known per-call deadline failure.
-        for row in report['series']:
-            if not isinstance(row, dict) or not isinstance(row.get('inspections'), list):
-                continue
-            for calls in row['inspections']:
-                if isinstance(calls, list) and any(type(v) in (int, float) and math.isfinite(v)
-                                                   and v > 300 for v in calls):
-                    overdue = True
+        overdue = any(inspection_overdue(row) for row in report['series'])
         check(report, decision, origin=origin)
         complete = True
     except SystemExit as error:

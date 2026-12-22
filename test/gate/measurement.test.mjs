@@ -160,5 +160,27 @@ test('REL-13 R-16: workflow evidence and individual inspections are mandatory ev
   run(r => { r.series[3].ms.fill(7); r.series[1].inspections.pop(); }, 'NO-GO', 1);
   run(r => { r.series[0].inspections[0][0] = 300; }, 'GO', 0, true);
   run(r => { r.series[0].inspections[0][0] = 300.001; }, 'NO-GO', 1);
-  run(r => { r.series[0].inspections.pop(); r.series.at(-1).inspections[3][0] = 301; }, 'NO-GO', 1);
+  // The first timed request follows three warmups. Missing samples elsewhere
+  // do not erase a supported violation. An inconsistent request is not proof.
+  function overrun(report, route = 'patch') {
+    const row = report.series.findLast(r => r.route === route);
+    row.ms[0] = 310;
+    row.dlpMs[0] = 301;
+    row.inspections[3][0] = 301;
+    return row;
+  }
+  run(r => { r.series[0].inspections.pop(); overrun(r); }, 'NO-GO', 1);
+  run(r => { r.series[0].inspections.pop(); overrun(r, 'list'); }, 'NO-GO', 1);
+  run(r => { overrun(r, 'list').ms[1] = null; }, 'NO-GO', 1);
+  run(r => { r.series[0].inspections.pop(); r.series.at(-1).inspections[3][0] = 301; }, 'INCOMPLETE', 2);
+  run(r => { overrun(r).ms[0] = 300; }, 'INCOMPLETE', 2);
+  for (const change of [
+    (r, row) => { r.protocol = 'other'; }, (r, row) => { r.timeoutMs = 400; },
+    (r, row) => { row.realPresidio = false; }, (r, row) => { row.pair = 0; },
+    (r, row) => { row.warmup = 4; }, (r, row) => { row.inspections[3].pop(); },
+    (r, row) => { row.inspections[3][1] = null; }, (r, row) => { row.dlpMs[0] = 300; },
+    (r, row) => { row.ms[0] = null; }, (r, row) => { row.dlpMs[0] = null; },
+  ]) run(r => change(r, overrun(r, 'list')), 'INCOMPLETE', 2);
+  run(r => { r.series[0].inspections.push(Array(20).fill(301)); }, 'INCOMPLETE', 2);
+  run(r => { r.series[0].inspections[0] = [301]; }, 'INCOMPLETE', 2);
 });
