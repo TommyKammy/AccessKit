@@ -182,3 +182,24 @@ test('REL-14 R-25: Facade runtime shares only the mark, type links stay erased',
     for (const error of errors) assert.match(error, /write.ts: .*Gateway\/Facade boundary/);
   } finally { rmSync(dir, { recursive: true }); }
 });
+
+test('DEL R-03: core/internal is pure and may reach core only through the public root', () => {
+  const dir = fakePackage({ src: { 'index.ts': 'export const value = 1;' } });
+  try {
+    const internal = join(dir, 'internal');
+    mkdirSync(internal);
+    const check = code => {
+      writeFileSync(join(internal, 'decision.ts'), code);
+      return checkPackage(dir, BOUNDARIES.core);
+    };
+    assert.deepEqual(check("import { authorize } from '@accesskit/core';"), []);
+    for (const [code, expected] of [
+      ['Date.now()', /clock/], ['Math.random()', /randomness/], ['crypto.randomUUID()', /randomness/],
+      ["import 'node:fs'", /outside/], ["import '@accesskit/core/private'", /outside/],
+      ["import type { X } from '@accesskit/core/dist/index.js'", /outside/],
+      ["import '../src/index.js'", /leaves internal/], ["import '../test/fixture.js'", /leaves internal/],
+    ]) assert.match(check(code).join('\n'), expected, code);
+    writeFileSync(join(dir, 'src/index.ts'), "import '@accesskit/core'; import '../internal/decision.js';");
+    assert.equal(check("import '@accesskit/core'").length, 2);
+  } finally { rmSync(dir, { recursive: true }); }
+});
