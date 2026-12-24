@@ -264,3 +264,25 @@ test('D12: tightening each effective permission cannot add a row, leaf or operat
       }
     }), params(2000));
 });
+
+test('R-09 D: invalid current data is an error, a verified change is a denial', () => {
+  for (const change of [
+    c => { delete c.resource.id; }, c => { delete c.resource.type; },
+    c => { delete c.resource.version; }, c => { delete c.resource.tenantId; },
+    c => { c.resource.version = 8; }, c => { c.resource.id = ''; },
+    c => { c.active = 'unknown'; }, c => { c.businessAllowed = 0; },
+    c => { c.generation = 5; }, c => { c.versions.requester = false; },
+  ]) {
+    const x = fixture();
+    change(x.current);
+    blocked(decide(x), 'error');
+  }
+  for (const change of [
+    c => { c.resource.version = '8'; }, c => { c.resource.tenantId = 'U'; },
+    c => { c.active = false; }, c => { c.businessAllowed = false; },
+  ]) {
+    const x = fixture();
+    change(x.current);
+    blocked(decide(x), 'deny');
+  }
+});

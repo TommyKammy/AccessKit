@@ -142,7 +142,15 @@ function validShape(input: DelegatedReadInput): boolean {
     exact(c, ['delegationId', 'revision', 'operationId', 'active', 'generation', 'versions', 'now',
       'reservation', 'owner', 'requester', 'delegate',
       'resource', 'businessAllowed', 'delegable', 'hostFields', 'audienceFields', 'protection']) &&
-    exact(c.versions, versions) && exact(c.protection, ['title', 'contact']) &&
+    // Establish the shape of current authority before interpreting a mismatch
+    // as a verified loss of permission for a different attempt.
+    exact(c.resource, ['type', 'id', 'tenantId', 'version', 'attributes']) &&
+    token(c.resource.type) && token(c.resource.id) && token(c.resource.tenantId) && token(c.resource.version) &&
+    typeof c.resource.attributes === 'object' && !Array.isArray(c.resource.attributes) &&
+    typeof c.active === 'boolean' && typeof c.businessAllowed === 'boolean' &&
+    token(c.generation) && token(c.delegationId) && token(c.operationId) && token(c.revision) &&
+    exact(c.versions, versions) && versions.every(k => token(c.versions[k])) &&
+    exact(c.protection, ['title', 'contact']) &&
     Number.isSafeInteger(d.notBefore) && Number.isSafeInteger(d.expiresAt) && d.notBefore < d.expiresAt &&
     Number.isSafeInteger(c.now) && token(e.attempt) && token(c.owner) && token(b.requesterEpoch) &&
     token(b.delegateEpoch) && route.every(k => token(d[k])) && step.every(k => token(d.steps[0][k])) &&
@@ -220,19 +228,23 @@ export function assessDelegatedRead(policy: CompiledPolicy, input: DelegatedRead
     if (!('decision' in result)) return result;
     const { issued, binding, execution } = fixed;
     const request = Object.freeze({ issued, binding, execution });
+    const { decision } = result;
+    // Never issue another allow credential or reopen a consumed reservation.
+    // The operator needs to distinguish a failed evaluation from an actual denial.
+    function assessConsumed(current: DelegatedReadInput['current']): 'allow' | 'deny' | 'error' {
+      try {
+        const checked = evaluate(policy, { ...request, current: snapshot(current) }, 'consumed');
+        if (!('decision' in checked)) return checked.outcome;
+        const fields = checked.decision.fields;
+        return fields.length === decision.fields.length &&
+          fields.every((field, i) => field === decision.fields[i]) ? 'allow' : 'deny';
+      } catch {
+        return 'error';
+      }
+    }
     return Object.freeze({
-      outcome: 'allow' as const, ...result, request,
-      // Re-evaluate both principals for the same request and owner after consumption.
-      // This never returns another allow credential or reopens the reservation.
-      confirmConsumed(current: DelegatedReadInput['current']): boolean {
-        try {
-          const checked = evaluate(policy, { ...request, current: snapshot(current) }, 'consumed');
-          return 'decision' in checked && checked.decision.fields.length === result.decision.fields.length &&
-            checked.decision.fields.every((field, i) => field === result.decision.fields[i]);
-        } catch {
-          return false;
-        }
-      },
+      outcome: 'allow' as const, ...result, request, assessConsumed,
+      confirmConsumed: (current: DelegatedReadInput['current']) => assessConsumed(current) === 'allow',
     });
   } catch {
     return reject('error', 'INVALID_INPUT');

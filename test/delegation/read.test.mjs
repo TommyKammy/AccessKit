@@ -576,3 +576,133 @@ test('R-09/R-11 D: a transient error on a duplicate does not invalidate a fresh 
   delivered(h);
   assert.deepEqual(h.host.operator.refusals().map(r => r.reason), ['error']);
 });
+
+for (const [name, change] of [
+  ['missing version', c => { delete c.resource.version; }],
+  ['missing tenant', c => { delete c.resource.tenantId; }],
+  ['invalid active', c => { c.active = 'unknown'; }],
+  ['invalid business approval', c => { c.businessAllowed = 'unknown'; }],
+]) {
+  test('R-09 D: ' + name + ' cannot retire another attempt', async () => {
+    for (const phase of ['reserved', 'pending', 'recover', 'running', 'consumed']) {
+      const rejected = [];
+      function retry() {
+        const original = structuredClone(h.input.current);
+        change(h.input.current);
+        rejected.push(phase === 'recover' ? h.host.operator.recover(ticket) : h.host.accept('J'));
+        h.input.current = original;
+      }
+      const h = setup({
+        reconcile: () => 'unused-no-effects',
+        detect() {
+          if (phase === 'running') retry();
+          return { status: 'ok', findings: [] };
+        },
+        afterConsume() { if (phase === 'consumed') retry(); },
+      });
+      const ticket = h.host.accept('J');
+      const pending = phase === 'pending' || phase === 'recover';
+      if (pending) assert.equal(h.host.operator.suspend(ticket), true);
+      if (!['running', 'consumed'].includes(phase)) retry();
+      const owner = pending ? h.host.operator.recover(ticket) : ticket;
+      assert.ok(owner);
+      assert.equal(await h.host.run(owner), true, phase);
+      assert.deepEqual(rejected, [undefined]);
+      assert.deepEqual(h.host.operator.refusals().map(r => [r.stage, r.reason]), [['admit', 'error']]);
+      delivered(h);
+    }
+  });
+}
+
+for (const source of ['delegable', 'requester', 'delegate', 'hostFields', 'audienceFields']) {
+  test('R-11 D: reduced ' + source + ' during execution survives restoration', async () => {
+    for (const phase of ['running', 'consumed']) {
+      const attempts = [];
+      function reduce() {
+        const c = h.input.current;
+        const original = structuredClone(c);
+        if (source === 'requester' || source === 'delegate') c[source].roles = ['title'];
+        else c[source] = ['title'];
+        attempts.push(h.host.accept('J'));
+        h.input.current = original;
+      }
+      const h = setup({
+        detect() {
+          if (phase === 'running') reduce();
+          return { status: 'ok', findings: [] };
+        },
+        afterConsume() { if (phase === 'consumed') reduce(); },
+      });
+      const ticket = h.host.accept('J');
+      const consumed = Number(phase === 'consumed');
+      await withheld(h, ticket, consumed);
+      assert.deepEqual(attempts, [undefined]);
+      assert.equal(events(h).at(-1), consumed ? 'withheld' : 'stopped');
+      assert.deepEqual(h.host.operator.refusals().map(r => [r.stage, r.reason]),
+        [['admit', 'denied'], ['run', 'denied']]);
+      await withheld(h, ticket, consumed);
+    }
+  });
+}
+
+test('R-11 D: another request with fewer fields cannot retire the running decision', async () => {
+  const attempts = [];
+  const h = setup({ afterConsume() {
+    h.input.binding.requested = ['title'];
+    attempts.push(h.host.accept('J'));
+    h.input.binding.requested = ['title', 'contact'];
+  } });
+  assert.equal(await h.host.run(h.host.accept('J')), true);
+  assert.deepEqual(attempts, [undefined]);
+  delivered(h);
+});
+
+test('R-11 D: a reserved ticket can start with fewer fields', async () => {
+  const h = setup();
+  const ticket = h.host.accept('J');
+  h.input.current.delegable = ['title'];
+  assert.equal(h.host.accept('J'), undefined);
+  assert.equal(await h.host.run(ticket), true);
+  delivered(h, '{"title":"Alpha"}');
+});
+
+for (const fault of ['clock', 'provider', 'load', 'detector', 'record', 'record exception', 'final clock']) {
+  test('R-12 D: classify ' + fault + ' failure as one execution error', async () => {
+    let offline = false;
+    const casl = createCaslProvider();
+    const policy = compile({ ...casl, matchRules(...args) {
+      if (offline) throw new Error('unavailable');
+      return casl.matchRules(...args);
+    } });
+    const h = setup({
+      policy,
+      load(source) { if (fault === 'load') throw new Error(); return source; },
+      detect() { if (fault === 'detector') throw new Error(); return { status: 'ok', findings: [] }; },
+      recordReady() { if (fault === 'record exception') throw new Error(); return fault !== 'record'; },
+      afterConsume() { if (fault === 'final clock') h.input.current.now = undefined; },
+    });
+    const t = h.host.accept('J');
+    if (fault === 'clock') h.input.current.now = undefined;
+    if (fault === 'provider') offline = true;
+    const spent = fault === 'final clock';
+    await withheld(h, t, Number(spent));
+    assert.deepEqual(h.host.operator.refusals().map(r => [r.stage, r.reason]), [['run', 'error']]);
+    assert.equal(events(h).at(-1), spent ? 'withheld' : 'stopped');
+    assert.equal(h.host.operator.recover(t), undefined);
+    await withheld(h, t, Number(spent));
+    assert.equal(h.host.operator.refusals().at(-1).reason, 'denied');
+  });
+}
+
+test('R-12 D: revoked, aborted and explicitly blocked reads are denials', async () => {
+  for (const cause of ['revoked', 'aborted', 'blocked', 'final revocation']) {
+    const h = setup({ afterConsume() {
+      if (cause === 'final revocation') h.input.current.active = false;
+    } });
+    const t = h.host.accept('J');
+    if (cause === 'revoked') h.input.current.delegate.active = false;
+    if (cause === 'blocked') h.source.values.title = 'private@example.test';
+    await withheld(h, t, Number(cause === 'final revocation'), cause === 'aborted' ? AbortSignal.abort() : undefined);
+    assert.deepEqual(h.host.operator.refusals().map(r => [r.stage, r.reason]), [['run', 'denied']], cause);
+  }
+});

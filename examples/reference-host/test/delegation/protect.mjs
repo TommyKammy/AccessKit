@@ -41,7 +41,7 @@ export function caseProtector(policy, detectors = [emailDetector()]) {
   const title = compile(false);
   const both = compile(true);
 
-  return async function protect({ request, decision, service }, source, signal) {
+  return async function protect({ request, decision, service }, source, signal, onBlocked) {
     const { fields, protection } = decision;
     const contact = fields.length === 2 && fields[1] === 'contact';
     if (request.issued.versions.protection !== contract.version || decision.semanticsVersion !== 'delegated/1' ||
@@ -51,13 +51,18 @@ export function caseProtector(policy, detectors = [emailDetector()]) {
     const deadline = AbortSignal.timeout(300);
     const stop = AbortSignal.any([signal, deadline]);
     const start = performance.now();
+    let findingBlocked = false;
     const result = await protectRead(contact ? both : title, service, source, async (texts, mandatory) => {
       if (!mandatory || texts.length !== 1 || texts[0].field !== 'title') return undefined;
       const scan = await scanner.scan(texts[0].text, { signal: stop });
+      findingBlocked = scan.status === 'blocked' && scan.reasonCode === 'BLOCK_FINDING';
       if (scan.status !== 'allow' || stop.aborted) return undefined;
       return { mask: '***', redactions: [], detectorVersions: scan.evidence.detectorVersions,
         findingCount: scan.evidence.findingCount };
     });
+    // A policy block and an unavailable detector both withhold the response.
+    // Only report the explicit block to the protected journal.
+    if (findingBlocked || result.status === 'blocked') onBlocked?.();
     if (result.status !== 'protected' || stop.aborted || performance.now() - start >= 300) return undefined;
     return result.response;
   };

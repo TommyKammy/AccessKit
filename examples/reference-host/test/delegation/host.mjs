@@ -3,6 +3,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { caseProtector, profileVersion } from './protect.mjs';
 
+// Only explicit refusals carry this marker. Port exceptions are execution errors.
+const DENIED = new Error('denied');
+
 // Never silently drop hidden keys or invoke accessors when adding host-owned
 // reservation data. The SDK validates the nested records and closed key sets.
 function data(value) {
@@ -113,11 +116,15 @@ export function createReadHost({
       const { tenant, delegationId, revision, human, service, operationId } = match.link;
       const slot = JSON.stringify([tenant, delegationId, revision, match.step]);
       const op = JSON.stringify([tenant, verified.issued.mode, human, service, operationId]);
-      // Evaluate once. Only a confirmed denial can retire another attempt.
       // A tenant move can invalidate the issued pair without identifying the caller.
       const admission = assess(policy, verified);
-      if (admission?.outcome === 'deny') {
-        const active = slots.get(slot);
+      const active = slots.get(slot);
+      // Optional fields can disappear while the mandatory title is still allowed.
+      // Bind the decision only during execution, never at reservation time.
+      const changed = admission?.outcome === 'allow' && active?.decision &&
+        (active.state === 'running' || active.state === 'consumed') &&
+        !isDeepStrictEqual(active.decision, admission.decision);
+      if (admission?.outcome === 'deny' || changed) {
         if (active && active === operations.get(op) && sameRequest(verified, active.fixed)) {
           if (active.state === 'consumed') {
             // Keep the slot spent and permanently suppress the unsent result.
@@ -183,25 +190,39 @@ export function createReadHost({
     entry.state = 'running';
     const { job, attempt } = entry.trace;
 
+    function requireOwner(state) {
+      if (signal.aborted || entry.state !== state) throw DENIED;
+    }
+
+    function requireAllow(outcome) {
+      if (outcome === 'deny') throw DENIED;
+      if (outcome !== 'allow') throw new Error();
+    }
+
     function check() {
+      requireOwner('running');
       const result = assess(policy, facts(job, attempt, 'reserved'));
-      if (signal.aborted || entry.state !== 'running' || result?.outcome !== 'allow' ||
-          !sameRequest(result.request, entry.fixed)) throw new Error();
+      requireOwner('running');
+      requireAllow(result?.outcome);
+      if (!sameRequest(result.request, entry.fixed) ||
+          (entry.decision && !isDeepStrictEqual(entry.decision, result.decision))) throw DENIED;
       return result;
     }
 
     try {
       const read = check();
+      entry.decision = read.decision;
       record(entry, 'authorized');
       const source = await load(read.request.issued.resource, entry.trace.tenant);
       // A delayed read must not send stale data to a detector either.
       const beforeScan = check();
-      if (!isDeepStrictEqual(read.decision, beforeScan.decision)) throw new Error();
-      const response = await protect(beforeScan, source, signal);
-      if (!response || entry.state !== 'running' || recordReady(entry.trace) !== true) throw new Error();
+      let blocked = false;
+      const response = await protect(beforeScan, source, signal, () => { blocked = true; });
+      requireOwner('running');
+      if (blocked) throw DENIED;
+      if (!response || recordReady(entry.trace) !== true) throw new Error();
 
       const final = check();
-      if (!isDeepStrictEqual(beforeScan.decision, final.decision)) throw new Error();
       // No yield or port call between the last ownership check, mandatory
       // record and consumption. A stopped/superseded owner cannot commit.
       record(entry, 'consumed');
@@ -210,18 +231,23 @@ export function createReadHost({
       // Exercise the gap between consumption and release. A failure from
       // here on must never restore the slot, even if no bytes were received.
       await afterConsume();
-      if (signal.aborted || entry.state !== 'consumed') throw new Error();
+      requireOwner('consumed');
       const last = facts(job, attempt, 'consumed');
-      if (!sameRequest(last, entry.fixed) || !final.confirmConsumed(last.current) ||
-          signal.aborted || entry.state !== 'consumed') throw new Error();
+      if (!sameRequest(last, entry.fixed)) throw DENIED;
+      requireAllow(final.assessConsumed(last.current));
+      requireOwner('consumed');
       entry.state = 'dispatch';
       record(entry, 'dispatch');
       const received = await send(response.copyBytes());
       entry.state = received === true ? 'received' : 'unknown';
       record(entry, entry.state);
       return received === true;
-    } catch {
-      if (entry.state !== 'dispatch') refuse('run', attempt, entry.link);
+    } catch (error) {
+      if (entry.state !== 'dispatch') {
+        const denied = error === DENIED || signal.aborted ||
+          !['running', 'consumed'].includes(entry.state);
+        refuse('run', attempt, entry.link, denied ? 'denied' : 'error');
+      }
       if (entry.state === 'running') {
         entry.state = 'stopped';
         record(entry, 'stopped');
