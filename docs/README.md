@@ -36,7 +36,7 @@ pnpm run test:presidio
 pnpm run test:ticket
 ```
 
-- `test:postgres` は一時 DB で行集合、失効・競合、更新と監査を検査します。続く別クラスタの Gate で固定19件、生成2,000件以上、分類変更と障害を確認します。Gate 単独の入口は `pnpm run test:gate` です。
+- `test:postgres` は一時 DB で行集合、失効・競合、更新と監査を検査します。続く別クラスタの Gate で固定19件、生成2,000件以上、分類変更と障害を確認します。[DEL-06](measurements/DEL-06-delegated-draft.md) の代理下書き試験も同じランナーの専用 DB で行います。Gate 単独の入口は `pnpm run test:gate` です。
 - `test:presidio` は起動・再起動5条件の最初の一覧と詳細、検出・未検出、期限・停止と Project の更新取消を調べます。`test:ticket` は詳細、一覧、更新の実検査、停止時の取消、再送と配送を確認します。
 - 起動・隔離に失敗したらそこで中止します。試験の再実行で最初の失敗を消さず、対象、条件、失敗・省略を[検証記録](measurements/)に残します。
 
