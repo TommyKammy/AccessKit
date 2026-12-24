@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import fc from 'fast-check';
 import { sql } from 'kysely';
+import { installWithdrawal, withdrawLists } from '../../../examples/reference-host/test/delegation/withdraw.mjs';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { cursorTableStatements } from '@accesskit/plan-kysely/cursor';
 import { withAuthzContext } from '@accesskit/plan-kysely';
@@ -62,11 +63,13 @@ before(async () => {
   for (const stmt of cursorTableStatements({ table: 'dl_cursors' })) await sql.raw(stmt).execute(owner);
   const ddl = readFileSync(new URL('../../../examples/reference-host/test/delegation/list.sql', import.meta.url), 'utf8');
   await sql.raw(ddl).execute(owner);
+  await installWithdrawal(owner, 'list');
   reader = connect({ database, user: 'dl_reader', password, max: 4, trace: async text => { statements.push(text); } });
   run = await host();
 });
 after(async () => { await reader?.destroy(); await owner?.destroy(); });
 beforeEach(async () => {
+  await sql`truncate issuance_state`.execute(owner);
   await sql`truncate dl_grants, dl_uses, dl_cases, dl_cursors`.execute(owner);
   await owner.insertInto('dl_cases').values([row('A', 7, 'Alpha', 'alice'), ...hidden,
     { ...row('A', 7, 'Alpha', 'alice'), tenant_id: 'U' }]).execute();
@@ -352,4 +355,55 @@ test('same snapshot: individual decisions, SQL IDs, exact search, counts and key
       }));
   }), params(100));
   assert.deepEqual(await uses(), []);
+});
+
+test('DEL-08: stop retires only the delegated Case cursors, preserves uses and blocks reactivation', async () => {
+  await addE();
+  const first = await run(dl2, list);
+  assert.deepEqual(items(first), [alpha]);
+  assert.ok(first.nextCursor);
+  await sql`insert into dl_cursors select decode(repeat('ab',32),'hex'), 'U', principal_id, subject_type, action,
+    policy_digest, policy_revision, access_epoch, filter_key, sort, position, issued_at, expires_at
+    from dl_cursors where tenant_id='T'`.execute(owner);
+  const records = await uses();
+  assert.deepEqual(await withdrawLists(owner, 'T'), { retired: 1, used: 1 });
+  const restart = await host();
+  for (const q of [list, { ...list, cursor: first.nextCursor }, search('Alpha'), count, aggregate])
+    assert.equal(await restart(dl2, q), undefined);
+  assert.equal(await restart(dl, list), undefined);
+  await assert.rejects(change(dl2, () => {}), /delegation stopped/);
+  assert.deepEqual(await withdrawLists(owner, 'T'), { retired: 0, used: 1 });
+  assert.deepEqual(await uses(), records);
+  assert.deepEqual(await owner.selectFrom('dl_cursors').select('tenant_id').execute(), [{ tenant_id: 'U' }]);
+});
+
+test('DEL-08: stop during inspection prevents a late page, a use and a new cursor', async () => {
+  await addE();
+  let stopped;
+  const inFlight = await host({ detectors: [{ id: 'email', version: '1', port: { async detect() {
+    stopped ??= await withdrawLists(owner, 'T');
+    return { status: 'ok', findings: [] };
+  } } }] });
+  assert.equal(await inFlight(dl2, list), undefined);
+  assert.deepEqual(stopped, { retired: 0, used: 0 });
+  assert.ok(statements.some(t => t.includes('from "dl_grants"') && t.includes('for share')));
+  assert.deepEqual(await withdrawLists(owner, 'T'), { retired: 0, used: 0 });
+});
+
+test('DEL-08: failed cursor cleanup does not undo the stop, retry completes without new disclosures', async () => {
+  await addE();
+  const first = await run(dl2, list);
+  assert.ok(first.nextCursor);
+  await sql`create function fail_cleanup() returns trigger language plpgsql as $$
+    begin raise exception 'cleanup failed'; end $$`.execute(owner);
+  await sql`create trigger fail_cleanup before delete on dl_cursors for each row execute function fail_cleanup()`.execute(owner);
+  try {
+    await assert.rejects(withdrawLists(owner, 'T'), /cleanup failed/);
+    assert.equal(await run(dl2, { ...list, cursor: first.nextCursor }), undefined);
+    assert.equal(await run(dl, count), undefined);
+  } finally {
+    await sql`drop trigger fail_cleanup on dl_cursors`.execute(owner);
+    await sql`drop function fail_cleanup()`.execute(owner);
+  }
+  assert.deepEqual(await withdrawLists(owner, 'T'), { retired: 1, used: 1 });
 });

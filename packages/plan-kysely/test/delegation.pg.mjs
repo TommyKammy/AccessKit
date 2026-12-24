@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
+import { installWithdrawal, withdrawDrafts } from '../../../examples/reference-host/test/delegation/withdraw.mjs';
 import { outboxGrantStatements, outboxTableStatements } from '@accesskit/audit-kysely';
 import { compiled, fixture } from '../../core/test/delegation/fixture.mjs';
 import { prepareDelegatedRead } from '../../core/internal/delegated-read.ts';
@@ -31,6 +32,7 @@ before(async () => {
   const secret = await createRole(owner, worker, 'nosuperuser nobypassrls');
   const ddl = readFileSync(new URL('../../../examples/reference-host/test/delegation/draft.sql', import.meta.url), 'utf8');
   await sql.raw(ddl).execute(owner);
+  await installWithdrawal(owner, 'draft');
   for (const s of [...outboxTableStatements(), ...outboxGrantStatements({ writer, worker })]) await sql.raw(s).execute(owner);
   a = writerDb();
   b = writerDb();
@@ -67,6 +69,7 @@ async function issue({ id = 'DW', operation = 'W', read = 'RW', configure = () =
 }
 
 beforeEach(async () => {
+  await sql`truncate issuance_state`.execute(owner);
   received.length = 0;
   // Each test gets an empty outbox; its production guard forbids even TRUNCATE.
   await sql`drop table audit_outbox`.execute(owner);
@@ -393,4 +396,65 @@ test('DEL-06 D11: only confirmed absence and current host permission allow audit
   assert.equal((await deliverAudit(delivery, receiver, () => true)).result, 'delivered');
   assert.deepEqual(sent, [first.eventId, first.eventId]);
   await counts(1);
+});
+
+const inventory = { reserved: 0, received: 0, unresolved: 0, committed: 0, pending: 0, delivered: 0, dead: 0 };
+
+test('DEL-08: stop fences reserved W and later issuance, retained RW is never repeated', async () => {
+  const attempt = await ready();
+  const stopped = { ...inventory, received: 1, reserved: 1 };
+  assert.deepEqual(await withdrawDrafts(owner, 'T'), stopped);
+  assert.equal(await host(b).commit(w, patch, attempt), undefined);
+  assert.equal(await host(b).reserve(w, patch, attempt), undefined);
+  assert.equal(await host(b).read(rw), undefined);
+  assert.equal(await host(b).receipt(query, patch), undefined);
+  await assert.rejects(issue({ id: 'another' }), /delegation stopped/);
+  assert.deepEqual(await withdrawDrafts(owner, 'T'), stopped);
+  assert.equal(received.length, 1);
+  await counts(0);
+});
+
+test('DEL-08: missing RW acknowledgement requires reconciliation, never a replacement read or draft', async () => {
+  assert.equal(await host(a, { receive: () => false }).read(rw), undefined);
+  assert.deepEqual(await withdrawDrafts(owner, 'T'), { ...inventory, unresolved: 1 });
+  assert.equal(await host(b).read(rw), undefined);
+  assert.equal(await host(b).submit(w, patch), undefined);
+  await counts(0);
+});
+
+test('DEL-08: after stop reconcile committed W, hold uncertain audit, confirm by ID without replay', async () => {
+  const attempt = await ready();
+  assert.equal(await host(a).commit(w, patch, attempt), true);
+  const pending = { ...inventory, received: 1, committed: 1, pending: 1 };
+  assert.deepEqual(await withdrawDrafts(owner, 'T'), pending);
+  assert.equal(await host(b).commit(w, patch, attempt), undefined);
+  assert.equal(await host(b).receipt(query, patch), undefined);
+  const sent = [];
+  const receiver = {
+    lookup: () => 'absent',
+    deliver(event) { sent.push(event.eventId); throw new Error('ack lost'); },
+  };
+  const first = await deliverAudit(delivery, receiver, () => true);
+  assert.equal(first.result, 'retry');
+  receiver.lookup = () => 'unknown';
+  await due();
+  assert.equal((await deliverAudit(delivery, receiver, () => true)).result, 'retry');
+  assert.deepEqual(await withdrawDrafts(owner, 'T'), pending);
+  receiver.lookup = id => id === sent[0] ? 'received' : 'unknown';
+  await due();
+  assert.equal((await deliverAudit(delivery, receiver, () => false)).result, 'delivered');
+  assert.deepEqual(sent, [first.eventId]);
+  assert.deepEqual(await withdrawDrafts(owner, 'T'), { ...pending, pending: 0, delivered: 1 });
+  await counts(1);
+});
+
+test('DEL-08: stale issuer snapshot cannot create a new DW after the stop', async () => {
+  await assert.rejects(owner.transaction().setIsolationLevel('repeatable read').execute(async tx => {
+    const old = await tx.selectFrom('dw_grants').selectAll().executeTakeFirstOrThrow();
+    assert.equal(old.active, true);
+    assert.deepEqual(await withdrawDrafts(owner, 'T'), inventory);
+    await tx.insertInto('dw_grants').values({ ...old, delegation: 'late' }).execute();
+  }), e => e.code === '40001');
+  assert.equal(await host(a).read(rw), undefined);
+  await counts(0);
 });

@@ -1,6 +1,6 @@
 # DEL-02　期限付き委譲の合成適合例 D01〜D12
 
-[Issue #47](https://github.com/TommyKammy/AccessKit/issues/47) と [ADR-036](../../adr/ADR-036-actor-and-delegation.md) の対応表。**[DEL-04](../../measurements/DEL-04-delegated-read.md) で SDK 判定、[DEL-05](../../measurements/DEL-05-delegated-host.md) で参照ホストの一件読取、[DEL-06](../../measurements/DEL-06-delegated-draft.md) で別発行の下書きと取引・配送障害、[DEL-07](../../measurements/DEL-07-delegated-list.md) で一覧・検索・件数・集計を検証した。** 各行は複数の層・操作を含むため、実施済みの範囲は検証記録を参照。 判定実装から期待値を生成しない。初回の製品版では D01 の既存経路だけを維持し、代理要求はすべて拒否する。
+[Issue #47](https://github.com/TommyKammy/AccessKit/issues/47) と [ADR-036](../../adr/ADR-036-actor-and-delegation.md) の対応表。**[DEL-04](../../measurements/DEL-04-delegated-read.md) で SDK 判定、[DEL-05](../../measurements/DEL-05-delegated-host.md) で参照ホストの一件読取、[DEL-06](../../measurements/DEL-06-delegated-draft.md) で別発行の下書きと取引・配送障害、[DEL-07](../../measurements/DEL-07-delegated-list.md) で一覧・検索・件数・集計、[DEL-08](../../measurements/DEL-08-delegated-migration.md) で入口・版の混在と停止後の照合を検証した。** 各行は複数の層・操作を含むため、実施済みの範囲は検証記録を参照。 判定実装から期待値を生成しない。初回の製品版では D01 の既存経路だけを維持し、代理要求はすべて拒否する。
 
 ## 1. 共通の合成入力
 
@@ -67,6 +67,6 @@
 | ホスト | [DEL-05](../../measurements/DEL-05-delegated-host.md) で合成経路を検証。期限・失効・保護失敗時の送出 0 バイト、通信断後の再開示 0 回、保護記録と応答の分離を確認 |
 | DB・配送 | [DEL-06](../../measurements/DEL-06-delegated-draft.md) で使い捨て PostgreSQL の別接続による競合と、独立した合成受信側との照合を検証。D11 の監査配送は S の業務送信権限を生まない |
 | 一覧 | [DEL-07](../../measurements/DEL-07-delegated-list.md) で同一スナップショットの単体判定と PostgreSQL の行集合を比較した。非公開行の追加・削除で件数とページ境界が変化しないこと、継続時の再確認と障害時の拒否を確認した |
-| 移行 | 対象操作の検証後、DEL-08 で入口・版の混在、停止・照合を確認する。実ホストでの観察と二重強制は別判断 |
+| 移行 | [DEL-08](../../measurements/DEL-08-delegated-migration.md) で D01・D04 の経路分離、D06・D09・D10・D11 の停止・照合を合成検証した。観察の欠測と差異を模擬した。実ホストの観察・二重強制は未実施 |
 
 通常 CI の成功履歴、旧 Option D の試験、設計資料の整合確認はこの表の合格件数に含めない。
