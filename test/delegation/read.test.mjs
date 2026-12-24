@@ -1,0 +1,369 @@
+// DEL-05. Only this test composition loads the private SDK and synthetic host together.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { emailDetector } from '@accesskit/dlp-detectors/email';
+import { prepareDelegatedRead } from '../../packages/core/internal/delegated-read.ts';
+import { compiled, fixture } from '../../packages/core/test/delegation/fixture.mjs';
+import { createReadHost } from '../../examples/reference-host/test/delegation/host.mjs';
+
+const expected = '{"title":"Alpha","contact":"a***@example.test"}';
+const values = { title: 'Alpha', contact: 'alice@example.test', memo: 'memo-A' };
+const events = h => h.host.operator.records().map(r => r.event);
+const count = (h, name) => events(h).filter(event => event === name).length;
+
+// Authoritative fixture. Attempt and reservation state belong only to the host.
+function facts(id = 'A') {
+  const x = fixture(id);
+  delete x.execution.attempt;
+  delete x.current.owner;
+  delete x.current.reservation;
+  return x;
+}
+
+function setup(options = {}) {
+  const input = options.input ?? facts();
+  const { attributes, ...identity } = input.current.resource;
+  const source = { ...identity, values: { ...values } };
+  const sent = [];
+  const inspected = [];
+  const loads = [];
+  const email = emailDetector();
+  const host = createReadHost({
+    policy: compiled, prepare: prepareDelegatedRead,
+    resolve: options.resolve ?? (() => input),
+    load(resource, tenant) {
+      loads.push({ ...resource, tenant });
+      return options.load ? options.load(source) : source;
+    },
+    detectors: options.detectors ?? [{ ...email, port: { detect(text, context) {
+      inspected.push(text);
+      return options.detect ? options.detect(text, context) : email.port.detect(text, context);
+    } } }],
+    recordReady: options.recordReady, afterConsume: options.afterConsume, reconcile: options.reconcile,
+    send(bytes) {
+      sent.push(bytes);
+      return options.ack ? options.ack() : true;
+    },
+  });
+  return { host, input, source, sent, inspected, loads };
+}
+
+function delivered(h, body = expected) {
+  assert.deepEqual(h.sent, [new TextEncoder().encode(body)]);
+  assert.equal(count(h, 'consumed'), 1);
+  assert.equal(count(h, 'dispatch'), 1);
+}
+
+async function withheld(h, ticket, consumed = 0, signal) {
+  assert.equal(await h.host.run(ticket, signal), false);
+  assert.deepEqual(h.sent, []);
+  assert.equal(count(h, 'received'), 0);
+  assert.equal(count(h, 'consumed'), consumed);
+  assert.equal(count(h, 'dispatch'), 0);
+}
+
+test('D02: seal and deliver the exact masked bytes once, with separate restricted records', async () => {
+  const h = setup();
+  const t = h.host.accept('J');
+  assert.deepEqual(t, {});
+  await withheld(h, { ...t }); // An opaque ticket cannot be copied.
+  assert.equal(await h.host.run(t), true);
+  assert.deepEqual(h.loads, [{ type: 'Case', id: 'A', version: '7', tenant: 'T' }]);
+  assert.deepEqual(h.inspected, ['Alpha']);
+  delivered(h);
+  assert.deepEqual(events(h), ['reserved', 'authorized', 'consumed', 'dispatch', 'received']);
+  for (const r of h.host.operator.records()) {
+    assert.deepEqual(r, { tenant: 'T', human: 'H', service: 'S', delegationId: 'D', revision: '1',
+      generation: 'g4', operationId: 'R', job: 'J', step: 'readA', attempt: 'a1', resourceId: 'A',
+      resourceVersion: '7', event: r.event });
+    assert.ok(Object.isFrozen(r));
+  }
+  assert.equal(h.host.accept('J'), undefined);
+  assert.equal(await h.host.run(t), false);
+  delivered(h);
+});
+
+test('D03: both authorizations and each ceiling limit the projection even if S can see memo', async () => {
+  for (const id of ['B', 'C']) {
+    const h = setup({ input: facts(id) });
+    assert.equal(h.host.accept('J'), undefined);
+    assert.deepEqual(h.loads, []);
+  }
+  for (const narrow of [
+    x => { x.binding.requested = ['title', 'memo']; },
+    x => { x.current.requester.roles = ['title']; },
+    x => { x.current.delegate.roles = ['title']; },
+    x => { x.current.delegable = ['title']; },
+    x => { x.issued.steps[0].readFields = ['title']; },
+    x => { x.current.hostFields = ['title']; },
+    x => { x.current.audienceFields = ['title']; },
+  ]) {
+    const h = setup();
+    h.input.current.delegate.roles.push('memo');
+    narrow(h.input);
+    assert.equal(await h.host.run(h.host.accept('J')), true);
+    delivered(h, '{"title":"Alpha"}');
+    assert.deepEqual(h.inspected, ['Alpha']);
+  }
+  const h = setup();
+  h.input.binding.requested = ['memo'];
+  assert.equal(h.host.accept('J'), undefined);
+  assert.deepEqual(h.loads, []);
+});
+
+test('D04/D08: no credential, mode, role or action substitution, even with a legitimate reservation', async () => {
+  const jobs = new Map([['J', facts()]]);
+  const h = setup({ resolve: job => jobs.get(job) });
+  const t = h.host.accept('J');
+  for (const invalid of [null, 'missing', { job: 'J', roles: ['title'] }, { job: 'J', act: {} }]) {
+    assert.equal(h.host.accept(invalid), undefined);
+  }
+  const original = jobs.get('J');
+  for (const change of [
+    x => { x.roles = ['title']; }, x => { Object.defineProperty(x.execution, 'extra', { value: true }); },
+    x => { x.issued.versions.protection = x.current.versions.protection = 'unknown'; },
+    x => { delete x.issued; }, x => { x.execution.mode = 'direct'; },
+    x => { x.execution.semanticsVersion = 'strict/1'; }, x => { x.execution.roles = ['title']; },
+    x => { x.current.delegate.kind = 'human'; }, x => { x.current.delegate.id = 'other'; },
+    x => { x.current.requester.tenantId = 'U'; }, x => { x.issued.delegate.act = {}; },
+    x => { x.execution.audience = x.issued.steps[0].audience = 'model'; },
+    x => { x.execution.attempt = 'a1'; }, x => { x.current.reservation = 'reserved'; },
+    x => { x.issued.steps.push({ ...x.issued.steps[0], action: 'write' }); },
+    ...['approve', 'send', 'grant', 'write', 'aggregate'].map(action => x => {
+      x.execution.action = x.issued.steps[0].action = action;
+    }),
+  ]) {
+    const bad = facts();
+    change(bad);
+    const isolated = setup({ input: bad });
+    assert.equal(isolated.host.accept('J'), undefined);
+    jobs.set('J', bad);
+    assert.equal(h.host.accept('J'), undefined);
+  }
+  assert.deepEqual(events(h), ['reserved']);
+  jobs.set('J', original);
+  assert.equal(await h.host.run(t), true);
+  delivered(h);
+});
+
+test('D04: consumption confirmation is bound to the original operation, owner and field set', () => {
+  const x = fixture();
+  const read = prepareDelegatedRead(compiled, x);
+  assert.equal(read.confirmConsumed(x.current), false);
+  x.current.reservation = 'consumed';
+  assert.equal(prepareDelegatedRead(compiled, x), undefined);
+  assert.equal(read.confirmConsumed(x.current), true);
+  for (const override of [
+    { owner: 'a2' }, { operationId: 'R2' }, { delegationId: 'D2' }, { reservation: 'unknown' },
+    { active: false }, { audienceFields: ['title'] }, { now: 2000 }, { now: undefined },
+  ]) assert.equal(read.confirmConsumed({ ...x.current, ...override }), false);
+});
+
+test('D05: half-open interval, explicit clock, and expiry after consumption', async () => {
+  for (const now of [999, 1000, 1999, 2000, undefined]) {
+    const h = setup();
+    h.input.current.now = now;
+    const t = h.host.accept('J');
+    if (now === 1000 || now === 1999) {
+      assert.equal(await h.host.run(t), true);
+      delivered(h);
+    } else assert.equal(t, undefined);
+  }
+  const h = setup({ afterConsume() { h.input.current.now = 2000; } });
+  h.input.current.now = 1999;
+  const t = h.host.accept('J');
+  await withheld(h, t, 1);
+  assert.deepEqual(events(h), ['reserved', 'authorized', 'consumed', 'withheld']);
+  h.input.current.now = 1999;
+  await withheld(h, t, 1);
+  assert.equal(h.host.accept('J'), undefined);
+});
+
+test('D06/D07: queued work is reauthorized before loading; old work cannot revive on regrant', async () => {
+  for (const key of Object.keys(facts().current.versions)) {
+    const h = setup();
+    const t = h.host.accept('J');
+    h.input.current.versions[key] += '2';
+    await withheld(h, t);
+    assert.deepEqual(h.loads, []);
+    assert.deepEqual(h.inspected, []);
+  }
+  const h = setup();
+  const t = h.host.accept('J');
+  h.input.current.active = false;
+  h.input.current.generation = 'g5';
+  await withheld(h, t);
+  h.input.current.active = true;
+  await withheld(h, t);
+  assert.equal(h.host.accept('J'), undefined);
+  assert.deepEqual(h.loads, []);
+});
+
+const changes = [
+  x => { x.current.now = 2000; },
+  x => { x.current.active = false; },
+  x => { x.current.generation = 'g6'; }, // regrant
+  x => { x.current.versions.requester = 'h4'; },
+  x => { x.current.versions.delegate = 's6'; },
+  x => { x.current.resource.version = '8'; },
+  x => { x.current.resource.attributes.serviceBlocked = true; },
+  x => { x.current.requester.roles = ['title']; },
+  x => { x.current.delegate.roles = []; },
+  x => { x.current.protection.contact = 'none'; },
+  x => { x.current.businessAllowed = false; },
+  x => { x.execution.audience = 'another'; },
+  x => { x.binding.requested = ['title']; },
+  x => { x.issued.expiresAt = 3000; },
+];
+test('D05–D07: invalidate after load, during inspection or after consumption, including a narrower allow', async () => {
+  for (const change of changes) {
+    for (const phase of ['load', 'scan', 'consumed']) {
+      const h = setup({
+        load(source) { if (phase === 'load') change(h.input); return source; },
+        detect() { if (phase === 'scan') change(h.input); return { status: 'ok', findings: [] }; },
+        afterConsume() { if (phase === 'consumed') change(h.input); },
+      });
+      await withheld(h, h.host.accept('J'), phase === 'consumed' ? 1 : 0);
+      assert.equal(h.inspected.length, phase === 'load' ? 0 : 1);
+    }
+  }
+});
+
+test('D09: one slot per issued step and one binding per operation, even with valid competing jobs', async () => {
+  const jobs = new Map([['J', facts()]]);
+  const h = setup({ resolve: job => jobs.get(job) });
+  const t = h.host.accept('J');
+  const other = facts();
+  other.issued.job = other.execution.job = 'other';
+  other.issued.steps[0].operationId = other.execution.operationId = other.current.operationId = 'R2';
+  jobs.set('other', other);
+  assert.equal(h.host.accept('other'), undefined); // different operation, same issued step
+  other.issued.steps[0].operationId = other.execution.operationId = other.current.operationId = 'R';
+  other.issued.delegationId = other.execution.delegationId = other.current.delegationId = 'D2';
+  assert.equal(h.host.accept('other'), undefined); // same operation, different delegation
+  const results = await Promise.all(Array.from({ length: 20 }, () => h.host.run(t)));
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal(h.loads.length, 1);
+  delivered(h);
+  assert.equal(h.host.accept('other'), undefined);
+  other.issued.steps[0].operationId = other.execution.operationId = other.current.operationId = 'R2';
+  assert.equal(await h.host.run(h.host.accept('other')), true); // new issue AND new operation
+  assert.equal(count(h, 'consumed'), 2);
+});
+
+test('D09: a delayed owner is fenced out; recovery needs proof, identical content and fresh authority', async () => {
+  const waiting = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  let proof = 'unknown';
+  const h = setup({
+    reconcile: () => proof,
+    async detect() {
+      if (h.inspected.length === 1) {
+        entered.resolve();
+        await waiting.promise;
+      }
+      return { status: 'ok', findings: [] };
+    },
+  });
+  const a = h.host.accept('J');
+  const stale = h.host.run(a);
+  await entered.promise;
+  assert.equal(h.host.operator.suspend(a), true);
+  assert.equal(h.host.operator.recover(a), undefined);
+  assert.equal(h.host.accept('J'), undefined);
+  proof = 'unused-no-effects';
+  h.input.binding.requested = ['title'];
+  assert.equal(h.host.operator.recover(a), undefined);
+  h.input.binding.requested = ['contact', 'title']; // same set, different order
+  h.input.current.delegate.active = false;
+  assert.equal(h.host.operator.recover(a), undefined);
+  h.input.current.delegate.active = true;
+  const b = h.host.operator.recover(a);
+  assert.ok(b);
+  assert.equal(h.host.operator.recover(a), undefined);
+  assert.equal(await h.host.run(b), true);
+  waiting.resolve();
+  assert.equal(await stale, false);
+  assert.equal(h.host.operator.suspend(b), false);
+  assert.equal(h.host.operator.recover(b), undefined);
+  delivered(h);
+  const log = h.host.operator.records();
+  assert.notEqual(log[0].attempt, log.at(-1).attempt);
+  assert.ok(log.filter(r => r.event === 'consumed').every(r => r.attempt === log.at(-1).attempt));
+});
+
+test('D09: loss before dispatch or loss of acknowledgement never reopens a consumed slot', async () => {
+  for (const before of [true, false]) {
+    const h = setup({
+      afterConsume() { if (before) throw new Error('private'); },
+      ack() { throw new Error('private'); },
+      reconcile: () => 'unused-no-effects',
+    });
+    const t = h.host.accept('J');
+    assert.equal(await h.host.run(t), false);
+    assert.equal(events(h).at(-1), before ? 'withheld' : 'unknown');
+    assert.equal(h.host.operator.suspend(t), false);
+    assert.equal(h.host.operator.recover(t), undefined);
+    assert.equal(h.host.accept('J'), undefined);
+    assert.equal(await h.host.run(t), false);
+    if (before) await withheld(h, t, 1);
+    else delivered(h);
+    assert.equal(count(h, 'received'), 0);
+  }
+});
+
+test('Protection: source identity and schema, detector failure, blocked title, audit or load failure release zero bytes', async () => {
+  for (const change of [
+    s => { s.id = 'B'; }, s => { s.version = '8'; }, s => { s.tenantId = 'U'; },
+    s => { s.values.extra = true; }, s => { delete s.values.title; },
+    s => { s.values.contact = 42; }, s => { s.values.memo = {}; },
+    s => { s.values.title = 'private@example.test'; },
+    s => { Object.defineProperty(s.values, 'contact', { get() { throw new Error('private'); } }); },
+  ]) {
+    const h = setup();
+    change(h.source);
+    await withheld(h, h.host.accept('J'));
+  }
+  // Missing mandatory detector is rejected at construction, before the route exists.
+  assert.throws(() => setup({ detectors: [] }), /exactly the detectors/);
+  for (const options of [
+    { detect: () => { throw new Error('private'); } },
+    { detect: () => ({ status: 'ok', findings: [{}] }) },
+    { recordReady: () => false }, { recordReady: () => { throw new Error('private'); } },
+    { load: () => { throw new Error('private'); } },
+  ]) {
+    const h = setup(options);
+    await withheld(h, h.host.accept('J'));
+    assert.equal(events(h).at(-1), 'stopped');
+  }
+});
+
+test('Protection: inspection sees only the projected title and cannot mutate the sealed source', async () => {
+  const h = setup({ detect() {
+    h.source.values.title = 'changed';
+    h.source.values.contact = 'other@example.test';
+    return { status: 'ok', findings: [] };
+  } });
+  assert.equal(await h.host.run(h.host.accept('J')), true);
+  delivered(h);
+  assert.deepEqual(h.inspected, ['Alpha']);
+});
+
+test('Protection: abort and mandatory inspection timeout with no detector response', async () => {
+  for (const abort of [true, false]) {
+    const controller = new AbortController();
+    const h = setup({ detect() {
+      if (abort) controller.abort();
+      return new Promise(() => {});
+    } });
+    // AbortSignal.timeout alone does not keep the Node test process alive.
+    const guard = setTimeout(() => controller.abort(), 3000);
+    try {
+      await withheld(h, h.host.accept('J'), 0, controller.signal);
+      assert.deepEqual(h.inspected, ['Alpha']);
+      assert.equal(controller.signal.aborted, abort);
+    } finally {
+      clearTimeout(guard);
+    }
+  }
+});

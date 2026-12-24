@@ -153,7 +153,7 @@ function sameRef(expected: CatalogRef, actual: CatalogRef): boolean {
   return expected.id === actual.id && expected.revision === actual.revision && expected.digest === actual.digest;
 }
 
-function evaluate(policy: CompiledPolicy, input: DelegatedReadInput) {
+function evaluate(policy: CompiledPolicy, input: DelegatedReadInput, phase: 'reserved' | 'consumed') {
   if (!validShape(input)) return reject('error', 'INVALID_INPUT');
   const { issued: d, binding: b, execution: e, current: c } = input;
   const [s] = d.steps;
@@ -168,7 +168,7 @@ function evaluate(policy: CompiledPolicy, input: DelegatedReadInput) {
       d.resource.type !== resource.type || d.resource.id !== resource.id || d.resource.version !== resource.version) {
     return reject('deny', 'MISMATCH');
   }
-  if (c.active !== true || c.businessAllowed !== true || c.reservation !== 'reserved' || c.owner !== e.attempt ||
+  if (c.active !== true || c.businessAllowed !== true || c.reservation !== phase || c.owner !== e.attempt ||
       c.now < d.notBefore || c.now >= d.expiresAt || d.generation !== c.generation ||
       !versions.every(k => d.versions[k] === c.versions[k])) return reject('deny', 'UNAVAILABLE');
 
@@ -197,13 +197,44 @@ function evaluate(policy: CompiledPolicy, input: DelegatedReadInput) {
 
   // Obligations, never a strict/1 AuthorizationDecision or a reusable disclosure credential.
   const protection = Object.freeze(contact ? { ...c.protection } : { title: c.protection.title });
-  return Object.freeze({ semanticsVersion: version, outcome: 'allow' as const, fields: Object.freeze(fields), protection });
+  const decision = Object.freeze({ semanticsVersion: version, outcome: 'allow' as const, fields: Object.freeze(fields), protection });
+  return { decision, service };
 }
 
 export function decideDelegatedRead(policy: CompiledPolicy, input: DelegatedReadInput) {
   try {
-    return evaluate(policy, snapshot(input));
+    const result = evaluate(policy, snapshot(input), 'reserved');
+    return 'decision' in result ? result.decision : result;
   } catch {
     return reject('error', 'INVALID_INPUT');
+  }
+}
+
+// DEL-05: private handoff to the synthetic host only. The service decision is used
+// unchanged by protectRead, with a profile removing everything outside the intersection.
+// Neither it nor the admission snapshot belongs in the generic SDK evidence.
+export function prepareDelegatedRead(policy: CompiledPolicy, input: DelegatedReadInput) {
+  try {
+    const fixed = snapshot(input);
+    const result = evaluate(policy, fixed, 'reserved');
+    if (!('decision' in result)) return undefined;
+    const { issued, binding, execution } = fixed;
+    const request = Object.freeze({ issued, binding, execution });
+    return Object.freeze({
+      ...result, request,
+      // Re-evaluate both principals for the same request and owner after consumption.
+      // This never returns another allow credential or reopens the reservation.
+      confirmConsumed(current: DelegatedReadInput['current']): boolean {
+        try {
+          const checked = evaluate(policy, { ...request, current: snapshot(current) }, 'consumed');
+          return 'decision' in checked && checked.decision.fields.length === result.decision.fields.length &&
+            checked.decision.fields.every((field, i) => field === result.decision.fields[i]);
+        } catch {
+          return false;
+        }
+      },
+    });
+  } catch {
+    return undefined;
   }
 }
