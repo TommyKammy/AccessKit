@@ -47,7 +47,7 @@ function content(input) {
 
 // Lock the issuance/current authority first, then the exact resource. Cancellation
 // and authority changes update the same row. Read the database clock AFTER waiting.
-async function lock(tx, route, phase, trace, attempted) {
+async function lock(tx, route, phase, trace, { attempted, receiptPatch } = {}) {
   const grant = await tx.selectFrom('dw_grants').selectAll().where('tenant', '=', route.tenant)
     .where('delegation', '=', route.delegation).where('revision', '=', route.revision)
     .where('human_id', '=', route.human).where('service_id', '=', route.service)
@@ -58,13 +58,21 @@ async function lock(tx, route, phase, trace, attempted) {
   // The SELECT matched the tenant, pair, delegation, revision and job.
   // Never copy a claimed operation or worker-supplied attempt without matching it.
   const operation = phase === 'read' ? execution.operationId : write.operationId;
-  if (route.action === phase && operation === route.operation) {
-    trace.verified = { tenant_id: grant.tenant, human_id: grant.human_id, service_id: grant.service_id,
-      delegation: grant.delegation, revision: grant.revision, operation_id: operation };
-    if (attempted !== undefined) {
-      const trial = await slot(tx, route, 'draft');
-      if (trial.attempt === attempted && trial.operation_id === operation) trace.attempt = trial.attempt;
-    }
+  requireState(route.action === phase && operation === route.operation);
+  trace.verified = { tenant_id: grant.tenant, human_id: grant.human_id, service_id: grant.service_id,
+    delegation: grant.delegation, revision: grant.revision, operation_id: operation };
+  let receiptAttempt;
+  if (phase === 'receipt') {
+    // A committed slot survives revocation. Match its exact content for the
+    // private audit stage only. Reading the receipt still needs current authority.
+    const trial = await slot(tx, route, 'draft');
+    requireState(trial.consumed && trial.operation_id === operation &&
+      trial.fingerprint === digest({ issued, binding, grant }, receiptPatch));
+    receiptAttempt = trial.attempt;
+    trace.stage = 'receipt';
+  } else if (attempted !== undefined) {
+    const trial = await slot(tx, route, 'draft');
+    if (trial.attempt === attempted && trial.operation_id === operation) trace.attempt = trial.attempt;
   }
   requireState(grant.active && facts.active === true && facts.businessAllowed === true &&
     issued.mode === 'delegated' && issued.semanticsVersion === 'delegated/1' && issued.purpose === 'prepareDraft' &&
@@ -78,15 +86,14 @@ async function lock(tx, route, phase, trace, attempted) {
     facts.delegate.kind === 'service' && facts.delegate.id === route.service &&
     same(write, { step: 'draft', action: 'draft', operationId: write.operationId, audience: 'caseStore',
       writeFields: ['draftText'], maxUses: 1, policy: draftRef, catalog: catalogRef }) &&
-    write.operationId !== execution.operationId && route.action === phase &&
-    route.operation === (phase === 'read' ? execution.operationId : write.operationId));
+    write.operationId !== execution.operationId);
   const row = await tx.selectFrom('dw_cases').select(['version', 'attributes']).where('tenant', '=', route.tenant)
     .where('id', '=', grant.resource_id).forUpdate().executeTakeFirstOrThrow();
   if (phase !== 'receipt') requireState(row.version === grant.expected_version);
   const resource = { type: 'Case', tenantId: route.tenant, id: grant.resource_id,
     version: String(row.version), attributes: row.attributes };
   const current = { ...facts, resource, now: await validTime(tx, issued) };
-  return { grant, issued, binding, execution, current };
+  return { grant, issued, binding, execution, current, receiptAttempt };
 }
 
 const key = (r, step) => ({ tenant: r.tenant, delegation: r.delegation, revision: r.revision, step });
@@ -179,7 +186,7 @@ export function draftHost(db, { readPolicy, prepare, receive, detectors = [email
     const r = command(route);
     const patch = content(input);
     return db.transaction().execute(async tx => {
-      const ctx = await lock(tx, r, 'draft', trace, attempt);
+      const ctx = await lock(tx, r, 'draft', trace, { attempted: attempt });
       const w = await slot(tx, r, 'draft');
       requireState(!w.consumed && w.attempt === attempt && w.operation_id === r.operation &&
         w.fingerprint === digest(ctx, patch) && permits(ctx, 'draft', patch));
@@ -212,14 +219,10 @@ export function draftHost(db, { readPolicy, prepare, receive, detectors = [email
     const r = command(route);
     const patch = content(input);
     return db.transaction().execute(async tx => {
-      const ctx = await lock(tx, r, 'receipt', trace);
-      const w = await slot(tx, r, 'draft');
-      requireState(w.consumed && w.operation_id === r.operation && w.fingerprint === digest(ctx, patch));
-      // The protected slot proves which submission committed, even on replay.
-      // Do not query the receipt itself until its independent permission passes.
-      trace.stage = 'receipt';
+      const ctx = await lock(tx, r, 'receipt', trace, { receiptPatch: patch });
       requireState(permits(ctx, 'receipt'));
-      const saved = await tx.selectFrom('dw_receipts').select('version').where('attempt', '=', w.attempt).executeTakeFirstOrThrow();
+      const saved = await tx.selectFrom('dw_receipts').select('version')
+        .where('attempt', '=', ctx.receiptAttempt).executeTakeFirstOrThrow();
       await validTime(tx, ctx.issued);
       return { status: 'committed', version: String(saved.version) };
     });

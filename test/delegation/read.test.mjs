@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emailDetector } from '@accesskit/dlp-detectors/email';
-import { prepareDelegatedRead } from '../../packages/core/internal/delegated-read.ts';
-import { compiled, fixture } from '../../packages/core/test/delegation/fixture.mjs';
+import { assessDelegatedRead, prepareDelegatedRead } from '../../packages/core/internal/delegated-read.ts';
+import { createCaslProvider } from '@accesskit/provider-casl';
+import { compile, compiled, fixture } from '../../packages/core/test/delegation/fixture.mjs';
 import { createReadHost } from '../../examples/reference-host/test/delegation/host.mjs';
 
 const expected = '{"title":"Alpha","contact":"a***@example.test"}';
@@ -29,7 +30,7 @@ function setup(options = {}) {
   const loads = [];
   const email = emailDetector();
   const host = createReadHost({
-    policy: compiled, prepare: prepareDelegatedRead,
+    policy: options.policy ?? compiled, assess: assessDelegatedRead,
     resolve: options.resolve ?? (() => input),
     load(resource, tenant) {
       loads.push({ ...resource, tenant });
@@ -489,4 +490,89 @@ test('R-06 D: a malformed duplicate cannot invoke an accessor or erase extra key
   assert.deepEqual(events(h), ['reserved']);
   assert.equal(await h.host.run(t), true);
   delivered(h);
+});
+
+for (const fault of ['clock', 'malformed current', 'provider']) {
+  test('R-09 D: ' + fault + ' error rejects only the failing admission or recovery', async () => {
+    for (const state of ['reserved', 'pending', 'recover']) {
+      let unavailable = false;
+      const casl = createCaslProvider();
+      const policy = compile({ ...casl, matchRules(...args) {
+        if (unavailable) throw new Error('synthetic evaluator outage');
+        return casl.matchRules(...args);
+      } });
+      const h = setup({ policy, reconcile: () => 'unused-no-effects' });
+      const ticket = h.host.accept('J');
+      assert.ok(ticket);
+      if (state !== 'reserved') assert.ok(h.host.operator.suspend(ticket));
+      const current = structuredClone(h.input.current);
+      if (fault === 'clock') h.input.current.now = undefined;
+      if (fault === 'malformed current') h.input.current.extra = true;
+      if (fault === 'provider') unavailable = true;
+      assert.equal(state === 'recover' ? h.host.operator.recover(ticket) : h.host.accept('J'), undefined);
+      assert.deepEqual(h.host.operator.refusals().map(r => [r.stage, r.reason]), [['admit', 'error']]);
+      assert.equal(count(h, 'stopped'), 0);
+      assert.deepEqual(h.loads, []);
+      h.input.current = current;
+      unavailable = false;
+      const next = state === 'reserved' ? ticket : h.host.operator.recover(ticket);
+      assert.ok(next);
+      assert.equal(await h.host.run(next), true);
+      assert.equal(await h.host.run(ticket), false);
+      delivered(h);
+    }
+  });
+}
+
+for (const [name, revoke] of [
+  ['service', c => { c.delegate.active = false; }],
+  ['generation', c => { c.generation = 'g5'; }],
+  ['tenant', c => { c.requester.tenantId = 'U'; }],
+  ['epoch', c => { c.requester.accessEpoch = 't2:h4'; }],
+]) {
+  test('R-11 D: observed loss of ' + name + ' after consumption permanently withholds the result', async () => {
+    const admissions = [];
+    const h = setup({ afterConsume() {
+      const original = structuredClone(h.input.current);
+      revoke(h.input.current);
+      admissions.push(h.host.accept('J'));
+      h.input.current = original;
+    } });
+    const ticket = h.host.accept('J');
+    await withheld(h, ticket, 1);
+    assert.deepEqual(admissions, [undefined]);
+    assert.deepEqual(h.host.operator.refusals().map(r => r.stage), ['admit', 'run']);
+    await withheld(h, ticket, 1);
+    assert.equal(h.host.accept('J'), undefined);
+    assert.deepEqual(events(h), ['reserved', 'authorized', 'consumed', 'withheld']);
+  });
+}
+
+test('R-11 D: harmless duplicates and other identities cannot suppress a valid dispatch', async () => {
+  const h = setup({ afterConsume() {
+    assert.equal(h.host.accept('J'), undefined);
+    h.input.current.delegate.id = 'other';
+    assert.equal(h.host.accept('J'), undefined);
+    h.input.current.delegate.id = 'S';
+  }, ack() {
+    h.input.current.delegate.active = false;
+    assert.equal(h.host.accept('J'), undefined);
+    return true;
+  } });
+  assert.equal(await h.host.run(h.host.accept('J')), true);
+  delivered(h);
+  assert.deepEqual(events(h), ['reserved', 'authorized', 'consumed', 'dispatch', 'received']);
+});
+
+test('R-09/R-11 D: a transient error on a duplicate does not invalidate a fresh final check', async () => {
+  const h = setup({ afterConsume() {
+    const now = h.input.current.now;
+    h.input.current.now = undefined;
+    const duplicate = h.host.accept('J');
+    h.input.current.now = now;
+    assert.equal(duplicate, undefined);
+  } });
+  assert.equal(await h.host.run(h.host.accept('J')), true);
+  delivered(h);
+  assert.deepEqual(h.host.operator.refusals().map(r => r.reason), ['error']);
 });

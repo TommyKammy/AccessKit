@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { authorize } from '@accesskit/core';
 import { compiled, fixture } from '../../packages/core/test/delegation/fixture.mjs';
-import { decideDelegatedRead, prepareDelegatedRead } from '../../packages/core/internal/delegated-read.ts';
+import { assessDelegatedRead, decideDelegatedRead } from '../../packages/core/internal/delegated-read.ts';
 import { migrationHost } from '../../examples/reference-host/test/delegation/migration.mjs';
 import { createObserver, PATHS, summarize } from '../../packages/plan-kysely/test/observation.mjs';
 
@@ -38,7 +38,7 @@ function setup(overrides = {}, credentials = keys, facts = fixture(), retire = (
     keys: credentials, retire, pair: { tenant: 'T', humanId: 'H', serviceId: 'S' },
     personal: strict('requester', 'read', ['A', 'C']),
     scheduled: strict('delegate', 'aggregate', ['A']),
-    read: { policy: compiled, prepare: prepareDelegatedRead, resolve: () => facts,
+    read: { policy: compiled, assess: assessDelegatedRead, resolve: () => facts,
       load(resource, tenantId) {
         calls.push('load');
         return { ...resource, tenantId, values: { title: 'Alpha', contact: 'alice@example.test', memo: 'memo-A' } };
@@ -87,7 +87,7 @@ test('DEL-08 D04: unknown versions, missing verifier, claims or queue overrides 
     assert.deepEqual(h.calls, []);
     assert.deepEqual(h.operator.inventory(), empty);
   }
-  const missing = setup({ prepare: undefined });
+  const missing = setup({ assess: undefined });
   assert.equal(missing.delegated.submit(keys.delegated, 'J'), undefined);
   assert.deepEqual(missing.calls, []);
   const h = setup();
@@ -240,4 +240,53 @@ test('DEL-08: missing snapshots, absent evaluations or unexplained differences b
   assert.ok(gap.problems.some(x => x.kind === 'missing_exports'));
   assert.equal(rehearse([]).report.gate.ready, false);
   assert.equal(rehearse([['A', null]]).report.gate.ready, false);
+});
+
+test('R-08: each early queue refusal is anonymous and leaves the legitimate reference alone', async () => {
+  const h = setup();
+  const { delegated: q, operator } = h;
+  const ref = q.submit(keys.delegated, 'J');
+  assert.ok(ref);
+  const seen = new Set();
+  async function denied(stage, call) {
+    const before = operator.inventory();
+    const sent = h.sent.length;
+    assert.equal(await call(), stage === 'submit' ? undefined : false);
+    const journal = operator.refusals();
+    assert.equal(journal.length, seen.size + 1);
+    const entry = journal.at(-1);
+    assert.ok(Object.isFrozen(entry));
+    assert.deepEqual(entry, { stage, reason: 'unverified', attempt: entry.attempt });
+    assert.match(entry.attempt, /^a[0-9]+$/);
+    seen.add(entry.attempt);
+    assert.equal(seen.size, journal.length);
+    assert.equal(h.sent.length, sent);
+    assert.deepEqual(operator.inventory(), before);
+  }
+  await denied('submit', () => q.submit(keys.human, 'wrong-issuer'));
+  await denied('submit', () => q.submit(keys.delegated, { job: 'J' }));
+  await denied('consume', () => q.consume(keys.reportWorker, ref));
+  await denied('consume', () => q.consume(keys.delegatedWorker, 'unknown'));
+  assert.equal(await q.consume(keys.delegatedWorker, ref), true);
+  await denied('consume', () => q.consume(keys.delegatedWorker, ref));
+  assert.equal(operator.stop(), true);
+  await denied('submit', () => q.submit(keys.delegated, 'J'));
+  await denied('consume', () => q.consume(keys.delegatedWorker, ref));
+  assert.equal(h.sent.length, 1);
+  assert.equal(q.refusals, undefined);
+  operator.refusals().pop();
+  assert.equal(operator.refusals().length, 7);
+});
+
+test('R-08: queue exposes each inner refusal once to the operator, legacy traffic stays separate', async () => {
+  const h = setup();
+  assert.equal(h.personal.submit(keys.delegated, 'J'), undefined);
+  assert.equal(await h.scheduled.consume(keys.reportWorker, 'unknown'), false);
+  const ref = h.delegated.submit(keys.delegated, 'J');
+  h.facts.current.delegate.active = false;
+  assert.equal(await h.delegated.consume(keys.delegatedWorker, ref), false);
+  assert.equal(h.delegated.submit(keys.delegated, 'J'), undefined);
+  assert.deepEqual(h.operator.refusals().map(r => [r.stage, r.reason, r.operationId]),
+    [['run', 'denied', 'R'], ['admit', 'denied', 'R']]);
+  assert.deepEqual(h.sent, []);
 });

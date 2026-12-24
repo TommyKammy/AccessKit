@@ -2,23 +2,33 @@
 // credentials (symbols) and bind a worker to a mode/version. No HTTP route.
 import { createReadHost } from './host.mjs';
 
-function queue(issuer, worker, reserve, run) {
+function queue(issuer, worker, reserve, run, reject) {
   const waiting = new Map();
   const active = new Set();
   const controller = new AbortController();
   const { signal } = controller;
   const port = Object.freeze({
     submit(credential, job) {
-      if (signal.aborted || credential !== issuer || typeof job !== 'string') return undefined;
+      if (signal.aborted || credential !== issuer || typeof job !== 'string') {
+        reject?.('submit');
+        return undefined;
+      }
       const ticket = reserve(job);
-      if (!ticket || signal.aborted) return undefined;
+      if (!ticket) return undefined; // The host recorded its own refusal.
+      if (signal.aborted) {
+        reject?.('submit');
+        return undefined;
+      }
       const reference = crypto.randomUUID();
       waiting.set(reference, ticket);
       return reference;
     },
     async consume(credential, reference) {
       // Reject misdelivery before touching the real owner's reservation.
-      if (signal.aborted || credential !== worker || !waiting.has(reference)) return false;
+      if (signal.aborted || credential !== worker || !waiting.has(reference)) {
+        reject?.('consume');
+        return false;
+      }
       const ticket = waiting.get(reference);
       waiting.delete(reference);
       active.add(ticket);
@@ -60,7 +70,7 @@ export function migrationHost({ keys, personal, scheduled, read, retire, pair })
         input.issued.delegate.id !== serviceId) throw new Error('wrong credential');
     return input;
   } });
-  const delegatedQueue = queue(delegated, delegatedWorker, host.accept, host.run);
+  const delegatedQueue = queue(delegated, delegatedWorker, host.accept, host.run, host.operator.rejectQueue);
 
   // Terminal for this instance. The operator must retire the issuance at
   // source before any replacement worker is allowed to accept new work.
@@ -89,6 +99,6 @@ export function migrationHost({ keys, personal, scheduled, read, retire, pair })
     personal: legacy(human, humanWorker, personal),
     scheduled: legacy(report, reportWorker, scheduled),
     delegated: delegatedQueue.port,
-    operator: Object.freeze({ stop, inventory }),
+    operator: Object.freeze({ stop, inventory, refusals: host.operator.refusals }),
   });
 }

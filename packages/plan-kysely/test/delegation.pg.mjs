@@ -171,7 +171,7 @@ test('DEL-06 D05/D06/D12: both grants, delegated limits, generation, membership 
     });
   }
   const attempt = await ready();
-  // R-04 checks each block and restoration independently. Isolate version-only changes here.
+  // R-04 covers stale pins after edits. R-10 tests the policy with a fixed version.
   await counts(0);
   await sql`update dw_cases set version=8`.execute(owner);
   assert.equal(await h.commit(w, patch, attempt), undefined);
@@ -633,4 +633,65 @@ test('R-07 DW: submit reconciles a lost COMMIT reply without a spurious refusal 
   } finally {
     await client.destroy();
   }
+});
+
+for (const loss of ['revoked', 'expired', 'humanBlocked', 'serviceBlocked']) {
+  test('R-07/R-10 DW: classify replay of a committed operation after ' + loss, async () => {
+    const h = host(a);
+    const delegation = 'DWreplay';
+    const route = { ...w, delegation };
+    await issue({ id: delegation, configure(row) {
+      if (loss === 'expired') {
+        const d = row.read_input.issued;
+        d.expiresAt = d.notBefore + 3000;
+      }
+    } });
+    assert.equal(await h.read({ ...rw, delegation }), true);
+    assert.deepEqual(await h.submit(route, patch), { status: 'committed', version: '8' });
+    if (loss === 'expired') {
+      await sql`select pg_sleep(greatest(0,(read_input->'issued'->>'expiresAt')::bigint/1000.0
+        - extract(epoch from clock_timestamp())) + 0.01) from dw_grants where delegation=${delegation}`.execute(owner);
+    } else if (loss === 'revoked') {
+      await owner.updateTable('dw_grants').set({ active: false }).where('delegation', '=', delegation).execute();
+    } else {
+      const attributes = fixture().current.resource.attributes;
+      await owner.updateTable('dw_cases').set({ attributes: { ...attributes, [loss]: true } }).execute();
+    }
+    const statements = [];
+    const retry = writerDb(text => statements.push(text));
+    try {
+      assert.equal(await host(retry).submit(route, patch), undefined);
+    } finally {
+      await retry.destroy();
+    }
+    assert.ok(statements.some(text => text.includes('dw_slots')));
+    assert.ok(statements.every(text => !text.includes('dw_receipts')));
+    await counts(1, loss.endsWith('Blocked') ? 8 : 7);
+    const rows = await owner.selectFrom('delegation_refusals').select(['stage', 'reason', 'operation_id']).execute();
+    assert.deepEqual(rows, [{ stage: 'receipt', reason: 'denied', operation_id: 'W' }]);
+  });
+}
+
+test('R-07 DW: an uncommitted or mismatched request cannot claim a receipt-stage denial', async () => {
+  const h = host(a);
+  const attempt = await ready(h);
+  assert.equal(await h.submit(w, patch), undefined);
+  assert.equal(await h.commit(w, patch, attempt), true);
+  await sql`update dw_grants set active=false`.execute(owner);
+  assert.equal(await h.submit(w, { draftText: '案2' }), undefined);
+  assert.equal(await h.submit({ ...w, service: 'other' }, patch), undefined);
+  const rows = await owner.selectFrom('delegation_refusals').select(['stage', 'reason', 'operation_id']).execute();
+  assert.equal(rows.length, 3);
+  assert.equal(rows.filter(r => r.stage === 'reserve' && r.reason === 'denied' && r.operation_id === 'W').length, 2);
+  assert.equal(rows.filter(r => r.reason === 'unverified' && r.operation_id === null).length, 1);
+  await counts(1);
+});
+
+test('R-07 DW: cancelling a pending W still refuses reservation, not receipt disclosure', async () => {
+  await ready();
+  await sql`update dw_grants set active=false`.execute(owner);
+  assert.equal(await host(b).submit(w, patch), undefined);
+  await counts(0);
+  assert.deepEqual(await owner.selectFrom('delegation_refusals').select(['stage', 'reason']).execute(),
+    [{ stage: 'reserve', reason: 'denied' }]);
 });

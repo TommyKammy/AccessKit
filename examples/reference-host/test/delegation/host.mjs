@@ -63,7 +63,7 @@ function matchIssuance({ issued: d, execution: e, current: c }) {
 }
 
 export function createReadHost({
-  policy, prepare, resolve, load, send, detectors,
+  policy, assess, resolve, load, send, detectors,
   recordReady = () => true, afterConsume = () => {}, reconcile = () => 'unknown',
 }) {
   const protect = caseProtector(policy, detectors);
@@ -72,11 +72,15 @@ export function createReadHost({
   const tickets = new WeakMap();
   const records = [];
   const refusals = [];
-  function refuse(stage, attempt, link) {
-    refusals.push(Object.freeze({ ...link, stage, attempt, reason: link ? 'denied' : 'unverified' }));
+  function refuse(stage, attempt, link, reason = 'denied') {
+    refusals.push(Object.freeze({ ...link, stage, attempt, reason: link ? reason : 'unverified' }));
     return undefined;
   }
   let sequence = 0;
+  function rejectQueue(stage) {
+    if (stage !== 'submit' && stage !== 'consume') throw new TypeError();
+    refuse(stage, 'a' + ++sequence);
+  }
 
   // resolve authenticates the route and reads the authoritative directory, ledger,
   // approval state, resource attributes and clock together. No business values yet.
@@ -109,18 +113,25 @@ export function createReadHost({
       const { tenant, delegationId, revision, human, service, operationId } = match.link;
       const slot = JSON.stringify([tenant, delegationId, revision, match.step]);
       const op = JSON.stringify([tenant, verified.issued.mode, human, service, operationId]);
-      const admission = link && prepare(policy, verified);
-      if (admission?.request.issued.versions.protection !== profileVersion) {
-        // A duplicate admission and a recovery observe the same directory.
-        // Only the exact request owning BOTH indexes can be stopped here.
+      // Evaluate once. Only a confirmed denial can retire another attempt.
+      // A tenant move can invalidate the issued pair without identifying the caller.
+      const admission = assess(policy, verified);
+      if (admission?.outcome === 'deny') {
         const active = slots.get(slot);
-        if (active && active === operations.get(op) && ['reserved', 'running', 'pending'].includes(active.state) &&
-            sameRequest(verified, active.fixed)) {
-          active.state = 'stopped';
-          record(active, 'stopped');
+        if (active && active === operations.get(op) && sameRequest(verified, active.fixed)) {
+          if (active.state === 'consumed') {
+            // Keep the slot spent and permanently suppress the unsent result.
+            active.state = 'withheld';
+            record(active, 'withheld');
+          } else if (['reserved', 'running', 'pending'].includes(active.state)) {
+            active.state = 'stopped';
+            record(active, 'stopped');
+          }
         }
         return refuse('admit', attempt, link);
       }
+      if (!link || admission?.outcome !== 'allow' || admission.request.issued.versions.protection !== profileVersion)
+        return refuse('admit', attempt, link, 'error');
       const fixed = admission.request;
       if (slots.get(slot) !== previous || operations.get(op) !== previous) return refuse('admit', attempt, link);
       if (previous && (previous.state !== 'pending' || !sameRequest(fixed, previous.fixed)))
@@ -138,7 +149,7 @@ export function createReadHost({
       record(entry, 'reserved');
       return ticket;
     } catch {
-      return refuse('admit', attempt, link);
+      return refuse('admit', attempt, link, 'error');
     }
   }
 
@@ -171,11 +182,10 @@ export function createReadHost({
     }
     entry.state = 'running';
     const { job, attempt } = entry.trace;
-    let dispatched = false;
 
     function check() {
-      const result = prepare(policy, facts(job, attempt, 'reserved'));
-      if (signal.aborted || entry.state !== 'running' || !result ||
+      const result = assess(policy, facts(job, attempt, 'reserved'));
+      if (signal.aborted || entry.state !== 'running' || result?.outcome !== 'allow' ||
           !sameRequest(result.request, entry.fixed)) throw new Error();
       return result;
     }
@@ -200,21 +210,24 @@ export function createReadHost({
       // Exercise the gap between consumption and release. A failure from
       // here on must never restore the slot, even if no bytes were received.
       await afterConsume();
+      if (signal.aborted || entry.state !== 'consumed') throw new Error();
       const last = facts(job, attempt, 'consumed');
       if (!sameRequest(last, entry.fixed) || !final.confirmConsumed(last.current) ||
-          signal.aborted) throw new Error();
-      dispatched = true;
+          signal.aborted || entry.state !== 'consumed') throw new Error();
+      entry.state = 'dispatch';
       record(entry, 'dispatch');
       const received = await send(response.copyBytes());
-      record(entry, received === true ? 'received' : 'unknown');
+      entry.state = received === true ? 'received' : 'unknown';
+      record(entry, entry.state);
       return received === true;
     } catch {
-      if (!dispatched) refuse('run', attempt, entry.link);
+      if (entry.state !== 'dispatch') refuse('run', attempt, entry.link);
       if (entry.state === 'running') {
         entry.state = 'stopped';
         record(entry, 'stopped');
-      } else if (entry.state === 'consumed') {
-        record(entry, dispatched ? 'unknown' : 'withheld');
+      } else if (entry.state === 'consumed' || entry.state === 'dispatch') {
+        entry.state = entry.state === 'dispatch' ? 'unknown' : 'withheld';
+        record(entry, entry.state);
       }
       return false;
     }
@@ -223,6 +236,6 @@ export function createReadHost({
   // Restricted operator view; queue callers get only an opaque ticket and a boolean.
   return Object.freeze({
     accept: job => reserve(job), run,
-    operator: Object.freeze({ suspend, recover, records: () => records.slice(), refusals: () => refusals.slice() }),
+    operator: Object.freeze({ suspend, recover, rejectQueue, records: () => records.slice(), refusals: () => refusals.slice() }),
   });
 }

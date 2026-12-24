@@ -213,15 +213,15 @@ export function decideDelegatedRead(policy: CompiledPolicy, input: DelegatedRead
 // DEL-05: private handoff to the synthetic host only. The service decision is used
 // unchanged by protectRead, with a profile removing everything outside the intersection.
 // Neither it nor the admission snapshot belongs in the generic SDK evidence.
-export function prepareDelegatedRead(policy: CompiledPolicy, input: DelegatedReadInput) {
+export function assessDelegatedRead(policy: CompiledPolicy, input: DelegatedReadInput) {
   try {
     const fixed = snapshot(input);
     const result = evaluate(policy, fixed, 'reserved');
-    if (!('decision' in result)) return undefined;
+    if (!('decision' in result)) return result;
     const { issued, binding, execution } = fixed;
     const request = Object.freeze({ issued, binding, execution });
     return Object.freeze({
-      ...result, request,
+      outcome: 'allow' as const, ...result, request,
       // Re-evaluate both principals for the same request and owner after consumption.
       // This never returns another allow credential or reopens the reservation.
       confirmConsumed(current: DelegatedReadInput['current']): boolean {
@@ -235,6 +235,13 @@ export function prepareDelegatedRead(policy: CompiledPolicy, input: DelegatedRea
       },
     });
   } catch {
-    return undefined;
+    return reject('error', 'INVALID_INPUT');
   }
+}
+
+// Keep the allow-only handoff for callers that do not manage prior reservations.
+// A failed assessment must never be mistaken for a usable read.
+export function prepareDelegatedRead(policy: CompiledPolicy, input: DelegatedReadInput) {
+  const result = assessDelegatedRead(policy, input);
+  return result.outcome === 'allow' ? result : undefined;
 }
