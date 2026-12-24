@@ -6,6 +6,7 @@ import { authorize, planAccess } from '@accesskit/core';
 import { attributesOf, checkMapping, checkRls, whereOf, withAuthzContext } from '@accesskit/plan-kysely';
 import { findCursor, forgetCursor, issueCursor } from '@accesskit/plan-kysely/cursor';
 import { fingerprintOf } from '../../src/operation.mjs';
+import { guarded, Refused } from './refusals.mjs';
 import { caseProtector, profileVersion } from './protect.mjs';
 
 const cursors = { table: 'dl_cursors' };
@@ -19,7 +20,7 @@ const mapping = {
   },
 };
 function requireValid(ok) {
-  if (!ok) throw new Error('Unavailable');
+  if (!ok) throw new Refused();
 }
 const token = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
 const closed = (obj, keys) => obj && Object.getPrototypeOf(obj) === Object.prototype &&
@@ -118,11 +119,22 @@ async function positionOf(tx, cursor, binding) {
   return found.position;
 }
 
-async function snapshot(tx, config, route, query, spec, lock) {
+async function snapshot(tx, config, route, query, spec, lock, trace) {
   const { policy, now, columns } = config;
   const get = tx.selectFrom('dl_grants').select(['issued', 'facts'])
     .where('tenant_id', '=', route.tenant).where('delegation', '=', route.delegation);
   const grant = await (lock ? get.forShare() : get).executeTakeFirstOrThrow();
+  // Bind only the authenticated route matched against the immutable issuance.
+  const { issued: d, facts } = grant;
+  if (same(d.route, route) && route.tenant === policy.tenantId && route.mode === 'delegated' &&
+      route.semanticsVersion === 'delegated/1' && facts.requester.kind === 'human' &&
+      facts.delegate.kind === 'service' && facts.requester.id === route.human &&
+      facts.delegate.id === route.service && facts.requester.tenantId === route.tenant &&
+      facts.delegate.tenantId === route.tenant && route.human !== route.service &&
+      [route.human, route.service, route.delegation, route.revision, d.operations[spec.step]].every(token)) {
+    trace.verified = { tenant_id: route.tenant, human_id: route.human, service_id: route.service,
+      delegation: route.delegation, revision: route.revision, operation_id: d.operations[spec.step] };
+  }
   const contact = checkGrant(policy, route, grant, spec.actions, now()) && spec.page;
   const base = visibleCases(tx, policy, grant, spec.actions, columns);
   // Check all pinned versions, without retrieving business data. A stale
@@ -184,20 +196,21 @@ export async function listHost(db, { policy, detectors, now = Date.now, columns 
   const protect = caseProtector(policy, detectors);
   const config = { policy, now, columns: mapping };
   return async function run(authenticated, input) {
-    try {
+    return guarded(db, 'list', async trace => {
       const route = structuredClone(authenticated);
       const query = structuredClone(input);
       const spec = parse(query);
+      trace.stage = spec.step;
       const context = { 'accesskit.tenant_id': route.tenant };
       const prepared = await db.transaction().setIsolationLevel('repeatable read').execute(tx =>
         withAuthzContext(tx, context, async trx => {
-          const view = await snapshot(trx, config, route, query, spec, false);
+          const view = await snapshot(trx, config, route, query, spec, false, trace);
           return { state: view.state, ...await present(view, query, protect) };
         }));
       // A fresh transaction after protection, locking the grant and all pins
       // through the atomic use record and cursor exchange. No output on rollback.
       return await withAuthzContext(db, context, async tx => {
-        const { state } = await snapshot(tx, config, route, query, spec, true);
+        const { state } = await snapshot(tx, config, route, query, spec, true, trace);
         requireValid(same(state, prepared.state));
         const { issued } = state.grant;
         const used = await tx.insertInto('dl_uses').values({
@@ -213,8 +226,6 @@ export async function listHost(db, { policy, detectors, now = Date.now, columns 
         checkGrant(policy, route, state.grant, spec.actions, now());
         return prepared.output;
       });
-    } catch {
-      return undefined;
-    }
+    });
   };
 }

@@ -1,5 +1,7 @@
 # DEL-07　代理一覧・検索と件数・集計の可視集合
 
+> 追記　権限復元後の旧カーソルの失効と、継続拒否の記録は、[独立レビュー後の修正記録](DEL-01-08-review-fixes.md)を参照。以下は当初の検証結果。
+
 2026-12-24 JST、起点 `dc3f2e9`。[Issue #47](https://github.com/TommyKammy/AccessKit/issues/47) の [ADR-036](../adr/ADR-036-actor-and-delegation.md) と[合成適合表 D10](../plan/del-02/conformance.md) に基づき、PO の着手指示を受けて使い捨ての PostgreSQL で検証した。**DL は A のみ、DL2 は A、次に E を返した。非公開行の追加・削除で件数、次ページの有無、ページの内容は変わらなかった。** 製品側の代理要求は引き続き拒否する。
 
 ## 合成試験で固定した条件

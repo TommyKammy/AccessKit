@@ -275,9 +275,6 @@ test('D09: a delayed owner is fenced out; recovery needs proof, identical conten
   h.input.binding.requested = ['title'];
   assert.equal(h.host.operator.recover(a), undefined);
   h.input.binding.requested = ['contact', 'title']; // same set, different order
-  h.input.current.delegate.active = false;
-  assert.equal(h.host.operator.recover(a), undefined);
-  h.input.current.delegate.active = true;
   const b = h.host.operator.recover(a);
   assert.ok(b);
   assert.equal(h.host.operator.recover(a), undefined);
@@ -366,4 +363,33 @@ test('Protection: abort and mandatory inspection timeout with no detector respon
       clearTimeout(guard);
     }
   }
+});
+
+test('R-02 D: a denied admission is separate from success and never trusts an unverified identity', async () => {
+  const h = setup();
+  h.input.current.delegate.roles = [];
+  assert.equal(h.host.accept('J'), undefined);
+  assert.deepEqual(events(h), []);
+  const [denial] = h.host.operator.refusals();
+  assert.deepEqual(denial, { tenant: 'T', human: 'H', service: 'S', delegationId: 'D',
+    revision: '1', operationId: 'R', attempt: 'a1', stage: 'admit', reason: 'denied' });
+  assert.ok(Object.isFrozen(denial));
+  h.input.current.delegate.id = 'unverified';
+  assert.equal(h.host.accept('J'), undefined);
+  assert.deepEqual(h.host.operator.refusals()[1], { stage: 'admit', reason: 'unverified', attempt: 'a2' });
+  assert.deepEqual(h.sent, []);
+  assert.deepEqual(h.loads, []);
+});
+
+test('R-01 D: a pending owner cannot recover after a confirmed loss of authority and restoration', async () => {
+  const h = setup({ reconcile: () => 'unused-no-effects' });
+  const a = h.host.accept('J');
+  assert.equal(h.host.operator.suspend(a), true);
+  h.input.current.delegate.active = false;
+  assert.equal(h.host.operator.recover(a), undefined);
+  h.input.current.delegate.active = true;
+  assert.equal(h.host.operator.recover(a), undefined);
+  assert.equal(h.host.accept('J'), undefined);
+  await withheld(h, a);
+  assert.deepEqual(events(h), ['reserved', 'pending', 'stopped']);
 });

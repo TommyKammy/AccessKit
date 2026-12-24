@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import fc from 'fast-check';
 import { sql } from 'kysely';
+import { installRefusals, refusalFailures } from '../../../examples/reference-host/test/delegation/refusals.mjs';
 import { installWithdrawal, withdrawLists } from '../../../examples/reference-host/test/delegation/withdraw.mjs';
 import { createCaslProvider } from '@accesskit/provider-casl';
 import { cursorTableStatements } from '@accesskit/plan-kysely/cursor';
@@ -52,6 +53,15 @@ const statements = [];
 let owner, reader, run;
 const host = options => listHost(reader, { policy, now: () => 1500, ...options });
 const uses = () => owner.selectFrom('dl_uses').selectAll().execute();
+// Independent initial conditions. Never rewrite issued data to prepare a variant.
+async function seedGrants(route, edit) {
+  await sql`truncate dl_grants, dl_uses, dl_cursors`.execute(owner);
+  await owner.insertInto('dl_grants').values([dl, dl2].map(r => {
+    const grant = grantFor(r);
+    if (route === r) edit(grant);
+    return { tenant_id: 'T', delegation: r.delegation, ...grant };
+  })).execute();
+}
 async function change(route, edit) {
   const grant = grantFor(route);
   edit(grant);
@@ -63,19 +73,18 @@ before(async () => {
   for (const stmt of cursorTableStatements({ table: 'dl_cursors' })) await sql.raw(stmt).execute(owner);
   const ddl = readFileSync(new URL('../../../examples/reference-host/test/delegation/list.sql', import.meta.url), 'utf8');
   await sql.raw(ddl).execute(owner);
+  await installRefusals(owner, 'dl_reader');
   await installWithdrawal(owner, 'list');
   reader = connect({ database, user: 'dl_reader', password, max: 4, trace: async text => { statements.push(text); } });
   run = await host();
 });
 after(async () => { await reader?.destroy(); await owner?.destroy(); });
 beforeEach(async () => {
-  await sql`truncate issuance_state`.execute(owner);
-  await sql`truncate dl_grants, dl_uses, dl_cases, dl_cursors`.execute(owner);
+  await sql`truncate issuance_state, delegation_refusals`.execute(owner);
+  await sql`truncate dl_cases`.execute(owner);
   await owner.insertInto('dl_cases').values([row('A', 7, 'Alpha', 'alice'), ...hidden,
     { ...row('A', 7, 'Alpha', 'alice'), tenant_id: 'U' }]).execute();
-  await owner.insertInto('dl_grants').values([dl, dl2].map(r => ({
-    tenant_id: 'T', delegation: r.delegation, ...grantFor(r),
-  }))).execute();
+  await seedGrants();
   statements.length = 0;
 });
 const addE = () => owner.insertInto('dl_cases').values(row('E', 1, 'Delta', 'dora')).execute();
@@ -116,7 +125,7 @@ test('adding and deleting hidden rows preserves counts, page boundaries and a li
   await addE();
   // Include a row that both actors may see but DL2 does not cover, and
   // B and C in the pins to exercise the two independent SQL restrictions.
-  await change(dl2, g => g.issued.targets.push({ id: 'B', version: 2 }, { id: 'C', version: 3 }));
+  await seedGrants(dl2, g => g.issued.targets.push({ id: 'B', version: 2 }, { id: 'C', version: 3 }));
   const extra = [row('N', 1, 'Aardvark', 'ned'), row('O', 1, 'Bravo', 'oscar')];
   for (const withExtra of [false, true, false]) {
     await sql`truncate dl_uses, dl_cursors`.execute(owner);
@@ -174,15 +183,20 @@ test('unsupported fields, sort, mode, paging bounds and unknown parameters stop 
   for (const q of [{ ...list, mode: 'direct' }, { ...list, limit: 0 }, { ...list, limit: 21 },
     { ...list, cursor: null }, { ...count, cursor: 'x' }, { kind: 'report' }, search('\0'), search('\ud800')])
     assert.equal(await run(dl, q), undefined);
-  assert.deepEqual(statements, []);
+  // No business access, only one unbound journal append per rejected input.
+  assert.equal(statements.length, 24);
+  assert.ok(statements.every(t => t.startsWith('insert into "delegation_refusals"')));
+  const denied = await owner.selectFrom('delegation_refusals').selectAll().execute();
+  assert.equal(denied.length, 24);
+  assert.ok(denied.every(r => r.reason === 'unverified' && r.tenant_id === null && r.human_id === null));
 });
 
 test('each operation needs explicit delegation and both current principals, no report fallback', async () => {
   for (const [action, q] of [['list', list], ['count', count], ['aggregate', aggregate], ['search', search('Alpha')]]) {
-    await change(dl, g => { delete g.issued.operations[action]; });
+    await seedGrants(dl, g => { delete g.issued.operations[action]; });
     assert.equal(await run(dl, q), undefined);
     for (const who of ['requester', 'delegate']) {
-      await change(dl, g => { g.facts[who].roles = [...roleNames.filter(r => r !== action), 'report']; });
+      await seedGrants(dl, g => { g.facts[who].roles = [...roleNames.filter(r => r !== action), 'report']; });
       assert.equal(await run(dl, q), undefined);
     }
   }
@@ -194,12 +208,11 @@ test('each ceiling can remove contact before selection, mandatory title cannot b
   for (const edit of [g => { g.issued.fields = ['title']; }, g => { g.facts.hostFields = ['title']; },
     g => { g.facts.audienceFields = ['title']; }, g => { g.facts.delegable = ['title']; },
     ...['requester', 'delegate'].map(who => g => { g.facts[who].roles = roleNames.filter(r => r !== 'details'); })]) {
-    await change(dl, edit);
-    await sql`truncate dl_uses`.execute(owner);
+    await seedGrants(dl, edit);
     assert.deepEqual(items(await run(dl, list)), [{ title: 'Alpha' }]);
   }
   assert.equal(statements.some(t => t.includes('"contact"')), false);
-  await change(dl, g => { g.facts.delegable = ['contact']; });
+  await seedGrants(dl, g => { g.facts.delegable = ['contact']; });
   assert.equal(await run(dl, count), undefined);
 });
 
@@ -209,22 +222,18 @@ test('stale grant, status, epochs, references, version or missing pin never beco
     g => { g.facts.versions.catalog = 'c2'; }, g => { g.issued.policyRef = { ...policy.policyRef, revision: 3 }; },
     g => { g.issued.expiresAt = 1500; }, g => { g.issued.notBefore = 1501; },
     g => { g.issued.targets[0].version = 6; }]) {
-    await change(dl, edit);
+    await seedGrants(dl, edit);
     assert.equal(await run(dl, count), undefined);
   }
   assert.equal(await run(dl2, count), undefined);
   assert.deepEqual(await uses(), []);
 });
 
-test('continuation refuses changed scope, actors, generation and expired server records', async () => {
+test('an issuer cannot edit scope or generation, expired server records stop continuation', async () => {
   await addE();
   const query = { ...list, cursor: (await run(dl2, list)).nextCursor };
-  for (const edit of [g => { g.issued.targets.pop(); }, g => { g.facts.delegate.roles = ['list', 'read']; },
-    g => { g.issued.generation = g.facts.generation = 'g5'; }]) {
-    await change(dl2, edit);
-    assert.equal(await run(dl2, query), undefined);
-  }
-  await change(dl2, () => {});
+  for (const edit of [g => { g.issued.targets.pop(); }, g => { g.issued.generation = 'g5'; }])
+    await assert.rejects(change(dl2, edit), /immutable issuance/);
   await sql`update dl_cursors set issued_at = now() - interval '1 day', expires_at = now() - interval '1 hour'`.execute(owner);
   assert.equal(await run(dl2, query), undefined);
   assert.equal((await uses()).length, 1);
@@ -265,7 +274,7 @@ test('changes committed during DLP and expiration before issue abort the entire 
   assert.equal(await revoking(dl, list), undefined);
   assert.equal(revoked, true);
   assert.ok(statements.some(t => t.includes('from "dl_grants"') && t.includes('for share')));
-  await change(dl, () => {});
+  await seedGrants();
   const restricting = await host({ detectors: [{ id: 'email', version: '1', port: { async detect() {
     await owner.updateTable('dl_cases').set({ service_blocked: true }).where('id', '=', 'A').execute();
     return { status: 'ok', findings: [] };
@@ -406,4 +415,70 @@ test('DEL-08: failed cursor cleanup does not undo the stop, retry completes with
     await sql`drop function fail_cleanup()`.execute(owner);
   }
   assert.deepEqual(await withdrawLists(owner, 'T'), { retired: 1, used: 1 });
+});
+
+for (const field of ['active', 'roles', 'generation', 'accessEpoch']) {
+  test('R-01 DL2: restoring ' + field + ' cannot revive a live cursor or unused step', async () => {
+    await addE();
+    const first = await run(dl2, list);
+    assert.ok(first.nextCursor);
+    const next = { ...list, cursor: first.nextCursor };
+    await change(dl2, ({ facts }) => {
+      if (field === 'active') facts.active = false;
+      if (field === 'roles') facts.delegate.roles = ['read'];
+      if (field === 'generation') facts.generation = 'g5';
+      if (field === 'accessEpoch') facts.requester.accessEpoch = 't2:h4';
+    });
+    assert.equal(await run(dl2, next), undefined);
+    const journal = await owner.selectFrom('delegation_refusals')
+      .select(['delegation', 'operation_id', 'stage', 'reason']).execute();
+    assert.deepEqual(journal, [{ delegation: 'DL2', operation_id: 'DL2list', stage: 'list', reason: 'denied' }]);
+    await assert.rejects(change(dl2, () => {}), /revoked issuance/);
+    assert.equal(await run(dl2, next), undefined);
+    assert.equal(await run(dl2, count), undefined);
+    assert.equal((await uses()).length, 1);
+    const fresh = { ...dl2, delegation: 'DLnew' };
+    const grant = grantFor(fresh);
+    grant.issued.targets.push({ id: 'E', version: 1 });
+    grant.issued.generation = grant.facts.generation = 'g7';
+    await owner.insertInto('dl_grants').values({ tenant_id: 'T', delegation: 'DLnew', ...grant }).execute();
+    assert.equal(await run(fresh, next), undefined);
+    const start = await run(fresh, list);
+    assert.deepEqual(items(start), [alpha]);
+    assert.deepEqual(items(await run(fresh, { ...list, cursor: start.nextCursor })), [delta]);
+  });
+}
+
+test('R-02 DL: revoked request records one refusal without issuing a cursor, use or content', async () => {
+  await change(dl, g => { g.facts.active = false; });
+  assert.equal(await run(dl, search('private-title')), undefined);
+  const rows = await owner.selectFrom('delegation_refusals').selectAll().execute();
+  assert.equal(rows.length, 1);
+  const { id, recorded_at, attempt, ...entry } = rows[0];
+  assert.ok(id && recorded_at && attempt);
+  assert.deepEqual(entry, { tenant_id: 'T', human_id: 'H', service_id: 'S', delegation: 'DL',
+    revision: '1', operation_id: 'DLsearch', stage: 'search', reason: 'denied' });
+  assert.deepEqual(await uses(), []);
+  assert.deepEqual(await owner.selectFrom('dl_cursors').selectAll().execute(), []);
+  await assert.rejects(sql`select * from delegation_refusals`.execute(reader), /permission denied/);
+  await assert.rejects(sql`delete from delegation_refusals`.execute(reader), /permission denied/);
+});
+
+test('R-02 DL: mismatched caller is never attributed to the real grant, missing journal cannot turn into success', async () => {
+  assert.equal(await run({ ...dl, human: 'not-the-requester' }, count), undefined);
+  const rows = await owner.selectFrom('delegation_refusals').selectAll().execute();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].reason, 'unverified');
+  assert.equal(rows[0].operation_id, null);
+  assert.doesNotMatch(JSON.stringify(rows), /not-the-requester/);
+  const prior = refusalFailures(reader);
+  await sql`revoke insert on delegation_refusals from dl_reader`.execute(owner);
+  try {
+    await change(dl, g => { g.facts.active = false; });
+    assert.equal(await run(dl, list), undefined);
+    assert.equal(refusalFailures(reader), prior + 1);
+    assert.deepEqual(await uses(), []);
+  } finally {
+    await sql`grant insert on delegation_refusals to dl_reader`.execute(owner);
+  }
 });

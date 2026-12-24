@@ -28,6 +28,25 @@ function identity({ issued, binding, execution }) {
   return copy;
 }
 
+// Only link a refusal to an issued identity when the authenticated host facts
+// agree. Never record the job reference or other values supplied by a queue.
+function verifiedLink({ issued: d, execution: e, current: c }) {
+  const human = data(d.requester), service = data(d.delegate);
+  const h = data(c.requester), s = data(c.delegate);
+  const step = data(Object.getOwnPropertyDescriptor(d.steps, '0')?.value);
+  if (d.mode !== 'delegated' || d.semanticsVersion !== 'delegated/1' || e.job !== d.job ||
+      e.mode !== d.mode || e.semanticsVersion !== d.semanticsVersion ||
+      human.kind !== 'human' || service.kind !== 'service' || h.kind !== human.kind || s.kind !== service.kind ||
+      h.id !== human.id || s.id !== service.id || h.id === s.id || d.tenant !== h.tenantId ||
+      d.tenant !== s.tenantId || d.tenant !== e.tenant || e.step !== step.step || step.action !== 'read' ||
+      e.action !== step.action || step.operationId !== e.operationId || step.operationId !== c.operationId ||
+      d.revision !== e.revision || d.revision !== c.revision || d.delegationId !== e.delegationId ||
+      d.delegationId !== c.delegationId) return undefined;
+  const link = { tenant: d.tenant, human: h.id, service: s.id, delegationId: d.delegationId,
+    revision: d.revision, operationId: step.operationId };
+  return Object.values(link).every(v => typeof v === 'string' && /^[!-~]{1,256}$/.test(v)) ? link : undefined;
+}
+
 export function createReadHost({
   policy, prepare, resolve, load, send, detectors,
   recordReady = () => true, afterConsume = () => {}, reconcile = () => 'unknown',
@@ -37,6 +56,11 @@ export function createReadHost({
   const operations = new Map();
   const tickets = new WeakMap();
   const records = [];
+  const refusals = [];
+  function refuse(stage, attempt, link) {
+    refusals.push(Object.freeze({ ...link, stage, attempt, reason: link ? 'denied' : 'unverified' }));
+    return undefined;
+  }
   let sequence = 0;
 
   // resolve authenticates the route and reads the authoritative directory, ledger,
@@ -59,23 +83,35 @@ export function createReadHost({
   // Synchronous critical section. A retry must own *both* indexes and have
   // explicit proof of non-consumption. A new operation cannot overwrite either.
   function reserve(job, previous) {
+    const attempt = 'a' + ++sequence;
+    let link;
     try {
-      if (typeof job !== 'string' || !job || !Number.isSafeInteger(++sequence)) return undefined;
-      const attempt = 'a' + sequence;
-      const admission = prepare(policy, facts(job, attempt, 'reserved'));
-      if (admission?.request.issued.versions.protection !== profileVersion) return undefined;
+      if (typeof job !== 'string' || !job || !Number.isSafeInteger(sequence)) return refuse('admit', attempt);
+      const verified = facts(job, attempt, 'reserved');
+      link = verifiedLink(verified);
+      const admission = prepare(policy, verified);
+      if (!link || admission?.request.issued.versions.protection !== profileVersion) {
+        // A confirmed loss of current authority on this exact pending request
+        // is terminal. A mismatched request must not cancel a legitimate one.
+        if (previous && link && isDeepStrictEqual(identity(verified), previous.fixed)) {
+          previous.state = 'stopped';
+          record(previous, 'stopped');
+        }
+        return refuse('admit', attempt, link);
+      }
       const { issued: d } = admission.request;
       const [step] = d.steps;
       const slot = JSON.stringify([d.tenant, d.delegationId, d.revision, step.step]);
       const op = JSON.stringify([d.tenant, d.mode, d.requester.id, d.delegate.id, step.operationId]);
       const fixed = identity(admission.request);
-      if (slots.get(slot) !== previous || operations.get(op) !== previous) return undefined;
-      if (previous && (previous.state !== 'pending' || !isDeepStrictEqual(fixed, previous.fixed))) return undefined;
+      if (slots.get(slot) !== previous || operations.get(op) !== previous) return refuse('admit', attempt, link);
+      if (previous && (previous.state !== 'pending' || !isDeepStrictEqual(fixed, previous.fixed)))
+        return refuse('admit', attempt, link);
 
       const trace = Object.freeze({ tenant: d.tenant, human: d.requester.id, service: d.delegate.id,
         delegationId: d.delegationId, revision: d.revision, generation: d.generation, operationId: step.operationId,
         job, step: step.step, attempt, resourceId: d.resource.id, resourceVersion: d.resource.version });
-      const entry = { trace, fixed, state: 'reserved' };
+      const entry = { trace, fixed, link, state: 'reserved' };
       const ticket = Object.freeze({});
       if (previous) previous.state = 'superseded';
       slots.set(slot, entry);
@@ -84,7 +120,7 @@ export function createReadHost({
       record(entry, 'reserved');
       return ticket;
     } catch {
-      return undefined;
+      return refuse('admit', attempt, link);
     }
   }
 
@@ -152,6 +188,7 @@ export function createReadHost({
       record(entry, received === true ? 'received' : 'unknown');
       return received === true;
     } catch {
+      if (!dispatched) refuse('run', attempt, entry.link);
       if (entry.state === 'running') {
         entry.state = 'stopped';
         record(entry, 'stopped');
@@ -165,6 +202,6 @@ export function createReadHost({
   // Restricted operator view; queue callers get only an opaque ticket and a boolean.
   return Object.freeze({
     accept: job => reserve(job), run,
-    operator: Object.freeze({ suspend, recover, records: () => records.slice() }),
+    operator: Object.freeze({ suspend, recover, records: () => records.slice(), refusals: () => refusals.slice() }),
   });
 }

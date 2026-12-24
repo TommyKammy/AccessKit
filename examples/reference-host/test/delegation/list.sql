@@ -15,6 +15,23 @@ create table dl_grants (
   lock_guard boolean not null default true check (lock_guard),
   primary key (tenant_id, delegation)
 );
+-- A change of current authority retires the issuance, even if a later
+-- directory update restores exactly the old values. Reissue under a new ID.
+create function dl_issuance_guard() returns trigger language plpgsql as $$
+begin
+  if (old.tenant_id, old.delegation, old.issued) is distinct from
+     (new.tenant_id, new.delegation, new.issued) then raise exception 'immutable issuance'; end if;
+  if old.facts is distinct from new.facts then
+    if old.facts->'active' is distinct from 'true'::jsonb and new.facts->'active' = 'true'::jsonb then
+      raise exception 'revoked issuance';
+    end if;
+    new.facts = jsonb_set(jsonb_set(new.facts, '{active}', 'false'),
+      '{generation}', to_jsonb(gen_random_uuid()::text));
+  end if;
+  return new;
+end $$;
+create trigger dl_issuance_guard before update on dl_grants for each row execute function dl_issuance_guard();
+
 -- One initial page per operation, and one use of each continuation. Successful
 -- uses are also the protected decision record. Do not store titles or filters.
 create table dl_uses (

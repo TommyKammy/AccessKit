@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
+import { installRefusals, refusalFailures } from '../../../examples/reference-host/test/delegation/refusals.mjs';
 import { installWithdrawal, withdrawDrafts } from '../../../examples/reference-host/test/delegation/withdraw.mjs';
 import { outboxGrantStatements, outboxTableStatements } from '@accesskit/audit-kysely';
 import { compiled, fixture } from '../../core/test/delegation/fixture.mjs';
@@ -32,6 +33,7 @@ before(async () => {
   const secret = await createRole(owner, worker, 'nosuperuser nobypassrls');
   const ddl = readFileSync(new URL('../../../examples/reference-host/test/delegation/draft.sql', import.meta.url), 'utf8');
   await sql.raw(ddl).execute(owner);
+  await installRefusals(owner, writer);
   await installWithdrawal(owner, 'draft');
   for (const s of [...outboxTableStatements(), ...outboxGrantStatements({ writer, worker })]) await sql.raw(s).execute(owner);
   a = writerDb();
@@ -69,7 +71,7 @@ async function issue({ id = 'DW', operation = 'W', read = 'RW', configure = () =
 }
 
 beforeEach(async () => {
-  await sql`truncate issuance_state`.execute(owner);
+  await sql`truncate issuance_state, delegation_refusals`.execute(owner);
   received.length = 0;
   // Each test gets an empty outbox; its production guard forbids even TRUNCATE.
   await sql`drop table audit_outbox`.execute(owner);
@@ -137,27 +139,39 @@ test('DEL-06 D03/D04/D08: only the issued draft step, the authenticated pair and
 });
 
 test('DEL-06 D05/D06/D12: both grants, delegated limits, generation, membership and mandatory denies at commit', async () => {
-  const attempt = await ready();
   const original = await owner.selectFrom('dw_grants').selectAll().executeTakeFirstOrThrow();
   const attrs = fixture().current.resource.attributes;
   const h = host(b);
-  for (const field of ['delegable', 'service_fields', 'host_fields']) {
-    await owner.updateTable('dw_grants').set({ [field]: [] }).execute();
-    assert.equal(await h.commit(w, patch, attempt), undefined, field);
-    await owner.updateTable('dw_grants').set({ [field]: original[field] }).execute();
+  // A separate grant and operation for each revocation. A previous
+  // revocation must never be the reason the next assertion succeeds.
+  let n = 0;
+  async function revoked(changes) {
+    const id = 'DW' + ++n;
+    const operation = 'W' + n;
+    const read = 'RW' + n;
+    await issue({ id, operation, read });
+    const route = { ...w, delegation: id, operation };
+    assert.equal(await h.read({ ...rw, delegation: id, operation: read }), true);
+    const trial = await h.reserve(route, patch);
+    assert.ok(trial);
+    const { current_facts } = await owner.selectFrom('dw_grants').select('current_facts')
+      .where('delegation', '=', id).executeTakeFirstOrThrow();
+    await owner.updateTable('dw_grants').set(changes(current_facts)).where('delegation', '=', id).execute();
+    assert.equal(await h.commit(route, patch, trial), undefined);
   }
+  for (const field of ['delegable', 'service_fields', 'host_fields']) await revoked(() => ({ [field]: [] }));
   for (const change of [
     c => { c.requester.roles = ['title']; }, c => { c.delegate.roles = ['title']; },
     c => { c.requester.membershipActive = false; }, c => { c.delegate.active = false; },
     c => { c.generation = 'g6'; }, c => { c.businessAllowed = false; },
     ...Object.keys(original.current_facts.versions).map(k => c => { c.versions[k] += '2'; }),
   ]) {
-    const c = structuredClone(original.current_facts);
-    change(c);
-    await owner.updateTable('dw_grants').set({ current_facts: c }).execute();
-    assert.equal(await h.commit(w, patch, attempt), undefined);
+    await revoked(c => {
+      change(c);
+      return { current_facts: c };
+    });
   }
-  await owner.updateTable('dw_grants').set({ current_facts: original.current_facts }).execute();
+  const attempt = await ready();
   for (const blocked of ['humanBlocked', 'serviceBlocked']) {
     await owner.updateTable('dw_cases').set({ attributes: { ...attrs, [blocked]: true } }).execute();
     assert.equal(await h.commit(w, patch, attempt), undefined);
@@ -210,7 +224,10 @@ test('DEL-06 D09: lost COMMIT reply, replay and separately authorized receipt on
   const h = host(b);
   assert.equal(await h.reserve(w, patch, attempt), undefined);
   assert.equal(await h.commit(w, patch, attempt), undefined);
+  const journal = () => owner.selectFrom('delegation_refusals').select('id').orderBy('id').execute();
+  const beforeReplay = await journal();
   assert.deepEqual(await h.submit(w, patch), { status: 'committed', version: '8' });
+  assert.deepEqual(await journal(), beforeReplay);
   assert.equal(await h.submit(w, { draftText: '案2' }), undefined);
   await counts(1);
   assert.deepEqual(await h.receipt(query, patch), { status: 'committed', version: '8' });
@@ -222,8 +239,7 @@ test('DEL-06 D09: lost COMMIT reply, replay and separately authorized receipt on
   assert.deepEqual(await h.receipt(query, patch), { status: 'committed', version: '8' });
   await sql`update dw_grants set receipt_allowed=false`.execute(owner);
   assert.equal(await h.receipt(query, patch), undefined);
-  await sql`update dw_grants set receipt_allowed=true,
-    current_facts=jsonb_set(current_facts,'{delegate,roles}','["draft"]')`.execute(owner);
+  await assert.rejects(sql`update dw_grants set receipt_allowed=true`.execute(owner), /revoked receipt/);
   assert.equal(await h.receipt(query, patch), undefined);
 });
 
@@ -234,6 +250,20 @@ test('DEL-06 D09: even a successful W cannot disclose the receipt without the in
   assert.equal(await h.submit(w, patch), undefined);
   assert.equal(await h.submit(w, patch), undefined);
   await counts(1);
+});
+
+test('R-02 DW: missing receipt role records just the denied receipt after a successful write', async () => {
+  const h = host(a);
+  await issue({ id: 'DW2', read: 'RW2', operation: 'W2', configure(row) {
+    const service = row.current_facts.delegate;
+    service.roles = service.roles.filter(role => role !== 'receipt');
+  } });
+  assert.equal(await h.read({ ...rw, delegation: 'DW2', operation: 'RW2' }), true);
+  assert.equal(await h.submit({ ...w, delegation: 'DW2', operation: 'W2' }, patch), undefined);
+  await counts(1);
+  const rows = await owner.selectFrom('delegation_refusals').select(['operation_id', 'attempt', 'stage', 'reason']).execute();
+  const { attempt } = await owner.selectFrom('dw_receipts').select('attempt').executeTakeFirstOrThrow();
+  assert.deepEqual(rows, [{ operation_id: 'W2', attempt, stage: 'receipt', reason: 'denied' }]);
 });
 
 test('DEL-06 D11: real receipt and outbox failures roll back all changes, preserve binding and fence the old attempt', async () => {
@@ -457,4 +487,79 @@ test('DEL-08: stale issuer snapshot cannot create a new DW after the stop', asyn
   }), e => e.code === '40001');
   assert.equal(await host(a).read(rw), undefined);
   await counts(0);
+});
+
+for (const field of ['generation', 'roles', 'accessEpoch', 'delegable']) {
+  test('R-01 DW: restoring ' + field + ' never revives the original attempt, a new issuance works', async () => {
+    const attempt = await ready();
+    const grant = await owner.selectFrom('dw_grants').selectAll().executeTakeFirstOrThrow();
+    const facts = structuredClone(grant.current_facts);
+    if (field === 'generation') facts.generation = 'g6';
+    if (field === 'roles') facts.delegate.roles = ['title'];
+    if (field === 'accessEpoch') facts.requester.accessEpoch = 't2:h4';
+    const edit = field === 'delegable' ? { delegable: [] } : { current_facts: facts };
+    await owner.updateTable('dw_grants').set(edit).execute();
+    assert.equal(await host(b).commit(w, patch, attempt), undefined);
+    await owner.updateTable('dw_grants').set({ current_facts: grant.current_facts, delegable: grant.delegable }).execute();
+    assert.equal(await host(b).commit(w, patch, attempt), undefined);
+    assert.equal(await host(b).reserve(w, patch, attempt), undefined);
+    await counts(0);
+    await issue({ id: 'DWnew', read: 'RWnew', operation: 'Wnew', configure(row) {
+      row.read_input.issued.generation = row.read_input.execution.generation = row.current_facts.generation = 'g7';
+    } });
+    const fresh = host(b);
+    assert.equal(await fresh.read({ ...rw, delegation: 'DWnew', operation: 'RWnew' }), true);
+    assert.deepEqual(await fresh.submit({ ...w, delegation: 'DWnew', operation: 'Wnew' }, patch),
+      { status: 'committed', version: '8' });
+    await counts(1);
+  });
+}
+
+test('R-02 DW: a rejected W has one independent protected record with the matched attempt', async () => {
+  const attempt = await ready();
+  await sql`update dw_grants set active=false`.execute(owner);
+  assert.equal(await host(a).commit(w, patch, attempt), undefined);
+  await counts(0);
+  const rows = await owner.selectFrom('delegation_refusals').selectAll().execute();
+  assert.equal(rows.length, 1);
+  const { id, recorded_at, ...entry } = rows[0];
+  assert.ok(id && recorded_at);
+  assert.deepEqual(entry, { tenant_id: 'T', human_id: 'H', service_id: 'S', delegation: 'DW',
+    revision: '1', operation_id: 'W', attempt, stage: 'commit', reason: 'denied' });
+  await assert.rejects(sql`select * from delegation_refusals`.execute(a), /permission denied/);
+  await assert.rejects(sql`delete from delegation_refusals`.execute(a), /permission denied/);
+});
+
+test('R-02 DW: journal survives rollback, masks an unmatched route, and reports sink failure only to the operator', async () => {
+  const attempt = await ready();
+  const h = host(a);
+  await sql`revoke insert on audit_outbox from dw_writer`.execute(owner);
+  try {
+    assert.equal(await h.commit(w, patch, attempt), undefined);
+    await counts(0);
+  } finally {
+    await sql`grant insert on audit_outbox to dw_writer`.execute(owner);
+  }
+  const records = () => owner.selectFrom('delegation_refusals').selectAll().execute();
+  const [error] = await records();
+  assert.equal(error.reason, 'error');
+  assert.equal(error.attempt, attempt);
+  assert.equal(await h.submit({ ...w, service: 'unverified-service' }, patch), undefined);
+  const rows = await records();
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find(r => r.reason === 'unverified').service_id, null);
+  assert.doesNotMatch(JSON.stringify(rows), /unverified-service|案1|example.test|memo-A|audit_outbox/);
+  const prior = refusalFailures(a);
+  await sql`revoke insert on delegation_refusals from dw_writer`.execute(owner);
+  try {
+    assert.equal(await h.commit(w, patch, 'unmatched'), undefined);
+    assert.equal(refusalFailures(a), prior + 1);
+    await counts(0);
+  } finally {
+    await sql`grant insert on delegation_refusals to dw_writer`.execute(owner);
+  }
+  assert.equal(await h.commit(w, patch, attempt), true);
+  assert.deepEqual(await h.submit(w, patch), { status: 'committed', version: '8' });
+  assert.equal((await records()).length, 2);
+  await counts(1);
 });

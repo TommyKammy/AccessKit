@@ -30,7 +30,14 @@ begin
     raise exception 'immutable issuance';
   end if;
   if not old.active and new.active then raise exception 'revoked issuance'; end if;
-  if old.active and not new.active then
+  -- Receipt disclosure is separate from writing. Removing it must not
+  -- cancel an otherwise valid draft or grant it back on the same issuance.
+  if not old.receipt_allowed and new.receipt_allowed then raise exception 'revoked receipt'; end if;
+  if (old.current_facts, old.delegable, old.service_fields, old.host_fields)
+     is distinct from (new.current_facts, new.delegable, new.service_fields, new.host_fields) then
+    new.active = false;
+  end if;
+  if not new.active then
     new.current_facts = jsonb_set(new.current_facts, '{generation}', to_jsonb(gen_random_uuid()::text));
   end if;
   return new;

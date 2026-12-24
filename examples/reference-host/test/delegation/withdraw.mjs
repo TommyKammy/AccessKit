@@ -18,7 +18,7 @@ export async function installWithdrawal(db, family) {
       end if;
       return new;
     end $$`.execute(db);
-  await sql`create trigger stop_issuance before insert or update on ${sql.table(grants[family])}
+  await sql`create trigger check_tenant_stop before insert or update on ${sql.table(grants[family])}
     for each row execute function stop_issuance()`.execute(db);
 }
 
@@ -31,8 +31,8 @@ async function stop(tx, family, tenant) {
   if (family === 'draft') {
     await tx.updateTable('dw_grants').set({ active: false }).where('tenant', '=', tenant).execute();
   } else {
-    await sql`update dl_grants set facts = jsonb_set(jsonb_set(facts, '{active}', 'false'),
-      '{generation}', to_jsonb(gen_random_uuid()::text)) where tenant_id = ${tenant}`.execute(tx);
+    await sql`update dl_grants set facts = jsonb_set(facts, '{active}', 'false')
+      where tenant_id = ${tenant}`.execute(tx);
   }
   await tx.insertInto('issuance_state').values({ tenant, stopped: true })
     .onConflict(oc => oc.column('tenant').doUpdateSet({ stopped: true })).execute();

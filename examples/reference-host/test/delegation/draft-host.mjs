@@ -8,6 +8,7 @@ import { compileDlpProfile, createScanner } from '@accesskit/dlp';
 import { emailDetector } from '@accesskit/dlp-detectors/email';
 import { fingerprintOf } from '../../src/operation.mjs';
 import { catalogRef, draftRef, permits } from './draft-policy.mjs';
+import { guarded, Refused } from './refusals.mjs';
 import { caseProtector, profileVersion } from './protect.mjs';
 
 const profile = compileDlpProfile({
@@ -15,7 +16,7 @@ const profile = compileDlpProfile({
   detectors: [{ id: 'email', version: '1', required: true }],
   classifications: { 'contact.email': 'block' }, mask: '***',
 });
-const requireState = ok => { if (!ok) throw new Error('Unavailable'); };
+const requireState = ok => { if (!ok) throw new Refused(); };
 const changed = async statement => requireState((await statement).numAffectedRows === 1n);
 const clock = async tx => Number((await sql`select floor(extract(epoch from clock_timestamp())*1000) as ms`.execute(tx)).rows[0].ms);
 async function validTime(tx, issued) {
@@ -46,7 +47,7 @@ function content(input) {
 
 // Lock the issuance/current authority first, then the exact resource. Cancellation
 // and authority changes update the same row. Read the database clock AFTER waiting.
-async function lock(tx, route, phase) {
+async function lock(tx, route, phase, trace, attempted) {
   const grant = await tx.selectFrom('dw_grants').selectAll().where('tenant', '=', route.tenant)
     .where('delegation', '=', route.delegation).where('revision', '=', route.revision)
     .where('human_id', '=', route.human).where('service_id', '=', route.service)
@@ -54,6 +55,17 @@ async function lock(tx, route, phase) {
   const { issued, binding, execution } = grant.read_input;
   const write = grant.write_step;
   const facts = grant.current_facts;
+  // The SELECT matched the tenant, pair, delegation, revision and job.
+  // Never copy a claimed operation or worker-supplied attempt without matching it.
+  const operation = phase === 'read' ? execution.operationId : write.operationId;
+  if (route.action === phase && operation === route.operation) {
+    trace.verified = { tenant_id: grant.tenant, human_id: grant.human_id, service_id: grant.service_id,
+      delegation: grant.delegation, revision: grant.revision, operation_id: operation };
+    if (attempted !== undefined) {
+      const trial = await slot(tx, route, 'draft');
+      if (trial.attempt === attempted && trial.operation_id === operation) trace.attempt = trial.attempt;
+    }
+  }
   requireState(grant.active && facts.active === true && facts.businessAllowed === true &&
     issued.mode === 'delegated' && issued.semanticsVersion === 'delegated/1' && issued.purpose === 'prepareDraft' &&
     issued.tenant === route.tenant && issued.job === route.job && issued.delegationId === route.delegation &&
@@ -93,141 +105,136 @@ async function insertSlot(tx, route, step, fingerprint, attempt) {
   requireState(insert.numInsertedOrUpdatedRows === 1n);
 }
 
-// Workers see no database exceptions, bodies, stored fingerprints or conflict details.
-async function guarded(work) {
-  try { return await work(); } catch { return undefined; }
-}
-
 export function draftHost(db, { readPolicy, prepare, receive, detectors = [emailDetector()] }) {
   const protect = caseProtector(readPolicy);
   const scanner = createScanner(profile.profile, detectors);
 
   // Consume RW before disclosure. Only an acknowledged handoff to the fixed
   // synthetic worker unlocks W. If the acknowledgement is lost, RW stays spent.
-  function read(route) {
-    return guarded(async () => {
-      const r = command(route);
-      const attempt = randomUUID();
-      const { prepared, sealed } = await db.transaction().execute(async tx => {
-        const ctx = await lock(tx, r, 'read');
-        const input = { issued: ctx.issued, binding: ctx.binding, execution: { ...ctx.execution, attempt },
-          current: { ...ctx.current, owner: attempt, reservation: 'reserved' } };
-        const prepared = prepare(readPolicy, input);
-        requireState(prepared);
-        await insertSlot(tx, r, 'read', digest(ctx, {}), attempt);
-        const { attributes, ...identity } = ctx.current.resource;
-        const row = await tx.selectFrom('dw_cases').select('body').where('tenant', '=', r.tenant)
-          .where('id', '=', identity.id).executeTakeFirstOrThrow();
-        const sealed = await protect(prepared, { ...identity, values: row.body }, new AbortController().signal);
-        requireState(sealed);
-        await changed(sql`update dw_slots set consumed = true where attempt = ${attempt} and not consumed`.execute(tx));
-        await validTime(tx, ctx.issued);
-        return { prepared, sealed };
-      });
-      return db.transaction().execute(async tx => {
-        const ctx = await lock(tx, r, 'read');
-        const used = await slot(tx, r, 'read');
-        requireState(used.attempt === attempt && used.consumed && !used.received && used.fingerprint === digest(ctx, {}));
-        requireState(prepared.confirmConsumed({ ...ctx.current, now: await validTime(tx, ctx.issued),
-          owner: attempt, reservation: 'consumed' }));
-        requireState(receive(sealed.copyBytes()) === true);
-        await changed(sql`update dw_slots set received = true where attempt = ${attempt} and not received`.execute(tx));
-        return true;
-      });
+  async function read(trace, route) {
+    const r = command(route);
+    const attempt = trace.attempt;
+    const { prepared, sealed } = await db.transaction().execute(async tx => {
+      const ctx = await lock(tx, r, 'read', trace);
+      const input = { issued: ctx.issued, binding: ctx.binding, execution: { ...ctx.execution, attempt },
+        current: { ...ctx.current, owner: attempt, reservation: 'reserved' } };
+      const prepared = prepare(readPolicy, input);
+      requireState(prepared);
+      await insertSlot(tx, r, 'read', digest(ctx, {}), attempt);
+      const { attributes, ...identity } = ctx.current.resource;
+      const row = await tx.selectFrom('dw_cases').select('body').where('tenant', '=', r.tenant)
+        .where('id', '=', identity.id).executeTakeFirstOrThrow();
+      const sealed = await protect(prepared, { ...identity, values: row.body }, new AbortController().signal);
+      requireState(sealed);
+      await changed(sql`update dw_slots set consumed = true where attempt = ${attempt} and not consumed`.execute(tx));
+      await validTime(tx, ctx.issued);
+      return { prepared, sealed };
+    });
+    return db.transaction().execute(async tx => {
+      const ctx = await lock(tx, r, 'read', trace);
+      const used = await slot(tx, r, 'read');
+      requireState(used.attempt === attempt && used.consumed && !used.received && used.fingerprint === digest(ctx, {}));
+      requireState(prepared.confirmConsumed({ ...ctx.current, now: await validTime(tx, ctx.issued),
+        owner: attempt, reservation: 'consumed' }));
+      requireState(receive(sealed.copyBytes()) === true);
+      await changed(sql`update dw_slots set received = true where attempt = ${attempt} and not received`.execute(tx));
+      return true;
     });
   }
 
   // Persist the content binding before a write trial. Recovery serializes with
   // any in-flight commit and replaces the previous owner only on proof of rollback.
-  function reserve(route, input, previous) {
-    return guarded(async () => {
-      const r = command(route);
-      const patch = content(input);
-      return db.transaction().execute(async tx => {
-        const ctx = await lock(tx, r, 'draft');
-        const rw = await slot(tx, r, 'read');
-        requireState(rw.received && rw.fingerprint === digest(ctx, {}) && permits(ctx, 'draft', patch));
-        const hash = digest(ctx, patch);
-        const attempt = randomUUID();
-        if (previous === undefined) await insertSlot(tx, r, 'draft', hash, attempt);
-        else {
-          const prior = await slot(tx, r, 'draft');
-          requireState(prior.attempt === previous && prior.operation_id === r.operation && prior.fingerprint === hash);
-          await changed(sql`update dw_slots set attempt = ${attempt} where attempt = ${previous} and not consumed
-            and not exists (select 1 from dw_receipts where attempt = ${previous})`.execute(tx));
-        }
-        await validTime(tx, ctx.issued);
-        return attempt;
-      });
+  async function reserve(trace, route, input, previous) {
+    const r = command(route);
+    const patch = content(input);
+    return db.transaction().execute(async tx => {
+      const ctx = await lock(tx, r, 'draft', trace);
+      const rw = await slot(tx, r, 'read');
+      requireState(rw.received && rw.fingerprint === digest(ctx, {}) && permits(ctx, 'draft', patch));
+      const hash = digest(ctx, patch);
+      const attempt = trace.attempt;
+      if (previous === undefined) await insertSlot(tx, r, 'draft', hash, attempt);
+      else {
+        const prior = await slot(tx, r, 'draft');
+        requireState(prior.attempt === previous && prior.operation_id === r.operation && prior.fingerprint === hash);
+        await changed(sql`update dw_slots set attempt = ${attempt} where attempt = ${previous} and not consumed
+          and not exists (select 1 from dw_receipts where attempt = ${previous})`.execute(tx));
+      }
+      await validTime(tx, ctx.issued);
+      return attempt;
     });
   }
 
-  function commit(route, input, attempt) {
-    return guarded(async () => {
-      const r = command(route);
-      const patch = content(input);
-      return db.transaction().execute(async tx => {
-        const ctx = await lock(tx, r, 'draft');
-        const w = await slot(tx, r, 'draft');
-        requireState(!w.consumed && w.attempt === attempt && w.operation_id === r.operation &&
-          w.fingerprint === digest(ctx, patch) && permits(ctx, 'draft', patch));
-        const signal = AbortSignal.timeout(300);
-        const start = performance.now();
-        const scan = await scanner.scan(patch.draftText, { signal });
-        requireState(scan.status === 'allow' && !signal.aborted && performance.now() - start < 300);
-
-        const row = (await sql`update dw_cases set draft_text = ${patch.draftText},
-          version = version + 1, approved_version = null where tenant = ${r.tenant}
-          and id = ${ctx.grant.resource_id} and version = ${ctx.grant.expected_version} returning version`.execute(tx)).rows[0];
-        requireState(row && row.version === ctx.grant.expected_version + 1);
-        const eventId = randomUUID();
-        const decisionId = randomUUID();
-        await changed(sql`update dw_slots set consumed = true where attempt = ${attempt} and not consumed`.execute(tx));
-        await changed(sql`insert into dw_receipts(attempt, event_id, decision_id, version)
-          values (${attempt}, ${eventId}, ${decisionId}, ${row.version})`.execute(tx));
-        await enqueueAuditEvent(tx, {
-          eventId, type: 'case.drafted', occurredAt: new Date(await clock(tx)).toISOString(),
-          scope: { tenantId: r.tenant, resourceType: 'Case', resourceId: ctx.grant.resource_id },
-          decision: { subjectId: r.service, subjectKind: 'service', action: 'draft', outcome: 'allow', policyRef: draftRef },
-          operation: { operationId: r.operation, decisionId, status: 'committed',
-            resourceVersion: String(row.version), changedFields: ['draftText'] },
-        });
-        await validTime(tx, ctx.issued);
-        return true;
+  async function commit(trace, route, input, attempt) {
+    const r = command(route);
+    const patch = content(input);
+    return db.transaction().execute(async tx => {
+      const ctx = await lock(tx, r, 'draft', trace, attempt);
+      const w = await slot(tx, r, 'draft');
+      requireState(!w.consumed && w.attempt === attempt && w.operation_id === r.operation &&
+        w.fingerprint === digest(ctx, patch) && permits(ctx, 'draft', patch));
+      const signal = AbortSignal.timeout(300);
+      const start = performance.now();
+      const scan = await scanner.scan(patch.draftText, { signal });
+      requireState(scan.status === 'allow' && !signal.aborted && performance.now() - start < 300);
+      const row = (await sql`update dw_cases set draft_text = ${patch.draftText},
+        version = version + 1, approved_version = null where tenant = ${r.tenant}
+        and id = ${ctx.grant.resource_id} and version = ${ctx.grant.expected_version} returning version`.execute(tx)).rows[0];
+      requireState(row && row.version === ctx.grant.expected_version + 1);
+      const eventId = randomUUID();
+      const decisionId = randomUUID();
+      await changed(sql`update dw_slots set consumed = true where attempt = ${attempt} and not consumed`.execute(tx));
+      await changed(sql`insert into dw_receipts(attempt, event_id, decision_id, version)
+        values (${attempt}, ${eventId}, ${decisionId}, ${row.version})`.execute(tx));
+      await enqueueAuditEvent(tx, {
+        eventId, type: 'case.drafted', occurredAt: new Date(await clock(tx)).toISOString(),
+        scope: { tenantId: r.tenant, resourceType: 'Case', resourceId: ctx.grant.resource_id },
+        decision: { subjectId: r.service, subjectKind: 'service', action: 'draft', outcome: 'allow', policyRef: draftRef },
+        operation: { operationId: r.operation, decisionId, status: 'committed',
+          resourceVersion: String(row.version), changedFields: ['draftText'] },
       });
+      await validTime(tx, ctx.issued);
+      return true;
     });
   }
 
-  function receipt(route, input) {
-    return guarded(async () => {
-      const r = command(route);
-      const patch = content(input);
-      return db.transaction().execute(async tx => {
-        const ctx = await lock(tx, r, 'receipt');
-        requireState(permits(ctx, 'receipt'));
-        const w = await slot(tx, r, 'draft');
-        requireState(w.consumed && w.operation_id === r.operation && w.fingerprint === digest(ctx, patch));
-        const saved = await tx.selectFrom('dw_receipts').select('version').where('attempt', '=', w.attempt).executeTakeFirstOrThrow();
-        await validTime(tx, ctx.issued);
-        return { status: 'committed', version: String(saved.version) };
-      });
+  async function receipt(trace, route, input) {
+    const r = command(route);
+    const patch = content(input);
+    return db.transaction().execute(async tx => {
+      const ctx = await lock(tx, r, 'receipt', trace);
+      requireState(permits(ctx, 'receipt'));
+      const w = await slot(tx, r, 'draft');
+      requireState(w.consumed && w.operation_id === r.operation && w.fingerprint === digest(ctx, patch));
+      const saved = await tx.selectFrom('dw_receipts').select('version').where('attempt', '=', w.attempt).executeTakeFirstOrThrow();
+      await validTime(tx, ctx.issued);
+      return { status: 'committed', version: String(saved.version) };
     });
   }
 
   // The worker's commit acknowledgement is never an externally visible result.
   // Both a new request and a replay can expose only a freshly authorized receipt.
-  function submit(route, input) {
-    return guarded(async () => {
-      const r = command(route);
-      const patch = content(input);
-      requireState(r.action === 'draft');
-      const attempt = await reserve(r, patch);
-      if (attempt) await commit(r, patch, attempt);
-      return receipt({ ...r, action: 'receipt' }, patch);
-    });
+  async function submit(trace, route, input) {
+    const r = command(route);
+    const patch = content(input);
+    requireState(r.action === 'draft');
+    // A replay may already have a receipt. Only the outcome of this whole
+    // submission is visible; do not record a failed reservation as a denial.
+    try {
+      const attempt = await reserve(trace, r, patch);
+      await commit(trace, r, patch, attempt);
+      trace.stage = 'receipt';
+    } catch {
+      // An uncertain commit must be reconciled through the authorized receipt.
+    }
+    return receipt(trace, { ...r, action: 'receipt' }, patch);
   }
 
-  return Object.freeze({ read, reserve, commit, receipt, submit });
+  const operation = (stage, execute) => (...args) => guarded(db, stage, trace => execute(trace, ...args));
+  return Object.freeze({
+    read: operation('read', read), reserve: operation('reserve', reserve),
+    commit: operation('commit', commit), receipt: operation('receipt', receipt), submit: operation('submit', submit),
+  });
 }
 
 // Host audit obligation, never a send permission of the delegated actor. Every
