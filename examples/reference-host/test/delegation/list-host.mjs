@@ -217,7 +217,8 @@ export async function listHost(db, { policy, detectors, now = Date.now, columns 
           tenant_id: route.tenant, delegation: route.delegation, revision: route.revision,
           human_id: route.human, service_id: route.service, operation_id: issued.operations[spec.step],
           step: spec.step, position: state.position, binding: state.binding.filterKey,
-        }).executeTakeFirstOrThrow();
+        }).onConflict(oc => oc.doNothing()).executeTakeFirstOrThrow();
+        // Both unique keys on dl_uses represent one-shot use of a page.
         requireValid(used.numInsertedOrUpdatedRows === 1n);
         if (state.position) requireValid(await forgetCursor(tx, query.cursor, cursors));
         if (prepared.next) prepared.output.nextCursor = await issueCursor(tx, {

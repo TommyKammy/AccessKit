@@ -10,6 +10,22 @@ create table dl_cases (
   lock_guard boolean not null default true check (lock_guard),
   primary key (tenant_id, id)
 );
+
+-- A pin covers the entire case, including who may read or draft it. Keep
+-- an explicit advance (e.g. W) and advance once for an unversioned edit.
+create function dl_version_case() returns trigger language plpgsql as $$
+begin
+  if (new.tenant_id, new.id) is distinct from (old.tenant_id, old.id) then
+    raise exception 'immutable case identity';
+  end if;
+  if new.version < old.version then raise exception 'version rollback'; end if;
+  if new.version = old.version and new is distinct from old then
+    new.version = old.version + 1;
+  end if;
+  return new;
+end $$;
+create trigger dl_version_case before update on dl_cases for each row execute function dl_version_case();
+
 create table dl_grants (
   tenant_id text not null, delegation text not null, issued jsonb not null, facts jsonb not null,
   lock_guard boolean not null default true check (lock_guard),

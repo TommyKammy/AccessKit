@@ -125,7 +125,11 @@ test('D04/D08: no credential, mode, role or action substitution, even with a leg
     x => { delete x.issued; }, x => { x.execution.mode = 'direct'; },
     x => { x.execution.semanticsVersion = 'strict/1'; }, x => { x.execution.roles = ['title']; },
     x => { x.current.delegate.kind = 'human'; }, x => { x.current.delegate.id = 'other'; },
-    x => { x.current.requester.tenantId = 'U'; }, x => { x.issued.delegate.act = {}; },
+    // A foreign route or a different subject cannot stop the real reservation.
+    // A directory move of the very same subject is covered separately by R-06.
+    x => { x.execution.tenant = 'U'; },
+    x => { x.current.requester.tenantId = 'U'; x.current.requester.id = 'other'; },
+    x => { x.issued.delegate.act = {}; },
     x => { x.execution.audience = x.issued.steps[0].audience = 'model'; },
     x => { x.execution.attempt = 'a1'; }, x => { x.current.reservation = 'reserved'; },
     x => { x.issued.steps.push({ ...x.issued.steps[0], action: 'write' }); },
@@ -392,4 +396,97 @@ test('R-01 D: a pending owner cannot recover after a confirmed loss of authority
   assert.equal(h.host.accept('J'), undefined);
   await withheld(h, a);
   assert.deepEqual(events(h), ['reserved', 'pending', 'stopped']);
+});
+
+for (const state of ['consumed', 'stopped', 'superseded', 'pending', 'unknown']) {
+  test('R-05 D: one protected refusal per run of a ticket in state ' + state, async () => {
+    const h = setup({ reconcile: () => 'unused-no-effects' });
+    const ticket = h.host.accept('J');
+    if (state === 'consumed') assert.equal(await h.host.run(ticket), true);
+    if (['stopped', 'superseded', 'pending'].includes(state)) assert.ok(h.host.operator.suspend(ticket));
+    if (state === 'stopped') {
+      h.input.current.delegate.active = false;
+      assert.equal(h.host.operator.recover(ticket), undefined);
+    }
+    if (state === 'superseded') assert.ok(h.host.operator.recover(ticket));
+    const before = events(h);
+    const sent = h.sent.length;
+    const start = h.host.operator.refusals().length;
+    const target = state === 'unknown' ? { attempt: 'a1', human: 'H' } : ticket;
+    for (let i = 1; i <= 2; i++) {
+      assert.equal(await h.host.run(target), false);
+      const rows = h.host.operator.refusals();
+      assert.equal(rows.length, start + i);
+      assert.deepEqual(rows.at(-1), state === 'unknown'
+        ? { stage: 'run', reason: 'unverified', attempt: 'a' + (i + 1) }
+        : { stage: 'run', reason: 'denied', attempt: 'a1', tenant: 'T', human: 'H',
+            service: 'S', delegationId: 'D', revision: '1', operationId: 'R' });
+      assert.deepEqual(events(h), before);
+      assert.equal(h.sent.length, sent);
+    }
+  });
+}
+
+for (const [name, revoke] of [
+  ['service status', c => { c.delegate.active = false; }],
+  ['generation', c => { c.generation = 'g5'; }],
+  ['access epoch', c => { c.requester.accessEpoch = 't2:h4'; }],
+  ['H tenant', c => { c.requester.tenantId = 'U'; }],
+  ['S tenant', c => { c.delegate.tenantId = 'U'; }],
+]) {
+  test('R-06 D: observed loss of ' + name + ' retires only the matching operation', async () => {
+    for (const mode of ['recover', 'accept-pending', 'accept-reserved']) {
+      const h = setup({ reconcile: () => 'unused-no-effects' });
+      const ticket = h.host.accept('J');
+      if (mode !== 'accept-reserved') assert.ok(h.host.operator.suspend(ticket));
+      const old = structuredClone(h.input.current);
+      revoke(h.input.current);
+      assert.equal(mode === 'recover' ? h.host.operator.recover(ticket) : h.host.accept('J'), undefined);
+      h.input.current = old;
+      assert.equal(h.host.operator.recover(ticket), undefined, mode);
+      await withheld(h, ticket);
+      assert.equal(h.host.accept('J'), undefined);
+      assert.equal(count(h, 'stopped'), 1);
+      assert.equal(h.host.operator.refusals()[0].reason, name.endsWith('tenant') ? 'unverified' : 'denied');
+    }
+  });
+}
+
+test('R-06 D: a rejected duplicate during inspection also fences the running owner', async () => {
+  const h = setup({ detect() {
+    h.input.current.delegate.active = false;
+    assert.equal(h.host.accept('J'), undefined);
+    h.input.current.delegate.active = true;
+    return { status: 'ok', findings: [] };
+  } });
+  await withheld(h, h.host.accept('J'));
+  assert.equal(count(h, 'stopped'), 1);
+});
+
+test('R-06 D: another request with the same keys cannot stop the original reservation', async () => {
+  const h = setup();
+  const ticket = h.host.accept('J');
+  h.input.binding.requested = ['title'];
+  h.input.current.delegate.active = false;
+  assert.equal(h.host.accept('J'), undefined);
+  h.input.current.delegate.active = true;
+  h.input.binding.requested = ['contact', 'title'];
+  assert.equal(await h.host.run(ticket), true);
+  delivered(h);
+});
+
+test('R-06 D: a malformed duplicate cannot invoke an accessor or erase extra keys to match an owner', async () => {
+  const h = setup();
+  const t = h.host.accept('J');
+  const original = h.input.binding;
+  let called = false;
+  h.input.binding = { ...original, get requested() { called = true; return original.requested; } };
+  assert.equal(h.host.accept('J'), undefined);
+  assert.equal(called, false);
+  h.input.binding = Object.defineProperty({ ...original }, 'extra', { value: true });
+  assert.equal(h.host.accept('J'), undefined);
+  h.input.binding = original;
+  assert.deepEqual(events(h), ['reserved']);
+  assert.equal(await h.host.run(t), true);
+  delivered(h);
 });

@@ -90,8 +90,10 @@ async function lock(tx, route, phase, trace, attempted) {
 }
 
 const key = (r, step) => ({ tenant: r.tenant, delegation: r.delegation, revision: r.revision, step });
-function slot(tx, route, step) {
-  return tx.selectFrom('dw_slots').selectAll().where(eb => eb.and(key(route, step))).executeTakeFirstOrThrow();
+async function slot(tx, route, step) {
+  const row = await tx.selectFrom('dw_slots').selectAll().where(eb => eb.and(key(route, step))).executeTakeFirst();
+  requireState(row);
+  return row;
 }
 
 function digest(ctx, patch) {
@@ -100,9 +102,17 @@ function digest(ctx, patch) {
 }
 
 async function insertSlot(tx, route, step, fingerprint, attempt) {
-  const insert = await tx.insertInto('dw_slots').values({ ...key(route, step), operation_id: route.operation,
-    human_id: route.human, service_id: route.service, fingerprint, attempt }).executeTakeFirst();
-  requireState(insert.numInsertedOrUpdatedRows === 1n);
+  try {
+    const insert = await tx.insertInto('dw_slots').values({ ...key(route, step), operation_id: route.operation,
+      human_id: route.human, service_id: route.service, fingerprint, attempt }).executeTakeFirst();
+    requireState(insert.numInsertedOrUpdatedRows === 1n);
+  } catch (error) {
+    // Only collisions of the two operation keys are expected. An attempt UUID
+    // collision or a failure on another table remains a storage error.
+    if (error?.code === '23505' && error.table === 'dw_slots' &&
+        ['dw_slots_pkey', 'dw_slots_operation'].includes(error.constraint)) throw new Refused();
+    throw error;
+  }
 }
 
 export function draftHost(db, { readPolicy, prepare, receive, detectors = [emailDetector()] }) {
@@ -203,9 +213,12 @@ export function draftHost(db, { readPolicy, prepare, receive, detectors = [email
     const patch = content(input);
     return db.transaction().execute(async tx => {
       const ctx = await lock(tx, r, 'receipt', trace);
-      requireState(permits(ctx, 'receipt'));
       const w = await slot(tx, r, 'draft');
       requireState(w.consumed && w.operation_id === r.operation && w.fingerprint === digest(ctx, patch));
+      // The protected slot proves which submission committed, even on replay.
+      // Do not query the receipt itself until its independent permission passes.
+      trace.stage = 'receipt';
+      requireState(permits(ctx, 'receipt'));
       const saved = await tx.selectFrom('dw_receipts').select('version').where('attempt', '=', w.attempt).executeTakeFirstOrThrow();
       await validTime(tx, ctx.issued);
       return { status: 'committed', version: String(saved.version) };
@@ -218,16 +231,25 @@ export function draftHost(db, { readPolicy, prepare, receive, detectors = [email
     const r = command(route);
     const patch = content(input);
     requireState(r.action === 'draft');
-    // A replay may already have a receipt. Only the outcome of this whole
-    // submission is visible; do not record a failed reservation as a denial.
+    trace.stage = 'reserve';
+    let failure;
     try {
       const attempt = await reserve(trace, r, patch);
+      trace.stage = 'commit';
       await commit(trace, r, patch, attempt);
       trace.stage = 'receipt';
-    } catch {
-      // An uncertain commit must be reconciled through the authorized receipt.
+    } catch (error) {
+      // A replay or lost COMMIT reply still needs a freshly authorized lookup.
+      failure = error;
     }
-    return receipt(trace, { ...r, action: 'receipt' }, patch);
+    try {
+      return await receipt(trace, { ...r, action: 'receipt' }, patch);
+    } catch (error) {
+      // An absent or unconsumed slot cannot turn a storage failure into a denial.
+      if (trace.stage !== 'receipt' && failure && !(failure instanceof Refused)) throw failure;
+      if (!(error instanceof Refused)) trace.stage = 'receipt';
+      throw error;
+    }
   }
 
   const operation = (stage, execute) => (...args) => guarded(db, stage, trace => execute(trace, ...args));

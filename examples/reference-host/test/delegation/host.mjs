@@ -17,34 +17,49 @@ function data(value) {
   return result;
 }
 
-// The SDK validates the issued record and the two field sets before admission.
-// Order is immaterial, but duplicates are invalid. Attempt IDs are never part of
-// the operation identity. Compare the whole request, including refs and versions.
-function identity({ issued, binding, execution }) {
-  const copy = structuredClone({ issued, binding, execution });
-  copy.issued.steps[0].readFields.sort();
-  copy.binding.requested.sort();
-  delete copy.execution.attempt;
-  return copy;
+// Compare even rejected input against the bounded, frozen SDK request. A
+// structured clone of rejected input could invoke getters or drop hidden keys.
+// Only the host attempt changes. The two field lists are unordered sets.
+function sameRequest({ issued, binding, execution }, fixed) {
+  function matches(value, expected, key) {
+    if (typeof expected !== 'object' || expected === null) return value === expected;
+    if (!value || typeof value !== 'object' || Array.isArray(value) !== Array.isArray(expected)) return false;
+    const proto = Object.getPrototypeOf(value);
+    if (Array.isArray(expected) ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return false;
+    const keys = Reflect.ownKeys(expected);
+    if (Reflect.ownKeys(value).length !== keys.length) return false;
+    const members = key === 'readFields' || key === 'requested' ? new Set(expected) : undefined;
+    return keys.every(k => {
+      const d = Object.getOwnPropertyDescriptor(value, k);
+      if (!d || !Object.hasOwn(d, 'value')) return false;
+      if (Array.isArray(expected) && k === 'length') return d.value === expected.length;
+      if (!d.enumerable) return false;
+      if (key === 'execution' && k === 'attempt') return true;
+      return members ? members.delete(d.value) : matches(d.value, expected[k], k);
+    });
+  }
+  return matches({ issued, binding, execution }, fixed);
 }
 
-// Only link a refusal to an issued identity when the authenticated host facts
-// agree. Never record the job reference or other values supplied by a queue.
-function verifiedLink({ issued: d, execution: e, current: c }) {
+// Match the issued pair and execution separately from current membership.
+// Moving tenant can end a reservation without attributing the failed request.
+function matchIssuance({ issued: d, execution: e, current: c }) {
   const human = data(d.requester), service = data(d.delegate);
   const h = data(c.requester), s = data(c.delegate);
   const step = data(Object.getOwnPropertyDescriptor(d.steps, '0')?.value);
   if (d.mode !== 'delegated' || d.semanticsVersion !== 'delegated/1' || e.job !== d.job ||
       e.mode !== d.mode || e.semanticsVersion !== d.semanticsVersion ||
       human.kind !== 'human' || service.kind !== 'service' || h.kind !== human.kind || s.kind !== service.kind ||
-      h.id !== human.id || s.id !== service.id || h.id === s.id || d.tenant !== h.tenantId ||
-      d.tenant !== s.tenantId || d.tenant !== e.tenant || e.step !== step.step || step.action !== 'read' ||
+      h.id !== human.id || s.id !== service.id || h.id === s.id || d.tenant !== e.tenant ||
+      e.step !== step.step || step.action !== 'read' ||
       e.action !== step.action || step.operationId !== e.operationId || step.operationId !== c.operationId ||
       d.revision !== e.revision || d.revision !== c.revision || d.delegationId !== e.delegationId ||
       d.delegationId !== c.delegationId) return undefined;
   const link = { tenant: d.tenant, human: h.id, service: s.id, delegationId: d.delegationId,
     revision: d.revision, operationId: step.operationId };
-  return Object.values(link).every(v => typeof v === 'string' && /^[!-~]{1,256}$/.test(v)) ? link : undefined;
+  if (![...Object.values(link), step.step, h.tenantId, s.tenantId].every(v =>
+    typeof v === 'string' && /^[!-~]{1,256}$/.test(v))) return undefined;
+  return { link, step: step.step, sameTenant: d.tenant === h.tenantId && d.tenant === s.tenantId };
 }
 
 export function createReadHost({
@@ -88,29 +103,32 @@ export function createReadHost({
     try {
       if (typeof job !== 'string' || !job || !Number.isSafeInteger(sequence)) return refuse('admit', attempt);
       const verified = facts(job, attempt, 'reserved');
-      link = verifiedLink(verified);
-      const admission = prepare(policy, verified);
-      if (!link || admission?.request.issued.versions.protection !== profileVersion) {
-        // A confirmed loss of current authority on this exact pending request
-        // is terminal. A mismatched request must not cancel a legitimate one.
-        if (previous && link && isDeepStrictEqual(identity(verified), previous.fixed)) {
-          previous.state = 'stopped';
-          record(previous, 'stopped');
+      const match = matchIssuance(verified);
+      if (!match) return refuse('admit', attempt);
+      if (match.sameTenant) link = match.link;
+      const { tenant, delegationId, revision, human, service, operationId } = match.link;
+      const slot = JSON.stringify([tenant, delegationId, revision, match.step]);
+      const op = JSON.stringify([tenant, verified.issued.mode, human, service, operationId]);
+      const admission = link && prepare(policy, verified);
+      if (admission?.request.issued.versions.protection !== profileVersion) {
+        // A duplicate admission and a recovery observe the same directory.
+        // Only the exact request owning BOTH indexes can be stopped here.
+        const active = slots.get(slot);
+        if (active && active === operations.get(op) && ['reserved', 'running', 'pending'].includes(active.state) &&
+            sameRequest(verified, active.fixed)) {
+          active.state = 'stopped';
+          record(active, 'stopped');
         }
         return refuse('admit', attempt, link);
       }
-      const { issued: d } = admission.request;
-      const [step] = d.steps;
-      const slot = JSON.stringify([d.tenant, d.delegationId, d.revision, step.step]);
-      const op = JSON.stringify([d.tenant, d.mode, d.requester.id, d.delegate.id, step.operationId]);
-      const fixed = identity(admission.request);
+      const fixed = admission.request;
       if (slots.get(slot) !== previous || operations.get(op) !== previous) return refuse('admit', attempt, link);
-      if (previous && (previous.state !== 'pending' || !isDeepStrictEqual(fixed, previous.fixed)))
+      if (previous && (previous.state !== 'pending' || !sameRequest(fixed, previous.fixed)))
         return refuse('admit', attempt, link);
 
-      const trace = Object.freeze({ tenant: d.tenant, human: d.requester.id, service: d.delegate.id,
-        delegationId: d.delegationId, revision: d.revision, generation: d.generation, operationId: step.operationId,
-        job, step: step.step, attempt, resourceId: d.resource.id, resourceVersion: d.resource.version });
+      const { issued: d } = admission.request;
+      const trace = Object.freeze({ ...link, generation: d.generation, job, step: match.step, attempt,
+        resourceId: d.resource.id, resourceVersion: d.resource.version });
       const entry = { trace, fixed, link, state: 'reserved' };
       const ticket = Object.freeze({});
       if (previous) previous.state = 'superseded';
@@ -147,7 +165,10 @@ export function createReadHost({
 
   async function run(ticket, signal = new AbortController().signal) {
     const entry = tickets.get(ticket);
-    if (entry?.state !== 'reserved') return false;
+    if (entry?.state !== 'reserved') {
+      refuse('run', entry?.trace.attempt ?? 'a' + ++sequence, entry?.link);
+      return false;
+    }
     entry.state = 'running';
     const { job, attempt } = entry.trace;
     let dispatched = false;
@@ -155,7 +176,7 @@ export function createReadHost({
     function check() {
       const result = prepare(policy, facts(job, attempt, 'reserved'));
       if (signal.aborted || entry.state !== 'running' || !result ||
-          !isDeepStrictEqual(identity(result.request), entry.fixed)) throw new Error();
+          !sameRequest(result.request, entry.fixed)) throw new Error();
       return result;
     }
 
@@ -180,7 +201,7 @@ export function createReadHost({
       // here on must never restore the slot, even if no bytes were received.
       await afterConsume();
       const last = facts(job, attempt, 'consumed');
-      if (!isDeepStrictEqual(identity(last), entry.fixed) || !final.confirmConsumed(last.current) ||
+      if (!sameRequest(last, entry.fixed) || !final.confirmConsumed(last.current) ||
           signal.aborted) throw new Error();
       dispatched = true;
       record(entry, 'dispatch');

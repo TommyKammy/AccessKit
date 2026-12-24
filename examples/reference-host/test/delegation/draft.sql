@@ -5,6 +5,22 @@ create table dw_cases (
   body jsonb not null, draft_text text, approved_version integer,
   primary key (tenant, id)
 );
+
+-- A pin covers the entire case, including who may read or draft it. Keep
+-- an explicit advance (e.g. W) and advance once for an unversioned edit.
+create function dw_version_case() returns trigger language plpgsql as $$
+begin
+  if (new.tenant, new.id) is distinct from (old.tenant, old.id) then
+    raise exception 'immutable case identity';
+  end if;
+  if new.version < old.version then raise exception 'version rollback'; end if;
+  if new.version = old.version and new is distinct from old then
+    new.version = old.version + 1;
+  end if;
+  return new;
+end $$;
+create trigger dw_version_case before update on dw_cases for each row execute function dw_version_case();
+
 create table dw_grants (
   tenant text not null, delegation text not null, revision text not null,
   human_id text not null, service_id text not null check (service_id <> human_id),
@@ -53,7 +69,7 @@ create table dw_slots (
   consumed boolean not null default false, received boolean not null default false,
   check (not received or (consumed and step = 'read')),
   primary key (tenant, delegation, revision, step),
-  unique (tenant, human_id, service_id, operation_id),
+  constraint dw_slots_operation unique (tenant, human_id, service_id, operation_id),
   foreign key (tenant, delegation, revision, human_id, service_id) references dw_grants
     (tenant, delegation, revision, human_id, service_id)
 );

@@ -87,7 +87,7 @@ beforeEach(async () => {
   await seedGrants();
   statements.length = 0;
 });
-const addE = () => owner.insertInto('dl_cases').values(row('E', 1, 'Delta', 'dora')).execute();
+const addE = (title = 'Delta') => owner.insertInto('dl_cases').values(row('E', 1, title, 'dora')).execute();
 
 test('DL: SQL before paging, only A, masked response, distinct count and exact search', async () => {
   const page = await run(dl, list);
@@ -145,9 +145,10 @@ test('adding and deleting hidden rows preserves counts, page boundaries and a li
 test('each independent deny removes E before statistics, no probe of E by title or next-page flag', async () => {
   await addE();
   for (const flags of [{ human_blocked: true }, { service_blocked: true }, { host_allowed: false }, { delegable: false }]) {
-    await sql`truncate dl_uses, dl_cursors`.execute(owner);
-    await owner.updateTable('dl_cases').set({ human_blocked: false, service_blocked: false,
-      host_allowed: true, delegable: true, ...flags }).where('id', '=', 'E').execute();
+    const { version } = await owner.updateTable('dl_cases').set({ human_blocked: false, service_blocked: false,
+      host_allowed: true, delegable: true, ...flags }).where('id', '=', 'E').returning('version').executeTakeFirstOrThrow();
+    // Pin the current row so the authorization rule itself is exercised.
+    await seedGrants(dl2, g => { g.issued.targets[1].version = version; });
     assert.deepEqual(await run(dl2, count), { total: 1 });
     assert.deepEqual(await run(dl2, aggregate), { distinctTitles: 1 });
     assert.deepEqual(await run(dl2, search('Delta')), { items: [] });
@@ -158,8 +159,7 @@ test('each independent deny removes E before statistics, no probe of E by title 
 });
 
 test('equal titles use the internal ID as tiebreaker, aggregate is distinct, keys stay private', async () => {
-  await addE();
-  await owner.updateTable('dl_cases').set({ title: 'Alpha' }).where('id', '=', 'E').execute();
+  await addE('Alpha');
   assert.deepEqual(await run(dl2, count), { total: 2 });
   assert.deepEqual(await run(dl2, aggregate), { distinctTitles: 1 });
   const first = await run(dl2, search('Alpha'));
@@ -258,7 +258,9 @@ test('evaluation exceptions and DLP refusal on a later title abort even page one
   const faulty = await host({ policy: compileListPolicy({ ...casl, matchRules() { calls++; throw new Error(); } }) });
   for (const q of [list, count, aggregate, search('Alpha')]) assert.equal(await faulty(dl2, q), undefined);
   assert.ok(calls >= 4);
-  await owner.updateTable('dl_cases').set({ title: 'private@example.test' }).where('id', '=', 'E').execute();
+  const { version } = await owner.updateTable('dl_cases').set({ title: 'private@example.test' })
+    .where('id', '=', 'E').returning('version').executeTakeFirstOrThrow();
+  await seedGrants(dl2, g => { g.issued.targets[1].version = version; });
   for (const q of [list, count, aggregate, search('Alpha')]) assert.equal(await run(dl2, q), undefined);
   assert.equal(statements.some(t => /count\(|limit \$/i.test(t) && t.includes('from "dl_cases"')), false);
   assert.deepEqual(await uses(), []);
@@ -276,12 +278,14 @@ test('changes committed during DLP and expiration before issue abort the entire 
   assert.ok(statements.some(t => t.includes('from "dl_grants"') && t.includes('for share')));
   await seedGrants();
   const restricting = await host({ detectors: [{ id: 'email', version: '1', port: { async detect() {
-    await owner.updateTable('dl_cases').set({ service_blocked: true }).where('id', '=', 'A').execute();
+    await owner.updateTable('dl_cases').set({ service_blocked: true }).where('tenant_id', '=', 'T').where('id', '=', 'A').execute();
     return { status: 'ok', findings: [] };
   } } }] });
   assert.equal(await restricting(dl, count), undefined);
   assert.deepEqual(await uses(), []);
-  await owner.updateTable('dl_cases').set({ service_blocked: false }).where('id', '=', 'A').execute();
+  const { version } = await owner.updateTable('dl_cases').set({ service_blocked: false })
+    .where('tenant_id', '=', 'T').where('id', '=', 'A').returning('version').executeTakeFirstOrThrow();
+  await seedGrants(dl, g => { g.issued.targets[0].version = version; });
   let n = 0;
   const expiring = await host({ now: () => ++n >= 3 ? 2000 : 1500 });
   assert.equal(await expiring(dl, list), undefined);
@@ -481,4 +485,43 @@ test('R-02 DL: mismatched caller is never attributed to the real grant, missing 
   } finally {
     await sql`grant insert on delegation_refusals to dl_reader`.execute(owner);
   }
+});
+
+for (const [field, value] of Object.entries({
+  human_blocked: true, service_blocked: true, host_allowed: false, delegable: false,
+  owner_id: 'other', worker_id: 'other',
+})) {
+  test('R-04 DL: changing and restoring ' + field + ' retires the pinned page', async () => {
+    await addE();
+    const first = await run(dl2, list);
+    assert.ok(first.nextCursor);
+    const next = { ...list, cursor: first.nextCursor };
+    const changeE = patch => owner.updateTable('dl_cases').set(patch).where('id', '=', 'E')
+      .returning('version').executeTakeFirstOrThrow();
+    const original = row('E', 1, 'Delta', 'dora');
+    const changed = await changeE({ [field]: value });
+    assert.equal(await run(dl2, next), undefined);
+    const restored = await changeE({ [field]: original[field] });
+    assert.equal(await run(dl2, next), undefined);
+    assert.equal((await uses()).length, 1);
+    assert.deepEqual([changed.version, restored.version], [2, 3]);
+    await assert.rejects(changeE({ version: 1 }), /version rollback/);
+    assert.equal(await run(dl2, count), undefined);
+    const fresh = { ...dl2, delegation: 'DLfresh' };
+    const grant = grantFor(fresh);
+    grant.issued.generation = grant.facts.generation = 'g7';
+    grant.issued.targets.push({ id: 'E', version: restored.version });
+    await owner.insertInto('dl_grants').values({ tenant_id: 'T', delegation: fresh.delegation, ...grant }).execute();
+    const page = await run(fresh, list);
+    assert.deepEqual(items(page), [alpha]);
+    assert.deepEqual(items(await run(fresh, { ...list, cursor: page.nextCursor })), [delta]);
+  });
+}
+
+test('R-07 DL: repeating the initial page records a denial, not a storage error', async () => {
+  assert.ok(await run(dl, list));
+  assert.equal(await run(dl, list), undefined);
+  assert.equal((await uses()).length, 1);
+  assert.deepEqual(await owner.selectFrom('delegation_refusals').select(['stage', 'reason']).execute(),
+    [{ stage: 'list', reason: 'denied' }]);
 });

@@ -85,12 +85,12 @@ beforeEach(async () => {
   await issue();
 });
 
-async function counts(n) {
+async function counts(n, base = 7) {
   const result = (await sql`select version, draft_text, approved_version,
     (select count(*)::int from dw_slots where step='draft' and consumed) as consumed,
     (select count(*)::int from dw_receipts) as receipts,
     (select count(*)::int from audit_outbox) as events from dw_cases`.execute(owner)).rows[0];
-  assert.deepEqual(result, { version: 7+n, draft_text: n ? '案1' : null, approved_version: n ? null : 7,
+  assert.deepEqual(result, { version: base + n, draft_text: n ? '案1' : null, approved_version: n ? null : 7,
     consumed: n, receipts: n, events: n });
 }
 
@@ -138,9 +138,8 @@ test('DEL-06 D03/D04/D08: only the issued draft step, the authenticated pair and
   await counts(0);
 });
 
-test('DEL-06 D05/D06/D12: both grants, delegated limits, generation, membership and mandatory denies at commit', async () => {
+test('DEL-06 D05/D06/D12: both grants, delegated limits, generation, membership and version at commit', async () => {
   const original = await owner.selectFrom('dw_grants').selectAll().executeTakeFirstOrThrow();
-  const attrs = fixture().current.resource.attributes;
   const h = host(b);
   // A separate grant and operation for each revocation. A previous
   // revocation must never be the reason the next assertion succeeds.
@@ -172,11 +171,7 @@ test('DEL-06 D05/D06/D12: both grants, delegated limits, generation, membership 
     });
   }
   const attempt = await ready();
-  for (const blocked of ['humanBlocked', 'serviceBlocked']) {
-    await owner.updateTable('dw_cases').set({ attributes: { ...attrs, [blocked]: true } }).execute();
-    assert.equal(await h.commit(w, patch, attempt), undefined);
-  }
-  await owner.updateTable('dw_cases').set({ attributes: attrs }).execute();
+  // R-04 checks each block and restoration independently. Isolate version-only changes here.
   await counts(0);
   await sql`update dw_cases set version=8`.execute(owner);
   assert.equal(await h.commit(w, patch, attempt), undefined);
@@ -562,4 +557,80 @@ test('R-02 DW: journal survives rollback, masks an unmatched route, and reports 
   assert.deepEqual(await h.submit(w, patch), { status: 'committed', version: '8' });
   assert.equal((await records()).length, 2);
   await counts(1);
+});
+
+for (const [field, value] of Object.entries({
+  humanBlocked: true, serviceBlocked: true, owner: 'other', worker: 'other',
+})) {
+  test('R-04 DW: restoring ' + field + ' never revives W and a new issuance can commit', async () => {
+    const attempt = await ready();
+    const h = host(b);
+    const original = fixture().current.resource.attributes;
+    const changeA = patch => owner.updateTable('dw_cases').set(patch).returning('version').executeTakeFirstOrThrow();
+    const changed = await changeA({ attributes: { ...original, [field]: value } });
+    assert.equal(await h.commit(w, patch, attempt), undefined);
+    const restored = await changeA({ attributes: original });
+    assert.equal(await h.commit(w, patch, attempt), undefined);
+    assert.deepEqual([changed.version, restored.version], [8, 9]);
+    await assert.rejects(changeA({ version: 7 }), /version rollback/);
+    await counts(0, 9);
+    await issue({ id: 'DWfresh', read: 'RWfresh', operation: 'Wfresh', configure(row) {
+      row.expected_version = restored.version;
+      row.read_input.issued.resource.version = String(restored.version);
+      row.read_input.issued.generation = row.read_input.execution.generation = row.current_facts.generation = 'g7';
+    } });
+    assert.equal(await h.read({ ...rw, delegation: 'DWfresh', operation: 'RWfresh' }), true);
+    assert.deepEqual(await h.submit({ ...w, delegation: 'DWfresh', operation: 'Wfresh' }, patch),
+      { status: 'committed', version: '10' });
+    await counts(1, 9);
+  });
+}
+
+for (const [kind, stage, reason] of [
+  ['missing RW', 'reserve', 'denied'], ['duplicate W', 'reserve', 'denied'],
+  ['receipt replay', 'receipt', 'denied'], ['failed outbox', 'commit', 'error'],
+]) {
+  test('R-07 DW: one classified record for ' + kind, async () => {
+    const h = host(a);
+    if (kind === 'duplicate W') await ready(h);
+    if (stage === 'reserve') {
+      assert.equal(await h.reserve(w, patch), undefined);
+    } else {
+      assert.equal(await h.read(rw), true);
+      if (kind === 'receipt replay') {
+        assert.ok(await h.submit(w, patch));
+        await sql`update dw_grants set receipt_allowed=false`.execute(owner);
+      } else {
+        await sql`revoke insert on audit_outbox from dw_writer`.execute(owner);
+      }
+      try {
+        assert.equal(await h.submit(w, patch), undefined);
+      } finally {
+        if (kind === 'failed outbox') await sql`grant insert on audit_outbox to dw_writer`.execute(owner);
+      }
+    }
+    await counts(kind === 'receipt replay' ? 1 : 0);
+    const rows = await owner.selectFrom('delegation_refusals').select(['stage', 'reason', 'operation_id']).execute();
+    assert.deepEqual(rows, [{ stage, reason, operation_id: 'W' }]);
+  });
+}
+
+test('R-07 DW: submit reconciles a lost COMMIT reply without a spurious refusal or a second write', async () => {
+  assert.equal(await host(a).read(rw), true);
+  let written = false, lost = false;
+  const client = writerDb((text, _values, result) => {
+    if (text.includes('insert into dw_receipts')) written = true;
+    if (written && !lost && result?.command === 'COMMIT') {
+      lost = true;
+      throw new Error('simulated reply loss');
+    }
+  });
+  try {
+    assert.deepEqual(await host(client).submit(w, patch), { status: 'committed', version: '8' });
+    assert.ok(lost);
+    await counts(1);
+    assert.deepEqual(await owner.selectFrom('delegation_refusals').select('id').execute(), []);
+  } finally {
+    await client.destroy();
+  }
 });
