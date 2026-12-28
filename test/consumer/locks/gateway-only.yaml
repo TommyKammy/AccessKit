@@ -182,31 +182,31 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@accesskit-js/gateway': file:../tarballs/accesskit-js-gateway-0.1.0.tgz
-  '@accesskit-js/identity-jose': file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz
+  '@accesskit-js/gateway': file:../tarballs/accesskit-js-gateway-0.1.1.tgz
+  '@accesskit-js/identity-jose': file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz
 
 importers:
 
   .:
     dependencies:
       '@accesskit-js/gateway':
-        specifier: file:../tarballs/accesskit-js-gateway-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-gateway-0.1.0.tgz(@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz)
+        specifier: file:../tarballs/accesskit-js-gateway-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-gateway-0.1.1.tgz(@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz)
       '@accesskit-js/identity-jose':
-        specifier: file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz
+        specifier: file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz
 
 packages:
 
-  '@accesskit-js/gateway@file:../tarballs/accesskit-js-gateway-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-gateway-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/gateway@file:../tarballs/accesskit-js-gateway-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-gateway-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
     peerDependencies:
-      '@accesskit-js/core': 0.1.0
-      '@accesskit-js/enforcement': 0.1.0
-      '@accesskit-js/identity-jose': 0.1.0
-      '@accesskit-js/protector-json': 0.1.0
+      '@accesskit-js/core': 0.1.1
+      '@accesskit-js/enforcement': 0.1.1
+      '@accesskit-js/identity-jose': 0.1.1
+      '@accesskit-js/protector-json': 0.1.1
     peerDependenciesMeta:
       '@accesskit-js/core':
         optional: true
@@ -215,9 +215,9 @@ packages:
       '@accesskit-js/protector-json':
         optional: true
 
-  '@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
 
   hono@4.13.26:
@@ -229,12 +229,12 @@ packages:
 
 snapshots:
 
-  '@accesskit-js/gateway@file:../tarballs/accesskit-js-gateway-0.1.0.tgz(@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz)':
+  '@accesskit-js/gateway@file:../tarballs/accesskit-js-gateway-0.1.1.tgz(@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz)':
     dependencies:
-      '@accesskit-js/identity-jose': file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz
+      '@accesskit-js/identity-jose': file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz
       hono: 4.13.26
 
-  '@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz':
+  '@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz':
     dependencies:
       jose: 6.2.19
 

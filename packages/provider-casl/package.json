@@ -1,6 +1,6 @@
 {
   "name": "@accesskit-js/provider-casl",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "AccessKit RuleMatchProvider backed by @casl/ability (public API only, ADR-001/017).",
   "license": "MIT",

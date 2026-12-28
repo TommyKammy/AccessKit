@@ -1,6 +1,6 @@
 {
   "name": "@accesskit-js/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "AccessKit pure core: public contract types and constants (no runtime dependencies, no DOM/Node APIs).",
   "license": "MIT",

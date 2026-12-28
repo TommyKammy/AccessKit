@@ -2,7 +2,7 @@
 
 [初回リリース計画](../first-release.md)のうち、配布単位、版、利用側が必要とする依存と入口を定める。[ADR-064](../../adr/ADR-064-first-release-policy.md)、[ADR-066](../../adr/ADR-066-public-api.md)、[ADR-067](../../adr/ADR-067-runtime-support.md)、[ADR-070](../../adr/ADR-070-private-route-registration.md)に従う。[検証結果](../../measurements/REL-01-distribution.md)も参照。
 
-**13パッケージはすべて `0.1.0` とし、ソースと通常梱包は `private: true` を維持する。** [REL-07の公開候補](../rel-07/publication.md)だけは許可した13件の検査済みコピーに公開設定を適用し、別の審査値で照合する。 ルートと参照ホストは開発専用の `0.0.0` のまま。公開名と[依存・権利表示の確認状況](../../measurements/REL-06-dependencies.md)はREL-06に記録する。公開の許可、タグ作成、npm配布は含まない。
+**13パッケージはすべて `0.1.1` とし、ソースと通常梱包は `private: true` を維持する。** [REL-07の公開候補](../rel-07/publication.md)だけは許可した13件の検査済みコピーに公開設定を適用し、別の審査値で照合する。 ルートと参照ホストは開発専用の `0.0.0` のまま。公開名と[依存・権利表示の確認状況](../../measurements/REL-06-dependencies.md)はREL-06に記録する。公開の許可、タグ作成、npm配布は含まない。
 
 ## 名前、入口、依存
 
@@ -24,9 +24,9 @@
 | audit | `.` | — | — |
 | audit-kysely | `.` | — | audit、kysely 0.29.9 |
 
-- workspace内の製品参照は `workspace:*` を使う。梱包後の製品間依存とpeerはすべて `0.1.0` に固定する。ホストはcoreなどのインスタンスを共有する。Kyselyも検証済みの版だけを指定する。
+- workspace内の製品参照は `workspace:*` を使う。梱包後の製品間依存とpeerはすべて `0.1.1` に固定する。ホストはcoreなどのインスタンスを共有する。Kyselyも検証済みの版だけを指定する。
 - Gatewayの任意peerは上記3つに限る。Gateway本体とidentity-joseだけの利用側でも型検査と実行を行う。Facadeは `@accesskit-js/gateway/facade` から使う。旧 `@accesskit-js/facade` と `@accesskit-js/gateway/route` は提供しない。
-- provider-caslの `PROVIDER_VERSION` は `@accesskit-js/provider-casl@0.1.0+@casl/ability@7.1.3` となる。認可の意味論 `strict/1`、HTTPの `/v1/`、資源契約の版は独立して維持する。
+- provider-caslの `PROVIDER_VERSION` は `@accesskit-js/provider-casl@0.1.1+@casl/ability@7.1.3` となる。認可の意味論 `strict/1`、HTTPの `/v1/`、資源契約の版は独立して維持する。
 
 ## REL-02で除外した入口
 

@@ -6,7 +6,7 @@
 
 ## 対象と応答
 
-- 最新の Developer Preview を対応対象とします。現在は [0.1.0](https://github.com/TommyKammy/AccessKit/releases/tag/v0.1.0) です。
+- [GitHub Releases](https://github.com/TommyKammy/AccessKit/releases) の最新の Developer Preview を対応対象とします。
 - 受付担当はリポジトリ所有者の TommyKammy です。GitHub の非公開のやり取りで、3営業日以内の初回応答を目標とします。修正完了日の保証はありません。
 
 ## 報告に含めていただきたい情報

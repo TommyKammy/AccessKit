@@ -1,6 +1,6 @@
 {
   "name": "@accesskit-js/dlp-detectors",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "AccessKit fixed DLP detectors (D2-02, ADR-008, ADR-051): in-process, deterministic detectors for the @accesskit-js/dlp Detector port, one entry each so that a host loads only what it uses. ./email: a hand-written linear scanner (no dependency). ./phone: Japanese phone numbers with libphonenumber-js. Offsets are UTF-16 of the scanned text; the only normalization is a 1:1 width fold, so every finding maps back exactly.",
   "license": "MIT",

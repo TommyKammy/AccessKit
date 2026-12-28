@@ -1,6 +1,6 @@
 {
   "name": "@accesskit-js/gateway",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "AccessKit HTTP gateway with Bearer authentication, bounded requests and responses, strict JSON and registered upstreams. The ./facade entry composes enforcement stages into routes. Route registration stays private.",
   "license": "MIT",

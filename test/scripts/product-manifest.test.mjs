@@ -11,7 +11,7 @@ test('REL-01: private preview archives have one version, exact product pins and 
   assert.equal(Object.keys(PACKAGES).length, 13);
   for (const [dir, spec] of Object.entries(PACKAGES)) {
     const pkg = read(dir);
-    assert.equal(pkg.version, '0.1.0');
+    assert.equal(pkg.version, '0.1.1');
     assert.equal(pkg.engines.node, '>=26.13.0 <27');
     assert.equal(pkg.private, true);
     assert.deepEqual(checkProductManifest(pkg, spec), []);
