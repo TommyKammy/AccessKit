@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import bom from '../../docs/measurements/DEL-hono/distribution.cdx.json' with { type: 'json' };
+import bom from '../../docs/measurements/npm-scope/distribution.cdx.json' with { type: 'json' };
 import { PACKAGES, PRODUCT_VERSION } from '../../scripts/product-packages.mjs';
 
 const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');

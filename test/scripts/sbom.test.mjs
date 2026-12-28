@@ -46,7 +46,7 @@ test('addPackageEdges: a dependency that is not one component of the SBOM fails'
 });
 
 test('the committed workspace SBOM gives each product package the edges of its package.json', () => {
-  const committed = JSON.parse(readFileSync(join(root, 'docs/measurements/DEL-hono/workspace.cdx.json'), 'utf8'));
+  const committed = JSON.parse(readFileSync(join(root, 'docs/measurements/npm-scope/workspace.cdx.json'), 'utf8'));
   const manifests = workspaceManifests();
   assert.equal(manifests.length, 13);
   const products = committed.components.filter(c => c.group === '@accesskit-js');
