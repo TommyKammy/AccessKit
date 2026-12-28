@@ -1,4 +1,4 @@
-// I3-03c: the shared confirmation (since I3-04b the product's @accesskit/plan-kysely/list, on this
+// I3-03c: the shared confirmation (since I3-04b the product's @accesskit-js/plan-kysely/list, on this
 // host's tickets and principals) on a real PostgreSQL (03 §4, INV-11). Not part of
 // `pnpm test`: run with `pnpm run test:postgres`.
 //
@@ -15,8 +15,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
-import { withAuthzContext } from '@accesskit/plan-kysely';
-import { epochConfirmed as confirmEpoch, policyHolds, rowsChanged as changedRows } from '@accesskit/plan-kysely/list';
+import { withAuthzContext } from '@accesskit-js/plan-kysely';
+import { epochConfirmed as confirmEpoch, policyHolds, rowsChanged as changedRows } from '@accesskit-js/plan-kysely/list';
 import { SCHEMA, TICKET_PRINCIPALS, TICKET_RESOURCE, grantsTo, snapshotOf } from './pg-host.mjs';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
 

@@ -1,8 +1,8 @@
-import type { ProtectedResponse } from '@accesskit/protector-json';
+import type { ProtectedResponse } from '@accesskit-js/protector-json';
 // ADR-063. One plan and one protection budget per page. The host may supply
 // rows and a continuation, never a prebuilt HTTP answer or an unsealed item.
-import { authorize, planAccess, type CompiledPolicy, type PrincipalSnapshot, type QueryPlan } from '@accesskit/core';
-import { listPresenterOf, type Awaitable, type ListPresenterPlan, type LoadedResource } from '@accesskit/enforcement';
+import { authorize, planAccess, type CompiledPolicy, type PrincipalSnapshot, type QueryPlan } from '@accesskit-js/core';
+import { listPresenterOf, type Awaitable, type ListPresenterPlan, type LoadedResource } from '@accesskit-js/enforcement';
 import type { GatewayRoute, RouteAnswer, RouteInput } from '../index.js';
 import { protectedRoute, listAnswer } from './response.js';
 

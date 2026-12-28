@@ -64,129 +64,129 @@ export const CONSUMER_DEPENDENCIES = Object.freeze({ kysely: '0.29.9', '@sinclai
  */
 export const BUNDLES = Object.freeze({
   'contract': {
-    source: "export { akField, defineResourceContract, stripAkMeta } from '@accesskit/contract';",
-    modules: (p) => p.startsWith('@accesskit/contract/') || p.startsWith('@sinclair/typebox/'),
+    source: "export { akField, defineResourceContract, stripAkMeta } from '@accesskit-js/contract';",
+    modules: (p) => p.startsWith('@accesskit-js/contract/') || p.startsWith('@sinclair/typebox/'),
   },
   'core-constants': {
-    source: "export { REASON_CODES } from '@accesskit/core';",
-    modules: (p) => p === '@accesskit/core/dist/index.js' || p === '@accesskit/core/dist/constants.js',
+    source: "export { REASON_CODES } from '@accesskit-js/core';",
+    modules: (p) => p === '@accesskit-js/core/dist/index.js' || p === '@accesskit-js/core/dist/constants.js',
   },
   'core-authz': {
-    source: "export { compilePolicy, authorize, planAccess } from '@accesskit/core';",
-    modules: (p) => p.startsWith('@accesskit/core/'),
+    source: "export { compilePolicy, authorize, planAccess } from '@accesskit-js/core';",
+    modules: (p) => p.startsWith('@accesskit-js/core/'),
     gzipBudget: 20 * 1024, // pure core
   },
   'provider-casl': {
-    source: "export { createCaslProvider } from '@accesskit/provider-casl';",
-    modules: (p) => /^(@accesskit\/provider-casl|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
+    source: "export { createCaslProvider } from '@accesskit-js/provider-casl';",
+    modules: (p) => /^(@accesskit-js\/provider-casl|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
   },
   'authz-profile': {
-    source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';",
-    modules: (p) => /^(@accesskit\/(core|provider-casl)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
+    source: "export { compilePolicy, authorize } from '@accesskit-js/core';\nexport { createCaslProvider } from '@accesskit-js/provider-casl';",
+    modules: (p) => /^(@accesskit-js\/(core|provider-casl)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
     gzipBudget: 60 * 1024, // AuthZ standard profile (provisional)
   },
   'protector-json': {
-    source: "export { projectRead, outputSchemaOf, compileProtectionProfile, protectRead, protectedSchemaOf, validateWrite, writeSchemaOf } from '@accesskit/protector-json';",
-    modules: (p) => /^@accesskit\/(core|protector-json)\//.test(p),
+    source: "export { projectRead, outputSchemaOf, compileProtectionProfile, protectRead, protectedSchemaOf, validateWrite, writeSchemaOf } from '@accesskit-js/protector-json';",
+    modules: (p) => /^@accesskit-js\/(core|protector-json)\//.test(p),
   },
   enforcement: {
-    source: "export { enforceRead, enforceWrite } from '@accesskit/enforcement';",
-    modules: (p) => /^@accesskit\/(core|protector-json|enforcement)\//.test(p),
+    source: "export { enforceRead, enforceWrite } from '@accesskit-js/enforcement';",
+    modules: (p) => /^@accesskit-js\/(core|protector-json|enforcement)\//.test(p),
   },
   'json-protection-profile': {
-    source: "export { compilePolicy, authorize } from '@accesskit/core';\nexport { createCaslProvider } from '@accesskit/provider-casl';\nexport { compileProtectionProfile } from '@accesskit/protector-json';\nexport { enforceRead, enforceWrite } from '@accesskit/enforcement';",
-    modules: (p) => /^(@accesskit\/(core|provider-casl|protector-json|enforcement)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
+    source: "export { compilePolicy, authorize } from '@accesskit-js/core';\nexport { createCaslProvider } from '@accesskit-js/provider-casl';\nexport { compileProtectionProfile } from '@accesskit-js/protector-json';\nexport { enforceRead, enforceWrite } from '@accesskit-js/enforcement';",
+    modules: (p) => /^(@accesskit-js\/(core|provider-casl|protector-json|enforcement)|@casl\/ability|@ucast\/[a-z0-9-]+)\//.test(p),
     gzipBudget: 100 * 1024, // AuthZ + projection + protection + enforcement (redact not adopted: ADR-026), provisional (08 §2)
   },
   // I1-07: the audit port includes no adapter.
   'audit-port': {
-    source: "export { validateAuditEvent } from '@accesskit/audit';",
-    modules: (p) => p === '@accesskit/audit/dist/index.js' || p === '@accesskit/audit/dist/event.js',
+    source: "export { validateAuditEvent } from '@accesskit-js/audit';",
+    modules: (p) => p === '@accesskit-js/audit/dist/index.js' || p === '@accesskit-js/audit/dist/event.js',
   },
   // D2-01: the scanner alone pulls in only the dlp package (no core, no detector).
   dlp: {
-    source: "export { compileDlpProfile, createScanner } from '@accesskit/dlp';",
-    modules: (p) => p.startsWith('@accesskit/dlp/'),
+    source: "export { compileDlpProfile, createScanner } from '@accesskit-js/dlp';",
+    modules: (p) => p.startsWith('@accesskit-js/dlp/'),
   },
   // D2-02a: the email detector pulls in no library; the phone detector only libphonenumber-js (min
   // metadata). Neither pulls in the scanner (the port is a type).
   'dlp-email': {
-    source: "export { emailDetector } from '@accesskit/dlp-detectors/email';",
-    modules: (p) => p === '@accesskit/dlp-detectors/dist/email.js' || p === '@accesskit/dlp-detectors/dist/fold.js',
+    source: "export { emailDetector } from '@accesskit-js/dlp-detectors/email';",
+    modules: (p) => p === '@accesskit-js/dlp-detectors/dist/email.js' || p === '@accesskit-js/dlp-detectors/dist/fold.js',
   },
   'dlp-phone': {
-    source: "export { phoneDetector } from '@accesskit/dlp-detectors/phone';",
-    modules: (p) => p === '@accesskit/dlp-detectors/dist/phone.js' || p === '@accesskit/dlp-detectors/dist/fold.js' || p.startsWith('libphonenumber-js/'),
+    source: "export { phoneDetector } from '@accesskit-js/dlp-detectors/phone';",
+    modules: (p) => p === '@accesskit-js/dlp-detectors/dist/phone.js' || p === '@accesskit-js/dlp-detectors/dist/fold.js' || p.startsWith('libphonenumber-js/'),
   },
   'dlp-contacts': {
-    source: "export { compileDlpProfile, createScanner } from '@accesskit/dlp';\nexport { emailDetector } from '@accesskit/dlp-detectors/email';\nexport { phoneDetector } from '@accesskit/dlp-detectors/phone';",
-    modules: (p) => /^(@accesskit\/(dlp|dlp-detectors)|libphonenumber-js)\//.test(p),
+    source: "export { compileDlpProfile, createScanner } from '@accesskit-js/dlp';\nexport { emailDetector } from '@accesskit-js/dlp-detectors/email';\nexport { phoneDetector } from '@accesskit-js/dlp-detectors/phone';",
+    modules: (p) => /^(@accesskit-js\/(dlp|dlp-detectors)|libphonenumber-js)\//.test(p),
   },
   // I3-01a: the plan adapter pulls in only itself and Kysely (neutral platform: no Node built-ins).
   // I3-04a: the root entry never pulls in the cursor store.
   'plan-kysely': {
-    source: "export { whereOf, pageOf, attributesOf, checkMapping } from '@accesskit/plan-kysely';",
-    modules: (p) => p === '@accesskit/plan-kysely/dist/index.js' || p === '@accesskit/plan-kysely/dist/names.js' || p.startsWith('kysely/'),
+    source: "export { whereOf, pageOf, attributesOf, checkMapping } from '@accesskit-js/plan-kysely';",
+    modules: (p) => p === '@accesskit-js/plan-kysely/dist/index.js' || p === '@accesskit-js/plan-kysely/dist/names.js' || p.startsWith('kysely/'),
   },
   // I3-04a: the cursor store with Web Crypto (neutral platform: no Node built-ins); checkRls from the root entry.
   'plan-kysely-cursor': {
-    source: "export { cursorTableStatements, checkCursorTable, issueCursor, findCursor, forgetCursor, sweepExpired, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';",
-    modules: (p) => /^@accesskit\/plan-kysely\/dist\/(cursor|index|names)\.js$/.test(p) || p.startsWith('kysely/'),
+    source: "export { cursorTableStatements, checkCursorTable, issueCursor, findCursor, forgetCursor, sweepExpired, refusalBeforePlan, refusalAfterPlan } from '@accesskit-js/plan-kysely/cursor';",
+    modules: (p) => /^@accesskit-js\/plan-kysely\/dist\/(cursor|index|names)\.js$/.test(p) || p.startsWith('kysely/'),
   },
   // I3-04b: the list page, its confirmation and the cursor store; authorize and planAccess from the core.
   'plan-kysely-list': {
-    source: "export { listPage, rowsChanged, epochConfirmed, policyHolds, checkListResource } from '@accesskit/plan-kysely/list';",
-    modules: (p) => /^@accesskit\/plan-kysely\/dist\/(list|cursor|index|names)\.js$/.test(p) || p.startsWith('@accesskit/core/') || p.startsWith('kysely/'),
+    source: "export { listPage, rowsChanged, epochConfirmed, policyHolds, checkListResource } from '@accesskit-js/plan-kysely/list';",
+    modules: (p) => /^@accesskit-js\/plan-kysely\/dist\/(list|cursor|index|names)\.js$/.test(p) || p.startsWith('@accesskit-js/core/') || p.startsWith('kysely/'),
   },
   // I3-04c: the outbox pulls in only itself, the audit port (never the Retraced adapter) and Kysely
   // (neutral platform: no Node built-ins).
   'audit-kysely': {
-    source: "export { outboxTableStatements, outboxGrantStatements, checkOutboxTable, enqueueAuditEvent, claimNext, markDelivered, markRetry, markDead, release, deliverOnce } from '@accesskit/audit-kysely';",
-    modules: (p) => p === '@accesskit/audit-kysely/dist/index.js' || p === '@accesskit/audit/dist/index.js' || p === '@accesskit/audit/dist/event.js' || p.startsWith('kysely/'),
+    source: "export { outboxTableStatements, outboxGrantStatements, checkOutboxTable, enqueueAuditEvent, claimNext, markDelivered, markRetry, markDead, release, deliverOnce } from '@accesskit-js/audit-kysely';",
+    modules: (p) => p === '@accesskit-js/audit-kysely/dist/index.js' || p === '@accesskit-js/audit/dist/index.js' || p === '@accesskit-js/audit/dist/event.js' || p.startsWith('kysely/'),
   },
   // G1-01b: the verification entry pulls in only itself and jose's Web API build (neutral platform:
   // no Node built-ins).
   'identity-jose': {
-    source: "export { compileTokenProfiles, createKeySet, verifyAccessToken } from '@accesskit/identity-jose';",
-    modules: (p) => p.startsWith('@accesskit/identity-jose/') || p.startsWith('jose/'),
+    source: "export { compileTokenProfiles, createKeySet, verifyAccessToken } from '@accesskit-js/identity-jose';",
+    modules: (p) => p.startsWith('@accesskit-js/identity-jose/') || p.startsWith('jose/'),
   },
   // G1-01c: the JWKS fetch and cache pulls in the verification entry and jose, nothing else (the
   // host's fetch; neutral platform).
   'identity-jose-jwks': {
-    source: "export { createJwksVerifier } from '@accesskit/identity-jose/jwks';",
-    modules: (p) => p.startsWith('@accesskit/identity-jose/') || p.startsWith('jose/'),
+    source: "export { createJwksVerifier } from '@accesskit-js/identity-jose/jwks';",
+    modules: (p) => p.startsWith('@accesskit-js/identity-jose/') || p.startsWith('jose/'),
   },
   // G1-02b: the gateway pulls in itself and Hono's core (the Hono class, its routers, request,
   // context and utils): no middleware, adapter or JSX module, and of the helpers only
   // helper/route, which hono-base.js itself imports (ADR-059 §2; neutral platform).
   gateway: {
-    source: "export { createGateway } from '@accesskit/gateway';",
-    modules: (p) => (p.startsWith('@accesskit/gateway/') && !p.startsWith('@accesskit/gateway/dist/facade/')) || p === 'hono/dist/helper/route/index.js'
+    source: "export { createGateway } from '@accesskit-js/gateway';",
+    modules: (p) => (p.startsWith('@accesskit-js/gateway/') && !p.startsWith('@accesskit-js/gateway/dist/facade/')) || p === 'hono/dist/helper/route/index.js'
       || (p.startsWith('hono/') && !/^hono\/dist\/(middleware|adapter|helper|jsx)\//.test(p)),
   },
   // G1-02e: ./json pulls in its own module only: no Hono, nothing else of the gateway (DOC-10 (c)).
   'gateway-json': {
-    source: "export { parseStrictJson, withinJsonLimits } from '@accesskit/gateway/json';",
-    modules: (p) => p === '@accesskit/gateway/dist/json.js',
+    source: "export { parseStrictJson, withinJsonLimits } from '@accesskit-js/gateway/json';",
+    modules: (p) => p === '@accesskit-js/gateway/dist/json.js',
   },
   // G1-03b: ./upstream pulls in its own module, the JSON check, the body reader and the path rules: no
   // Hono, no network module (fetch is the host's), nothing else of the gateway (ADR-060 §4).
   'gateway-upstream': {
-    source: "export { createUpstream } from '@accesskit/gateway/upstream';",
-    modules: (p) => ['upstream', 'json', 'body', 'route'].some((m) => p === `@accesskit/gateway/dist/${m}.js`),
+    source: "export { createUpstream } from '@accesskit-js/gateway/upstream';",
+    modules: (p) => ['upstream', 'json', 'body', 'route'].some((m) => p === `@accesskit-js/gateway/dist/${m}.js`),
   },
   // The composer can share the private registry, never the router or Hono.
   'gateway-facade': {
-    source: "export { readRoute, writeRoute, upstreamLoad, fixedRoute, listRoute, receiptRoute } from '@accesskit/gateway/facade';",
-    modules: (p) => p.startsWith('@accesskit/gateway/dist/facade/') || p === '@accesskit/gateway/dist/mark.js'
-      || p.startsWith('@accesskit/enforcement/') || p.startsWith('@accesskit/protector-json/') || p.startsWith('@accesskit/core/'),
+    source: "export { readRoute, writeRoute, upstreamLoad, fixedRoute, listRoute, receiptRoute } from '@accesskit-js/gateway/facade';",
+    modules: (p) => p.startsWith('@accesskit-js/gateway/dist/facade/') || p === '@accesskit-js/gateway/dist/mark.js'
+      || p.startsWith('@accesskit-js/enforcement/') || p.startsWith('@accesskit-js/protector-json/') || p.startsWith('@accesskit-js/core/'),
   },
   // Node only. ADR-071 keeps UTF-16 range validation inside this adapter,
   // so its bundle must exclude dlp-detectors and the phone library.
   'dlp-secretlint': {
-    source: "export { secretlintDetector } from '@accesskit/dlp-secretlint';",
+    source: "export { secretlintDetector } from '@accesskit-js/dlp-secretlint';",
     platform: 'node',
-    modules: (p) => p.startsWith('@accesskit/dlp-secretlint/')
+    modules: (p) => p.startsWith('@accesskit-js/dlp-secretlint/')
       || /^(@secretlint\/(core|profiler|types)|@textlint\/regexp-string-matcher|debug|ms|picomatch|structured-source|boundary)\//.test(p),
   },
 });
@@ -294,7 +294,7 @@ async function checkDistribution() {
     return consumerLock({ root, dir, profile, manifests, run, prepare, offline, candidate });
   }
   const all = Object.keys(report.packages);
-  if (!quickstart) report.consumer.gatewayLock = setup(minimal, 'gateway-only', ['@accesskit/gateway', '@accesskit/identity-jose'], {});
+  if (!quickstart) report.consumer.gatewayLock = setup(minimal, 'gateway-only', ['@accesskit-js/gateway', '@accesskit-js/identity-jose'], {});
   if (prepare || !ticketPg) report.consumer.lock = setup(consumer, 'standard', all, CONSUMER_DEPENDENCIES);
   if (prepare || ticketPg) report.consumer.lock = setup(prepare ? join(work, 'postgres') : consumer,
     'postgres', all, { ...CONSUMER_DEPENDENCIES, pg: '8.23.1' });
@@ -369,8 +369,8 @@ async function checkDistribution() {
     }
   }
   report.consumer.surface = checkDeclarations(declarations);
-  for (const hidden of ['@accesskit/audit/retraced', '@accesskit/dlp-detectors/offsets',
-    '@accesskit/dlp-secretlint/dist/range.js', '@accesskit/facade', '@accesskit/gateway/route', '@accesskit/gateway/dist/mark.js']) {
+  for (const hidden of ['@accesskit-js/audit/retraced', '@accesskit-js/dlp-detectors/offsets',
+    '@accesskit-js/dlp-secretlint/dist/range.js', '@accesskit-js/facade', '@accesskit-js/gateway/route', '@accesskit-js/gateway/dist/mark.js']) {
     check(!resolves(hidden), `consumer: internal type resolution for ${hidden}`);
   }
   report.consumer.runtime = JSON.parse(run(process.execPath, ['app.mjs', join(root, 'docs/plan/v0.1/fixtures')], consumer).trim().split('\n').pop());
@@ -389,7 +389,7 @@ async function checkDistribution() {
   for (const peer of ['core', 'enforcement', 'protector-json']) {
     check(!tree.some(p => p.includes('accesskit+' + peer + '@')), `gateway-only installed ${peer}`);
   }
-  writeFileSync(join(minimal, 'gateway.ts'), "import { createGateway } from '@accesskit/gateway';\nif (typeof createGateway !== 'function') throw new Error();\n");
+  writeFileSync(join(minimal, 'gateway.ts'), "import { createGateway } from '@accesskit-js/gateway';\nif (typeof createGateway !== 'function') throw new Error();\n");
   run(process.execPath, ['gateway.ts'], minimal);
   run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--module', 'nodenext', '--target', 'es2023', 'gateway.ts'], minimal);
   report.consumer.gatewayOnly = 'ok';
@@ -408,13 +408,13 @@ async function checkDistribution() {
         if (!existsSync(pkgFile)) continue;
         const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'));
         // V2-13: include transitive dependencies and aliases in the installed consumer.
-        check(pkg.name !== '@accesskit/adapter-mcp' && !pkg.name.startsWith('@modelcontextprotocol/'),
+        check(pkg.name !== '@accesskit-js/adapter-mcp' && !pkg.name.startsWith('@modelcontextprotocol/'),
           `consumer: MCP package outside the initial release scope: ${pkg.name}`);
         if (inventory.has(name) && inventory.get(name).pkg.version !== pkg.version) {
           throw new Error('Multiple installed versions of ' + name);
         }
         inventory.set(name, { dir, pkg });
-        if (name.startsWith('@accesskit/')) continue;
+        if (name.startsWith('@accesskit-js/')) continue;
         installed[name] = { version: pkg.version, license: pkg.license, notice: readdirSync(dir).some((f) => /^NOTICE/i.test(f)) };
       }
     }

@@ -1,5 +1,5 @@
-// Test helpers for @accesskit/dlp: profiles, fake detectors and a recording metrics port.
-import { compileDlpProfile } from '@accesskit/dlp';
+// Test helpers for @accesskit-js/dlp: profiles, fake detectors and a recording metrics port.
+import { compileDlpProfile } from '@accesskit-js/dlp';
 
 /** A profile document with `detectors` ([id, required] pairs, version '1') and the default classifications. */
 export function profileDoc({ detectors = [['d1', true]], classifications, mask = '[REDACTED]', direction = 'output' } = {}) {

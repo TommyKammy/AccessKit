@@ -1,5 +1,5 @@
 // G1-01e (docs/measurements/G1-01e-jwks-identity.md): faults in the JWKS fetch's encoding rule
-// (@accesskit/identity-jose/jwks, ADR-058 §5 and its amendment DOC-14, option A): the request's
+// (@accesskit-js/identity-jose/jwks, ADR-058 §5 and its amendment DOC-14, option A): the request's
 // Accept-Encoding: identity, and refusing any Content-Encoding but identity before the body is read.
 // The stage is the JWKS tests over loopback HTTP. The package is TypeScript: the first stage builds it,
 // and `after` builds the restored sources.

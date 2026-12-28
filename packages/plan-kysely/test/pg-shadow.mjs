@@ -28,11 +28,11 @@
 // code or error; the host's allow, deny or error) and, when both allow, the field names only one side
 // shows.
 import { sql } from 'kysely';
-import { authorize, planAccess } from '@accesskit/core';
-import { attributesOf, whereOf, withAuthzContext } from '@accesskit/plan-kysely';
+import { authorize, planAccess } from '@accesskit-js/core';
+import { attributesOf, whereOf, withAuthzContext } from '@accesskit-js/plan-kysely';
 import { TICKET_MAPPING, TICKET_PRINCIPALS, TICKET_RESOURCE, snapshotOf, updateTicket } from './pg-host.mjs';
 import { listPage } from './pg-list.mjs';
-import { epochConfirmed, policyHolds, rowsChanged } from '@accesskit/plan-kysely/list';
+import { epochConfirmed, policyHolds, rowsChanged } from '@accesskit-js/plan-kysely/list';
 
 /** The host's own data, as the owner (needs pg-host's schema and its bump_principal trigger function). */
 export const HOST_SCHEMA = [
@@ -225,7 +225,7 @@ export async function readTicket(db, { mode, compiled, policyEpoch, tenantId, pr
       if (mode === 'dual' && admits(mode, { accesskit: ak.outcome, host })) {
         // The confirmation (03 §4, INV-11): the row still at the version both decided on (a change of
         // the ticket moves no epoch; PR #43 review), then the principal (and the host's data, through
-        // its epoch) as decided (@accesskit/plan-kysely/list, I3-04b).
+        // its epoch) as decided (@accesskit-js/plan-kysely/list, I3-04b).
         const changed = await rowsChanged(t, TICKET_RESOURCE, { tenantId, rows: [row] });
         const epoch = await epochConfirmed(t, TICKET_PRINCIPALS, { tenantId, principalId, accessEpoch: principal.accessEpoch });
         if (changed || epoch !== 'held') {

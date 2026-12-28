@@ -1,4 +1,4 @@
-// @accesskit/core public entry: contract types, constants, compilePolicy (A1-02), authorize (A1-03),
+// @accesskit-js/core public entry: contract types, constants, compilePolicy (A1-02), authorize (A1-03),
 // describeAction (D1-01, ADR-025) and planAccess (I1-02, ADR-038).
 export type {
   Scalar,

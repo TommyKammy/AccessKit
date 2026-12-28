@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
 import { installRefusals, refusalFailures } from '../../../examples/reference-host/test/delegation/refusals.mjs';
 import { installWithdrawal, withdrawDrafts } from '../../../examples/reference-host/test/delegation/withdraw.mjs';
-import { outboxGrantStatements, outboxTableStatements } from '@accesskit/audit-kysely';
+import { outboxGrantStatements, outboxTableStatements } from '@accesskit-js/audit-kysely';
 import { compiled, fixture } from '../../core/test/delegation/fixture.mjs';
 import { prepareDelegatedRead } from '../../core/internal/delegated-read.ts';
 import { draftHost, deliverAudit } from '../../../examples/reference-host/test/delegation/draft-host.mjs';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import bom from '../../docs/measurements/DEL-hono/distribution.cdx.json' with { type: 'json' };
+import bom from '../../docs/measurements/npm-scope/distribution.cdx.json' with { type: 'json' };
 import { PACKAGES, PRODUCT_VERSION } from '../../scripts/product-packages.mjs';
 
 const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
@@ -34,7 +34,7 @@ test('REL-06: every external archive matches the reviewed version, integrity, li
     read('docs/measurements/DEL-hono/dependencies.csv').trim().split('\n').slice(1).map(line => line.split(',')),
   );
   const notice = read('NOTICE');
-  const external = bom.components.filter(c => c.group !== '@accesskit');
+  const external = bom.components.filter(c => c.group !== '@accesskit-js');
   assert.equal(external.length, 19);
   for (const c of external) {
     const name = nameOf(c);

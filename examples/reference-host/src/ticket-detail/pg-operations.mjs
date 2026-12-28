@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { checkOutboxTable, enqueueAuditEvent } from '@accesskit/audit-kysely';
-import { checkRls } from '@accesskit/plan-kysely';
+import { checkOutboxTable, enqueueAuditEvent } from '@accesskit-js/audit-kysely';
+import { checkRls } from '@accesskit-js/plan-kysely';
 
 export async function pgOperations({ db, model, tenant, lookup, readPrincipal, eligible, loaded, revoked, audit }) {
   if ((await checkOutboxTable(db)).status !== 'ok' ||

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
-import { createScanner, DLP_LIMITS } from '@accesskit/dlp';
+import { createScanner, DLP_LIMITS } from '@accesskit-js/dlp';
 import { profile, detector, finds, answers, never, recorder, live } from './support.mjs';
 
 const SECRET = 'SYNTH-SECRET-0000';

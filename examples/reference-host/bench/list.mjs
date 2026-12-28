@@ -102,7 +102,7 @@ async function child() {
   const { openProjectMembershipAuthorization } = await import('../src/host-authz.mjs');
   const { TICKET } = await import('../src/snapshot.mjs');
   const { pageQueryOf } = await import('../src/plan-sql.mjs');
-  const { planAccess } = await import('@accesskit/core');
+  const { planAccess } = await import('@accesskit-js/core');
 
   // A fixed-seed generator (xorshift32): the same rows in every run.
   let seed = 0x2468ace1;

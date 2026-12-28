@@ -6,7 +6,7 @@
 
 ## 名前、入口、依存
 
-製品名と表の短い内部依存名には `@accesskit/` を付ける。`.` はパッケージ直下を表す。全パッケージがESMで、Nodeの範囲は `>=26.13.0 <27`。実行用JSと型宣言を対応付け、型の条件を先に評価する。各パッケージの `./package.json` はメタデータ参照用。Web標準で確認する範囲は[実行環境の表](../v2-12/runtime-matrix.md)に従う。
+製品名と表の短い内部依存名には `@accesskit-js/` を付ける。`.` はパッケージ直下を表す。全パッケージがESMで、Nodeの範囲は `>=26.13.0 <27`。実行用JSと型宣言を対応付け、型の条件を先に評価する。各パッケージの `./package.json` はメタデータ参照用。Web標準で確認する範囲は[実行環境の表](../v2-12/runtime-matrix.md)に従う。
 
 | 製品名 | 初回に予定する入口（計20） | 直接依存 | 利用側のpeer |
 |---|---|---|---|
@@ -25,8 +25,8 @@
 | audit-kysely | `.` | — | audit、kysely 0.29.9 |
 
 - workspace内の製品参照は `workspace:*` を使う。梱包後の製品間依存とpeerはすべて `0.1.0` に固定する。ホストはcoreなどのインスタンスを共有する。Kyselyも検証済みの版だけを指定する。
-- Gatewayの任意peerは上記3つに限る。Gateway本体とidentity-joseだけの利用側でも型検査と実行を行う。Facadeは `@accesskit/gateway/facade` から使う。旧 `@accesskit/facade` と `@accesskit/gateway/route` は提供しない。
-- provider-caslの `PROVIDER_VERSION` は `@accesskit/provider-casl@0.1.0+@casl/ability@7.1.3` となる。認可の意味論 `strict/1`、HTTPの `/v1/`、資源契約の版は独立して維持する。
+- Gatewayの任意peerは上記3つに限る。Gateway本体とidentity-joseだけの利用側でも型検査と実行を行う。Facadeは `@accesskit-js/gateway/facade` から使う。旧 `@accesskit-js/facade` と `@accesskit-js/gateway/route` は提供しない。
+- provider-caslの `PROVIDER_VERSION` は `@accesskit-js/provider-casl@0.1.0+@casl/ability@7.1.3` となる。認可の意味論 `strict/1`、HTTPの `/v1/`、資源契約の版は独立して維持する。
 
 ## REL-02で除外した入口
 
@@ -34,8 +34,8 @@
 
 | 除外した入口 | 移設先と維持する保証 |
 |---|---|
-| `@accesskit/dlp-detectors/offsets` | [Secretlint内部のUTF-16範囲検査](../../../packages/dlp-secretlint/src/range.ts)を固定検査器と同じ入力で比較する。コードポイントからの変換は[Presidioの試験用](../../../test/support/offsets.ts)に限定する |
-| `@accesskit/audit/retraced` | [試験用adapter](../../../test/support/retraced.ts)でイベント検証、送信先の契約、再送を確認する。[ADR-048](../../adr/ADR-048-retraced-real-integration.md)は未採択 |
+| `@accesskit-js/dlp-detectors/offsets` | [Secretlint内部のUTF-16範囲検査](../../../packages/dlp-secretlint/src/range.ts)を固定検査器と同じ入力で比較する。コードポイントからの変換は[Presidioの試験用](../../../test/support/offsets.ts)に限定する |
+| `@accesskit-js/audit/retraced` | [試験用adapter](../../../test/support/retraced.ts)でイベント検証、送信先の契約、再送を確認する。[ADR-048](../../adr/ADR-048-retraced-real-integration.md)は未採択 |
 
 非公開の参照ホスト、合成データ・DDL、試験用機能、旧workspace、MCP・代理実行、Presidio adapter は配布対象外。[Quickstart](../../quickstart.md)では空の利用側に標準構成を導入する。例の合成データは利用側だけに置く。公開手順と許可リストの審査はREL-07、運用と復旧はREL-08、公開対象・版の承認はREL-14以降に行う。
 

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
 import { readDocument, sha256 } from '../policy.mjs';
 
 const reference = doc => ({ id: doc.id, revision: doc.revision, digest: sha256(JSON.stringify(doc)) });

@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { authorize, compilePolicy, planAccess } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
+import { authorize, compilePolicy, planAccess } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
 import { ticketReadContract } from '../../examples/reference-host/src/ticket-detail/store.mjs';
 
 const { compiled, def } = ticketReadContract();

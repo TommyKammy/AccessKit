@@ -1,4 +1,4 @@
-// Type-level test (tsc --noEmit): the protection types of @accesskit/protector-json are those of
+// Type-level test (tsc --noEmit): the protection types of @accesskit-js/protector-json are those of
 // contracts/11 §3 (extracted verbatim into contract-11-s3.generated.ts), except for the delta of
 // ADR-026: ProtectionResult narrows `reasonCode: string` to the closed PROTECTION_ERROR_CODES and
 // makes its members read-only, so every result is still a contract ProtectionResult.

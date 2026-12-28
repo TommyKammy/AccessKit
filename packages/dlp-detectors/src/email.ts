@@ -11,7 +11,7 @@
 // The finding covers the local part, the `@` and the domain. Work is at most 64 + 253 steps per
 // `@`, so linear in the text. Quoted local parts, IP literals and internationalized domains are not
 // detected (D2-03 measures recall).
-import type { DetectionResult, DetectorContext, DetectorPort, Finding, RegisteredDetector } from '@accesskit/dlp';
+import type { DetectionResult, DetectorContext, DetectorPort, Finding, RegisteredDetector } from '@accesskit-js/dlp';
 import { sameLength, widthFold } from './fold.js';
 
 export const EMAIL_DETECTOR_ID = 'email';

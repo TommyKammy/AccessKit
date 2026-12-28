@@ -29,7 +29,7 @@ Quickstart OK
 
 ## Ticket の動作を確認する
 
-[Ticket HTTP API](docs/api/ticket.md)では、1件のチケットを読み、状態を更新して受領証を照会する例を示します。[参照ホスト](examples/reference-host/README.md)は合成データを使います。本人の Bearer 資格をホストが検証し、Gateway と `@accesskit/gateway/facade` が次の処理をつなぎます。
+[Ticket HTTP API](docs/api/ticket.md)では、1件のチケットを読み、状態を更新して受領証を照会する例を示します。[参照ホスト](examples/reference-host/README.md)は合成データを使います。本人の Bearer 資格をホストが検証し、Gateway と `@accesskit-js/gateway/facade` が次の処理をつなぎます。
 
 | 操作 | 確認できること |
 |---|---|

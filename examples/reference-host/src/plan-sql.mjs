@@ -1,5 +1,5 @@
 // I1-02: the SQLite adapter of the list plan (ADR-007, ADR-038; 03 §5; INV-12). It turns a QueryPlan
-// from @accesskit/core's planAccess into one WHERE clause whose rows are exactly those that the
+// from @accesskit-js/core's planAccess into one WHERE clause whose rows are exactly those that the
 // per-row path (snapshot.mjs -> authorize) would allow. Column names come only from the host's fixed
 // mapping; every value is a bound parameter; nothing from a request or a plan becomes SQL text.
 //
@@ -27,12 +27,12 @@
 
 const COLUMN = /^[a-z_][a-z0-9_]{0,62}$/;
 const MAX_PAGE_ROWS = 101; // the list's largest page (100) and one more, to know whether a next page exists
-const MAX_SCALAR_BYTES = 2048; // contracts/11 §1, 04 §5 (MAX_SCALAR_BYTES in @accesskit/core)
+const MAX_SCALAR_BYTES = 2048; // contracts/11 §1, 04 §5 (MAX_SCALAR_BYTES in @accesskit-js/core)
 const MIN = BigInt(Number.MIN_SAFE_INTEGER);
 const MAX = BigInt(Number.MAX_SAFE_INTEGER);
 
 /**
- * @param {import('@accesskit/core').QueryPlan} plan an ok plan
+ * @param {import('@accesskit-js/core').QueryPlan} plan an ok plan
  * @param {{ tenantColumn: string, idColumn: string, attributes: Record<string, { column: string, type: string }> }} mapping
  * @returns {{ status: 'ok', sql: string, params: unknown[] } | { status: 'unsupported', reason: string }}
  */
@@ -109,7 +109,7 @@ export function whereOf(plan, mapping) {
  * only on a field every row of the set discloses (plan.disclosedFields), so the rows that come back
  * reveal no value of a field a row would not show. Values are bound; columns come from the mapping.
  *
- * @param {import('@accesskit/core').QueryPlan} plan an ok plan
+ * @param {import('@accesskit-js/core').QueryPlan} plan an ok plan
  * @param {Parameters<typeof whereOf>[1]} mapping
  * I1-08c: `host` is the existing host's own authorization as a condition on the same rows (written by
  * the host, never from a request or a plan: host-authz.mjs), ANDed with the plan before the filters,

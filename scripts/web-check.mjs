@@ -14,7 +14,7 @@ export function checkWebInputs(inputs) {
     if (local.includes(file)) continue;
     if (!file.startsWith('node_modules/') || file.split('/').includes('..')) throw new Error('Non-consumer Web input');
     const parts = file.slice(file.lastIndexOf('node_modules/') + 'node_modules/'.length).split('/');
-    if (parts[0] === '@accesskit') packages.add(parts[1]);
+    if (parts[0] === '@accesskit-js') packages.add(parts[1]);
     else if (!vendors.includes(parts.slice(0, parts[0].startsWith('@') ? 2 : 1).join('/'))) {
       throw new Error('Unexpected Web dependency');
     }

@@ -1,8 +1,8 @@
 // describeAction (D1-01, ADR-025): the compiled catalog's view of one resource type and action.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compilePolicy, describeAction } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
+import { compilePolicy, describeAction } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
 const compiled = (() => {

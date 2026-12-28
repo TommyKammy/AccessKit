@@ -1,5 +1,5 @@
 {
-  "name": "@accesskit/contract",
+  "name": "@accesskit-js/contract",
   "version": "0.1.0",
   "private": true,
   "description": "Build-time resource definitions, classification and schema generation for AccessKit.",

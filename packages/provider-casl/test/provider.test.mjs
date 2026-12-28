@@ -1,7 +1,7 @@
 // A1-04: the CASL RuleMatchProvider on its own (prepare / matchRules). Acceptance A04, A06, A07.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCaslProvider, PROVIDER_VERSION } from '@accesskit/provider-casl';
+import { createCaslProvider, PROVIDER_VERSION } from '@accesskit-js/provider-casl';
 import { policy } from '../../../test/support/fixtures.mjs';
 
 const rules = Object.freeze([...policy.mandatoryDenies, ...policy.grants]);
@@ -129,7 +129,7 @@ test('rules changed after prepare do not change the prepared abilities', () => {
 });
 
 test('the package exports only the provider factory and its versions', async () => {
-  const mod = await import('@accesskit/provider-casl');
+  const mod = await import('@accesskit-js/provider-casl');
   assert.deepEqual(Object.keys(mod).sort(), ['CASL_VERSION', 'PACKAGE_VERSION', 'PROVIDER_VERSION', 'createCaslProvider']);
-  await assert.rejects(import('@accesskit/provider-casl/dist/provider.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
+  await assert.rejects(import('@accesskit-js/provider-casl/dist/provider.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
 });

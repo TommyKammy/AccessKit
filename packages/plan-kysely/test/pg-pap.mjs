@@ -22,8 +22,8 @@
 //   two runs of one operation ID (unique_violation: the transaction is rolled back and answered from
 //   the committed receipt), as in pg-host.mjs.
 import { sql } from 'kysely';
-import { withAuthzContext } from '@accesskit/plan-kysely';
-import { enqueueAuditEvent } from '@accesskit/audit-kysely';
+import { withAuthzContext } from '@accesskit-js/plan-kysely';
+import { enqueueAuditEvent } from '@accesskit-js/audit-kysely';
 import { BUSY, answerOf, receiptOf, snapshotOf } from './pg-host.mjs';
 
 export const PAP_PUBLISH = 'policy.publish';

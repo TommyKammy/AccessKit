@@ -1,7 +1,7 @@
 // Build input only. The host owns the roles, conditions and maximum grants.
 // The historical classification is exercised only in isolated tests.
 import { Type } from '@sinclair/typebox';
-import { akField, defineResourceContract } from '@accesskit/contract';
+import { akField, defineResourceContract } from '@accesskit-js/contract';
 
 export function projectDefinition(billing = 'RESTRICTED') {
   if (!['INTERNAL', 'RESTRICTED'].includes(billing)) throw new TypeError('Unknown Project classification');

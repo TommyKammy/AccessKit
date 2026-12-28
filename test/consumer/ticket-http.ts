@@ -1,13 +1,13 @@
 // V2-11. Consumer-owned wiring. The verifier, current authority, transactions,
 // protection and audit belong to the host. This module has no workspace imports.
-import type { PrincipalSnapshot } from '@accesskit/core';
+import type { PrincipalSnapshot } from '@accesskit-js/core';
 import {
   createBearerAuthenticator, createGateway, type BearerOptions, type Gateway,
-} from '@accesskit/gateway';
+} from '@accesskit-js/gateway';
 import {
   listRoute, readRoute, receiptRoute, writeRoute,
   type ListRouteOptions, type ReadRouteOptions, type ReceiptRouteOptions, type WriteRouteOptions,
-} from '@accesskit/gateway/facade';
+} from '@accesskit-js/gateway/facade';
 
 interface TicketHost {
   readonly identity: BearerOptions<PrincipalSnapshot>;

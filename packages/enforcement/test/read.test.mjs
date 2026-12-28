@@ -2,11 +2,11 @@
 // the host callbacks, the stale retry, every refusal stage, and that only sealed bytes come out.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile, protectRead } from '@accesskit/protector-json';
-import * as enforcement from '@accesskit/enforcement';
-import { enforceRead, ENFORCEMENT_REASON_CODES } from '@accesskit/enforcement';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile, protectRead } from '@accesskit-js/protector-json';
+import * as enforcement from '@accesskit-js/enforcement';
+import { enforceRead, ENFORCEMENT_REASON_CODES } from '@accesskit-js/enforcement';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */

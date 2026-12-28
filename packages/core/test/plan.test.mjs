@@ -2,8 +2,8 @@
 // plan part; the DB and HTTP parts are in examples/reference-host). Runs against the built package.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorize, compilePolicy, planAccess } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
+import { authorize, compilePolicy, planAccess } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
 import { policy, catalog, policyRef, catalogRef } from '../../../test/support/fixtures.mjs';
 import { referenceProvider } from '../../../test/support/reference-provider.mjs';
 import { inPlan } from '../../../test/support/plan-evaluator.mjs';

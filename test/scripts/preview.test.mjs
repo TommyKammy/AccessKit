@@ -16,9 +16,9 @@ test('REL-07: the preview is an explicit dependency-first set with no developmen
   }
   for (const change of [
     p => p.packages.pop(),
-    p => p.packages.push('@accesskit/adapter-mcp'),
+    p => p.packages.push('@accesskit-js/adapter-mcp'),
     p => { p.packages[2] = p.packages[0]; },
-    p => { p.packages[1] = '@accesskit/reference-host'; },
+    p => { p.packages[1] = '@accesskit-js/reference-host'; },
     p => p.packages.reverse(),
     p => { p.version = '1.0.0'; },
     p => { p.registry = 'https://invalid.test/'; },
@@ -40,11 +40,11 @@ test('REL-07: only visibility and the fixed destination change on packed product
     assert.deepEqual(candidate, { ...packed, private: false, publishConfig: {
       registry: 'https://registry.npmjs.org/', access: 'public', tag: 'preview',
     } });
-    assert.equal(archiveName(spec.name), 'accesskit-' + dir + '-0.1.0.tgz');
+    assert.equal(archiveName(spec.name), 'accesskit-js-' + dir + '-0.1.0.tgz');
     assert.ok(checkProductManifest(candidate, spec).length);
     for (const change of [
       { private: false }, { publishConfig: { directory: 'test' } }, { scripts: { prepack: 'exit 1' } },
-      { name: '@accesskit/other' }, { dependencies: { extra: '1.0.0' } }, { files: ['src'] },
+      { name: '@accesskit-js/other' }, { dependencies: { extra: '1.0.0' } }, { files: ['src'] },
     ]) assert.throws(() => previewManifest({ ...packed, ...change }));
   }
 });

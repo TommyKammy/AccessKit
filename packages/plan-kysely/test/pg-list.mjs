@@ -1,7 +1,7 @@
 // I3-01d: a reference of one list page on PostgreSQL (test side; 03 §4-§5, ADR-007, ADR-037,
 // ADR-038, ADR-039; INV-11, INV-12; I1-08e §3.4). Two ways to read the page's rows:
 //
-//   batched: the product's listPage (@accesskit/plan-kysely/list, I3-04b, ADR-055 P2): the clause
+//   batched: the product's listPage (@accesskit-js/plan-kysely/list, I3-04b, ADR-055 P2): the clause
 //     selects the rows themselves, each is decided from that one read; then one statement reads the
 //     page's rows again and one reads the principal's epoch again. Its presenter (I3-04d, DOC-11) is
 //     PLAIN_PRESENTER unless the call gives one: the allowed values as they are, which is what the
@@ -14,7 +14,7 @@
 // Both decide each row with the same authorize on the same snapshot and the same columns, confirm
 // the page after its rows (03 §4, INV-11: the rows, then the epoch, with the product's rowsChanged and
 // epochConfirmed), try once more on a change, and refuse a policy that is no longer the tenant's
-// (`policy_changed`, PR #42 review). The cursor goes to the shared store (@accesskit/plan-kysely/cursor).
+// (`policy_changed`, PR #42 review). The cursor goes to the shared store (@accesskit-js/plan-kysely/cursor).
 //
 // Indexes and statistics (LIST_SCHEMA):
 // - The clause compares and orders strings under COLLATE "C" (ADR-037). An index serves that only if
@@ -32,10 +32,10 @@
 //   estimate, and the index is used.
 
 import { sql } from 'kysely';
-import { authorize, planAccess } from '@accesskit/core';
-import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
-import { findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan } from '@accesskit/plan-kysely/cursor';
-import { epochConfirmed, listPage as productListPage, policyHolds, rowsChanged } from '@accesskit/plan-kysely/list';
+import { authorize, planAccess } from '@accesskit-js/core';
+import { attributesOf, pageOf, withAuthzContext } from '@accesskit-js/plan-kysely';
+import { findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan } from '@accesskit-js/plan-kysely/cursor';
+import { epochConfirmed, listPage as productListPage, policyHolds, rowsChanged } from '@accesskit-js/plan-kysely/list';
 import { TICKET_MAPPING, TICKET_PRINCIPALS, TICKET_RESOURCE, snapshotOf } from './pg-host.mjs';
 
 export const LIST_INDEXES = [
@@ -59,7 +59,7 @@ export const MAX_LIMIT = 100;
 /**
  * The presenter the batched page uses unless the call gives one: the source's values as they are,
  * every field of the Ticket read shown (no read profile, no DLP). The protected presenter is
- * @accesskit/enforcement's listPresenterOf (list.pg.mjs, I3-04d).
+ * @accesskit-js/enforcement's listPresenterOf (list.pg.mjs, I3-04d).
  */
 export const PLAIN_PRESENTER = Object.freeze({
   shownFields: Object.freeze(['id', 'title', 'status', 'internalNote']),

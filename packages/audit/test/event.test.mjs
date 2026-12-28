@@ -2,7 +2,7 @@
 // timestamps and digests: nothing that could carry a value, a document, a token or an error message.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateAuditEvent } from '@accesskit/audit';
+import { validateAuditEvent } from '@accesskit-js/audit';
 import { ticketEvent, publishEvent, activateEvent } from './support.mjs';
 
 const at = (o, path, value) => {

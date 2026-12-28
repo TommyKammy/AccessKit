@@ -60,8 +60,8 @@
 // read (else 404). Other content under the operation ID is 409 operation_conflict. The same content is
 // 200 with the receipt as committed and the item as it is now, read as a GET (enforceRead, refreshed
 // principal, the setup's load, profile, DLP and final check); the item is left out if not delivered.
-import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
-import type { CompiledProtection } from '@accesskit/protector-json';
+import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit-js/core';
+import type { CompiledProtection } from '@accesskit-js/protector-json';
 import type {
   Awaitable,
   CallContext,
@@ -78,8 +78,8 @@ import type {
   WriteEnforcement,
   WriteEvidence,
   WritePlan,
-} from '@accesskit/enforcement';
-import { enforceRead, enforceWrite } from '@accesskit/enforcement';
+} from '@accesskit-js/enforcement';
+import { enforceRead, enforceWrite } from '@accesskit-js/enforcement';
 import type { GatewayRoute, RouteAnswer, RouteInput } from '../index.js';
 import { protectedRoute, receiptAnswer } from './response.js';
 import type { JsonValue } from '../upstream.js';

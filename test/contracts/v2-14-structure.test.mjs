@@ -6,7 +6,7 @@ import Ajv from 'ajv';
 import { Kind, ReadonlyKind, Type } from '@sinclair/typebox';
 import { TypeCompiler } from '@sinclair/typebox/compiler';
 import { Value } from '@sinclair/typebox/value';
-import { akField, defineResourceContract, stripAkMeta } from '@accesskit/contract';
+import { akField, defineResourceContract, stripAkMeta } from '@accesskit-js/contract';
 
 const document = defineResourceContract({
   name: 'Document', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',

@@ -17,9 +17,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { attributesOf, withAuthzContext } from '@accesskit/plan-kysely';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { attributesOf, withAuthzContext } from '@accesskit-js/plan-kysely';
 import { catalog, catalogRef, policy } from '../../../test/support/fixtures.mjs';
 import { SCHEMA, TICKET_MAPPING, grantsTo, snapshotOf, CURSOR_SCHEMA, cursorGrantsTo } from './pg-host.mjs';
 import { LIST_SCHEMA, listPage } from './pg-list.mjs';

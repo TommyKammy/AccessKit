@@ -1,4 +1,4 @@
-import type { AuthorizationDecision } from '@accesskit/core';
+import type { AuthorizationDecision } from '@accesskit-js/core';
 import { bindDecision } from './binding.js';
 import type { ProtectionInternal } from './profile.js';
 import type { FieldSource, ProjectionErrorCode } from './project.js';

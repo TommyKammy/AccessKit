@@ -27,7 +27,7 @@
 //      upstream load did (no body, value or ID). It cannot change the answer.
 //
 // upstreamLoad(upstream, endpoint, toLoaded, { params? }) is a setup's `load` that calls a registered
-// upstream endpoint (@accesskit/gateway/upstream, ADR-060 §4) instead of the host's own read:
+// upstream endpoint (@accesskit-js/gateway/upstream, ADR-060 §4) instead of the host's own read:
 //   - before the call, planAccess with the run's principal and epoch, for the read profile's type and
 //     action: a deny (no candidate grant, inactive, another tenant, a mandatory deny, a stale context)
 //     or an error is 404 with no upstream call (ADR-060 §5, S24). RV-02 (DOC-17 R-05):
@@ -49,9 +49,9 @@
 //   - a final check that answers 'stale' makes enforceRead read once more: the upstream is called once
 //     more, on the refreshed principal (G04). A late answer of an upstream that ignored the abort is
 //     discarded by enforceRead (E1-02) and by the upstream client (G1-03b).
-import type { CompiledPolicy, PrincipalSnapshot, ReasonCode } from '@accesskit/core';
-import { planAccess } from '@accesskit/core';
-import type { CompiledProtection } from '@accesskit/protector-json';
+import type { CompiledPolicy, PrincipalSnapshot, ReasonCode } from '@accesskit-js/core';
+import { planAccess } from '@accesskit-js/core';
+import type { CompiledProtection } from '@accesskit-js/protector-json';
 import type {
   Awaitable,
   CallContext,
@@ -62,8 +62,8 @@ import type {
   ReadEvidence,
   ReadPlan,
   Subject,
-} from '@accesskit/enforcement';
-import { enforceRead } from '@accesskit/enforcement';
+} from '@accesskit-js/enforcement';
+import { enforceRead } from '@accesskit-js/enforcement';
 import type { GatewayRoute, RouteAnswer, RouteInput } from '../index.js';
 import { protectedRoute, detailAnswer } from './response.js';
 import type { JsonValue, Upstream } from '../upstream.js';

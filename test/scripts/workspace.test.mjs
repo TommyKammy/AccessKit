@@ -16,9 +16,9 @@ test('ADR-019 requires effective settings including the age, scripts and registr
 
 test('workspace links point only to product packages and development tools are pinned', () => {
   const check = devDependencies => checkPins({ name: 'example', devDependencies });
-  assert.deepEqual(check({ '@accesskit/core': 'workspace:*', typescript: '6.0.3' }), []);
-  for (const dep of [{ '@accesskit/core': '0.0.0' }, { '@accesskit/protect': 'workspace:*' },
-    { '@accesskit/reference-host': 'workspace:*' }, { tool: '^1.0.0' }, { tool: 'file:../v2' }]) {
+  assert.deepEqual(check({ '@accesskit-js/core': 'workspace:*', typescript: '6.0.3' }), []);
+  for (const dep of [{ '@accesskit-js/core': '0.0.0' }, { '@accesskit-js/protect': 'workspace:*' },
+    { '@accesskit-js/reference-host': 'workspace:*' }, { tool: '^1.0.0' }, { tool: 'file:../v2' }]) {
     assert.equal(check(dep).length, 1);
   }
 });
@@ -31,8 +31,8 @@ test('shared children are valid, a back edge is not', () => {
 });
 
 test('consumer lock binds only the exact local file once and leaves external integrity intact', () => {
-  const archives = new Map([['accesskit-demo.tgz', 'sha512-rebuilt']]);
-  const template = '{integrity: sha512-fixed}\n{integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-demo.tgz}';
+  const archives = new Map([['accesskit-js-demo.tgz', 'sha512-rebuilt']]);
+  const template = '{integrity: sha512-fixed}\n{integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-demo.tgz}';
   const lock = bindArchives(template, archives);
   assert.equal(lock, template.replace('LOCAL_ARCHIVE', 'sha512-rebuilt'));
   assert.equal(bindArchives(lock, archives, true), template);

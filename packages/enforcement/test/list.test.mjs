@@ -4,11 +4,11 @@
 // masks or blocks; a refusal carries a stage and a code only (INV-14). Synthetic data only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { enforceRead, listPresenterOf } from '@accesskit/enforcement';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { enforceRead, listPresenterOf } from '@accesskit-js/enforcement';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
 const compiled = (() => {

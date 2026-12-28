@@ -7,9 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { outputSchemaOf, projectRead } from '@accesskit/protector-json';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { outputSchemaOf, projectRead } from '@accesskit-js/protector-json';
 import { catalog, catalogRef, SEED, RUNS } from '../support/fixtures.mjs';
 import { validPolicy, request, TICKET } from '../support/arbitraries.mjs';
 

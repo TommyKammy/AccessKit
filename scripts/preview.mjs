@@ -22,7 +22,7 @@ export function checkPreview(plan = preview) {
   for (const name of plan.packages) {
     const spec = specs.find(s => s.name === name);
     for (const [child, version] of Object.entries({ ...spec.dependencies, ...spec.peerDependencies })) {
-      if (!child.startsWith('@accesskit/')) continue;
+      if (!child.startsWith('@accesskit-js/')) continue;
       assert.ok(ordered.has(child), name + ': must follow ' + child);
       assert.equal(version, plan.version);
     }
@@ -42,7 +42,7 @@ export function previewManifest(source) {
 }
 
 export function archiveName(name) {
-  return name.replace('@accesskit/', 'accesskit-') + '-' + PRODUCT_VERSION + '.tgz';
+  return name.replace('@accesskit-js/', 'accesskit-js-') + '-' + PRODUCT_VERSION + '.tgz';
 }
 
 // Repack only the inspected contents in an isolated temporary directory. Prove that
@@ -84,7 +84,7 @@ export function checkPreviewFiles(dir, report) {
   const notice = read('NOTICE');
   assert.equal(sha256(notice), report.release.notice);
   assert.ok(notice.equals(readFileSync(new URL('../NOTICE', import.meta.url))));
-  const products = JSON.parse(sbom).components.filter(c => c.group === '@accesskit');
+  const products = JSON.parse(sbom).components.filter(c => c.group === '@accesskit-js');
   assert.deepEqual(products.map(c => c.group + '/' + c.name).sort(), [...packages].sort());
   assert.ok(lstatSync(join(dir, 'tarballs')).isDirectory());
   assert.deepEqual(readdirSync(join(dir, 'tarballs')).sort(), packages.map(archiveName).sort());

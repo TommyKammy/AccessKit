@@ -21,8 +21,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { authorize } from '@accesskit/core';
-import { compileProtectionProfile, protectRead } from '@accesskit/protector-json';
+import { authorize } from '@accesskit-js/core';
+import { compileProtectionProfile, protectRead } from '@accesskit-js/protector-json';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy } from '../src/policy.mjs';
@@ -131,7 +131,7 @@ function expected(principalId, id, protection, find) {
  * The example policy and the three profiles, by hand (policy.example.json, 02/03 semantics), for a
  * row as the store returns it: the body a host must send, or undefined (404), or BLOCKED (404, the
  * profile blocks an allowed field). Independent of
- * @accesskit/core and @accesskit/protector-json.
+ * @accesskit-js/core and @accesskit-js/protector-json.
  */
 const BLOCKED = Symbol('blocked');
 function model(p, r, profileName) {

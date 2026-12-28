@@ -15,10 +15,10 @@
 // Every detector is required: a detector that fails refuses (ADR-049). The scanners count through
 // the host's MetricsPort (contracts/11 §3 names), the same port as the enforcement runs.
 import { readFileSync } from 'node:fs';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { emailDetector } from '@accesskit/dlp-detectors/email';
-import { phoneDetector } from '@accesskit/dlp-detectors/phone';
-import { secretlintDetector } from '@accesskit/dlp-secretlint';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { emailDetector } from '@accesskit-js/dlp-detectors/email';
+import { phoneDetector } from '@accesskit-js/dlp-detectors/phone';
+import { secretlintDetector } from '@accesskit-js/dlp-secretlint';
 
 /** The fixed detectors the host registers (each call makes new instances). */
 export const fixedDetectors = () => [emailDetector(), phoneDetector(), secretlintDetector()];

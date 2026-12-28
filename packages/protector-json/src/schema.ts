@@ -4,8 +4,8 @@
 // action's disclosable fields, all optional, each of its catalog type. After a protection profile
 // (profile.ts) removed and blocked fields are gone and masked fields are the constant mask text.
 // Schemas are derived from the compiled catalog and the profile, never from the input data.
-import type { ActionDescription, CompiledPolicy } from '@accesskit/core';
-import { describeAction } from '@accesskit/core';
+import type { ActionDescription, CompiledPolicy } from '@accesskit-js/core';
+import { describeAction } from '@accesskit-js/core';
 
 export type PropertySchema =
   | { readonly type: 'string' }

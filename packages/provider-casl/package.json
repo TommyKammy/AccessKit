@@ -1,5 +1,5 @@
 {
-  "name": "@accesskit/provider-casl",
+  "name": "@accesskit-js/provider-casl",
   "version": "0.1.0",
   "private": true,
   "description": "AccessKit RuleMatchProvider backed by @casl/ability (public API only, ADR-001/017).",
@@ -23,9 +23,9 @@
     "@casl/ability": "7.1.3"
   },
   "peerDependencies": {
-    "@accesskit/core": "workspace:*"
+    "@accesskit-js/core": "workspace:*"
   },
   "devDependencies": {
-    "@accesskit/core": "workspace:*"
+    "@accesskit-js/core": "workspace:*"
   }
 }

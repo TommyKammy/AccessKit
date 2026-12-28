@@ -28,7 +28,7 @@ test('the workspace packages satisfy their boundaries', () => {
 test('V2-14 only the definition package may depend on TypeBox and no runtime uses the generator', () => {
   for (const [name, rule] of Object.entries(BOUNDARIES)) {
     assert.equal(rule.allowedDependencies.includes('@sinclair/typebox'), name === 'contract', name);
-    assert.equal(rule.allowedDependencies.includes('@accesskit/contract'), false, name);
+    assert.equal(rule.allowedDependencies.includes('@accesskit-js/contract'), false, name);
   }
   assert.deepEqual(BOUNDARIES.contract.allowedDependencies, ['@sinclair/typebox']);
   assert.deepEqual(BOUNDARIES.contract.rootOnly, ['@sinclair/typebox']);
@@ -127,20 +127,20 @@ test('ADR-070: only selected Gateway sources and tests may import the route mark
   const from = (names, spec) => `import { ${names} } from '${spec}';\n`;
   const dyn = (spec) => `const m = await import('${spec}');\n`;
   const again = (spec) => `export * from '${spec}';\n`;
-  const MARK = ['@accesskit', 'gateway', 'route'].join('/');
+  const MARK = ['@accesskit-js', 'gateway', 'route'].join('/');
   const base = mkdtempSync(join(tmpdir(), 'ak-mark-'));
   try {
     const put = (rel, text) => { mkdirSync(dirname(join(base, rel)), { recursive: true }); writeFileSync(join(base, rel), text); };
     put('packages/gateway/src/facade/fixed.ts', from('markRoute', '../mark.js'));
     put('packages/gateway/test/mark.test.mjs', from('markRoute', '../dist/mark.js'));
     put('packages/gateway/src/index.ts', from('isMarked', './mark.js'));
-    put('packages/other/src/a.ts', `${from('createGateway', '@accesskit/gateway')}${from('createUpstream', '@accesskit/gateway/upstream')}// ${MARK} in a comment\n`);
+    put('packages/other/src/a.ts', `${from('createGateway', '@accesskit-js/gateway')}${from('createUpstream', '@accesskit-js/gateway/upstream')}// ${MARK} in a comment\n`);
     put('examples/host/src/mark.mjs', 'export const local = 1;\n');
     put('examples/host/src/b.mjs', from('local', './mark.mjs'));
     assert.deepEqual(checkMarkImports(base, ['packages', 'examples']), []);
     put('examples/host/src/c.mjs', from('markRoute', MARK));
     put('examples/host/test/d.mjs', dyn('../../../packages/gateway/dist/mark.js'));
-    put('packages/enforcement/src/e.ts', again('@accesskit/gateway/dist/mark.js'));
+    put('packages/enforcement/src/e.ts', again('@accesskit-js/gateway/dist/mark.js'));
     put('test/f.mjs', from('markRoute', '../packages/gateway/src/mark.ts'));
     put('packages/gateway/src/facade/read.ts', from('markRoute', '../mark.js'));
     const v = checkMarkImports(base, ['packages', 'examples', 'test']);
@@ -152,7 +152,7 @@ test('ADR-070: only selected Gateway sources and tests may import the route mark
 
 test('ADR-070: keep authorization out of the router and Hono out of composition', () => {
   const dir = fakePackage({ src: {
-    'index.ts': "import { authorize } from '@accesskit/core';",
+    'index.ts': "import { authorize } from '@accesskit-js/core';",
     'json.ts': "export * from './facade/index.js';",
     'facade/read.ts': "import { Hono } from 'hono';",
   } });
@@ -174,7 +174,7 @@ test('V2-24 includes type cycles, multiline imports and computed module loads', 
 test('REL-14 R-25: Facade runtime shares only the mark, type links stay erased', () => {
   const dir = fakePackage({ src: {
     'facade/read.ts': "import type { A } from '../index.js'; import type { B } from '../upstream.js'; import { markRoute } from '../mark.js';",
-    'facade/write.ts': "import { createGateway } from '../index.js'; export * from '@accesskit/identity-jose/jwks'; import('../upstream.js');",
+    'facade/write.ts': "import { createGateway } from '../index.js'; export * from '@accesskit-js/identity-jose/jwks'; import('../upstream.js');",
   } });
   try {
     const errors = checkPackage(dir, BOUNDARIES.gateway);
@@ -192,14 +192,14 @@ test('DEL R-03: core/internal is pure and may reach core only through the public
       writeFileSync(join(internal, 'decision.ts'), code);
       return checkPackage(dir, BOUNDARIES.core);
     };
-    assert.deepEqual(check("import { authorize } from '@accesskit/core';"), []);
+    assert.deepEqual(check("import { authorize } from '@accesskit-js/core';"), []);
     for (const [code, expected] of [
       ['Date.now()', /clock/], ['Math.random()', /randomness/], ['crypto.randomUUID()', /randomness/],
-      ["import 'node:fs'", /outside/], ["import '@accesskit/core/private'", /outside/],
-      ["import type { X } from '@accesskit/core/dist/index.js'", /outside/],
+      ["import 'node:fs'", /outside/], ["import '@accesskit-js/core/private'", /outside/],
+      ["import type { X } from '@accesskit-js/core/dist/index.js'", /outside/],
       ["import '../src/index.js'", /leaves internal/], ["import '../test/fixture.js'", /leaves internal/],
     ]) assert.match(check(code).join('\n'), expected, code);
-    writeFileSync(join(dir, 'src/index.ts'), "import '@accesskit/core'; import '../internal/decision.js';");
-    assert.equal(check("import '@accesskit/core'").length, 2);
+    writeFileSync(join(dir, 'src/index.ts'), "import '@accesskit-js/core'; import '../internal/decision.js';");
+    assert.equal(check("import '@accesskit-js/core'").length, 2);
   } finally { rmSync(dir, { recursive: true }); }
 });

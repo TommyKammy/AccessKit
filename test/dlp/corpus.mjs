@@ -81,7 +81,7 @@ add('em-v07', 'en', 'variant', 'line break inside the domain', 'Address: ', e('t
 add('em-n01', 'en', 'negative', 'social handle', 'Follow us @example_jp on social media.');
 add('em-n02', 'en', 'negative', 'image file name with an at sign', 'Use image@2x.png for retina screens.');
 add('em-n03', 'en', 'negative', 'code annotations and CSS at-rules', 'The decorator @Override and @media screen rules.');
-add('em-n04', 'en', 'negative', 'scoped package names', 'Install @types/node and @accesskit/dlp packages.');
+add('em-n04', 'en', 'negative', 'scoped package names', 'Install @types/node and @accesskit-js/dlp packages.');
 add('em-n05', 'ja', 'negative', 'unit price notation with an at sign', '価格は5@100円です。');
 add('em-n06', 'en', 'negative', 'single-label host', 'user@localhost is not routable.');
 add('em-n07', 'en', 'negative', 'version tag with an at sign', 'Version 1.2.3@beta was released.');

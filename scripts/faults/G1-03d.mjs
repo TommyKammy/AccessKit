@@ -1,4 +1,4 @@
-// G1-03d (docs/measurements/G1-03d-write-route.md): faults in @accesskit/gateway/facade's writeRoute (contracts/11
+// G1-03d (docs/measurements/G1-03d-write-route.md): faults in @accesskit-js/gateway/facade's writeRoute (contracts/11
 // §4's body, the operation's receipt and replay, the commit's closed outcomes, the answer table, the
 // second decision after a stale or denied transaction; ADR-060 §3, ADR-040, ADR-041), the Gateway's
 // closing of the connection after a body it did not read, and the reference host's PATCH on the Gateway

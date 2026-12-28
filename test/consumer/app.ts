@@ -13,8 +13,8 @@ import {
   type PrincipalSnapshot,
   type ReasonCode,
   type RuleMatchProvider,
-} from '@accesskit/core';
-import { createCaslProvider, PROVIDER_VERSION } from '@accesskit/provider-casl';
+} from '@accesskit-js/core';
+import { createCaslProvider, PROVIDER_VERSION } from '@accesskit-js/provider-casl';
 import {
   compileProtectionProfile,
   outputSchemaOf,
@@ -32,8 +32,8 @@ import {
   type WriteSchema,
   type WriteTarget,
   type WriteValidationResult,
-} from '@accesskit/protector-json';
-import { describeAction, planAccess, type ActionDescription, type QueryPlan } from '@accesskit/core';
+} from '@accesskit-js/protector-json';
+import { describeAction, planAccess, type ActionDescription, type QueryPlan } from '@accesskit-js/core';
 import {
   createOwner,
   enforceRead,
@@ -53,12 +53,12 @@ import {
   type ReadPlan,
   type WriteEnforcement,
   type WritePlan,
-} from '@accesskit/enforcement';
-import { validateAuditEvent, type AbortSignalLike as AuditSignal, type AuditDeliveryResult, type AuditEvent, type AuditSink } from '@accesskit/audit';
-import { emailDetector, findEmails, EMAIL_DETECTOR_VERSION } from '@accesskit/dlp-detectors/email';
-import { phoneDetector, findPhones, PHONE_DETECTOR_VERSION } from '@accesskit/dlp-detectors/phone';
-import { secretlintDetector, SECRETLINT_DETECTOR_VERSION, SECRETLINT_RULE_IDS } from '@accesskit/dlp-secretlint';
-import { compileDlpProfile, createScanner, type AbortSignalLike as DlpSignal, type DetectorPort, type DlpScanner, type DlpScanResult, type RegisteredDetector } from '@accesskit/dlp';
+} from '@accesskit-js/enforcement';
+import { validateAuditEvent, type AbortSignalLike as AuditSignal, type AuditDeliveryResult, type AuditEvent, type AuditSink } from '@accesskit-js/audit';
+import { emailDetector, findEmails, EMAIL_DETECTOR_VERSION } from '@accesskit-js/dlp-detectors/email';
+import { phoneDetector, findPhones, PHONE_DETECTOR_VERSION } from '@accesskit-js/dlp-detectors/phone';
+import { secretlintDetector, SECRETLINT_DETECTOR_VERSION, SECRETLINT_RULE_IDS } from '@accesskit-js/dlp-secretlint';
+import { compileDlpProfile, createScanner, type AbortSignalLike as DlpSignal, type DetectorPort, type DlpScanner, type DlpScanResult, type RegisteredDetector } from '@accesskit-js/dlp';
 
 declare const policy: PolicyDefinition;
 declare const catalog: CatalogDefinition;
@@ -271,23 +271,23 @@ export const secretVersion: `3+secretlint.${string}` = SECRETLINT_DETECTOR_VERSI
 // @ts-expect-error the rule list is read-only
 SECRETLINT_RULE_IDS.push('x');
 // @ts-expect-error the port module is not exported
-import('@accesskit/dlp-secretlint/dist/port.js');
+import('@accesskit-js/dlp-secretlint/dist/port.js');
 // @ts-expect-error the package has no root entry
-import('@accesskit/dlp-detectors');
+import('@accesskit-js/dlp-detectors');
 // @ts-expect-error the internal modules are not exported
-import('@accesskit/dlp-detectors/dist/fold.js');
+import('@accesskit-js/dlp-detectors/dist/fold.js');
 // @ts-expect-error the internal modules are not exported
-import('@accesskit/dlp/dist/scan.js');
+import('@accesskit-js/dlp/dist/scan.js');
 // @ts-expect-error the internal modules are not exported
-import('@accesskit/audit/dist/retraced.js');
+import('@accesskit-js/audit/dist/retraced.js');
 // @ts-expect-error the internal modules are not exported
-import('@accesskit/enforcement/dist/common.js');
+import('@accesskit-js/enforcement/dist/common.js');
 // @ts-expect-error the internal modules are not exported
-import('@accesskit/core/dist/authorize.js');
+import('@accesskit-js/core/dist/authorize.js');
 // @ts-expect-error the internal modules are not exported
-import('@accesskit/provider-casl/dist/provider.js');
+import('@accesskit-js/provider-casl/dist/provider.js');
 // @ts-expect-error the internal modules are not exported
-import('@accesskit/protector-json/dist/project.js');
+import('@accesskit-js/protector-json/dist/project.js');
 
 // @ts-expect-error semanticsVersion is a literal
 compilePolicy(policy, { id: 'p', revision: 1, digest: 'd', semanticsVersion: 'strict/2' }, catalog, { id: 'c', revision: 1, digest: 'd' }, provider);
@@ -303,9 +303,9 @@ export function groupsOf(compiled: CompiledPolicy, principal: PrincipalSnapshot)
 
 // V2-14: the compiled schema retains the author's DTO type.
 import { Kind, Type, type Static, type TObject } from '@sinclair/typebox';
-import { akField, defineResourceContract, stripAkMeta, type CompiledResourceContract } from '@accesskit/contract';
+import { akField, defineResourceContract, stripAkMeta, type CompiledResourceContract } from '@accesskit-js/contract';
 // @ts-expect-error Authentication is outside the definition surface.
-import { JwtContextFactory } from '@accesskit/contract';
+import { JwtContextFactory } from '@accesskit-js/contract';
 const sample = defineResourceContract({
   name: 'Example', version: '1', tenantColumn: 'tenant_id', versionColumn: 'version',
   fieldMappings: [{ id: 'label', path: 'label', column: 'label' }],
@@ -412,15 +412,15 @@ void [stringTag, stringKind, absentCode, memberKind, invalidLabels, missingNote,
 
 // V2-16: the installed public declaration must not expose the intermediate capability.
 // @ts-expect-error - the draft is internal to protector-json.
-import type { ReadDraft } from '@accesskit/protector-json';
+import type { ReadDraft } from '@accesskit-js/protector-json';
 // @ts-expect-error - no public operation can seal a draft.
-import { sealDraft } from '@accesskit/protector-json';
+import { sealDraft } from '@accesskit-js/protector-json';
 // @ts-expect-error - no public operation can return a draft.
-import { draftRead } from '@accesskit/protector-json';
+import { draftRead } from '@accesskit-js/protector-json';
 
 // @ts-expect-error ADR-071: the adapter is for repository tests only
-import('@accesskit/audit/retraced');
+import('@accesskit-js/audit/retraced');
 // @ts-expect-error ADR-071: character offsets are internal
-import('@accesskit/dlp-detectors/offsets');
+import('@accesskit-js/dlp-detectors/offsets');
 // @ts-expect-error ADR-071: the local range check is private
-import('@accesskit/dlp-secretlint/dist/range.js');
+import('@accesskit-js/dlp-secretlint/dist/range.js');

@@ -1,7 +1,7 @@
 // DLP in the enforcement composition (D2-01b; 04 §4 D and G; ADR-008, ADR-049, ADR-050; INV-16;
 // acceptance L01, L02 on the read and write paths).
 //
-// A plan may carry DLP scanners of @accesskit/dlp (made by createScanner with a compiled profile):
+// A plan may carry DLP scanners of @accesskit-js/dlp (made by createScanner with a compiled profile):
 //   - output DLP (a profile of direction `output`) for a read and for a write's response: each string
 //     field of the protection draft (protector-json protectRead: after projection and the profile's
 //     remove / mask / block) is scanned, in the action's field order, one after the other;
@@ -28,10 +28,10 @@
 //
 // The evidence of the DLP step counts what was scanned and found, and names the detector versions
 // used and the optional detectors skipped; it holds no text, field name, range or classification.
-import type { DlpReasonCode, DlpScanner } from '@accesskit/dlp';
-import type { AuthorizationDecision } from '@accesskit/core';
-import type { CompiledProtection, FieldSource, ProtectionResult } from '@accesskit/protector-json';
-import { protectRead } from '@accesskit/protector-json';
+import type { DlpReasonCode, DlpScanner } from '@accesskit-js/dlp';
+import type { AuthorizationDecision } from '@accesskit-js/core';
+import type { CompiledProtection, FieldSource, ProtectionResult } from '@accesskit-js/protector-json';
+import { protectRead } from '@accesskit-js/protector-json';
 import type { AbortSignalLike } from './lifecycle.js';
 import { guard } from './lifecycle.js';
 
@@ -61,7 +61,7 @@ export interface DlpRecord {
 
 /**
  * 04 §5 "DLP text合計 64 KiB UTF-8/request" and "findings 512/request": the same values as the
- * scanner's per-scan limits (@accesskit/dlp DLP_LIMITS; a test keeps them equal).
+ * scanner's per-scan limits (@accesskit-js/dlp DLP_LIMITS; a test keeps them equal).
  */
 export const DLP_REQUEST_LIMITS: Readonly<{ textBytes: number; findings: number }> = Object.freeze({ textBytes: 64 * 1024, findings: 512 });
 

@@ -4,9 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { validateWrite, WRITE_ERROR_CODES, writeSchemaOf } from '@accesskit/protector-json';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { validateWrite, WRITE_ERROR_CODES, writeSchemaOf } from '@accesskit-js/protector-json';
 import { writeCatalog, writeCatalogRef, writePolicy, writePolicyRef } from '../../../test/support/write-catalog.mjs';
 
 const compileWith = (policyRef = writePolicyRef) => {

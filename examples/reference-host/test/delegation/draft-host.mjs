@@ -3,9 +3,9 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual as same } from 'node:util';
 import { sql } from 'kysely';
-import { deliverOnce, enqueueAuditEvent } from '@accesskit/audit-kysely';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { emailDetector } from '@accesskit/dlp-detectors/email';
+import { deliverOnce, enqueueAuditEvent } from '@accesskit-js/audit-kysely';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { emailDetector } from '@accesskit-js/dlp-detectors/email';
 import { fingerprintOf } from '../../src/operation.mjs';
 import { catalogRef, draftRef, permits } from './draft-policy.mjs';
 import { guarded, Refused } from './refusals.mjs';

@@ -1,4 +1,4 @@
-// G1-03b: @accesskit/gateway/upstream (ADR-060 §4; 05 §1; G05 "許可先のみ", part of G04). Calls go to
+// G1-03b: @accesskit-js/gateway/upstream (ADR-060 §4; 05 §1; G05 "許可先のみ", part of G04). Calls go to
 // loopback node:http servers through Node's own fetch: what the server receives is what was sent, and
 // what it answers is what fetch gives back (gzip decoded by fetch, redirects not followed). A few tests
 // inject a fetch to reach what a real server cannot show (a peer that ignores the abort, a stream of
@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createUpstream, UPSTREAM_LIMITS, UNAVAILABLE_REASONS, USER_AGENT } from '@accesskit/gateway/upstream';
+import { createUpstream, UPSTREAM_LIMITS, UNAVAILABLE_REASONS, USER_AGENT } from '@accesskit-js/gateway/upstream';
 
 const servers = [];
 after(() => { for (const s of servers) s.close(); });

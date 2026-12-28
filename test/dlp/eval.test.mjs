@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createScanner } from '@accesskit/dlp';
+import { createScanner } from '@accesskit-js/dlp';
 import { CLASSIFICATIONS, CORPUS, EMAIL, PHONE, SECRET } from './corpus.mjs';
 import { covers, evaluate, judge, referenceSetup } from './evaluate.mjs';
 

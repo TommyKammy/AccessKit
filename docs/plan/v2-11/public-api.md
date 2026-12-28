@@ -10,7 +10,7 @@
 
 [V2-20の利用側試験](../../../test/consumer/ticket.mjs)では、製品のtarballで契約を生成し、[参照ホスト](../../../examples/reference-host/README.md)を起動する。PostgreSQLを使う場合は4操作と配送まで実行する。[V2-21のProject](../v2-21/project.md)でも同じ配布物を使い、旧分類で確定した操作を新分類で再送する。
 
-[利用側のTypeScript例](../../../test/consumer/ticket-http.ts)は `@accesskit/core` の主体型、`@accesskit/gateway` の認証とHTTP、`@accesskit/gateway/facade` の経路だけに依存する。Gatewayのpeerのうち `core`, `enforcement`, `protector-json` は本体のみなら任意で、Facadeを使うホストは3つとも導入する。ホストが実装する `TicketHost` と `ticketGateway` はこの例のローカル定義である。ホストは `ticketGateway(host).fetch(request)` の返す `Response` をそのまま送る。送信前の再直列化、独自の許可判定による差替え、同じ操作の別経路への転送を行わない。
+[利用側のTypeScript例](../../../test/consumer/ticket-http.ts)は `@accesskit-js/core` の主体型、`@accesskit-js/gateway` の認証とHTTP、`@accesskit-js/gateway/facade` の経路だけに依存する。Gatewayのpeerのうち `core`, `enforcement`, `protector-json` は本体のみなら任意で、Facadeを使うホストは3つとも導入する。ホストが実装する `TicketHost` と `ticketGateway` はこの例のローカル定義である。ホストは `ticketGateway(host).fetch(request)` の返す `Response` をそのまま送る。送信前の再直列化、独自の許可判定による差替え、同じ操作の別経路への転送を行わない。
 
 ```ts
 const gateway = createGateway<PrincipalSnapshot>({
@@ -30,7 +30,7 @@ const gateway = createGateway<PrincipalSnapshot>({
 
 ## 2. 現行パッケージから選ぶ入口
 
-左列の前に `@accesskit/` を付けて名前付きimportを使う。型は `import type` で参照する。表には直接使う関数と主な型を挙げた。引数・戻り値に現れる補助型と判別値も契約に含む。表にない名前の直接importは初回の推奨範囲外とする。その他の定数、低水準の補助関数、メタデータ用の `package.json` は利用例の前提にしない。現行の全exportを保証したり、この採択で削除したりはしない。
+左列の前に `@accesskit-js/` を付けて名前付きimportを使う。型は `import type` で参照する。表には直接使う関数と主な型を挙げた。引数・戻り値に現れる補助型と判別値も契約に含む。表にない名前の直接importは初回の推奨範囲外とする。その他の定数、低水準の補助関数、メタデータ用の `package.json` は利用例の前提にしない。現行の全exportを保証したり、この採択で削除したりはしない。
 
 | パッケージとサブパス | 関数 | 主な型 | 使う場面 |
 |---|---|---|---|
@@ -56,7 +56,7 @@ const gateway = createGateway<PrincipalSnapshot>({
 
 ### 定義専用パッケージ（V2-14）
 
-[ルートの定義用パッケージ](../v2-14/contract.md)に `@accesskit/contract` の以下の入口を実装した。TypeBox型は生成側でだけ使う。旧workspaceの型とは互換を約束しない。
+[ルートの定義用パッケージ](../v2-14/contract.md)に `@accesskit-js/contract` の以下の入口を実装した。TypeBox型は生成側でだけ使う。旧workspaceの型とは互換を約束しない。
 
 | 入口 | 入力・出力と失敗時の扱い |
 |---|---|
@@ -69,7 +69,7 @@ const gateway = createGateway<PrincipalSnapshot>({
 汎用関数の引数を `Static<T>`、戻り値を `Static<typeof c.readSchema>` とすると、TypeScriptは任意の `T` に対して両者が一致することを証明できず、`return dto` でTS2322になる。コンパイル済み契約を扱う関数では、引数と戻り値のDTO型を同じ `readSchema` から取得する。[配布物の型試験](../../../test/consumer/app.ts)では、文字列項目に数値を渡すと型エラーになることも確認する。
 
 ```ts
-import type { CompiledResourceContract } from '@accesskit/contract';
+import type { CompiledResourceContract } from '@accesskit-js/contract';
 import type { Static, TObject } from '@sinclair/typebox';
 
 function asRead<T extends TObject>(
@@ -81,7 +81,7 @@ function asRead<T extends TObject>(
 
 この例は型の移行だけを示す。受け取った値の検証、認可、保護は各処理で行う。
 
-生成物を実行側へデータとして渡す。Ticketの更新前提は文字列、一覧終端は `nextCursor` 省略とする。旧版の整数用 `patchRequiredFields`、終端のnull、チャネル別の代理設定、`JwtContextFactory` は移植しない。`@accesskit/dlp-presidio` は個別承認を条件とする別案で、D3の審査まで公開関数を確定しない。未配布でも必須検査の免除にはならない。
+生成物を実行側へデータとして渡す。Ticketの更新前提は文字列、一覧終端は `nextCursor` 省略とする。旧版の整数用 `patchRequiredFields`、終端のnull、チャネル別の代理設定、`JwtContextFactory` は移植しない。`@accesskit-js/dlp-presidio` は個別承認を条件とする別案で、D3の審査まで公開関数を確定しない。未配布でも必須検査の免除にはならない。
 
 ## 3. 起動から要求処理まで
 
@@ -135,9 +135,9 @@ Gatewayに登録する `GatewayRoute` はFacadeの生成関数が返した値を
 
 ## 6. 利用側から除外するもの
 
-[ADR-071](../../adr/ADR-071-preview-export-boundaries.md)で `@accesskit/dlp-detectors/offsets` と `@accesskit/audit/retraced` を配布から除外した。Secretlintの範囲検査は内部で行う。Retracedは試験専用で、実結合の判断は[ADR-048](../../adr/ADR-048-retraced-real-integration.md)で保留する。13単位・20入口の実行時exportと型の全件は[配布検査用の一覧](../../../test/consumer/public-surface.json)で照合する。
+[ADR-071](../../adr/ADR-071-preview-export-boundaries.md)で `@accesskit-js/dlp-detectors/offsets` と `@accesskit-js/audit/retraced` を配布から除外した。Secretlintの範囲検査は内部で行う。Retracedは試験専用で、実結合の判断は[ADR-048](../../adr/ADR-048-retraced-real-integration.md)で保留する。13単位・20入口の実行時exportと型の全件は[配布検査用の一覧](../../../test/consumer/public-surface.json)で照合する。
 
-`markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。[V2-11時点の検証範囲](../../measurements/V2-11-public-api.md)に続き、[V2-16](../../measurements/V2-16-protection.md)で下書きと封印操作を公開入口から除外した。[ADR-070](../../adr/ADR-070-private-route-registration.md)でGatewayの経路登録と送信長管理も内部に移した。旧 `@accesskit/facade` と `@accesskit/gateway/route` は使えない。
+`markRoute`, `isMarked`, `takeSealedLength`、`draftRead`, `sealDraft`, `ReadDraft` と下書き関連型、検査器内部の位置換算を直接使わせない。`src/`・`dist/` への直接参照、テスト専用の封印関数、合成fixture・DDL、旧workspaceへの参照も含めない。MCPと代理実行は初回対象外。[V2-11時点の検証範囲](../../measurements/V2-11-public-api.md)に続き、[V2-16](../../measurements/V2-16-protection.md)で下書きと封印操作を公開入口から除外した。[ADR-070](../../adr/ADR-070-private-route-registration.md)でGatewayの経路登録と送信長管理も内部に移した。旧 `@accesskit-js/facade` と `@accesskit-js/gateway/route` は使えない。
 
 [構造化読取](../v2-16/protection.md)は `compileProtectionProfile` の第3引数で `structured: { version, contract: resource.readProtection }` を指定する。開示する自由記述の必須検査がない場合は封印しない。
 

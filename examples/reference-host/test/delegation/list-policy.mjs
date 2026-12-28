@@ -1,8 +1,8 @@
 // DEL-07. Private Case policy for separately issued DL and DL2. The service's
 // autonomous reporting role has no grant for any of these delegated operations.
 import { createHash } from 'node:crypto';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
 import { canonical } from '../../src/operation.mjs';
 
 const actions = ['read', 'list', 'search', 'count', 'aggregate'];

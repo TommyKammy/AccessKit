@@ -1,5 +1,5 @@
 // G1-01c (docs/measurements/G1-01c-jwks.md): faults in the JWKS fetch and cache of
-// @accesskit/identity-jose/jwks (ADR-058 §5; acceptance G02). The stage is the package's JWKS tests
+// @accesskit-js/identity-jose/jwks (ADR-058 §5; acceptance G02). The stage is the package's JWKS tests
 // over loopback HTTP. The package is TypeScript: the first stage builds it, and `after` builds the
 // restored sources again.
 

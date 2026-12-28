@@ -18,7 +18,7 @@
 //     with AccessKit's decision by AND (host-authz.mjs, ADR-045): `check({ principal, action, row })`
 //     -> 'allow' | 'deny' for one row, and `listClause({ principal, action })` -> { sql, params } (or
 //     undefined: no list) for the same rule in the list's SQL.
-//   - D2-02c, optional: `dlp`, `{ output?, input? }` scanners of @accesskit/dlp (dlp.mjs): `output` on
+//   - D2-02c, optional: `dlp`, `{ output?, input? }` scanners of @accesskit-js/dlp (dlp.mjs): `output` on
 //     every read of the type, `input` on an update's validated values (ADR-053).
 import { fieldSourceOf, resourceOf } from './snapshot.mjs';
 

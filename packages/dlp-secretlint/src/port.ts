@@ -1,7 +1,7 @@
 // The port of the Secretlint detector (ADR-052), apart from the library: `lint` is the call into
 // @secretlint/core (index.ts), so that every answer of the library, a throw and a wrong result
 // included, can be tested. Not exported by the package.
-import type { AbortSignalLike, DetectionResult, DetectorContext, DetectorPort, Finding } from '@accesskit/dlp';
+import type { AbortSignalLike, DetectionResult, DetectorContext, DetectorPort, Finding } from '@accesskit-js/dlp';
 import { isRangeOf } from './range.js';
 
 export const SECRETLINT_DETECTOR_ID = 'secretlint';

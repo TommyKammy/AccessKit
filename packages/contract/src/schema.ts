@@ -43,7 +43,7 @@ export function akField<T extends TSchema>(schema: T, meta: AkFieldMeta): TWithA
 
 // Enumerable symbols follow TypeBox property copies without entering JSON.
 // A versioned key lets a second installation read the same constraints.
-const stringSource = Symbol.for('@accesskit/contract/string-source/v1');
+const stringSource = Symbol.for('@accesskit-js/contract/string-source/v1');
 
 function lengthPattern(minLength?: number, maxLength?: number): string | undefined {
   // TypeBox counts UTF-16 units in native length checks. Match complete code points.

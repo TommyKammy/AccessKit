@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import * as emailEntry from '@accesskit/dlp-detectors/email';
-import * as phoneEntry from '@accesskit/dlp-detectors/phone';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import * as emailEntry from '@accesskit-js/dlp-detectors/email';
+import * as phoneEntry from '@accesskit-js/dlp-detectors/phone';
 import { isRangeOf, widthFold } from '../dist/fold.js';
 import { codePointRangeToUtf16 } from '../../../test/support/offsets.ts';
 

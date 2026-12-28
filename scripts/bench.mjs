@@ -107,10 +107,10 @@ async function child() {
   if (typeof globalThis.gc !== 'function') throw new Error('run with --expose-gc');
   const gc = () => { globalThis.gc(); globalThis.gc(); };
 
-  const { authorize, compilePolicy } = await import('@accesskit/core');
-  const { createCaslProvider } = await import('@accesskit/provider-casl');
-  const { compileProtectionProfile, projectRead, protectRead } = await import('@accesskit/protector-json');
-  const { enforceRead, enforceWrite } = await import('@accesskit/enforcement');
+  const { authorize, compilePolicy } = await import('@accesskit-js/core');
+  const { createCaslProvider } = await import('@accesskit-js/provider-casl');
+  const { compileProtectionProfile, projectRead, protectRead } = await import('@accesskit-js/protector-json');
+  const { enforceRead, enforceWrite } = await import('@accesskit-js/enforcement');
   const { catalog, catalogRef, policy } = await import('../test/support/fixtures.mjs');
   const { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } = await import('../test/support/typed-catalog.mjs');
 

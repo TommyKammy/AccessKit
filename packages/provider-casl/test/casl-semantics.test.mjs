@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMongoAbility, subject } from '@casl/ability';
-import { CASL_VERSION, PACKAGE_VERSION, PROVIDER_VERSION } from '@accesskit/provider-casl';
+import { CASL_VERSION, PACKAGE_VERSION, PROVIDER_VERSION } from '@accesskit-js/provider-casl';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const can = (conditions, attrs) => createMongoAbility([{ action: 'm', subject: 'S', ...(conditions ? { conditions } : {}) }]).can('m', subject('S', { ...attrs }));
@@ -22,7 +22,7 @@ test('the pinned versions match the installed CASL and this package', () => {
   const own = JSON.parse(readFileSync(join(here, '../package.json'), 'utf8'));
   assert.equal(own.version, PACKAGE_VERSION);
   assert.equal(own.dependencies['@casl/ability'], CASL_VERSION, 'exact pin (ADR-019)');
-  assert.equal(PROVIDER_VERSION, `@accesskit/provider-casl@${PACKAGE_VERSION}+@casl/ability@${CASL_VERSION}`);
+  assert.equal(PROVIDER_VERSION, `@accesskit-js/provider-casl@${PACKAGE_VERSION}+@casl/ability@${CASL_VERSION}`);
 });
 
 test('S02: abilities are ordered - a later allow overrides an earlier inverted rule (so: one ability per rule)', () => {

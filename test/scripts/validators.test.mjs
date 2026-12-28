@@ -1,4 +1,4 @@
-// A1-02 / ADR-021: the generated schema validators of @accesskit/core.
+// A1-02 / ADR-021: the generated schema validators of @accesskit-js/core.
 // - The committed file is exactly what scripts/build-validators.mjs generates (no drift, no edits).
 // - core's replacements for Ajv's runtime helpers agree with the Ajv originals.
 // - The generated validators agree with validators that Ajv compiles at test time from the same

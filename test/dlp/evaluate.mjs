@@ -21,10 +21,10 @@
 // The report holds case IDs, notes (descriptions written in the corpus), classifications and
 // numbers, never a text, a value or a range (INV-14).
 import { readFileSync } from 'node:fs';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { emailDetector } from '@accesskit/dlp-detectors/email';
-import { phoneDetector } from '@accesskit/dlp-detectors/phone';
-import { secretlintDetector } from '@accesskit/dlp-secretlint';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { emailDetector } from '@accesskit-js/dlp-detectors/email';
+import { phoneDetector } from '@accesskit-js/dlp-detectors/phone';
+import { secretlintDetector } from '@accesskit-js/dlp-secretlint';
 import { CLASSIFICATIONS } from './corpus.mjs';
 
 const PROFILE = new URL('../../examples/reference-host/config/ticket-output.dlp.json', import.meta.url);

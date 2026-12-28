@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { draftRead, sealDraft } from '../dist/protect.js';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile, MAX_DETECTOR_VERSIONS, protectRead } from '@accesskit/protector-json';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile, MAX_DETECTOR_VERSIONS, protectRead } from '@accesskit-js/protector-json';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
 const compiled = (() => {

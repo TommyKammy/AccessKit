@@ -1,4 +1,4 @@
-// I3-04c (ADR-057): @accesskit/audit-kysely without a database. The statements and their names, the
+// I3-04c (ADR-057): @accesskit-js/audit-kysely without a database. The statements and their names, the
 // argument checks (before any query), the write, the claim and the marks as sent, and deliverOnce
 // over a scripted database: the sink's answers in and outside the port's shapes, the deadline, the
 // cancel, a stored event that is not its row's, a lost claim. The same functions on a real PostgreSQL
@@ -6,10 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
-import { validateAuditEvent } from '@accesskit/audit';
+import { validateAuditEvent } from '@accesskit-js/audit';
 import {
   checkOutboxTable, claimNext, deliverOnce, enqueueAuditEvent, markDead, markDelivered, markRetry, outboxGrantStatements, outboxTableStatements, release,
-} from '@accesskit/audit-kysely';
+} from '@accesskit-js/audit-kysely';
 
 /** A driver whose every statement is answered by `answer(compiledQuery)` (rows, or { rows, numAffectedRows }), or fails when there is none. */
 class Scripted extends DummyDriver {

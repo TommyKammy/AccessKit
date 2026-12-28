@@ -12,9 +12,9 @@ registerHooks({
     if (resolved.url.startsWith('node:')) return resolved;
     assert.ok(resolved.url.startsWith(modules) || resolved.url.startsWith(host),
       'Reference host import outside the consumer');
-    assert.doesNotMatch(resolved.url, /node_modules\/(?:@accesskit\/contract|@sinclair\/typebox)\//);
+    assert.doesNotMatch(resolved.url, /node_modules\/(?:@accesskit-js\/contract|@sinclair\/typebox)\//);
     if (context.parentURL?.startsWith(host) && resolved.url.startsWith(modules)) {
-      assert.match(specifier, /^(?:@accesskit\/[a-z-]+(?:\/[a-z-]+)?|@hono\/node-server|kysely)$/);
+      assert.match(specifier, /^(?:@accesskit-js\/[a-z-]+(?:\/[a-z-]+)?|@hono\/node-server|kysely)$/);
     }
     return resolved;
   },

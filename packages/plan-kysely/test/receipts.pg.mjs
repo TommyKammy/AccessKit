@@ -13,10 +13,10 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
-import { validateAuditEvent } from '@accesskit/audit';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { attributesOf, withAuthzContext } from '@accesskit/plan-kysely';
+import { validateAuditEvent } from '@accesskit-js/audit';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { attributesOf, withAuthzContext } from '@accesskit-js/plan-kysely';
 import { catalog, catalogRef, policy } from '../../../test/support/fixtures.mjs';
 import { SCHEMA, TICKET_MAPPING, grantsTo, snapshotOf, updateTicket } from './pg-host.mjs';
 import { backendPid, connect, createDatabase, createRole, gate, waitsOnLock } from './pg-support.mjs';

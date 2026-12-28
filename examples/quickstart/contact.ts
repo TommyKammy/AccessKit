@@ -1,9 +1,9 @@
 // Synthetic, in-memory example. The host supplies the trusted policy, identity and row.
 import { Type } from '@sinclair/typebox';
-import { akField, defineResourceContract } from '@accesskit/contract';
-import { authorize, compilePolicy, type CatalogDefinition, type PolicyDefinition } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile, protectRead } from '@accesskit/protector-json';
+import { akField, defineResourceContract } from '@accesskit-js/contract';
+import { authorize, compilePolicy, type CatalogDefinition, type PolicyDefinition } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile, protectRead } from '@accesskit-js/protector-json';
 
 const contact = defineResourceContract({
   name: 'Contact', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',

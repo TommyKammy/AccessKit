@@ -5,9 +5,9 @@ import { PRODUCT_VERSION } from '../../scripts/product-packages.mjs';
 
 test('REL-06: public registry results distinguish existing names, versions and unknowns offline', async () => {
   assert.equal(publicNames().length, 13);
-  const name = '@accesskit/core';
+  const name = '@accesskit-js/core';
   const run = (status, body) => lookup(name, async (url, options) => {
-    assert.equal(url, 'https://registry.npmjs.org/@accesskit%2fcore');
+    assert.equal(url, 'https://registry.npmjs.org/@accesskit-js%2fcore');
     assert.equal(options.credentials, 'omit');
     assert.equal(options.redirect, 'error');
     return Response.json(body, { status });

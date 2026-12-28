@@ -4,7 +4,7 @@
 // of them. Ticket IDs repeat across tenants.
 //
 // The expected answers come from a model of the example policy written out here by hand (as in
-// gate.test.mjs), per tenant, without @accesskit/core. An ID whose row exists only in another
+// gate.test.mjs), per tenant, without @accesskit-js/core. An ID whose row exists only in another
 // tenant must be answered exactly like an ID that exists nowhere: same status, body keys, headers
 // and logged evidence. Synthetic principals and tickets only.
 import { test, before, after } from 'node:test';

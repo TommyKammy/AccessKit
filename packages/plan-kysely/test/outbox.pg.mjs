@@ -1,6 +1,6 @@
 // I3-01c: the outbox delivery across workers on a real PostgreSQL (05 §3; ADR-041, ADR-043; INV-15).
 // Not part of `pnpm test`: run with `pnpm run test:postgres`.
-// I3-04c (ADR-057): the same tests on the product API (@accesskit/audit-kysely), which replaced the
+// I3-04c (ADR-057): the same tests on the product API (@accesskit-js/audit-kysely), which replaced the
 // test-side reference pg-outbox.mjs; then its start-up check, its write and its privileges.
 //
 // The outbox claims with one UPDATE over a FOR UPDATE SKIP LOCKED subquery and a lease on the
@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { sql } from 'kysely';
 import { SCHEMA, auditEventOf, grantsTo, workerGrantsTo } from './pg-host.mjs';
 import { createRetracedSink } from '../../../test/support/retraced.ts';
-import { checkOutboxTable, claimNext, deliverOnce, enqueueAuditEvent, markDead, markDelivered, markRetry, release } from '@accesskit/audit-kysely';
+import { checkOutboxTable, claimNext, deliverOnce, enqueueAuditEvent, markDead, markDelivered, markRetry, release } from '@accesskit-js/audit-kysely';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
 
 const DATABASE = 'i301c_outbox';

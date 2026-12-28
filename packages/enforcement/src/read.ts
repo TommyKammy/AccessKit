@@ -31,9 +31,9 @@
 // decision and protection without IDs or values, the stale retry, and what confirmed a delivery.
 // Once the result is fixed, its counters go to the plan's MetricsPort (E05); the port cannot
 // change the result.
-import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
-import type { CompiledProtection, ProtectedResponse, ProtectionErrorCode } from '@accesskit/protector-json';
-import type { DlpScanner } from '@accesskit/dlp';
+import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit-js/core';
+import type { CompiledProtection, ProtectedResponse, ProtectionErrorCode } from '@accesskit-js/protector-json';
+import type { DlpScanner } from '@accesskit-js/dlp';
 import type { Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Subject } from './common.js';
 import { decideAndProtect, finalCheckContextOf, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
 import type { DlpBlockReasonCode, DlpRecord } from './dlp.js';

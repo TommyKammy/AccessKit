@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { authorize, planAccess } from '@accesskit/core';
-import { projectRead, validateWrite } from '@accesskit/protector-json';
+import { authorize, planAccess } from '@accesskit-js/core';
+import { projectRead, validateWrite } from '@accesskit-js/protector-json';
 import { activatePolicy } from '../../examples/reference-host/src/policy.mjs';
 import { ticketRulesHold } from '../../examples/reference-host/src/write.mjs';
 

@@ -3,7 +3,7 @@
 // is shown equal to it in packages/provider-casl/test/authorize-casl.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorize, compilePolicy } from '@accesskit/core';
+import { authorize, compilePolicy } from '@accesskit-js/core';
 import { policy, catalog, catalogRef, prng, SEED, RUNS } from '../../../test/support/fixtures.mjs';
 import { referenceProvider } from '../../../test/support/reference-provider.mjs';
 

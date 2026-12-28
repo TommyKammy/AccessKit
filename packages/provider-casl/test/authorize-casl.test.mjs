@@ -1,10 +1,10 @@
-// A1-04: the CASL provider through @accesskit/core (compilePolicy + authorize), against the frozen
+// A1-04: the CASL provider through @accesskit-js/core (compilePolicy + authorize), against the frozen
 // fixtures and against the test-only reference provider and evaluator (ADR-017).
 // Acceptance A04, A06, A07.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
 import { policy, catalog, policyRef, catalogRef, invalidCases, authzCases, applyPatch, prng, SEED, RUNS } from '../../../test/support/fixtures.mjs';
 import { referenceProvider } from '../../../test/support/reference-provider.mjs';
 import { referenceDecision } from '../../../test/support/reference-evaluator.mjs';

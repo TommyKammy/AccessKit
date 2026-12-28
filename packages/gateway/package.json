@@ -1,5 +1,5 @@
 {
-  "name": "@accesskit/gateway",
+  "name": "@accesskit-js/gateway",
   "version": "0.1.0",
   "private": true,
   "description": "AccessKit HTTP gateway with Bearer authentication, bounded requests and responses, strict JSON and registered upstreams. The ./facade entry composes enforcement stages into routes. Route registration stays private.",
@@ -35,27 +35,27 @@
     "hono": "4.13.26"
   },
   "peerDependencies": {
-    "@accesskit/core": "workspace:*",
-    "@accesskit/enforcement": "workspace:*",
-    "@accesskit/identity-jose": "workspace:*",
-    "@accesskit/protector-json": "workspace:*"
+    "@accesskit-js/core": "workspace:*",
+    "@accesskit-js/enforcement": "workspace:*",
+    "@accesskit-js/identity-jose": "workspace:*",
+    "@accesskit-js/protector-json": "workspace:*"
   },
   "devDependencies": {
-    "@accesskit/core": "workspace:*",
-    "@accesskit/dlp": "workspace:*",
-    "@accesskit/enforcement": "workspace:*",
-    "@accesskit/identity-jose": "workspace:*",
-    "@accesskit/protector-json": "workspace:*",
+    "@accesskit-js/core": "workspace:*",
+    "@accesskit-js/dlp": "workspace:*",
+    "@accesskit-js/enforcement": "workspace:*",
+    "@accesskit-js/identity-jose": "workspace:*",
+    "@accesskit-js/protector-json": "workspace:*",
     "@hono/node-server": "2.1.11"
   },
   "peerDependenciesMeta": {
-    "@accesskit/core": {
+    "@accesskit-js/core": {
       "optional": true
     },
-    "@accesskit/enforcement": {
+    "@accesskit-js/enforcement": {
       "optional": true
     },
-    "@accesskit/protector-json": {
+    "@accesskit-js/protector-json": {
       "optional": true
     }
   }

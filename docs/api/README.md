@@ -26,8 +26,8 @@ Quickstart は1プロセスで完結します。Ticket では[定義](../../exam
 メール欄の `mask_email` は既知の項目に対する部分マスクです。自由文中のアドレスを探す場合は検査器を使います。[Quickstart](../quickstart.md)が作成した `consumer/` で `node scan.ts` を実行すると、次の例が `Contact [MASK]` と表示します。
 
 ```ts
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { emailDetector } from '@accesskit/dlp-detectors/email';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { emailDetector } from '@accesskit-js/dlp-detectors/email';
 
 const email = emailDetector();
 const config = compileDlpProfile({
@@ -55,14 +55,14 @@ Ticket の自由文には、メール・電話・Secretlintと追加の必須検
 [Ticket の配線例](../../test/consumer/ticket-http.ts)です。利用側が `TicketHost` を実装し、起動時に `ticketGateway(host)` を呼びます。リクエストを `gateway.fetch(request)` に渡し、返された `Response` をそのまま送ります。
 
 ```ts
-import type { PrincipalSnapshot } from '@accesskit/core';
+import type { PrincipalSnapshot } from '@accesskit-js/core';
 import {
   createBearerAuthenticator, createGateway, type BearerOptions, type Gateway,
-} from '@accesskit/gateway';
+} from '@accesskit-js/gateway';
 import {
   listRoute, readRoute, receiptRoute, writeRoute,
   type ListRouteOptions, type ReadRouteOptions, type ReceiptRouteOptions, type WriteRouteOptions,
-} from '@accesskit/gateway/facade';
+} from '@accesskit-js/gateway/facade';
 
 interface TicketHost {
   readonly identity: BearerOptions<PrincipalSnapshot>;
@@ -129,40 +129,40 @@ ESM の名前付きimportを使い、型は `import type` で参照します。1
 
 | import 元 | 関数 | 型 | 用途 |
 |---|---|---|---|
-| `@accesskit/contract` | `akField`, `defineResourceContract`, `stripAkMeta` | `CompiledResourceContract` | 生成用の定義と公開Schema |
-| `@accesskit/core` | `compilePolicy`, `authorize`, `planAccess` | `PrincipalSnapshot`, `AuthorizationDecision`, `QueryPlan` | ポリシーの照合、行・項目の判定 |
-| `@accesskit/provider-casl` | `createCaslProvider` | — | core に注入する条件評価器 |
-| `@accesskit/protector-json` | `compileProtectionProfile`, `validateWrite`, `protectRead` | `ProtectedResponse` | 変更の検証と読取結果の保護 |
-| `@accesskit/enforcement` | `enforceRead`, `enforceWrite`, `listPresenterOf` | `ReadPlan`, `WritePlan` | 認可、保護、最終確認の実行 |
+| `@accesskit-js/contract` | `akField`, `defineResourceContract`, `stripAkMeta` | `CompiledResourceContract` | 生成用の定義と公開Schema |
+| `@accesskit-js/core` | `compilePolicy`, `authorize`, `planAccess` | `PrincipalSnapshot`, `AuthorizationDecision`, `QueryPlan` | ポリシーの照合、行・項目の判定 |
+| `@accesskit-js/provider-casl` | `createCaslProvider` | — | core に注入する条件評価器 |
+| `@accesskit-js/protector-json` | `compileProtectionProfile`, `validateWrite`, `protectRead` | `ProtectedResponse` | 変更の検証と読取結果の保護 |
+| `@accesskit-js/enforcement` | `enforceRead`, `enforceWrite`, `listPresenterOf` | `ReadPlan`, `WritePlan` | 認可、保護、最終確認の実行 |
 
 ### 認証・HTTP
 
 | import 元 | 関数 | 型 | 用途 |
 |---|---|---|---|
-| `@accesskit/identity-jose` | `compileTokenProfiles`, `createKeySet`, `verifyAccessToken` | `VerifyResult` | 信頼設定とアクセストークンの検証 |
-| `@accesskit/identity-jose/jwks` | `createJwksVerifier` | `JwksVerifierOptions` | ホスト指定の鍵取得と検証 |
-| `@accesskit/gateway` | `createGateway`, `createBearerAuthenticator` | `Gateway`, `BearerOptions` | HTTP受付と認証 |
-| `@accesskit/gateway/facade` | `readRoute`, `listRoute`, `writeRoute`, `receiptRoute`, `upstreamLoad`, `fixedRoute` | `ReadSetup`, `ListSetup`, `WriteSetup` | 経路登録と強制処理 |
-| `@accesskit/gateway/json` | `parseStrictJson`, `withinJsonLimits` | `JsonResult` | 入力の構文・上限検査 |
-| `@accesskit/gateway/upstream` | `createUpstream` | `UpstreamOptions` | 登録済み上流の呼出し |
+| `@accesskit-js/identity-jose` | `compileTokenProfiles`, `createKeySet`, `verifyAccessToken` | `VerifyResult` | 信頼設定とアクセストークンの検証 |
+| `@accesskit-js/identity-jose/jwks` | `createJwksVerifier` | `JwksVerifierOptions` | ホスト指定の鍵取得と検証 |
+| `@accesskit-js/gateway` | `createGateway`, `createBearerAuthenticator` | `Gateway`, `BearerOptions` | HTTP受付と認証 |
+| `@accesskit-js/gateway/facade` | `readRoute`, `listRoute`, `writeRoute`, `receiptRoute`, `upstreamLoad`, `fixedRoute` | `ReadSetup`, `ListSetup`, `WriteSetup` | 経路登録と強制処理 |
+| `@accesskit-js/gateway/json` | `parseStrictJson`, `withinJsonLimits` | `JsonResult` | 入力の構文・上限検査 |
+| `@accesskit-js/gateway/upstream` | `createUpstream` | `UpstreamOptions` | 登録済み上流の呼出し |
 
 ### 自由文検査
 
 | import 元 | 関数 | 型 | 用途 |
 |---|---|---|---|
-| `@accesskit/dlp` | `compileDlpProfile`, `createScanner` | `RegisteredDetector`, `DlpScanResult` | 必須検査と判定の集約 |
-| `@accesskit/dlp-detectors/email` | `emailDetector` | — | メールアドレス |
-| `@accesskit/dlp-detectors/phone` | `phoneDetector` | — | 国内電話番号 |
-| `@accesskit/dlp-secretlint` | `secretlintDetector` | — | 資格情報の固定ルール。Node.js専用 |
+| `@accesskit-js/dlp` | `compileDlpProfile`, `createScanner` | `RegisteredDetector`, `DlpScanResult` | 必須検査と判定の集約 |
+| `@accesskit-js/dlp-detectors/email` | `emailDetector` | — | メールアドレス |
+| `@accesskit-js/dlp-detectors/phone` | `phoneDetector` | — | 国内電話番号 |
+| `@accesskit-js/dlp-secretlint` | `secretlintDetector` | — | 資格情報の固定ルール。Node.js専用 |
 
 ### PostgreSQL・監査
 
 | import 元 | 関数 | 型 | 用途 |
 |---|---|---|---|
-| `@accesskit/plan-kysely` | `checkMapping`, `checkRls`, `withAuthzContext`, `whereOf`, `pageOf` | `PlanMapping` | 列対応、行レベルセキュリティ、検索条件 |
-| `@accesskit/plan-kysely/list` | `checkListResource`, `listPage` | `ListResource` | 一覧の構成確認、独立したページ制御 |
-| `@accesskit/plan-kysely/cursor` | `checkCursorTable`, `findCursor`, `issueCursor`, `forgetCursor` | `CursorRecord` | 継続位置の検証と管理 |
-| `@accesskit/audit` | `validateAuditEvent` | `AuditEvent`, `AuditSink` | 監査イベントと配送先の契約 |
-| `@accesskit/audit-kysely` | `checkOutboxTable`, `enqueueAuditEvent`, `deliverOnce` | `DeliveryOptions` | 取引内での記録と確定後の配送 |
+| `@accesskit-js/plan-kysely` | `checkMapping`, `checkRls`, `withAuthzContext`, `whereOf`, `pageOf` | `PlanMapping` | 列対応、行レベルセキュリティ、検索条件 |
+| `@accesskit-js/plan-kysely/list` | `checkListResource`, `listPage` | `ListResource` | 一覧の構成確認、独立したページ制御 |
+| `@accesskit-js/plan-kysely/cursor` | `checkCursorTable`, `findCursor`, `issueCursor`, `forgetCursor` | `CursorRecord` | 継続位置の検証と管理 |
+| `@accesskit-js/audit` | `validateAuditEvent` | `AuditEvent`, `AuditSink` | 監査イベントと配送先の契約 |
+| `@accesskit-js/audit-kysely` | `checkOutboxTable`, `enqueueAuditEvent`, `deliverOnce` | `DeliveryOptions` | 取引内での記録と確定後の配送 |
 
 Node.js は `>=26.13.0 <27`、参照DBは PostgreSQL 17.12以上の17系・UTF-8です。Kysely 0.29.9 と core はそれぞれホストと同じインスタンスを使います。Gateway 本体と Facade では必要なpeerが異なります。Facade には core、enforcement、protector-json も必要です。[配布仕様](../plan/rel-01/distribution.md)と[実行環境ごとの検証範囲](../plan/v2-12/runtime-matrix.md)を確認してください。

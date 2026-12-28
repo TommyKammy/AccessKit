@@ -1,5 +1,5 @@
 // ADR-069. Compile trusted, serializable contract data once. TypeBox stays at definition time.
-import type { ActionDescription } from '@accesskit/core';
+import type { ActionDescription } from '@accesskit-js/core';
 import { dataArray, dataRecord, LONE_SURROGATE } from './record.js';
 
 export type ProtectionEffect = 'remove' | 'mask' | 'block';

@@ -1,8 +1,8 @@
 {
-  "name": "@accesskit/enforcement",
+  "name": "@accesskit-js/enforcement",
   "version": "0.1.0",
   "private": true,
-  "description": "AccessKit enforcement (E1, ADR-028): composes authorization, projection, protection and the host's read or guarded command in a fixed order, and delivers only sealed bytes; optional input and output DLP with @accesskit/dlp scanners (ADR-050). No runtime dependencies. listPresenterOf (I3-04d, DOC-11) is a list page's presenter: each row through the same protection, output DLP and seal as a read, one DLP budget per request.",
+  "description": "AccessKit enforcement (E1, ADR-028): composes authorization, projection, protection and the host's read or guarded command in a fixed order, and delivers only sealed bytes; optional input and output DLP with @accesskit-js/dlp scanners (ADR-050). No runtime dependencies. listPresenterOf (I3-04d, DOC-11) is a list page's presenter: each row through the same protection, output DLP and seal as a read, one DLP budget per request.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -20,13 +20,13 @@
     "dist"
   ],
   "peerDependencies": {
-    "@accesskit/core": "workspace:*",
-    "@accesskit/dlp": "workspace:*",
-    "@accesskit/protector-json": "workspace:*"
+    "@accesskit-js/core": "workspace:*",
+    "@accesskit-js/dlp": "workspace:*",
+    "@accesskit-js/protector-json": "workspace:*"
   },
   "devDependencies": {
-    "@accesskit/core": "workspace:*",
-    "@accesskit/dlp": "workspace:*",
-    "@accesskit/protector-json": "workspace:*"
+    "@accesskit-js/core": "workspace:*",
+    "@accesskit-js/dlp": "workspace:*",
+    "@accesskit-js/protector-json": "workspace:*"
   }
 }

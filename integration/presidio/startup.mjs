@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import { verifyStartup } from '../../test/gate/startup.mjs';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { listPresenterOf } from '@accesskit/enforcement';
-import { authorize } from '@accesskit/core';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { listPresenterOf } from '@accesskit-js/enforcement';
+import { authorize } from '@accesskit-js/core';
 import { newPresidioFixture } from './fixture.mjs';
 import { presidioDetector } from '../../examples/reference-host/test/presidio-detector.mjs';
 import { prepare, principal, resource, source, decode } from '../../test/consumer/structured.mjs';

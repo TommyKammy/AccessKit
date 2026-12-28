@@ -17,7 +17,7 @@ export function extractSection1(markdown) {
   return m[1];
 }
 
-/** Protection types of §3 that @accesskit/protector-json implements (D1-02). */
+/** Protection types of §3 that @accesskit-js/protector-json implements (D1-02). */
 export const SECTION3_TYPES = Object.freeze(['ProtectedResponse', 'ProtectionEvidence', 'ProtectionResult']);
 
 /**

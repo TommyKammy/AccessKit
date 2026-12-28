@@ -3,7 +3,7 @@
 // `pnpm sbom --sbom-format cyclonedx` hangs every workspace package's dependencies on the workspace
 // root and leaves the packages themselves with no `dependsOn`. A consumer walking the graph from one
 // AccessKit package would then see no third-party dependencies (PR #93 review). This script runs
-// `pnpm sbom` and gives each `@accesskit/*` component the edges its package.json declares:
+// `pnpm sbom` and gives each `@accesskit-js/*` component the edges its package.json declares:
 // `dependencies` and `peerDependencies` (both are needed at runtime; peers are provided by the
 // consumer). Each edge must name a component of the SBOM (one version, the declared one); otherwise
 // the script fails and writes nothing. Components and dependency entries are sorted by bom-ref

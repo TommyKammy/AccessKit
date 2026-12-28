@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
-import { cursorTableStatements } from '@accesskit/plan-kysely/cursor';
-import { outboxTableStatements, outboxGrantStatements } from '@accesskit/audit-kysely';
+import { cursorTableStatements } from '@accesskit-js/plan-kysely/cursor';
+import { outboxTableStatements, outboxGrantStatements } from '@accesskit-js/audit-kysely';
 
 // Empty disposable database only. The writer and worker are independent logins.
 export async function installProject(owner, writer, worker) {

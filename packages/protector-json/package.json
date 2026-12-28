@@ -1,5 +1,5 @@
 {
-  "name": "@accesskit/protector-json",
+  "name": "@accesskit-js/protector-json",
   "version": "0.1.0",
   "private": true,
   "description": "AccessKit JSON protection: allow-list projection of flat DTOs (D1, ADR-005, ADR-025). No runtime dependencies.",
@@ -20,9 +20,9 @@
     "dist"
   ],
   "peerDependencies": {
-    "@accesskit/core": "workspace:*"
+    "@accesskit-js/core": "workspace:*"
   },
   "devDependencies": {
-    "@accesskit/core": "workspace:*"
+    "@accesskit-js/core": "workspace:*"
   }
 }

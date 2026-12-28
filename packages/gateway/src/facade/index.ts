@@ -1,6 +1,6 @@
 /**
- * @accesskit/gateway/facade (G1-03c, ADR-060 §1-§3, §5; 05 §1 "限定APIのFacade"): the layer that composes the
- * enforcement stages into the Gateway's routes. @accesskit/gateway takes only the routes this layer
+ * @accesskit-js/gateway/facade (G1-03c, ADR-060 §1-§3, §5; 05 §1 "限定APIのFacade"): the layer that composes the
+ * enforcement stages into the Gateway's routes. @accesskit-js/gateway takes only the routes this layer
  * builds (private registration, ADR-070); the Gateway's root entry stays free of the authorization
  * packages (DOC-10 (a)).
  *

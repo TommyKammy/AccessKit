@@ -25,7 +25,7 @@
 
 | 系統 | 呼出しと対象 | 配送が止まった場合 |
 |---|---|---|
-| 更新成功 | `deliverSuccess(options)` で `@accesskit/audit-kysely` の `deliverOnce` を1件実行。成功outbox全体を扱える信頼済みの配送先だけを指定する。テナント別の絞込みはない | DB時計で期限を判定。送信期限より長いリースを設定する。受信後に記録できなければ期限後に同じ `eventId` で再送する。`dead_at` は自動再送しない |
+| 更新成功 | `deliverSuccess(options)` で `@accesskit-js/audit-kysely` の `deliverOnce` を1件実行。成功outbox全体を扱える信頼済みの配送先だけを指定する。テナント別の絞込みはない | DB時計で期限を判定。送信期限より長いリースを設定する。受信後に記録できなければ期限後に同じ `eventId` で再送する。`dead_at` は自動再送しない |
 | 読取・一覧・項目拒否 | 管理設定のテナントごとに `decisionsFor(tenantId)` で取得したポートを [`deliverDecision`](../../../examples/reference-host/src/ticket-detail/decisions.mjs) に渡す。イベントIDは `decision.` と相関IDの組合せ | 最新の試行とリースを参照する。取得トークンで旧担当の確定を防ぐ。次回時刻以降に再開し、`dead` と `delivered` は再送しない。複数ワーカーの時計の整合はホストが管理する |
 
 ポーリング間隔、成功配送の再試行方針、監視と受信側の重複排除はホストの責任。ここで確認するのは少なくとも1回の配送と再照合であり、外部送信の回数が常に1回になる保証はない。

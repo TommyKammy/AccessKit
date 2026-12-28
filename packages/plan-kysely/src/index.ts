@@ -1,5 +1,5 @@
 // I3-01a: the PostgreSQL adapter of the list plan, through Kysely (ADR-037, ADR-038, ADR-039; 03 §5;
-// INV-12). It turns a QueryPlan of @accesskit/core's planAccess into one Kysely expression whose rows
+// INV-12). It turns a QueryPlan of @accesskit-js/core's planAccess into one Kysely expression whose rows
 // are exactly those that the per-row path (attributesOf -> authorize) would allow, and pages that set
 // by keyset. The SQLite adapter of the reference host (examples/reference-host/src/plan-sql.mjs) is
 // the same clause for a store without column types.
@@ -42,7 +42,7 @@
 //
 // I3-04a adds the subpath ./cursor (ADR-055 P1): the list cursors' shared store (src/cursor.ts).
 // I3-04b adds the subpath ./list (ADR-055 P2): one list page and the confirmation after a decision (src/list.ts).
-import type { AttributeType, PlanCondition, QueryPlan, Scalar } from '@accesskit/core';
+import type { AttributeType, PlanCondition, QueryPlan, Scalar } from '@accesskit-js/core';
 import { sql } from 'kysely';
 import type { Expression, Kysely, RawBuilder, SelectQueryBuilder, SqlBool } from 'kysely';
 import { COLUMN, SETTING, roundTrips } from './names.js';
@@ -84,7 +84,7 @@ export interface PageSpec {
 }
 
 const MAX_PAGE_ROWS = 101;
-/** contracts/11 §1, 04 §5 (MAX_SCALAR_BYTES in @accesskit/core). */
+/** contracts/11 §1, 04 §5 (MAX_SCALAR_BYTES in @accesskit-js/core). */
 const MAX_SCALAR_BYTES = 2048;
 const COLUMN_TYPES: Readonly<Record<AttributeType, readonly ColumnType[]>> = Object.freeze({
   string: Object.freeze(['text', 'varchar'] as const),

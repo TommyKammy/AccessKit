@@ -14,7 +14,7 @@ const req = (path, init = {}) => new Request(`http://gateway.test${path}`, { hea
 
 test('an unmarked route is a TypeError at construction; a marked one is registered', async () => {
   const route = { method: 'GET', path: '/a', handle: ok };
-  assert.throws(() => createGateway({ routes: [route], authenticate }), /built by @accesskit\/gateway\/facade/);
+  assert.throws(() => createGateway({ routes: [route], authenticate }), /built by @accesskit-js\/gateway\/facade/);
   // One unmarked route among marked ones is enough to refuse.
   assert.throws(() => createGateway({ routes: [markRoute(route), { method: 'GET', path: '/b', handle: ok }], authenticate }), TypeError);
   // A copy of a marked route (spread, structuredClone of its fields) is not marked.

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import test from 'node:test';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
 import { referenceSetup } from './evaluate.mjs';
 
 /** `p`, or an assertion failure after `ms` (a scan that ignores its deadline fails the test, never hangs it). */

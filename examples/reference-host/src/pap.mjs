@@ -22,9 +22,9 @@
 // the database at each use, its stored bytes checked again (ADR-024: at load as at publication) and
 // compiled once per digest.
 import { Database } from 'node:sqlite';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
 import { PRINCIPAL_SNAPSHOT_SQL, snapshotOfRow } from './directory.mjs';
 import { countingLog } from './metrics.mjs';
 import { documentOf, readDocument, sha256 } from './policy.mjs';
