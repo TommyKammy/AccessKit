@@ -39,7 +39,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRules = {
   // ADR-065: only the build-time generator can import TypeBox.
   contract: { pure: true, rootOnly: ['@sinclair/typebox'] },
-  core: { pure: true },
+  core: { pure: true, internalSelf: '@accesskit/core' },
   'provider-casl': { pure: true },
   'protector-json': { pure: true },
   enforcement: { pure: true },
@@ -158,7 +158,7 @@ function moduleReferences(file, text, report) {
 }
 
 /** Returns violation strings for one package directory. */
-export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [], clearedTimerIn = [], rootOnly = [], splitGateway = false } = {}) {
+export function checkPackage(pkgDir, { pure = true, internalSelf, allowedDependencies = [], allowedLibs = [], secureRandomIn = [], deadlineIn = [], clearedTimerIn = [], rootOnly = [], splitGateway = false } = {}) {
   const v = [];
   const rel = (p) => relative(root, p).split(sep).join('/');
   const pkg = readJson(join(pkgDir, 'package.json'));
@@ -178,14 +178,19 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
     }
   }
   const src = join(pkgDir, 'src');
+  const internal = join(pkgDir, 'internal');
   const graph = new Map();
-  for (const file of walk(src, '.ts')) {
+  // Private evaluators get the pure source rules without joining the emitted tree.
+  for (const file of [...walk(src, '.ts'), ...(internalSelf ? walk(internal, '.ts') : [])]) {
+    const privateFile = file.startsWith(internal + sep);
+    const sourceRoot = privateFile ? internal : src;
     const text = readFileSync(file, 'utf8');
     const inFacade = file.startsWith(join(src, 'facade') + sep);
     const { refs, runtime } = moduleReferences(file, text, reason => v.push(rel(file) + ': ' + reason));
     graph.set(file, refs.filter(s => s.startsWith('.')).map(s => resolve(dirname(file), s.replace(/\.js$/, '.ts'))));
     for (const spec of refs) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) {
+        if (privateFile && spec === internalSelf) continue;
         if (splitGateway && (inFacade ? /^(?:hono|@accesskit\/identity-jose)(?:\/|$)/.test(spec)
           : spec !== 'hono' && spec !== '@accesskit/identity-jose')) {
           v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
@@ -197,8 +202,8 @@ export function checkPackage(pkgDir, { pure = true, allowedDependencies = [], al
         v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
       } else if (splitGateway && !inFacade && resolve(dirname(file), spec).startsWith(join(src, 'facade') + sep)) {
         v.push(`${rel(file)}: import "${spec}" crosses the Gateway/Facade boundary`);
-      } else if (!resolve(dirname(file), spec).startsWith(src + sep)) {
-        v.push(`${rel(file)}: import "${spec}" leaves src/`);
+      } else if (!resolve(dirname(file), spec).startsWith(sourceRoot + sep)) {
+        v.push(`${rel(file)}: import "${spec}" leaves ${privateFile ? 'internal' : 'src'}/`);
       }
     }
     const name = relative(src, file).split(sep).join('/');

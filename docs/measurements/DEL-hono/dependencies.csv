@@ -1,0 +1,2 @@
+name,version,scope,consumers,publishedUTC,eligibleUTC,license,maintainers,GitHubAdvisory,archiveSHA512
+hono,4.13.26,product,standard postgres gateway-only,2026-12-12T13:21:23.947Z,2026-12-26T13:21:23.947Z,MIT,1,none,sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==

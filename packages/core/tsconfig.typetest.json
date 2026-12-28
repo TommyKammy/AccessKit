@@ -11,5 +11,5 @@
     "lib": ["es2023"],
     "types": []
   },
-  "include": ["test/**/*.ts"]
+  "include": ["test/**/*.ts", "internal/**/*.ts"]
 }

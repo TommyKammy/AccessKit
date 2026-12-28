@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import bom from '../../docs/measurements/REL-06-distribution.cdx.json' with { type: 'json' };
+import bom from '../../docs/measurements/DEL-hono/distribution.cdx.json' with { type: 'json' };
 import { PACKAGES, PRODUCT_VERSION } from '../../scripts/product-packages.mjs';
 
 const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
@@ -29,7 +29,10 @@ test('REL-06: all products and peers are reachable and host-only packages are ab
 });
 
 test('REL-06: every external archive matches the reviewed version, integrity, license and notice', () => {
-  const review = read('docs/measurements/V2-24-dependencies.csv').trim().split('\n').slice(1).map(line => line.split(','));
+  const previous = read('docs/measurements/V2-24-dependencies.csv').trim().split('\n').slice(1).map(line => line.split(','));
+  const review = previous.filter(([name]) => name !== 'hono').concat(
+    read('docs/measurements/DEL-hono/dependencies.csv').trim().split('\n').slice(1).map(line => line.split(',')),
+  );
   const notice = read('NOTICE');
   const external = bom.components.filter(c => c.group !== '@accesskit');
   assert.equal(external.length, 19);

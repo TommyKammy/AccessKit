@@ -220,8 +220,8 @@ packages:
     version: 0.1.0
     engines: {node: '>=26.13.0 <27'}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   jose@6.2.19:
@@ -232,12 +232,12 @@ snapshots:
   '@accesskit/gateway@file:../tarballs/accesskit-gateway-0.1.0.tgz(@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.1.0.tgz)':
     dependencies:
       '@accesskit/identity-jose': file:../tarballs/accesskit-identity-jose-0.1.0.tgz
-      hono: 4.13.23
+      hono: 4.13.26
 
   '@accesskit/identity-jose@file:../tarballs/accesskit-identity-jose-0.1.0.tgz':
     dependencies:
       jose: 6.2.19
 
-  hono@4.13.23: {}
+  hono@4.13.26: {}
 
   jose@6.2.19: {}

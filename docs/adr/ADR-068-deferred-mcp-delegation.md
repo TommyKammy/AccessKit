@@ -1,7 +1,8 @@
 # ADR-068 | MCPと代理実行の隔離、試験の保存と再開条件
 
 - 状態　**accepted**（V2-13、2026-12-21 JST、POが提案どおり採択）
-- 前提　[ADR-064 初回リリース](ADR-064-first-release-policy.md)、[ADR-065 統合構成](ADR-065-unified-architecture.md)、[ADR-066 公開API](ADR-066-public-api.md)、[ADR-067 実行環境](ADR-067-runtime-support.md) は採択済み。[ADR-036 操作主体と委譲](ADR-036-actor-and-delegation.md) は引き続き **deferred**。
+- 採択時の前提　[ADR-064 初回リリース](ADR-064-first-release-policy.md)、[ADR-065 統合構成](ADR-065-unified-architecture.md)、[ADR-066 公開API](ADR-066-public-api.md)、[ADR-067 実行環境](ADR-067-runtime-support.md) は採択済み。[ADR-036 操作主体と委譲](ADR-036-actor-and-delegation.md) は当時 **deferred**。
+- 2026-12-24 追記　[DEL-03](../measurements/DEL-03-delegation.md) で ADR-036 を採択し、§3 の手順 1・2 を代理の詳細読取に限って実施。手順 3 は新候補で行う。初回の除外と MCP の保留を維持する。
 - 決定範囲　初回からの除外は決定済み。今回は[設計・試験の保存先と復元手順](../plan/v2-13/deferred-mcp.md)、移植時の選別、再開前の審査を定める。代理実行の契約変更や提供開始は含まない。
 
 ## 決定
