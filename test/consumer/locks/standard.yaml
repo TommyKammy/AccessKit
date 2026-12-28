@@ -182,63 +182,63 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@accesskit-js/contract': file:../tarballs/accesskit-js-contract-0.1.0.tgz
-  '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.0.tgz
-  '@accesskit-js/provider-casl': file:../tarballs/accesskit-js-provider-casl-0.1.0.tgz
-  '@accesskit-js/protector-json': file:../tarballs/accesskit-js-protector-json-0.1.0.tgz
-  '@accesskit-js/enforcement': file:../tarballs/accesskit-js-enforcement-0.1.0.tgz
-  '@accesskit-js/audit': file:../tarballs/accesskit-js-audit-0.1.0.tgz
-  '@accesskit-js/dlp': file:../tarballs/accesskit-js-dlp-0.1.0.tgz
-  '@accesskit-js/dlp-detectors': file:../tarballs/accesskit-js-dlp-detectors-0.1.0.tgz
-  '@accesskit-js/dlp-secretlint': file:../tarballs/accesskit-js-dlp-secretlint-0.1.0.tgz
-  '@accesskit-js/plan-kysely': file:../tarballs/accesskit-js-plan-kysely-0.1.0.tgz
-  '@accesskit-js/audit-kysely': file:../tarballs/accesskit-js-audit-kysely-0.1.0.tgz
-  '@accesskit-js/identity-jose': file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz
-  '@accesskit-js/gateway': file:../tarballs/accesskit-js-gateway-0.1.0.tgz
+  '@accesskit-js/contract': file:../tarballs/accesskit-js-contract-0.1.1.tgz
+  '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.1.tgz
+  '@accesskit-js/provider-casl': file:../tarballs/accesskit-js-provider-casl-0.1.1.tgz
+  '@accesskit-js/protector-json': file:../tarballs/accesskit-js-protector-json-0.1.1.tgz
+  '@accesskit-js/enforcement': file:../tarballs/accesskit-js-enforcement-0.1.1.tgz
+  '@accesskit-js/audit': file:../tarballs/accesskit-js-audit-0.1.1.tgz
+  '@accesskit-js/dlp': file:../tarballs/accesskit-js-dlp-0.1.1.tgz
+  '@accesskit-js/dlp-detectors': file:../tarballs/accesskit-js-dlp-detectors-0.1.1.tgz
+  '@accesskit-js/dlp-secretlint': file:../tarballs/accesskit-js-dlp-secretlint-0.1.1.tgz
+  '@accesskit-js/plan-kysely': file:../tarballs/accesskit-js-plan-kysely-0.1.1.tgz
+  '@accesskit-js/audit-kysely': file:../tarballs/accesskit-js-audit-kysely-0.1.1.tgz
+  '@accesskit-js/identity-jose': file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz
+  '@accesskit-js/gateway': file:../tarballs/accesskit-js-gateway-0.1.1.tgz
 
 importers:
 
   .:
     dependencies:
       '@accesskit-js/audit':
-        specifier: file:../tarballs/accesskit-js-audit-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-audit-0.1.0.tgz
+        specifier: file:../tarballs/accesskit-js-audit-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-audit-0.1.1.tgz
       '@accesskit-js/audit-kysely':
-        specifier: file:../tarballs/accesskit-js-audit-kysely-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-audit-kysely-0.1.0.tgz(@accesskit-js/audit@file:../tarballs/accesskit-js-audit-0.1.0.tgz)(kysely@0.29.9)
+        specifier: file:../tarballs/accesskit-js-audit-kysely-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-audit-kysely-0.1.1.tgz(@accesskit-js/audit@file:../tarballs/accesskit-js-audit-0.1.1.tgz)(kysely@0.29.9)
       '@accesskit-js/contract':
-        specifier: file:../tarballs/accesskit-js-contract-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-contract-0.1.0.tgz
+        specifier: file:../tarballs/accesskit-js-contract-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-contract-0.1.1.tgz
       '@accesskit-js/core':
-        specifier: file:../tarballs/accesskit-js-core-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-core-0.1.0.tgz
+        specifier: file:../tarballs/accesskit-js-core-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-core-0.1.1.tgz
       '@accesskit-js/dlp':
-        specifier: file:../tarballs/accesskit-js-dlp-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-dlp-0.1.0.tgz
+        specifier: file:../tarballs/accesskit-js-dlp-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-dlp-0.1.1.tgz
       '@accesskit-js/dlp-detectors':
-        specifier: file:../tarballs/accesskit-js-dlp-detectors-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-dlp-detectors-0.1.0.tgz(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz)
+        specifier: file:../tarballs/accesskit-js-dlp-detectors-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-dlp-detectors-0.1.1.tgz(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz)
       '@accesskit-js/dlp-secretlint':
-        specifier: file:../tarballs/accesskit-js-dlp-secretlint-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-dlp-secretlint-0.1.0.tgz(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz)
+        specifier: file:../tarballs/accesskit-js-dlp-secretlint-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-dlp-secretlint-0.1.1.tgz(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz)
       '@accesskit-js/enforcement':
-        specifier: file:../tarballs/accesskit-js-enforcement-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-enforcement-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz))
+        specifier: file:../tarballs/accesskit-js-enforcement-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-enforcement-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz))
       '@accesskit-js/gateway':
-        specifier: file:../tarballs/accesskit-js-gateway-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-gateway-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)(@accesskit-js/enforcement@file:../tarballs/accesskit-js-enforcement-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)))(@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz))
+        specifier: file:../tarballs/accesskit-js-gateway-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-gateway-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)(@accesskit-js/enforcement@file:../tarballs/accesskit-js-enforcement-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)))(@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz))
       '@accesskit-js/identity-jose':
-        specifier: file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz
+        specifier: file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz
       '@accesskit-js/plan-kysely':
-        specifier: file:../tarballs/accesskit-js-plan-kysely-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-plan-kysely-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)(kysely@0.29.9)
+        specifier: file:../tarballs/accesskit-js-plan-kysely-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-plan-kysely-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)(kysely@0.29.9)
       '@accesskit-js/protector-json':
-        specifier: file:../tarballs/accesskit-js-protector-json-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)
+        specifier: file:../tarballs/accesskit-js-protector-json-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)
       '@accesskit-js/provider-casl':
-        specifier: file:../tarballs/accesskit-js-provider-casl-0.1.0.tgz
-        version: file:../tarballs/accesskit-js-provider-casl-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)
+        specifier: file:../tarballs/accesskit-js-provider-casl-0.1.1.tgz
+        version: file:../tarballs/accesskit-js-provider-casl-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)
       '@hono/node-server':
         specifier: 2.1.11
         version: 2.1.11(hono@4.13.26)
@@ -251,66 +251,66 @@ importers:
 
 packages:
 
-  '@accesskit-js/audit-kysely@file:../tarballs/accesskit-js-audit-kysely-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-audit-kysely-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/audit-kysely@file:../tarballs/accesskit-js-audit-kysely-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-audit-kysely-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
     peerDependencies:
-      '@accesskit-js/audit': 0.1.0
+      '@accesskit-js/audit': 0.1.1
       kysely: 0.29.9
 
-  '@accesskit-js/audit@file:../tarballs/accesskit-js-audit-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-audit-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/audit@file:../tarballs/accesskit-js-audit-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-audit-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
 
-  '@accesskit-js/contract@file:../tarballs/accesskit-js-contract-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-contract-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/contract@file:../tarballs/accesskit-js-contract-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-contract-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
 
-  '@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-core-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-core-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
 
-  '@accesskit-js/dlp-detectors@file:../tarballs/accesskit-js-dlp-detectors-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-dlp-detectors-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/dlp-detectors@file:../tarballs/accesskit-js-dlp-detectors-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-dlp-detectors-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
     peerDependencies:
-      '@accesskit-js/dlp': 0.1.0
+      '@accesskit-js/dlp': 0.1.1
 
-  '@accesskit-js/dlp-secretlint@file:../tarballs/accesskit-js-dlp-secretlint-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-dlp-secretlint-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/dlp-secretlint@file:../tarballs/accesskit-js-dlp-secretlint-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-dlp-secretlint-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
     peerDependencies:
-      '@accesskit-js/dlp': 0.1.0
+      '@accesskit-js/dlp': 0.1.1
 
-  '@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-dlp-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-dlp-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
 
-  '@accesskit-js/enforcement@file:../tarballs/accesskit-js-enforcement-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-enforcement-0.1.0.tgz}
-    version: 0.1.0
-    engines: {node: '>=26.13.0 <27'}
-    peerDependencies:
-      '@accesskit-js/core': 0.1.0
-      '@accesskit-js/dlp': 0.1.0
-      '@accesskit-js/protector-json': 0.1.0
-
-  '@accesskit-js/gateway@file:../tarballs/accesskit-js-gateway-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-gateway-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/enforcement@file:../tarballs/accesskit-js-enforcement-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-enforcement-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
     peerDependencies:
-      '@accesskit-js/core': 0.1.0
-      '@accesskit-js/enforcement': 0.1.0
-      '@accesskit-js/identity-jose': 0.1.0
-      '@accesskit-js/protector-json': 0.1.0
+      '@accesskit-js/core': 0.1.1
+      '@accesskit-js/dlp': 0.1.1
+      '@accesskit-js/protector-json': 0.1.1
+
+  '@accesskit-js/gateway@file:../tarballs/accesskit-js-gateway-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-gateway-0.1.1.tgz}
+    version: 0.1.1
+    engines: {node: '>=26.13.0 <27'}
+    peerDependencies:
+      '@accesskit-js/core': 0.1.1
+      '@accesskit-js/enforcement': 0.1.1
+      '@accesskit-js/identity-jose': 0.1.1
+      '@accesskit-js/protector-json': 0.1.1
     peerDependenciesMeta:
       '@accesskit-js/core':
         optional: true
@@ -319,32 +319,32 @@ packages:
       '@accesskit-js/protector-json':
         optional: true
 
-  '@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
 
-  '@accesskit-js/plan-kysely@file:../tarballs/accesskit-js-plan-kysely-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-plan-kysely-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/plan-kysely@file:../tarballs/accesskit-js-plan-kysely-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-plan-kysely-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
     peerDependencies:
-      '@accesskit-js/core': 0.1.0
+      '@accesskit-js/core': 0.1.1
       kysely: 0.29.9
 
-  '@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-protector-json-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-protector-json-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
     peerDependencies:
-      '@accesskit-js/core': 0.1.0
+      '@accesskit-js/core': 0.1.1
 
-  '@accesskit-js/provider-casl@file:../tarballs/accesskit-js-provider-casl-0.1.0.tgz':
-    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-provider-casl-0.1.0.tgz}
-    version: 0.1.0
+  '@accesskit-js/provider-casl@file:../tarballs/accesskit-js-provider-casl-0.1.1.tgz':
+    resolution: {integrity: LOCAL_ARCHIVE, tarball: file:../tarballs/accesskit-js-provider-casl-0.1.1.tgz}
+    version: 0.1.1
     engines: {node: '>=26.13.0 <27'}
     peerDependencies:
-      '@accesskit-js/core': 0.1.0
+      '@accesskit-js/core': 0.1.1
 
   '@casl/ability@7.1.3':
     resolution: {integrity: sha512-4V7ER1Q7r0be9dwpJQuSA99Cazk6gnFEpYpiCV1MCSkBoLAycMgrpXjsrFR06OHBtWlTeGKAhARXQKg+pw3fbg==}
@@ -423,64 +423,64 @@ packages:
 
 snapshots:
 
-  '@accesskit-js/audit-kysely@file:../tarballs/accesskit-js-audit-kysely-0.1.0.tgz(@accesskit-js/audit@file:../tarballs/accesskit-js-audit-0.1.0.tgz)(kysely@0.29.9)':
+  '@accesskit-js/audit-kysely@file:../tarballs/accesskit-js-audit-kysely-0.1.1.tgz(@accesskit-js/audit@file:../tarballs/accesskit-js-audit-0.1.1.tgz)(kysely@0.29.9)':
     dependencies:
-      '@accesskit-js/audit': file:../tarballs/accesskit-js-audit-0.1.0.tgz
+      '@accesskit-js/audit': file:../tarballs/accesskit-js-audit-0.1.1.tgz
       kysely: 0.29.9
 
-  '@accesskit-js/audit@file:../tarballs/accesskit-js-audit-0.1.0.tgz': {}
+  '@accesskit-js/audit@file:../tarballs/accesskit-js-audit-0.1.1.tgz': {}
 
-  '@accesskit-js/contract@file:../tarballs/accesskit-js-contract-0.1.0.tgz':
+  '@accesskit-js/contract@file:../tarballs/accesskit-js-contract-0.1.1.tgz':
     dependencies:
       '@sinclair/typebox': 0.34.52
 
-  '@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz': {}
+  '@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz': {}
 
-  '@accesskit-js/dlp-detectors@file:../tarballs/accesskit-js-dlp-detectors-0.1.0.tgz(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz)':
+  '@accesskit-js/dlp-detectors@file:../tarballs/accesskit-js-dlp-detectors-0.1.1.tgz(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz)':
     dependencies:
-      '@accesskit-js/dlp': file:../tarballs/accesskit-js-dlp-0.1.0.tgz
+      '@accesskit-js/dlp': file:../tarballs/accesskit-js-dlp-0.1.1.tgz
       libphonenumber-js: 1.13.17
 
-  '@accesskit-js/dlp-secretlint@file:../tarballs/accesskit-js-dlp-secretlint-0.1.0.tgz(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz)':
+  '@accesskit-js/dlp-secretlint@file:../tarballs/accesskit-js-dlp-secretlint-0.1.1.tgz(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz)':
     dependencies:
-      '@accesskit-js/dlp': file:../tarballs/accesskit-js-dlp-0.1.0.tgz
+      '@accesskit-js/dlp': file:../tarballs/accesskit-js-dlp-0.1.1.tgz
       '@secretlint/core': 14.1.0
     transitivePeerDependencies:
       - supports-color
 
-  '@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz': {}
+  '@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz': {}
 
-  '@accesskit-js/enforcement@file:../tarballs/accesskit-js-enforcement-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz))':
+  '@accesskit-js/enforcement@file:../tarballs/accesskit-js-enforcement-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz))':
     dependencies:
-      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.0.tgz
-      '@accesskit-js/dlp': file:../tarballs/accesskit-js-dlp-0.1.0.tgz
-      '@accesskit-js/protector-json': file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)
+      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.1.tgz
+      '@accesskit-js/dlp': file:../tarballs/accesskit-js-dlp-0.1.1.tgz
+      '@accesskit-js/protector-json': file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)
 
-  '@accesskit-js/gateway@file:../tarballs/accesskit-js-gateway-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)(@accesskit-js/enforcement@file:../tarballs/accesskit-js-enforcement-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)))(@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz))':
+  '@accesskit-js/gateway@file:../tarballs/accesskit-js-gateway-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)(@accesskit-js/enforcement@file:../tarballs/accesskit-js-enforcement-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)))(@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz))':
     dependencies:
-      '@accesskit-js/identity-jose': file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz
+      '@accesskit-js/identity-jose': file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz
       hono: 4.13.26
     optionalDependencies:
-      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.0.tgz
-      '@accesskit-js/enforcement': file:../tarballs/accesskit-js-enforcement-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.0.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz))
-      '@accesskit-js/protector-json': file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)
+      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.1.tgz
+      '@accesskit-js/enforcement': file:../tarballs/accesskit-js-enforcement-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)(@accesskit-js/dlp@file:../tarballs/accesskit-js-dlp-0.1.1.tgz)(@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz))
+      '@accesskit-js/protector-json': file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)
 
-  '@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.0.tgz':
+  '@accesskit-js/identity-jose@file:../tarballs/accesskit-js-identity-jose-0.1.1.tgz':
     dependencies:
       jose: 6.2.19
 
-  '@accesskit-js/plan-kysely@file:../tarballs/accesskit-js-plan-kysely-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)(kysely@0.29.9)':
+  '@accesskit-js/plan-kysely@file:../tarballs/accesskit-js-plan-kysely-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)(kysely@0.29.9)':
     dependencies:
-      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.0.tgz
+      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.1.tgz
       kysely: 0.29.9
 
-  '@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)':
+  '@accesskit-js/protector-json@file:../tarballs/accesskit-js-protector-json-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)':
     dependencies:
-      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.0.tgz
+      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.1.tgz
 
-  '@accesskit-js/provider-casl@file:../tarballs/accesskit-js-provider-casl-0.1.0.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.0.tgz)':
+  '@accesskit-js/provider-casl@file:../tarballs/accesskit-js-provider-casl-0.1.1.tgz(@accesskit-js/core@file:../tarballs/accesskit-js-core-0.1.1.tgz)':
     dependencies:
-      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.0.tgz
+      '@accesskit-js/core': file:../tarballs/accesskit-js-core-0.1.1.tgz
       '@casl/ability': 7.1.3
 
   '@casl/ability@7.1.3':

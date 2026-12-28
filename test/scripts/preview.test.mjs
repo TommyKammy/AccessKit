@@ -34,13 +34,13 @@ test('REL-07: the preview is an explicit dependency-first set with no developmen
 
 test('REL-07: only visibility and the fixed destination change on packed products', () => {
   for (const [dir, spec] of Object.entries(PACKAGES)) {
-    const packed = JSON.parse(JSON.stringify(read('packages/' + dir)).replaceAll('workspace:*', '0.1.0'));
+    const packed = JSON.parse(JSON.stringify(read('packages/' + dir)).replaceAll('workspace:*', '0.1.1'));
     const candidate = previewManifest(packed);
     assert.equal(packed.private, true);
     assert.deepEqual(candidate, { ...packed, private: false, publishConfig: {
       registry: 'https://registry.npmjs.org/', access: 'public', tag: 'preview',
     } });
-    assert.equal(archiveName(spec.name), 'accesskit-js-' + dir + '-0.1.0.tgz');
+    assert.equal(archiveName(spec.name), 'accesskit-js-' + dir + '-0.1.1.tgz');
     assert.ok(checkProductManifest(candidate, spec).length);
     for (const change of [
       { private: false }, { publishConfig: { directory: 'test' } }, { scripts: { prepack: 'exit 1' } },

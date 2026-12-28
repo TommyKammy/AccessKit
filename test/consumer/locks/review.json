@@ -1,5 +1,5 @@
 {
-  "gateway-only": "7f7f2c92a0eaacafffd4e3c90610babbabcc56b0dbec8c37848fb67d14471ffd",
-  "standard": "3ea91947a38e6c7855e69985e0d9cdcc1aec91883b0990058ab29fdc1d621c11",
-  "postgres": "65e81488e1e1475d7e891e8adef889bc7bde21c97f98f72145614ac201efc085"
+  "gateway-only": "bbb1cb92f5898ed0e4e1457e9b62a0951303e4ea4fa395d0683d22865125e9ca",
+  "standard": "7e15078738945baeb9287b5c38a7e65f07e9dc1dee04cbef67a06694da2be534",
+  "postgres": "bd741d9d93fc4610cd195e8190f01e685dd532cc7fa139c6bee4098f4b1c3232"
 }

@@ -14,7 +14,7 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function checkPreview(plan = preview) {
   assert.deepEqual(plan, { version: PRODUCT_VERSION, ...target, packages: plan.packages });
-  assert.equal(plan.version, '0.1.0');
+  assert.equal(plan.version, '0.1.1');
   const specs = Object.values(PACKAGES);
   assert.equal(plan.packages.length, 13);
   assert.deepEqual([...plan.packages].sort(), specs.map(p => p.name).sort());

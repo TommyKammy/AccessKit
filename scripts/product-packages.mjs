@@ -4,7 +4,7 @@
  * application (its CompiledPolicy registry is module state), so packages that call into it take it
  * as a peer, never as a dependency of their own. `entries`: the intended JS and declaration entries (default: index).
  */
-export const PRODUCT_VERSION = '0.1.0';
+export const PRODUCT_VERSION = '0.1.1';
 export const NODE_RANGE = '>=26.13.0 <27';
 
 // Do not treat this inventory as authorization to publish.

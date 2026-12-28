@@ -22,7 +22,7 @@ function fixture(t) {
   const lines = template('commit', 'checked').trimEnd().split('\n');
   const set = (i, state) => { lines[i + 1] = names[i] + '\t' + state; };
   function publish(i) {
-    set(i, 'published\thttps://registry.npmjs.org/\t0.1.0\tpublic\t0.1.0');
+    set(i, 'published\thttps://registry.npmjs.org/\t0.1.1\tpublic\t0.1.1');
     writeFileSync(file(i), names[i]);
   }
   const check = () => reconcile('commit', 'checked', expected, lines.join('\n') + '\n', dir);

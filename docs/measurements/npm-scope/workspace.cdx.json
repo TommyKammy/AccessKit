@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:afc2f703-296c-410a-a884-2abfc6a2884e",
+  "serialNumber": "urn:uuid:ac975556-2c99-416f-b2a1-d9efba6dc742",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-28T11:28:17.398Z",
+    "timestamp": "2026-12-28T11:39:54.503Z",
     "lifecycles": [
       {
         "phase": "build"
@@ -39,9 +39,9 @@
     {
       "type": "library",
       "name": "audit-kysely",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/audit-kysely@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/audit-kysely@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/audit-kysely@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/audit-kysely@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit audit outbox on PostgreSQL through Kysely (I3-04c, ADR-057, ADR-055 P3): the outbox table, its rules and privileges, the start-up check, the write of an audit event in the host's business transaction (INV-15), and the delivery of one event at a time to an AuditSink of @accesskit-js/audit: a claim with a lease on the database clock (FOR UPDATE SKIP LOCKED), marks guarded by the claim, the stored event checked against its row before each send, and a deadline on the send. The host keeps the retry delays, the loop and the receipts. The host's Kysely instance and PostgreSQL driver are used.",
       "licenses": [
@@ -55,9 +55,9 @@
     {
       "type": "library",
       "name": "audit",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/audit@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/audit@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/audit@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/audit@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit audit port (I1-07, ADR-010, ADR-043): the audit event a host delivers from its outbox, its validation and the sink interface with classified delivery results. The host supplies the sink and owns retries and the outbox.",
       "licenses": [
@@ -71,9 +71,9 @@
     {
       "type": "library",
       "name": "contract",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/contract@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/contract@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/contract@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/contract@0.1.1",
       "group": "@accesskit-js",
       "scope": "excluded",
       "properties": [
@@ -94,9 +94,9 @@
     {
       "type": "library",
       "name": "core",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/core@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/core@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/core@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/core@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit pure core: public contract types and constants (no runtime dependencies, no DOM/Node APIs).",
       "licenses": [
@@ -110,9 +110,9 @@
     {
       "type": "library",
       "name": "dlp-detectors",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/dlp-detectors@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/dlp-detectors@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/dlp-detectors@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/dlp-detectors@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit fixed DLP detectors (D2-02, ADR-008, ADR-051): in-process, deterministic detectors for the @accesskit-js/dlp Detector port, one entry each so that a host loads only what it uses. ./email: a hand-written linear scanner (no dependency). ./phone: Japanese phone numbers with libphonenumber-js. Offsets are UTF-16 of the scanned text; the only normalization is a 1:1 width fold, so every finding maps back exactly.",
       "licenses": [
@@ -126,9 +126,9 @@
     {
       "type": "library",
       "name": "dlp-secretlint",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit Secretlint adapter (D2-02b, ADR-008, ADR-052): a detector for the @accesskit-js/dlp Detector port that runs a fixed list of Secretlint's built-in rules (@secretlint/core, pinned) in process. Only rule IDs and UTF-16 ranges leave the adapter, never Secretlint's messages; every range is checked against the scanned text. Node only (@secretlint/core needs Node built-ins); a separate package so that the other detectors stay free of it.",
       "licenses": [
@@ -142,9 +142,9 @@
     {
       "type": "library",
       "name": "dlp",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/dlp@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/dlp@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/dlp@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/dlp@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit DLP (D2-01, ADR-008, ADR-049): the Detector port, a validated DLP profile, and the scanner that combines detector results into one effect (block > redact > allow; a required check that fails blocks). No runtime dependencies and no dependency on the authorization core; detectors are injected and the host owns deadlines (AbortSignal).",
       "licenses": [
@@ -158,9 +158,9 @@
     {
       "type": "library",
       "name": "enforcement",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/enforcement@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/enforcement@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/enforcement@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/enforcement@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit enforcement (E1, ADR-028): composes authorization, projection, protection and the host's read or guarded command in a fixed order, and delivers only sealed bytes; optional input and output DLP with @accesskit-js/dlp scanners (ADR-050). No runtime dependencies. listPresenterOf (I3-04d, DOC-11) is a list page's presenter: each row through the same protection, output DLP and seal as a read, one DLP budget per request.",
       "licenses": [
@@ -174,9 +174,9 @@
     {
       "type": "library",
       "name": "gateway",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/gateway@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/gateway@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/gateway@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/gateway@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit HTTP gateway with Bearer authentication, bounded requests and responses, strict JSON and registered upstreams. The ./facade entry composes enforcement stages into routes. Route registration stays private.",
       "licenses": [
@@ -190,9 +190,9 @@
     {
       "type": "library",
       "name": "identity-jose",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/identity-jose@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/identity-jose@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit identity adapter (G1-01b, ADR-058): verifies a server-to-server Bearer access token (JWT) against fixed token profiles with jose (pinned). Asymmetric algorithms only, a required token type that tells access tokens from ID tokens, exp and sub required, no key location taken from the token. The unverified issuer only selects one fixed profile. The result is closed: verified (profile, issuer, subject), rejected (a closed reason) or unavailable; roles and tenants are never read from the token. The time and the key sets are passed in: this entry reads no clock and does no I/O. G1-01c: ./jwks fetches and caches each profile's JWKS (host-injected fetch, https, no redirect, deadline, identity encoding only (G1-01e), byte limit, content type, refetch on an unknown kid with a cooldown, a stale-key window on failure), with the host's time.",
       "licenses": [
@@ -206,9 +206,9 @@
     {
       "type": "library",
       "name": "plan-kysely",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/plan-kysely@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/plan-kysely@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/plan-kysely@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/plan-kysely@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit list-plan adapter for PostgreSQL through Kysely (I3-01a, ADR-037): turns a QueryPlan of @accesskit-js/core into a Kysely expression whose rows are exactly those the per-row authorize allows, and pages it by keyset. Identifiers come only from the host's mapping, every value is a bound parameter, and a plan or mapping it cannot express is refused. The host's Kysely instance and PostgreSQL driver are used; this package executes nothing on its own except the mapping check. The subpath ./cursor (I3-04a, ADR-055) is the list cursors' shared store: a table whose rows hold only the SHA-256 of each handle, under the host's tenant policy. The subpath ./list (I3-04b, ADR-055) is one list page and the confirmation after a decision: the plan's clause, authorize on every row, then the rows and the principal's epoch read again. I3-04d (DOC-11): each allowed row goes to the host's presenter before the confirmation, and the items are only what it returns; filters only on fields it shows, each name once.",
       "licenses": [
@@ -222,9 +222,9 @@
     {
       "type": "library",
       "name": "protector-json",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/protector-json@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/protector-json@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/protector-json@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/protector-json@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit JSON protection: allow-list projection of flat DTOs (D1, ADR-005, ADR-025). No runtime dependencies.",
       "licenses": [
@@ -238,9 +238,9 @@
     {
       "type": "library",
       "name": "provider-casl",
-      "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit-js/provider-casl@0.1.0",
-      "bom-ref": "pkg:npm/%40accesskit-js/provider-casl@0.1.0",
+      "version": "0.1.1",
+      "purl": "pkg:npm/%40accesskit-js/provider-casl@0.1.1",
+      "bom-ref": "pkg:npm/%40accesskit-js/provider-casl@0.1.1",
       "group": "@accesskit-js",
       "description": "AccessKit RuleMatchProvider backed by @casl/ability (public API only, ADR-001/017).",
       "licenses": [
@@ -2289,85 +2289,85 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:npm/%40accesskit-js/audit-kysely@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/audit-kysely@0.1.1",
       "dependsOn": [
-        "pkg:npm/%40accesskit-js/audit@0.1.0",
+        "pkg:npm/%40accesskit-js/audit@0.1.1",
         "pkg:npm/kysely@0.29.9"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/audit@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/audit@0.1.1",
       "dependsOn": []
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/contract@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/contract@0.1.1",
       "dependsOn": [
         "pkg:npm/%40sinclair/typebox@0.34.52"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/core@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/core@0.1.1",
       "dependsOn": []
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/dlp-detectors@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/dlp-detectors@0.1.1",
       "dependsOn": [
-        "pkg:npm/%40accesskit-js/dlp@0.1.0",
+        "pkg:npm/%40accesskit-js/dlp@0.1.1",
         "pkg:npm/libphonenumber-js@1.13.17"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.1",
       "dependsOn": [
-        "pkg:npm/%40accesskit-js/dlp@0.1.0",
+        "pkg:npm/%40accesskit-js/dlp@0.1.1",
         "pkg:npm/%40secretlint/core@14.1.0"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/dlp@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/dlp@0.1.1",
       "dependsOn": []
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/enforcement@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/enforcement@0.1.1",
       "dependsOn": [
-        "pkg:npm/%40accesskit-js/core@0.1.0",
-        "pkg:npm/%40accesskit-js/dlp@0.1.0",
-        "pkg:npm/%40accesskit-js/protector-json@0.1.0"
+        "pkg:npm/%40accesskit-js/core@0.1.1",
+        "pkg:npm/%40accesskit-js/dlp@0.1.1",
+        "pkg:npm/%40accesskit-js/protector-json@0.1.1"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/gateway@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/gateway@0.1.1",
       "dependsOn": [
-        "pkg:npm/%40accesskit-js/core@0.1.0",
-        "pkg:npm/%40accesskit-js/enforcement@0.1.0",
-        "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
-        "pkg:npm/%40accesskit-js/protector-json@0.1.0",
+        "pkg:npm/%40accesskit-js/core@0.1.1",
+        "pkg:npm/%40accesskit-js/enforcement@0.1.1",
+        "pkg:npm/%40accesskit-js/identity-jose@0.1.1",
+        "pkg:npm/%40accesskit-js/protector-json@0.1.1",
         "pkg:npm/hono@4.13.26"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/identity-jose@0.1.1",
       "dependsOn": [
         "pkg:npm/jose@6.2.19"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/plan-kysely@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/plan-kysely@0.1.1",
       "dependsOn": [
-        "pkg:npm/%40accesskit-js/core@0.1.0",
+        "pkg:npm/%40accesskit-js/core@0.1.1",
         "pkg:npm/kysely@0.29.9"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/protector-json@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/protector-json@0.1.1",
       "dependsOn": [
-        "pkg:npm/%40accesskit-js/core@0.1.0"
+        "pkg:npm/%40accesskit-js/core@0.1.1"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit-js/provider-casl@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/provider-casl@0.1.1",
       "dependsOn": [
-        "pkg:npm/%40accesskit-js/core@0.1.0",
+        "pkg:npm/%40accesskit-js/core@0.1.1",
         "pkg:npm/%40casl/ability@7.1.3"
       ]
     },
@@ -2445,19 +2445,19 @@
     {
       "ref": "pkg:npm/accesskit-workspace@0.0.0",
       "dependsOn": [
-        "pkg:npm/%40accesskit-js/audit-kysely@0.1.0",
-        "pkg:npm/%40accesskit-js/audit@0.1.0",
-        "pkg:npm/%40accesskit-js/contract@0.1.0",
-        "pkg:npm/%40accesskit-js/core@0.1.0",
-        "pkg:npm/%40accesskit-js/dlp-detectors@0.1.0",
-        "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.0",
-        "pkg:npm/%40accesskit-js/dlp@0.1.0",
-        "pkg:npm/%40accesskit-js/enforcement@0.1.0",
-        "pkg:npm/%40accesskit-js/gateway@0.1.0",
-        "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
-        "pkg:npm/%40accesskit-js/plan-kysely@0.1.0",
-        "pkg:npm/%40accesskit-js/protector-json@0.1.0",
-        "pkg:npm/%40accesskit-js/provider-casl@0.1.0",
+        "pkg:npm/%40accesskit-js/audit-kysely@0.1.1",
+        "pkg:npm/%40accesskit-js/audit@0.1.1",
+        "pkg:npm/%40accesskit-js/contract@0.1.1",
+        "pkg:npm/%40accesskit-js/core@0.1.1",
+        "pkg:npm/%40accesskit-js/dlp-detectors@0.1.1",
+        "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.1",
+        "pkg:npm/%40accesskit-js/dlp@0.1.1",
+        "pkg:npm/%40accesskit-js/enforcement@0.1.1",
+        "pkg:npm/%40accesskit-js/gateway@0.1.1",
+        "pkg:npm/%40accesskit-js/identity-jose@0.1.1",
+        "pkg:npm/%40accesskit-js/plan-kysely@0.1.1",
+        "pkg:npm/%40accesskit-js/protector-json@0.1.1",
+        "pkg:npm/%40accesskit-js/provider-casl@0.1.1",
         "pkg:npm/%40casl/ability@7.1.3",
         "pkg:npm/%40hono/node-server@2.1.11",
         "pkg:npm/%40secretlint/core@14.1.0",

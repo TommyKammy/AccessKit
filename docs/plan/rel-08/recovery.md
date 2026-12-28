@@ -35,10 +35,10 @@ printf '%s\n' "$caseDir"
 | 反映を確認 | `published`、レジストリURL、版、公開範囲、`preview` の指す版。取得物を `tarballs/` に原本と同じファイル名で置く |
 | 別名への送信、タグ欠落など、既知の相違 | `mismatch` |
 
-例として `@accesskit-js/audit` の取得物は `accesskit-js-audit-0.1.0.tgz`。以下の例では2件目の結果をまだ判断できない。
+例として `@accesskit-js/audit` の取得物は `accesskit-js-audit-0.1.1.tgz`。以下の例では2件目の結果をまだ判断できない。
 
 ```text
-@accesskit-js/audit	published	https://registry.npmjs.org/	0.1.0	public	0.1.0
+@accesskit-js/audit	published	https://registry.npmjs.org/	0.1.1	public	0.1.1
 @accesskit-js/core	unknown
 @accesskit-js/contract	unattempted
 ```
@@ -75,7 +75,7 @@ node scripts/reconcile-preview.mjs "$out" "$caseDir"
 
 初報は修正版の完成を待たずに判断する。予定時刻には未解決でも更新する。公開文には機密、再現の詳細、未確認の安全宣言を含めない。[非公開窓口](../../../SECURITY.md)はGitHubで有効化済み。公開Issueへ誘導せず、非公開での受領と通知の確認までは初回公開を止める。
 
-**修正版**　公開済みの名前と版を再利用しない。内容に変更が必要なら途中再開を打ち切り、新しい版と配布対象をPOと決める。現行の検査は初回の13件・0.1.0専用。既決事項の変更は実装前にADRで判断し、版・内部peer・許可リスト・既存名の所有確認・利用側lockと審査値・文書を揃える。不具合の回帰試験を追加し、候補を作り直す。SBOM・NOTICEを再生成し、同一候補で配布検査、正式試験、独立レビュー、判定と公開承認をやり直す。公開後は配布物の読戻しと空環境での導入まで確認する。利用側は修正済みの版とハッシュ、再配備後の動作を確かめる。
+**修正版**　公開済みの名前と版を再利用しない。内容に変更が必要なら途中再開を打ち切り、新しい版と配布対象をPOと決める。現行の検査は初回の13件・0.1.1専用。既決事項の変更は実装前にADRで判断し、版・内部peer・許可リスト・既存名の所有確認・利用側lockと審査値・文書を揃える。不具合の回帰試験を追加し、候補を作り直す。SBOM・NOTICEを再生成し、同一候補で配布検査、正式試験、独立レビュー、判定と公開承認をやり直す。公開後は配布物の読戻しと空環境での導入まで確認する。利用側は修正済みの版とハッシュ、再配備後の動作を確かめる。
 
 ## 4. Ticketの監査配送と受付を復旧する
 
