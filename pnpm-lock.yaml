@@ -277,7 +277,7 @@ importers:
         version: link:../../packages/provider-casl
       '@hono/node-server':
         specifier: 2.1.11
-        version: 2.1.11(hono@4.13.23)
+        version: 2.1.11(hono@4.13.26)
       kysely:
         specifier: 0.29.9
         version: 0.29.9
@@ -345,8 +345,8 @@ importers:
   packages/gateway:
     dependencies:
       hono:
-        specifier: 4.13.23
-        version: 4.13.23
+        specifier: 4.13.26
+        version: 4.13.26
     devDependencies:
       '@accesskit/core':
         specifier: workspace:*
@@ -365,7 +365,7 @@ importers:
         version: link:../protector-json
       '@hono/node-server':
         specifier: 2.1.11
-        version: 2.1.11(hono@4.13.23)
+        version: 2.1.11(hono@4.13.26)
 
   packages/identity-jose:
     dependencies:
@@ -658,8 +658,8 @@ packages:
   fast-uri@3.1.9:
     resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   jose@6.2.19:
@@ -859,9 +859,9 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@hono/node-server@2.1.11(hono@4.13.23)':
+  '@hono/node-server@2.1.11(hono@4.13.26)':
     dependencies:
-      hono: 4.13.23
+      hono: 4.13.26
 
   '@secretlint/core@14.1.0':
     dependencies:
@@ -948,7 +948,7 @@ snapshots:
 
   fast-uri@3.1.9: {}
 
-  hono@4.13.23: {}
+  hono@4.13.26: {}
 
   jose@6.2.19: {}
 

@@ -54,7 +54,7 @@ export const PACKAGES = Object.freeze({
   // G1-03b: ./upstream, the calls to registered upstream endpoints (the host's fetch, ADR-060 §4).
   // ADR-070: only ./facade imports authorization and enforcement.
   gateway: {
-    name: '@accesskit/gateway', dependencies: { hono: '4.13.23' },
+    name: '@accesskit/gateway', dependencies: { hono: '4.13.26' },
     peerDependencies: { '@accesskit/core': PRODUCT_VERSION, '@accesskit/enforcement': PRODUCT_VERSION, '@accesskit/identity-jose': PRODUCT_VERSION, '@accesskit/protector-json': PRODUCT_VERSION },
     optionalPeers: ['@accesskit/core', '@accesskit/enforcement', '@accesskit/protector-json'],
     runtimePeers: ['@accesskit/core', '@accesskit/enforcement'], entries: ['index', 'json', 'facade/index', 'upstream'],
