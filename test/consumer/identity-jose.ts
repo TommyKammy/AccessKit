@@ -1,10 +1,10 @@
-// G1-01b: type check of @accesskit/identity-jose inside the throwaway consumer of
+// G1-01b: type check of @accesskit-js/identity-jose inside the throwaway consumer of
 // scripts/package-check.mjs (lib "dom" for jose's declarations, as plan-kysely.ts). Not executed.
 import {
   compileTokenProfiles, createKeySet, verifyAccessToken,
   type KeySet, type RejectReason, type TokenProfile, type TokenProfileDefinition, type VerifyResult,
-} from '@accesskit/identity-jose';
-import { createJwksVerifier, type JwksFetch, type JwksOutcome, type JwksVerifier } from '@accesskit/identity-jose/jwks';
+} from '@accesskit-js/identity-jose';
+import { createJwksVerifier, type JwksFetch, type JwksOutcome, type JwksVerifier } from '@accesskit-js/identity-jose/jwks';
 
 const definition: TokenProfileDefinition = {
   id: 'idp', issuer: 'https://idp.example.test', audience: ['https://api.example.test'], algorithms: ['RS256'],

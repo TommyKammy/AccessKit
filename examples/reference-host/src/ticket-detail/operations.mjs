@@ -1,9 +1,9 @@
 // ADR-063. Both storage engines supply the same guarded transaction. An
 // exception inside it always rolls back, including failures after UPDATE.
 import { isDeepStrictEqual } from 'node:util';
-import { authorize } from '@accesskit/core';
-import { validateAuditEvent } from '@accesskit/audit';
-import { receiptRoute, writeRoute } from '@accesskit/gateway/facade';
+import { authorize } from '@accesskit-js/core';
+import { validateAuditEvent } from '@accesskit-js/audit';
+import { receiptRoute, writeRoute } from '@accesskit-js/gateway/facade';
 import { fingerprintOf, receiptOf } from '../operation.mjs';
 import { auditEventOf } from '../write.mjs';
 

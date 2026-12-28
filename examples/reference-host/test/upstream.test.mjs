@@ -1,5 +1,5 @@
-// G1-03c (ADR-060 §5-§7; G04, G05): the reference host's Gateway routes are @accesskit/gateway/facade's, and a
-// type read from a registered upstream endpoint (upstreamLoad over @accesskit/gateway/upstream) is
+// G1-03c (ADR-060 §5-§7; G04, G05): the reference host's Gateway routes are @accesskit-js/gateway/facade's, and a
+// type read from a registered upstream endpoint (upstreamLoad over @accesskit-js/gateway/upstream) is
 // served at GET /v1/remote-tickets/:id. A loopback mock upstream serves the same synthetic tickets as
 // the SQLite store, as JSON; the answers equal the store's route's. The Gateway's answers are counted
 // on the host port (gateway_answer).
@@ -11,8 +11,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createUpstream } from '@accesskit/gateway/upstream';
-import { upstreamLoad } from '@accesskit/gateway/facade';
+import { createUpstream } from '@accesskit-js/gateway/upstream';
+import { upstreamLoad } from '@accesskit-js/gateway/facade';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection } from '../src/policy.mjs';

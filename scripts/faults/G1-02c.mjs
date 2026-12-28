@@ -1,6 +1,6 @@
 // G1-02c (docs/measurements/G1-02c-bearer.md): faults in the gateway's Bearer authentication
 // (src/bearer.ts, ADR-059 §7) and its limit on concurrent requests (src/index.ts, §4). The stages are
-// the Bearer tests (with the real JWKS verifier of @accesskit/identity-jose), the concurrency tests
+// the Bearer tests (with the real JWKS verifier of @accesskit-js/identity-jose), the concurrency tests
 // and the gateway's own tests. The package is TypeScript: the first stage builds it, and `after`
 // builds the restored sources again.
 

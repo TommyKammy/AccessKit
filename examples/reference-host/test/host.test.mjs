@@ -1,14 +1,14 @@
 // I0-01 (acceptance I00): the reference host serves GET /v1/tickets/:id over real loopback HTTP,
-// from a real SQLite file, deciding with @accesskit/core + @accesskit/provider-casl and the frozen
+// from a real SQLite file, deciding with @accesskit-js/core + @accesskit-js/provider-casl and the frozen
 // example policy and catalog. Since D1-01/D1-02 the response body is the sealed bytes of
-// protectRead (@accesskit/protector-json). Synthetic principals and tickets only.
+// protectRead (@accesskit-js/protector-json). Synthetic principals and tickets only.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { authorize } from '@accesskit/core';
+import { authorize } from '@accesskit-js/core';
 import { createDatabase, openTicketStore } from '../src/db.mjs';
 import { openDirectory, principalRecords } from '../src/directory.mjs';
 import { activatePolicy, activateProtection, readDocument } from '../src/policy.mjs';
@@ -345,7 +345,7 @@ test('policy activation (ADR-024): digests are over the stored bytes; duplicate 
   assert.equal(policy.compiled.policyRef.digest, doc.digest);
   const dup = join(dir, 'dup.json');
   writeFileSync(dup, '{"id":"ticket-policy","grants":[],"grants":[]}');
-  assert.throws(() => readDocument(dup), /not strict JSON/); // G1-02d: @accesskit/gateway/json
+  assert.throws(() => readDocument(dup), /not strict JSON/); // G1-02d: @accesskit-js/gateway/json
   writeFileSync(dup, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"id":"x"}')]));
   assert.throws(() => readDocument(dup), /BOM/);
   writeFileSync(dup, Buffer.concat([Buffer.from('{"id":"'), Buffer.from([0xc3, 0x28]), Buffer.from('"}')]));

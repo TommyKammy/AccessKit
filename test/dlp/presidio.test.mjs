@@ -1,8 +1,8 @@
 // V2-17: no network. Check both services' wire contracts and the actual scanner policy.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compileDlpProfile, createScanner, DLP_LIMITS } from '@accesskit/dlp';
-import { emailDetector } from '@accesskit/dlp-detectors/email';
+import { compileDlpProfile, createScanner, DLP_LIMITS } from '@accesskit-js/dlp';
+import { emailDetector } from '@accesskit-js/dlp-detectors/email';
 import { presidioDetector, ticketProvider } from '../../examples/reference-host/test/presidio-detector.mjs';
 
 const config = { analyzerUrl: 'http://127.0.0.1:1', anonymizerUrl: 'http://127.0.0.1:2', language: 'en' };

@@ -4,7 +4,7 @@
 import type { GatewayRoute, RouteAnswer } from '../index.js';
 import type { RouteDefinition } from '../route-types.js';
 import { markRoute } from '../mark.js';
-import type { ProtectedResponse } from '@accesskit/protector-json';
+import type { ProtectedResponse } from '@accesskit-js/protector-json';
 import type { JsonValue } from '../upstream.js';
 import { isJsonValue } from './fixed.js';
 

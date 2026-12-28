@@ -22,10 +22,10 @@
 // present never throws: a refusal carries the stage and the reason code only (INV-14). A scanner
 // that answers outside its contract, or anything else that throws, is HOST_ERROR at its stage; the
 // signal aborted is ABORTED or DEADLINE_EXCEEDED.
-import type { AuthorizationDecision } from '@accesskit/core';
-import type { CompiledProtection, FieldSource, ProtectedResponse, ProtectionErrorCode } from '@accesskit/protector-json';
-import { protectedSchemaOf } from '@accesskit/protector-json';
-import type { DlpScanner } from '@accesskit/dlp';
+import type { AuthorizationDecision } from '@accesskit-js/core';
+import type { CompiledProtection, FieldSource, ProtectedResponse, ProtectionErrorCode } from '@accesskit-js/protector-json';
+import { protectedSchemaOf } from '@accesskit-js/protector-json';
+import type { DlpScanner } from '@accesskit-js/dlp';
 import type { DlpBlockReasonCode, DlpRecord } from './dlp.js';
 import { newBudget, scannerOf, protectOutput } from './dlp.js';
 import type { AbortSignalLike, HaltReasonCode } from './lifecycle.js';
@@ -51,7 +51,7 @@ export type Presented =
   | { readonly status: 'deliver'; readonly item: ProtectedResponse; readonly dlp?: DlpRecord }
   | { readonly status: 'refuse'; readonly stage: PresentStage; readonly reasonCode: PresentReasonCode; readonly dlp?: DlpRecord };
 
-/** What a list page (@accesskit/plan-kysely/list) needs of a presenter. */
+/** What a list page (@accesskit-js/plan-kysely/list) needs of a presenter. */
 export interface ReadPresenter {
   /** The fields a filter may compare: in the protected output schema, without a fixed value. */
   readonly shownFields: readonly string[];

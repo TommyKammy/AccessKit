@@ -2,7 +2,7 @@
 // Runs against the built package through its own `exports`, as a consumer would.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compilePolicy } from '@accesskit/core';
+import { compilePolicy } from '@accesskit-js/core';
 import { policy, catalog, policyRef, catalogRef, invalidCases, stubProvider, applyPatch } from '../../../test/support/fixtures.mjs';
 
 const bytesOf = (v) => Buffer.byteLength(JSON.stringify(v), 'utf8');

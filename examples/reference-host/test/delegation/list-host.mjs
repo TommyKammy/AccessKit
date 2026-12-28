@@ -2,9 +2,9 @@
 // come from the authenticated route, the host's ledger and startup config.
 import { isDeepStrictEqual as same } from 'node:util';
 import { sql } from 'kysely';
-import { authorize, planAccess } from '@accesskit/core';
-import { attributesOf, checkMapping, checkRls, whereOf, withAuthzContext } from '@accesskit/plan-kysely';
-import { findCursor, forgetCursor, issueCursor } from '@accesskit/plan-kysely/cursor';
+import { authorize, planAccess } from '@accesskit-js/core';
+import { attributesOf, checkMapping, checkRls, whereOf, withAuthzContext } from '@accesskit-js/plan-kysely';
+import { findCursor, forgetCursor, issueCursor } from '@accesskit-js/plan-kysely/cursor';
 import { fingerprintOf } from '../../src/operation.mjs';
 import { guarded, Refused } from './refusals.mjs';
 import { caseProtector, profileVersion } from './protect.mjs';

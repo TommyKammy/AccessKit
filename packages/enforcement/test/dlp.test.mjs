@@ -7,11 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { enforceRead, enforceWrite } from '@accesskit/enforcement';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { enforceRead, enforceWrite } from '@accesskit-js/enforcement';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 import { writeCatalog, writeCatalogRef, writePolicy, writePolicyRef } from '../../../test/support/write-catalog.mjs';
 

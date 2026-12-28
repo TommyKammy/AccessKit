@@ -4,10 +4,10 @@
 // error or ID in them, and a MetricsPort that fails in any way changing nothing in the result.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
-import { enforceRead, enforceWrite, METRIC_NAMES } from '@accesskit/enforcement';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
+import { enforceRead, enforceWrite, METRIC_NAMES } from '@accesskit-js/enforcement';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 import { writeCatalog, writeCatalogRef, writePolicy, writePolicyRef } from '../../../test/support/write-catalog.mjs';
 import { checkEvidence, checkMetrics, plain, recordingPort } from '../../../test/support/evidence-check.mjs';

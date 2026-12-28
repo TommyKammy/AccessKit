@@ -156,10 +156,10 @@ async function child() {
   // a scan waiting on a detector that never answers would end the process before its deadline.
   const keepAlive = setInterval(() => {}, 1000);
 
-  const { compileDlpProfile, createScanner, DLP_LIMITS } = await import('@accesskit/dlp');
-  const { emailDetector } = await import('@accesskit/dlp-detectors/email');
-  const { phoneDetector } = await import('@accesskit/dlp-detectors/phone');
-  const { secretlintDetector } = await import('@accesskit/dlp-secretlint');
+  const { compileDlpProfile, createScanner, DLP_LIMITS } = await import('@accesskit-js/dlp');
+  const { emailDetector } = await import('@accesskit-js/dlp-detectors/email');
+  const { phoneDetector } = await import('@accesskit-js/dlp-detectors/phone');
+  const { secretlintDetector } = await import('@accesskit-js/dlp-secretlint');
 
   const failures = [];
   const compiled = (doc) => {

@@ -4,18 +4,18 @@
   "access": "public",
   "tag": "preview",
   "packages": [
-    "@accesskit/audit",
-    "@accesskit/core",
-    "@accesskit/contract",
-    "@accesskit/dlp",
-    "@accesskit/identity-jose",
-    "@accesskit/provider-casl",
-    "@accesskit/protector-json",
-    "@accesskit/dlp-detectors",
-    "@accesskit/dlp-secretlint",
-    "@accesskit/audit-kysely",
-    "@accesskit/plan-kysely",
-    "@accesskit/enforcement",
-    "@accesskit/gateway"
+    "@accesskit-js/audit",
+    "@accesskit-js/core",
+    "@accesskit-js/contract",
+    "@accesskit-js/dlp",
+    "@accesskit-js/identity-jose",
+    "@accesskit-js/provider-casl",
+    "@accesskit-js/protector-json",
+    "@accesskit-js/dlp-detectors",
+    "@accesskit-js/dlp-secretlint",
+    "@accesskit-js/audit-kysely",
+    "@accesskit-js/plan-kysely",
+    "@accesskit-js/enforcement",
+    "@accesskit-js/gateway"
   ]
 }

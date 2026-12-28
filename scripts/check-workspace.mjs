@@ -28,7 +28,7 @@ export function checkPins(manifest) {
   const errors = [];
   for (const field of ['dependencies', 'peerDependencies', 'devDependencies', 'optionalDependencies']) {
     for (const [name, version] of Object.entries(manifest[field] ?? {})) {
-      const valid = name.startsWith('@accesskit/') ? paths.has(name) && version === 'workspace:*'
+      const valid = name.startsWith('@accesskit-js/') ? paths.has(name) && version === 'workspace:*'
         : /^\d+\.\d+\.\d+$/.test(version);
       if (!valid) errors.push(manifest.name + ': unexpected ' + field + ' pin for ' + name);
     }
@@ -56,7 +56,7 @@ export function checkWorkspace(root) {
   const pnpm = (...args) => JSON.parse(execFileSync('pnpm', [...args, '--json'], { cwd: root, encoding: 'utf8' }));
   const errors = checkPolicy(pnpm('config', 'list'));
   const members = pnpm('list', '-r', '--depth', '-1');
-  const expected = new Map([...paths, ['accesskit-workspace', '.'], ['@accesskit/reference-host', host]]);
+  const expected = new Map([...paths, ['accesskit-workspace', '.'], ['@accesskit-js/reference-host', host]]);
   if (!same(members.map(m => m.name), expected.keys())) errors.push('unexpected pnpm workspace membership');
   for (const { name, path } of members) {
     if (!expected.has(name) || resolve(root, expected.get(name)) !== path) {

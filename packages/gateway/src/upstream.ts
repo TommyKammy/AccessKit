@@ -1,5 +1,5 @@
 /**
- * @accesskit/gateway/upstream (G1-03b, ADR-060 §4; 05 §1; acceptance G05 "許可先のみ", part of G04):
+ * @accesskit-js/gateway/upstream (G1-03b, ADR-060 §4; 05 §1; acceptance G05 "許可先のみ", part of G04):
  * calling a registered upstream endpoint, and nothing else.
  *
  * createUpstream({ endpoints, fetch, credentials?, limits?, observe? }) returns { call(name, params, signal?) }.
@@ -18,7 +18,7 @@
  *   Content-Encoding but identity (refused before the body is read: fetch decodes gzip by itself, G1-03a
  *   §3); the endpoint's content type, with at most a UTF-8 charset; a declared Content-Length within
  *   maxBytes; the read bytes (after any decoding by fetch) and chunks within maxBytes and maxChunks,
- *   the reader cancelled past them; strict JSON (@accesskit/gateway/json: fatal UTF-8, no duplicate key,
+ *   the reader cancelled past them; strict JSON (@accesskit-js/gateway/json: fatal UTF-8, no duplicate key,
  *   depth and values within limits).
  * - When: the earlier of the caller's signal and the endpoint's deadline (deadlineMs). The fetch, the
  *   credentials and every read race them, so a peer that ignores the abort is not waited for; its late
@@ -59,7 +59,7 @@ export interface UpstreamLimits {
   readonly maxBytes: number;
   /** Chunks of the body. */
   readonly maxChunks: number;
-  /** JSON depth and values, as @accesskit/gateway/json counts them. */
+  /** JSON depth and values, as @accesskit-js/gateway/json counts them. */
   readonly maxDepth: number;
   readonly maxNodes: number;
 }

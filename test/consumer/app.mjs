@@ -10,25 +10,25 @@ import { pathToFileURL } from 'node:url';
 import { checkStructuredConsumer } from './structured.mjs';
 import { ticketGateway } from './ticket-http.ts';
 import { Kind, Type } from '@sinclair/typebox';
-import * as contract from '@accesskit/contract';
-import * as core from '@accesskit/core';
-import * as casl from '@accesskit/provider-casl';
-import * as protector from '@accesskit/protector-json';
-import * as enforcement from '@accesskit/enforcement';
-import * as audit from '@accesskit/audit';
-import * as dlp from '@accesskit/dlp';
-import * as dlpEmail from '@accesskit/dlp-detectors/email';
-import * as dlpPhone from '@accesskit/dlp-detectors/phone';
-import * as dlpSecretlint from '@accesskit/dlp-secretlint';
-import * as planKysely from '@accesskit/plan-kysely';
-import * as planKyselyCursor from '@accesskit/plan-kysely/cursor';
-import * as planKyselyList from '@accesskit/plan-kysely/list';
-import * as auditKysely from '@accesskit/audit-kysely';
-import * as identityJose from '@accesskit/identity-jose';
-import * as identityJwks from '@accesskit/identity-jose/jwks';
-import * as gateway from '@accesskit/gateway';
-import * as gatewayJson from '@accesskit/gateway/json';
-import * as facade from '@accesskit/gateway/facade';
+import * as contract from '@accesskit-js/contract';
+import * as core from '@accesskit-js/core';
+import * as casl from '@accesskit-js/provider-casl';
+import * as protector from '@accesskit-js/protector-json';
+import * as enforcement from '@accesskit-js/enforcement';
+import * as audit from '@accesskit-js/audit';
+import * as dlp from '@accesskit-js/dlp';
+import * as dlpEmail from '@accesskit-js/dlp-detectors/email';
+import * as dlpPhone from '@accesskit-js/dlp-detectors/phone';
+import * as dlpSecretlint from '@accesskit-js/dlp-secretlint';
+import * as planKysely from '@accesskit-js/plan-kysely';
+import * as planKyselyCursor from '@accesskit-js/plan-kysely/cursor';
+import * as planKyselyList from '@accesskit-js/plan-kysely/list';
+import * as auditKysely from '@accesskit-js/audit-kysely';
+import * as identityJose from '@accesskit-js/identity-jose';
+import * as identityJwks from '@accesskit-js/identity-jose/jwks';
+import * as gateway from '@accesskit-js/gateway';
+import * as gatewayJson from '@accesskit-js/gateway/json';
+import * as facade from '@accesskit-js/gateway/facade';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 
 /** A result without its evidence (E1-03), for comparing the E1-01/E1-02 shape. */
@@ -43,7 +43,7 @@ const catalogRef = { id: catalog.id, revision: catalog.revision, digest: 'sha256
 
 // The packages resolve to this consumer's node_modules, never to the workspace sources.
 const resolveHere = createRequire(join(process.cwd(), 'package.json')).resolve;
-for (const name of ['@accesskit/contract', '@sinclair/typebox', '@accesskit/core', '@accesskit/provider-casl', '@accesskit/protector-json', '@accesskit/enforcement', '@accesskit/audit', '@accesskit/dlp', '@accesskit/dlp-detectors/email', '@accesskit/dlp-detectors/phone', '@accesskit/dlp-secretlint', '@accesskit/plan-kysely', '@accesskit/plan-kysely/cursor', '@accesskit/plan-kysely/list', '@accesskit/audit-kysely', '@accesskit/identity-jose', '@accesskit/identity-jose/jwks', '@accesskit/gateway', '@accesskit/gateway/json', '@accesskit/gateway/upstream', '@accesskit/gateway/facade', 'kysely']) {
+for (const name of ['@accesskit-js/contract', '@sinclair/typebox', '@accesskit-js/core', '@accesskit-js/provider-casl', '@accesskit-js/protector-json', '@accesskit-js/enforcement', '@accesskit-js/audit', '@accesskit-js/dlp', '@accesskit-js/dlp-detectors/email', '@accesskit-js/dlp-detectors/phone', '@accesskit-js/dlp-secretlint', '@accesskit-js/plan-kysely', '@accesskit-js/plan-kysely/cursor', '@accesskit-js/plan-kysely/list', '@accesskit-js/audit-kysely', '@accesskit-js/identity-jose', '@accesskit-js/identity-jose/jwks', '@accesskit-js/gateway', '@accesskit-js/gateway/json', '@accesskit-js/gateway/upstream', '@accesskit-js/gateway/facade', 'kysely']) {
   const real = realpathSync(resolveHere(name));
   assert.ok(real.startsWith(realpathSync(process.cwd())), `${name} resolved outside the consumer: ${real}`);
 }
@@ -73,9 +73,9 @@ assert.equal(idNode.type, undefined);
 assert.equal(idNode.allOf[1].flags, 'u');
 const nested = mkdtempSync(join(process.cwd(), 'second-'));
 try {
-  cpSync(dirname(resolveHere('@accesskit/contract/package.json')), join(nested, 'node_modules/@accesskit/contract'),
+  cpSync(dirname(resolveHere('@accesskit-js/contract/package.json')), join(nested, 'node_modules/@accesskit-js/contract'),
     { recursive: true, filter: path => basename(path) !== 'node_modules' });
-  const entry = createRequire(join(nested, 'app.mjs')).resolve('@accesskit/contract');
+  const entry = createRequire(join(nested, 'app.mjs')).resolve('@accesskit-js/contract');
   const second = await import(pathToFileURL(entry));
   assert.notEqual(second.stripAkMeta, contract.stripAkMeta);
   assert.deepEqual(second.stripAkMeta(resource.readSchema), resource.publicSchemas.read);
@@ -107,7 +107,7 @@ try {
 // V2-13: strict/1 has no delegated principal kind or MCP entry point.
 assert.equal(core.SEMANTICS_VERSION, 'strict/1');
 assert.deepEqual(core.PRINCIPAL_KINDS, ['human', 'service']);
-assert.throws(() => resolveHere('@accesskit/adapter-mcp'), { code: 'MODULE_NOT_FOUND' });
+assert.throws(() => resolveHere('@accesskit-js/adapter-mcp'), { code: 'MODULE_NOT_FOUND' });
 assert.deepEqual(Object.keys(core).sort(), [
   'ATTRIBUTE_TYPES', 'CATALOG_VERSION', 'CONDITION_OPS', 'PRINCIPAL_KINDS', 'REASON_CODES', 'SCHEMA_VERSION', 'SEMANTICS_VERSION',
   'authorize', 'compilePolicy', 'describeAction', 'planAccess',
@@ -123,8 +123,8 @@ assert.deepEqual(Object.keys(enforcement).sort(), ['ENFORCEMENT_REASON_CODES', '
 // I1-07: the audit port only.
 assert.deepEqual(Object.keys(audit).sort(), ['validateAuditEvent']);
 
-await assert.rejects(import('@accesskit/facade'), { code: 'ERR_MODULE_NOT_FOUND' });
-for (const deep of ['@accesskit/audit/retraced', '@accesskit/dlp-detectors/offsets', '@accesskit/dlp-secretlint/dist/range.js', '@accesskit/contract/dist/schema.js', '@accesskit/gateway/dist/index.js', '@accesskit/gateway/dist/route.js', '@accesskit/gateway/dist/json.js', '@accesskit/gateway/dist/bearer.js', '@accesskit/gateway/dist/mark.js', '@accesskit/gateway/route', '@accesskit/gateway/dist/facade/read.js', '@accesskit/gateway/dist/facade/fixed.js', '@accesskit/gateway/dist/facade/response.js', '@accesskit/identity-jose/dist/jwks.js', '@accesskit/identity-jose/dist/keys.js', '@accesskit/identity-jose/dist/profile.js', '@accesskit/audit-kysely/dist/index.js', '@accesskit/plan-kysely/dist/index.js', '@accesskit/plan-kysely/dist/cursor.js', '@accesskit/plan-kysely/dist/list.js', '@accesskit/plan-kysely/dist/names.js', '@accesskit/dlp-secretlint/dist/port.js', '@accesskit/dlp-detectors', '@accesskit/dlp-detectors/dist/fold.js', '@accesskit/dlp/dist/scan.js', '@accesskit/audit/dist/event.js', '@accesskit/audit/dist/retraced.js', '@accesskit/enforcement/dist/common.js', '@accesskit/core/dist/authorize.js', '@accesskit/core/dist/compiled-registry.js', '@accesskit/provider-casl/dist/provider.js', '@accesskit/protector-json/dist/project.js', '@accesskit/protector-json/dist/protect.js', '@accesskit/protector-json/testing']) {
+await assert.rejects(import('@accesskit-js/facade'), { code: 'ERR_MODULE_NOT_FOUND' });
+for (const deep of ['@accesskit-js/audit/retraced', '@accesskit-js/dlp-detectors/offsets', '@accesskit-js/dlp-secretlint/dist/range.js', '@accesskit-js/contract/dist/schema.js', '@accesskit-js/gateway/dist/index.js', '@accesskit-js/gateway/dist/route.js', '@accesskit-js/gateway/dist/json.js', '@accesskit-js/gateway/dist/bearer.js', '@accesskit-js/gateway/dist/mark.js', '@accesskit-js/gateway/route', '@accesskit-js/gateway/dist/facade/read.js', '@accesskit-js/gateway/dist/facade/fixed.js', '@accesskit-js/gateway/dist/facade/response.js', '@accesskit-js/identity-jose/dist/jwks.js', '@accesskit-js/identity-jose/dist/keys.js', '@accesskit-js/identity-jose/dist/profile.js', '@accesskit-js/audit-kysely/dist/index.js', '@accesskit-js/plan-kysely/dist/index.js', '@accesskit-js/plan-kysely/dist/cursor.js', '@accesskit-js/plan-kysely/dist/list.js', '@accesskit-js/plan-kysely/dist/names.js', '@accesskit-js/dlp-secretlint/dist/port.js', '@accesskit-js/dlp-detectors', '@accesskit-js/dlp-detectors/dist/fold.js', '@accesskit-js/dlp/dist/scan.js', '@accesskit-js/audit/dist/event.js', '@accesskit-js/audit/dist/retraced.js', '@accesskit-js/enforcement/dist/common.js', '@accesskit-js/core/dist/authorize.js', '@accesskit-js/core/dist/compiled-registry.js', '@accesskit-js/provider-casl/dist/provider.js', '@accesskit-js/protector-json/dist/project.js', '@accesskit-js/protector-json/dist/protect.js', '@accesskit-js/protector-json/testing']) {
   await assert.rejects(import(deep), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, deep);
 }
 
@@ -291,7 +291,7 @@ assert.ok(!seenByDetector.includes('synthetic note'), 'a field the profile masks
 assert.deepEqual(Object.keys(dlpEmail).sort(), ['EMAIL_CLASSIFICATION', 'EMAIL_DETECTOR_ID', 'EMAIL_DETECTOR_VERSION', 'emailDetector', 'findEmails']);
 assert.deepEqual(Object.keys(dlpPhone).sort(), ['PHONE_CLASSIFICATION', 'PHONE_DETECTOR_ID', 'PHONE_DETECTOR_VERSION', 'findPhones', 'phoneDetector', 'phoneFold']);
 // The library the installed phone detector loads (its own dependency, not the consumer's).
-const libphonenumber = JSON.parse(readFileSync(createRequire(resolveHere('@accesskit/dlp-detectors/phone')).resolve('libphonenumber-js/package.json'), 'utf8')).version;
+const libphonenumber = JSON.parse(readFileSync(createRequire(resolveHere('@accesskit-js/dlp-detectors/phone')).resolve('libphonenumber-js/package.json'), 'utf8')).version;
 assert.equal(dlpPhone.PHONE_DETECTOR_VERSION.split('+libphonenumber-js.')[1], libphonenumber);
 const contacts = dlp.compileDlpProfile({
   profileId: 'consumer-contacts', revision: 1, direction: 'output',
@@ -305,7 +305,7 @@ assert.deepEqual([contactScan.status, contactScan.text], ['redact', 'mail [REDAC
 
 // D2-02b: the Secretlint adapter through the installed scanner.
 assert.deepEqual(Object.keys(dlpSecretlint).sort(), ['SECRETLINT_CLASSIFICATION', 'SECRETLINT_DETECTOR_ID', 'SECRETLINT_DETECTOR_VERSION', 'SECRETLINT_RULE_IDS', 'secretlintDetector']);
-const secretlintHere = createRequire(resolveHere('@accesskit/dlp-secretlint'));
+const secretlintHere = createRequire(resolveHere('@accesskit-js/dlp-secretlint'));
 const secretlintLib = JSON.parse(readFileSync(secretlintHere.resolve('@secretlint/core/package.json'), 'utf8')).version;
 assert.equal(dlpSecretlint.SECRETLINT_DETECTOR_VERSION.split('+secretlint.')[1], secretlintLib);
 const secrets = dlp.compileDlpProfile({
@@ -331,7 +331,7 @@ assert.equal(planKyselyCursor.cursorTableStatements().length, 6);
 assert.deepEqual(Object.keys(planKyselyList).sort(), ['MAX_LIST_LIMIT', 'checkListResource', 'epochConfirmed', 'listPage', 'policyHolds', 'rowsChanged']);
 assert.equal(planKyselyList.policyHolds({ accessEpoch: 't3.p1' }, 3), true);
 const kyselyHere = realpathSync(resolveHere('kysely'));
-assert.equal(realpathSync(createRequire(resolveHere('@accesskit/plan-kysely')).resolve('kysely')), kyselyHere);
+assert.equal(realpathSync(createRequire(resolveHere('@accesskit-js/plan-kysely')).resolve('kysely')), kyselyHere);
 const pgDb = new Kysely({ dialect: { createAdapter: () => new PostgresAdapter(), createDriver: () => new DummyDriver(), createIntrospector: (k) => new PostgresIntrospector(k), createQueryCompiler: () => new PostgresQueryCompiler() } });
 const listPlan = core.planAccess(r.compiled, { id: 'user-a', kind: 'human', tenantId: 'org-a', roles: ['employee'], active: true, membershipActive: true, accessEpoch: '1' }, 'Ticket', 'read', '1');
 assert.equal(listPlan.status, 'ok', JSON.stringify(listPlan));
@@ -350,8 +350,8 @@ assert.deepEqual(Object.keys(auditKysely).sort(), [
   'checkOutboxTable', 'claimNext', 'deliverOnce', 'enqueueAuditEvent', 'markDead', 'markDelivered', 'markRetry', 'outboxGrantStatements', 'outboxTableStatements', 'release',
 ]);
 assert.equal(auditKysely.outboxTableStatements({ tenantsTable: 'tenants' }).length, 5);
-assert.equal(realpathSync(createRequire(resolveHere('@accesskit/audit-kysely')).resolve('kysely')), kyselyHere);
-assert.equal(realpathSync(createRequire(resolveHere('@accesskit/audit-kysely')).resolve('@accesskit/audit')), realpathSync(resolveHere('@accesskit/audit')));
+assert.equal(realpathSync(createRequire(resolveHere('@accesskit-js/audit-kysely')).resolve('kysely')), kyselyHere);
+assert.equal(realpathSync(createRequire(resolveHere('@accesskit-js/audit-kysely')).resolve('@accesskit-js/audit')), realpathSync(resolveHere('@accesskit-js/audit')));
 let enqueued;
 await pgDb.transaction().execute(async (t) => {
   enqueued = await auditKysely.enqueueAuditEvent(t, { eventId: 'e-1' }).then(() => 'written', (e) => (e instanceof TypeError ? 'refused' : String(e)));
@@ -393,7 +393,7 @@ assert.deepEqual(asked, [[`${idp}/jwks`, 'manual', 'identity']]);
 assert.deepEqual([...identityJwks.JWKS_OUTCOMES], ['ok', 'timeout', 'too_large', 'bad_status', 'encoding', 'bad_type', 'bad_json', 'bad_key', 'network']);
 
 // G1-02b: the gateway with Hono from its own dependency, through fetch(Request) only (no server).
-// G1-03c: its routes are built by the installed @accesskit/gateway/facade (ADR-060 §2); an unmarked one is refused.
+// G1-03c: its routes are built by the installed @accesskit-js/gateway/facade (ADR-060 §2); an unmarked one is refused.
 assert.deepEqual(Object.keys(gateway).sort(), ['ANSWER_STATUSES', 'ERROR_CODES', 'GATEWAY_EVENT_KINDS', 'GATEWAY_LIMITS', 'METHODS', 'UNMATCHED_ROUTE', 'bearerToken', 'createBearerAuthenticator', 'createGateway']);
 assert.deepEqual(Object.keys(facade).sort(), ['COMMIT_REJECTIONS', 'MAX_FIXED_BYTES', 'UPSTREAM_USES', 'fixedRoute', 'listRoute', 'readRoute', 'receiptRoute', 'upstreamLoad', 'writeRoute']);
 const okAuth = async (headers) => (headers.get('authorization') === 'Bearer ok' ? { status: 'authenticated', principal: 'svc-1' } : { status: 'rejected' });

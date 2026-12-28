@@ -2,9 +2,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
-import { createBearerAuthenticator, createGateway, GATEWAY_LIMITS } from '@accesskit/gateway';
-import { parseStrictJson } from '@accesskit/gateway/json';
-import { readRoute, listRoute } from '@accesskit/gateway/facade';
+import { createBearerAuthenticator, createGateway, GATEWAY_LIMITS } from '@accesskit-js/gateway';
+import { parseStrictJson } from '@accesskit-js/gateway/json';
+import { readRoute, listRoute } from '@accesskit-js/gateway/facade';
 import { sha256 } from '../policy.mjs';
 import { openDirectory } from '../directory.mjs';
 import { dlpScanners } from '../dlp.mjs';

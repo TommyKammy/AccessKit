@@ -1,4 +1,4 @@
-// Generates the schema-stage validators of @accesskit/core from the frozen contract schemas
+// Generates the schema-stage validators of @accesskit-js/core from the frozen contract schemas
 // (ADR-004, ADR-021). Ajv runs only here, at build time; the output has no imports outside
 // packages/core/src: Ajv's two runtime helpers are replaced by core's own implementations
 // (src/schema-runtime.ts), which test/scripts/validators.test.mjs checks against the originals.

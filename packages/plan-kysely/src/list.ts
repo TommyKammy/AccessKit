@@ -27,7 +27,7 @@
 // row as a FieldSource whose values hold only the fields the decision allows (and, in dual, the
 // existing host's fields too); the projection never shows a field the source does not have. A row
 // the presenter refuses refuses the page (`item_refused`, with the row's position and a code only:
-// INV-14). @accesskit/enforcement's listPresenterOf is the presenter of a read profile and output DLP.
+// INV-14). @accesskit-js/enforcement's listPresenterOf is the presenter of a read profile and output DLP.
 //
 // The filters: only allow-listed names, each at most once (DOC-11 (e)); a filter on a field the
 // presenter does not show (shownFields: the read profile's protected output schema, without a fixed
@@ -47,8 +47,8 @@
 //
 // The host's snapshotOf must read the principal in one statement on the transaction it is given (the
 // page's): the confirmation is only as fresh as that read (INV-11; the host checks its own).
-import { authorize, planAccess } from '@accesskit/core';
-import type { AuthorizationDecision, CompiledPolicy, PrincipalSnapshot, Scalar } from '@accesskit/core';
+import { authorize, planAccess } from '@accesskit-js/core';
+import type { AuthorizationDecision, CompiledPolicy, PrincipalSnapshot, Scalar } from '@accesskit-js/core';
 import { sql } from 'kysely';
 import type { Expression, Kysely, RawBuilder, SqlBool } from 'kysely';
 import { attributesOf, checkMapping, checkRls, pageOf, withAuthzContext } from './index.js';
@@ -119,7 +119,7 @@ export type ListPresented<Item> =
 
 /**
  * The host's presenter of the list's rows (DOC-11 (a)): makes each allowed row an item. For a read
- * profile and output DLP, @accesskit/enforcement's listPresenterOf (one per request).
+ * profile and output DLP, @accesskit-js/enforcement's listPresenterOf (one per request).
  */
 export interface ListPresenter<Item> {
   /** The fields a filter may compare: what the items show as stored (the protected output schema, without a fixed value). */

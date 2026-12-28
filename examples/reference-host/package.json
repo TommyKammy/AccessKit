@@ -1,5 +1,5 @@
 {
-  "name": "@accesskit/reference-host",
+  "name": "@accesskit-js/reference-host",
   "version": "0.0.0",
   "private": true,
   "description": "Private AccessKit reference host with synthetic Ticket HTTP operations, SQLite and PostgreSQL.",
@@ -9,23 +9,23 @@
     "node": ">=26.13.0 <27"
   },
   "dependencies": {
-    "@accesskit/audit": "workspace:*",
-    "@accesskit/audit-kysely": "workspace:*",
-    "@accesskit/core": "workspace:*",
-    "@accesskit/dlp": "workspace:*",
-    "@accesskit/dlp-detectors": "workspace:*",
-    "@accesskit/dlp-secretlint": "workspace:*",
-    "@accesskit/enforcement": "workspace:*",
-    "@accesskit/gateway": "workspace:*",
-    "@accesskit/identity-jose": "workspace:*",
-    "@accesskit/plan-kysely": "workspace:*",
-    "@accesskit/protector-json": "workspace:*",
-    "@accesskit/provider-casl": "workspace:*",
+    "@accesskit-js/audit": "workspace:*",
+    "@accesskit-js/audit-kysely": "workspace:*",
+    "@accesskit-js/core": "workspace:*",
+    "@accesskit-js/dlp": "workspace:*",
+    "@accesskit-js/dlp-detectors": "workspace:*",
+    "@accesskit-js/dlp-secretlint": "workspace:*",
+    "@accesskit-js/enforcement": "workspace:*",
+    "@accesskit-js/gateway": "workspace:*",
+    "@accesskit-js/identity-jose": "workspace:*",
+    "@accesskit-js/plan-kysely": "workspace:*",
+    "@accesskit-js/protector-json": "workspace:*",
+    "@accesskit-js/provider-casl": "workspace:*",
     "@hono/node-server": "2.1.11",
     "kysely": "0.29.9"
   },
   "devDependencies": {
-    "@accesskit/contract": "workspace:*",
+    "@accesskit-js/contract": "workspace:*",
     "@sinclair/typebox": "0.34.52"
   }
 }

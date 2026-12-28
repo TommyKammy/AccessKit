@@ -2,7 +2,7 @@
 // Use the same database across the classification change, including old receipts.
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
-import { deliverOnce } from '@accesskit/audit-kysely';
+import { deliverOnce } from '@accesskit-js/audit-kysely';
 import { installProject } from '../db/project/schema.mjs';
 import { createPgProjectHost } from '../src/project/host.mjs';
 import { projectSettings } from '../src/project/settings.mjs';

@@ -78,7 +78,7 @@ export function releaseInventory(bom, installed, archives, license) {
       assert.equal(createHash('sha512').update(bytes).digest('hex'), integrity.content, name);
       hashes.unshift({ alg: 'SHA-256', content: sha256(bytes) });
     } else {
-      assert.ok(!name.startsWith('@accesskit/'), name + ': unexpected product');
+      assert.ok(!name.startsWith('@accesskit-js/'), name + ': unexpected product');
       assert.ok(source.url.startsWith('https://registry.npmjs.org/'), name);
       for (const [label, text] of notices(dir, pkg)) {
         if (!texts.has(text)) texts.set(text, []);

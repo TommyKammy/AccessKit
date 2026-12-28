@@ -36,10 +36,10 @@
 // commit: `committed` and `rejected` are what the host's command reported, and `commit_unknown`
 // says that nobody knows (05 §3). Once the result is fixed, its counters go to the plan's
 // MetricsPort (E05); the port cannot change the result.
-import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
-import type { CompiledProtection, FlatDto, ProtectedResponse, ProtectionErrorCode, WriteErrorCode, WriteTarget, WriteValidationResult } from '@accesskit/protector-json';
-import { validateWrite } from '@accesskit/protector-json';
-import type { DlpScanner } from '@accesskit/dlp';
+import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit-js/core';
+import type { CompiledProtection, FlatDto, ProtectedResponse, ProtectionErrorCode, WriteErrorCode, WriteTarget, WriteValidationResult } from '@accesskit-js/protector-json';
+import { validateWrite } from '@accesskit-js/protector-json';
+import type { DlpScanner } from '@accesskit-js/dlp';
 import type { Allow, Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, Refusal, Subject } from './common.js';
 import { authorizeAs, decideAndProtect, finalCheckContextOf, isResourceFor, runFinalCheck, takeLoaded, withStaleRetry } from './common.js';
 import type { DlpBlockReasonCode, DlpRecord, InputDlpReasonCode } from './dlp.js';

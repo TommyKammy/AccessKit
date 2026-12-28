@@ -185,37 +185,37 @@ importers:
 
   .:
     devDependencies:
-      '@accesskit/audit':
+      '@accesskit-js/audit':
         specifier: workspace:*
         version: link:packages/audit
-      '@accesskit/audit-kysely':
+      '@accesskit-js/audit-kysely':
         specifier: workspace:*
         version: link:packages/audit-kysely
-      '@accesskit/contract':
+      '@accesskit-js/contract':
         specifier: workspace:*
         version: link:packages/contract
-      '@accesskit/core':
+      '@accesskit-js/core':
         specifier: workspace:*
         version: link:packages/core
-      '@accesskit/dlp':
+      '@accesskit-js/dlp':
         specifier: workspace:*
         version: link:packages/dlp
-      '@accesskit/dlp-detectors':
+      '@accesskit-js/dlp-detectors':
         specifier: workspace:*
         version: link:packages/dlp-detectors
-      '@accesskit/dlp-secretlint':
+      '@accesskit-js/dlp-secretlint':
         specifier: workspace:*
         version: link:packages/dlp-secretlint
-      '@accesskit/enforcement':
+      '@accesskit-js/enforcement':
         specifier: workspace:*
         version: link:packages/enforcement
-      '@accesskit/plan-kysely':
+      '@accesskit-js/plan-kysely':
         specifier: workspace:*
         version: link:packages/plan-kysely
-      '@accesskit/protector-json':
+      '@accesskit-js/protector-json':
         specifier: workspace:*
         version: link:packages/protector-json
-      '@accesskit/provider-casl':
+      '@accesskit-js/provider-casl':
         specifier: workspace:*
         version: link:packages/provider-casl
       '@sinclair/typebox':
@@ -239,40 +239,40 @@ importers:
 
   examples/reference-host:
     dependencies:
-      '@accesskit/audit':
+      '@accesskit-js/audit':
         specifier: workspace:*
         version: link:../../packages/audit
-      '@accesskit/audit-kysely':
+      '@accesskit-js/audit-kysely':
         specifier: workspace:*
         version: link:../../packages/audit-kysely
-      '@accesskit/core':
+      '@accesskit-js/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@accesskit/dlp':
+      '@accesskit-js/dlp':
         specifier: workspace:*
         version: link:../../packages/dlp
-      '@accesskit/dlp-detectors':
+      '@accesskit-js/dlp-detectors':
         specifier: workspace:*
         version: link:../../packages/dlp-detectors
-      '@accesskit/dlp-secretlint':
+      '@accesskit-js/dlp-secretlint':
         specifier: workspace:*
         version: link:../../packages/dlp-secretlint
-      '@accesskit/enforcement':
+      '@accesskit-js/enforcement':
         specifier: workspace:*
         version: link:../../packages/enforcement
-      '@accesskit/gateway':
+      '@accesskit-js/gateway':
         specifier: workspace:*
         version: link:../../packages/gateway
-      '@accesskit/identity-jose':
+      '@accesskit-js/identity-jose':
         specifier: workspace:*
         version: link:../../packages/identity-jose
-      '@accesskit/plan-kysely':
+      '@accesskit-js/plan-kysely':
         specifier: workspace:*
         version: link:../../packages/plan-kysely
-      '@accesskit/protector-json':
+      '@accesskit-js/protector-json':
         specifier: workspace:*
         version: link:../../packages/protector-json
-      '@accesskit/provider-casl':
+      '@accesskit-js/provider-casl':
         specifier: workspace:*
         version: link:../../packages/provider-casl
       '@hono/node-server':
@@ -282,7 +282,7 @@ importers:
         specifier: 0.29.9
         version: 0.29.9
     devDependencies:
-      '@accesskit/contract':
+      '@accesskit-js/contract':
         specifier: workspace:*
         version: link:../../packages/contract
       '@sinclair/typebox':
@@ -293,7 +293,7 @@ importers:
 
   packages/audit-kysely:
     devDependencies:
-      '@accesskit/audit':
+      '@accesskit-js/audit':
         specifier: workspace:*
         version: link:../audit
       kysely:
@@ -316,7 +316,7 @@ importers:
         specifier: 1.13.17
         version: 1.13.17
     devDependencies:
-      '@accesskit/dlp':
+      '@accesskit-js/dlp':
         specifier: workspace:*
         version: link:../dlp
 
@@ -326,19 +326,19 @@ importers:
         specifier: 14.1.0
         version: 14.1.0
     devDependencies:
-      '@accesskit/dlp':
+      '@accesskit-js/dlp':
         specifier: workspace:*
         version: link:../dlp
 
   packages/enforcement:
     devDependencies:
-      '@accesskit/core':
+      '@accesskit-js/core':
         specifier: workspace:*
         version: link:../core
-      '@accesskit/dlp':
+      '@accesskit-js/dlp':
         specifier: workspace:*
         version: link:../dlp
-      '@accesskit/protector-json':
+      '@accesskit-js/protector-json':
         specifier: workspace:*
         version: link:../protector-json
 
@@ -348,19 +348,19 @@ importers:
         specifier: 4.13.26
         version: 4.13.26
     devDependencies:
-      '@accesskit/core':
+      '@accesskit-js/core':
         specifier: workspace:*
         version: link:../core
-      '@accesskit/dlp':
+      '@accesskit-js/dlp':
         specifier: workspace:*
         version: link:../dlp
-      '@accesskit/enforcement':
+      '@accesskit-js/enforcement':
         specifier: workspace:*
         version: link:../enforcement
-      '@accesskit/identity-jose':
+      '@accesskit-js/identity-jose':
         specifier: workspace:*
         version: link:../identity-jose
-      '@accesskit/protector-json':
+      '@accesskit-js/protector-json':
         specifier: workspace:*
         version: link:../protector-json
       '@hono/node-server':
@@ -375,7 +375,7 @@ importers:
 
   packages/plan-kysely:
     devDependencies:
-      '@accesskit/core':
+      '@accesskit-js/core':
         specifier: workspace:*
         version: link:../core
       kysely:
@@ -387,7 +387,7 @@ importers:
 
   packages/protector-json:
     devDependencies:
-      '@accesskit/core':
+      '@accesskit-js/core':
         specifier: workspace:*
         version: link:../core
 
@@ -397,7 +397,7 @@ importers:
         specifier: 7.1.3
         version: 7.1.3
     devDependencies:
-      '@accesskit/core':
+      '@accesskit-js/core':
         specifier: workspace:*
         version: link:../core
 

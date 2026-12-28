@@ -1,8 +1,8 @@
 // ADR-063. PostgreSQL reference composition for both GET routes. The caller
 // supplies a checked application connection, never the fixture owner.
-import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
-import { checkListResource } from '@accesskit/plan-kysely/list';
-import { checkCursorTable, findCursor, forgetCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit/plan-kysely/cursor';
+import { attributesOf, checkRls, pageOf, withAuthzContext } from '@accesskit-js/plan-kysely';
+import { checkListResource } from '@accesskit-js/plan-kysely/list';
+import { checkCursorTable, findCursor, forgetCursor, issueCursor, refusalBeforePlan, refusalAfterPlan } from '@accesskit-js/plan-kysely/cursor';
 import { detailDecision, ticketReadContract } from './store.mjs';
 import { createResourceHost, ticketModel } from './host.mjs';
 import { pgOperations } from './pg-operations.mjs';

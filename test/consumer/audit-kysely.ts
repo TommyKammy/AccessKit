@@ -1,11 +1,11 @@
-// I3-04c: type check of @accesskit/audit-kysely inside the throwaway consumer of
+// I3-04c: type check of @accesskit-js/audit-kysely inside the throwaway consumer of
 // scripts/package-check.mjs, with the consumer's own Kysely and audit package (lib "dom" for Kysely's
 // declarations and AbortSignal, as plan-kysely.ts). Not executed.
-import type { AuditSink } from '@accesskit/audit';
+import type { AuditSink } from '@accesskit-js/audit';
 import {
   checkOutboxTable, claimNext, deliverOnce, enqueueAuditEvent, markDead, markDelivered, markRetry, outboxGrantStatements, outboxTableStatements, release,
   type ClaimedEvent, type Delivery, type DeliveryResult, type OutboxCheck,
-} from '@accesskit/audit-kysely';
+} from '@accesskit-js/audit-kysely';
 import type { Kysely, Transaction } from 'kysely';
 
 declare const db: Kysely<Record<string, never>>;

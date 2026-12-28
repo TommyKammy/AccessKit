@@ -2,7 +2,7 @@
 // and the registration of strictly separate worker pools are not queue data.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorize } from '@accesskit/core';
+import { authorize } from '@accesskit-js/core';
 import { compiled, fixture } from '../../packages/core/test/delegation/fixture.mjs';
 import { assessDelegatedRead, decideDelegatedRead } from '../../packages/core/internal/delegated-read.ts';
 import { migrationHost } from '../../examples/reference-host/test/delegation/migration.mjs';

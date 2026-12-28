@@ -7,10 +7,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
-import { createOwner, enforceRead, enforceWrite } from '@accesskit/enforcement';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
+import { createOwner, enforceRead, enforceWrite } from '@accesskit-js/enforcement';
 import { SEED, RUNS } from '../support/fixtures.mjs';
 import { writeCatalog, writeCatalogRef, writePolicy, writePolicyRef } from '../support/write-catalog.mjs';
 import { checkEvidence, checkMetrics, recordingPort } from '../support/evidence-check.mjs';

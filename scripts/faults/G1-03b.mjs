@@ -1,4 +1,4 @@
-// G1-03b (docs/measurements/G1-03b-upstream.md): faults in @accesskit/gateway/upstream (ADR-060 §4;
+// G1-03b (docs/measurements/G1-03b-upstream.md): faults in @accesskit-js/gateway/upstream (ADR-060 §4;
 // 05 §1; G05 "許可先のみ", part of G04): the registration, the request, the answer's checks, the
 // deadline and the caller's signal, and the late answer of a peer that ignores the abort. The stage is
 // the upstream tests over loopback HTTP (Node's own fetch) and an injected fetch. The package is

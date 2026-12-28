@@ -11,7 +11,7 @@
  * counts once. Keys are compared after JSON.parse of the key's own text, so "a" and "\u0061" are the
  * same key (the reference host's hasDuplicateKeys, promoted: ADR-059 decision 4).
  *
- * DOC-10 (c): this module is also the entry @accesskit/gateway/json, so the reference host can use the
+ * DOC-10 (c): this module is also the entry @accesskit-js/gateway/json, so the reference host can use the
  * same check for HTTP bodies and stored policy documents. It imports no other module. Arguments of the
  * wrong type are a TypeError: limits are plain objects with integer maxDepth (1 to 64) and maxNodes (1
  * to 1,000,000), read once.

@@ -11,7 +11,7 @@
 // condition those its `check` allows. A difference there means a page would be refused (or wrong), so
 // it is reported as `listConsistent: false` with the IDs.
 import { Database } from 'node:sqlite';
-import { authorize, planAccess } from '@accesskit/core';
+import { authorize, planAccess } from '@accesskit-js/core';
 import { whereOf } from './plan-sql.mjs';
 
 const sorted = (xs) => [...xs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -21,7 +21,7 @@ const minus = (a, b) => sorted([...a].filter((x) => !b.has(x)));
  * @param {object} c
  * @param {string} c.path the database
  * @param {ReturnType<typeof import('./snapshot.mjs').defineRowType>} c.rowType the table and its type
- * @param {import('@accesskit/core').CompiledPolicy} c.compiled the tenant's active policy
+ * @param {import('@accesskit-js/core').CompiledPolicy} c.compiled the tenant's active policy
  * @param {object} c.principal the principal's snapshot in the tenant (directory.snapshotOf)
  * @param {string} c.action the catalog action
  * @param {{ check: Function, listClause: Function }} c.hostAuthorization the existing host's authorization

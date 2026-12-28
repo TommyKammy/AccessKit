@@ -2,8 +2,8 @@
 // Shared by projectRead (read) and validateWrite (write): the decision must be an allow that this
 // compiled policy produced for a registered action of the expected direction, and its fields must
 // be the action's fields (INV-08: a read allow never stands for a write, nor the reverse).
-import type { ActionDescription, AuthorizationDecision, CatalogRef, CompiledPolicy, DecisionEvidence, PolicyRef } from '@accesskit/core';
-import { describeAction } from '@accesskit/core';
+import type { ActionDescription, AuthorizationDecision, CatalogRef, CompiledPolicy, DecisionEvidence, PolicyRef } from '@accesskit-js/core';
+import { describeAction } from '@accesskit-js/core';
 
 export interface Binding {
   readonly evidence: DecisionEvidence;

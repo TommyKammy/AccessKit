@@ -15,7 +15,7 @@
 //                                                                 INVALID_SOURCE
 // An allowed field the source does not have is left out (the output schema makes every field
 // optional); a field that is not allowed is never read, never typed and never output.
-import type { AttributeType, AuthorizationDecision, CompiledPolicy } from '@accesskit/core';
+import type { AttributeType, AuthorizationDecision, CompiledPolicy } from '@accesskit-js/core';
 import { bindDecision } from './binding.js';
 import { dataRecord, LONE_SURROGATE } from './record.js';
 

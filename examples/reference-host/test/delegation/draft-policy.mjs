@@ -1,9 +1,9 @@
 // DEL-06, private DW profile. Read, draft and receipt permissions are separate.
 // The application never infers a write grant from a completed read.
 import { createHash } from 'node:crypto';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { validateWrite } from '@accesskit/protector-json';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { validateWrite } from '@accesskit-js/protector-json';
 import { canonical } from '../../src/operation.mjs';
 
 const actions = ['draft', 'receipt'];

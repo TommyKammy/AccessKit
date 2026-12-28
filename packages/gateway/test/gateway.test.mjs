@@ -1,4 +1,4 @@
-// G1-02b: @accesskit/gateway over real loopback HTTP (@hono/node-server 2.1.11, tests only; ADR-059
+// G1-02b: @accesskit-js/gateway over real loopback HTTP (@hono/node-server 2.1.11, tests only; ADR-059
 // decision 2). G03: real chunks, limits at their boundaries, fatal UTF-8, the deadline. G06: no
 // stream, attachment or unknown form in or out. Raw sockets send exact request targets and chunks.
 import { test } from 'node:test';

@@ -1,16 +1,16 @@
 // ADR-069. The expected results are independent of the product projection.
-import { compileProtectionProfile, protectRead, protectedSchemaOf } from '@accesskit/protector-json';
-import { enforceRead, listPresenterOf } from '@accesskit/enforcement';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
+import { compileProtectionProfile, protectRead, protectedSchemaOf } from '@accesskit-js/protector-json';
+import { enforceRead, listPresenterOf } from '@accesskit-js/enforcement';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Ajv from 'ajv';
 import masks from './v2-16-masks.json' with { type: 'json' };
 import { Type } from '@sinclair/typebox';
-import { authorize } from '@accesskit/core';
+import { authorize } from '@accesskit-js/core';
 import { all, clean, compile, contact, decode, options, prepare, principal, profile, resource, row, source } from '../consumer/structured.mjs';
 import { Value } from '@sinclair/typebox/value';
-import { akField, defineResourceContract } from '@accesskit/contract';
+import { akField, defineResourceContract } from '@accesskit-js/contract';
 
 // Expected strings are test vectors shared with the isolated comparison, not a mask implementation.
 function expectedMask(key, input) {

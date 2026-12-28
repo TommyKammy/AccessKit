@@ -1,18 +1,18 @@
-// I3-04b: one list page and the confirmation after a decision (@accesskit/plan-kysely/list) without a
+// I3-04b: one list page and the confirmation after a decision (@accesskit-js/plan-kysely/list) without a
 // database (part of `pnpm test`). Statements go to a driver that never connects: it answers from a
 // script and the statements are captured from Kysely's log; the principal's snapshot comes from a
 // function, as the host's would. The real-database behavior is list.pg.mjs and recheck.pg.mjs (pnpm
 // run test:postgres).
 //
 // I3-04d (DOC-11): the presenter. PLAIN below shows the source's values as they are (what I3-04b's
-// items were), so the page's own behavior is seen on its own; @accesskit/enforcement's
+// items were), so the page's own behavior is seen on its own; @accesskit-js/enforcement's
 // listPresenterOf (a read profile and output DLP) is tried in list.pg.mjs and in enforcement's tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, sql } from 'kysely';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { checkListResource, epochConfirmed, listPage, MAX_LIST_LIMIT, policyHolds, rowsChanged } from '@accesskit/plan-kysely/list';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { checkListResource, epochConfirmed, listPage, MAX_LIST_LIMIT, policyHolds, rowsChanged } from '@accesskit-js/plan-kysely/list';
 import { catalog, catalogRef, policy, policyRef } from '../../../test/support/fixtures.mjs';
 
 /** A driver whose every statement is answered by `answer(compiledQuery)` (rows), or fails when there is none. */

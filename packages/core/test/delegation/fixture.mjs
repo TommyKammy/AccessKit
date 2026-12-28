@@ -1,8 +1,8 @@
 // Synthetic ADR-036 / DEL-02 Case. Roles only grant fields; the blocked flag is a
 // mandatory deny independent of roles. Each subject must match its own assignment.
 import assert from 'node:assert/strict';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
 
 const fields = ['title', 'contact', 'memo'];
 const roles = [...fields, 'report'];

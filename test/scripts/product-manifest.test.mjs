@@ -16,7 +16,7 @@ test('REL-01: private preview archives have one version, exact product pins and 
     assert.equal(pkg.private, true);
     assert.deepEqual(checkProductManifest(pkg, spec), []);
     for (const [name, version] of Object.entries({ ...spec.dependencies, ...spec.peerDependencies })) {
-      if (name.startsWith('@accesskit/')) assert.equal(version, read(name.split('/')[1]).version);
+      if (name.startsWith('@accesskit-js/')) assert.equal(version, read(name.split('/')[1]).version);
       if (name === 'kysely') assert.equal(version, '0.29.9');
     }
     for (const key of Object.keys(productExports(spec))) {
@@ -38,8 +38,8 @@ test('REL-01: reject version drift, publication, optional peer changes and unexp
     m => { m.version = '0.0.0'; },
     m => { m.private = false; },
     m => { m.engines.node = '>=26'; },
-    m => { delete m.peerDependenciesMeta['@accesskit/core']; },
-    m => { m.peerDependenciesMeta['@accesskit/identity-jose'] = { optional: true }; },
+    m => { delete m.peerDependenciesMeta['@accesskit-js/core']; },
+    m => { m.peerDependenciesMeta['@accesskit-js/identity-jose'] = { optional: true }; },
     m => { m.exports['./route'] = m.exports['.']; },
     m => { m.exports['./facade'].default = './dist/mark.js'; },
     m => { m.exports['./facade'].types = './dist/index.d.ts'; },

@@ -1,10 +1,10 @@
-// @accesskit/enforcement public entry (E1, ADR-028, ADR-029).
+// @accesskit-js/enforcement public entry (E1, ADR-028, ADR-029).
 // E1-01: the protected read and the guarded write, composed in the order of 04 §4; the only thing
 // a host delivers is a sealed ProtectedResponse. E1-02: the request's signal (cancel, deadline),
 // the final check on the decision's epoch and version, and the ownership of the latest run.
 // E1-03: the evidence of every result (no body, value or ID) and the operational metrics port.
 // D2-01b: optional input DLP (before the commit) and output DLP (before the seal) with scanners of
-// @accesskit/dlp (ADR-050).
+// @accesskit-js/dlp (ADR-050).
 // I3-04d: the presenter of a list page (DOC-11 (b)): each allowed row through the same protection,
 // output DLP and seal as a read, one DLP budget per request.
 export type { Awaitable, CallContext, DecisionReasonCode, EnforcementReasonCode, FinalCheckContext, FinalCheckVerdict, LoadedResource, Subject } from './common.js';

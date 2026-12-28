@@ -1,19 +1,19 @@
-// I3-01a: type check of @accesskit/plan-kysely inside the throwaway consumer of
+// I3-01a: type check of @accesskit-js/plan-kysely inside the throwaway consumer of
 // scripts/package-check.mjs, with the consumer's own Kysely. Separate from app.ts because Kysely's
 // declarations need lib "dom" (AbortSignal, Blob, File); app.ts keeps checking the other packages
 // without it. Not executed; `tsc --noEmit -p tsconfig.plan-kysely.json` must pass with zero errors.
-import type { QueryPlan } from '@accesskit/core';
-import { attributesOf, checkMapping, checkRls, pageOf, whereOf, withAuthzContext, type PlanMapping } from '@accesskit/plan-kysely';
+import type { QueryPlan } from '@accesskit-js/core';
+import { attributesOf, checkMapping, checkRls, pageOf, whereOf, withAuthzContext, type PlanMapping } from '@accesskit-js/plan-kysely';
 import {
   checkCursorTable, cursorTableStatements, findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan, sweepExpired,
   type CursorRecord, type CursorRefusal, type FoundCursor,
-} from '@accesskit/plan-kysely/cursor';
+} from '@accesskit-js/plan-kysely/cursor';
 import {
   MAX_LIST_LIMIT, checkListResource, epochConfirmed, listPage, policyHolds, rowsChanged,
   type ListPage, type ListPresenter, type ListResource, type PrincipalSource,
-} from '@accesskit/plan-kysely/list';
-import { listPresenterOf } from '@accesskit/enforcement';
-import type { ProtectedResponse } from '@accesskit/protector-json';
+} from '@accesskit-js/plan-kysely/list';
+import { listPresenterOf } from '@accesskit-js/enforcement';
+import type { ProtectedResponse } from '@accesskit-js/protector-json';
 import type { Kysely, SqlBool, RawBuilder } from 'kysely';
 
 interface Database {
@@ -95,7 +95,7 @@ const resource: ListResource = {
 };
 declare const principals: PrincipalSource;
 declare const compiledPolicy: Parameters<typeof listPage>[3]['compiled'];
-// I3-04d: the presenter is required; @accesskit/enforcement's listPresenterOf is one, its items the sealed responses.
+// I3-04d: the presenter is required; @accesskit-js/enforcement's listPresenterOf is one, its items the sealed responses.
 declare const protection: Parameters<typeof listPresenterOf>[0]['protection'];
 const presenter = listPresenterOf({ protection });
 const listed: Promise<ListPage<ProtectedResponse>> = listPage(db, resource, principals, {

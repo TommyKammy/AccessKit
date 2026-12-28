@@ -35,12 +35,12 @@ printf '%s\n' "$caseDir"
 | 反映を確認 | `published`、レジストリURL、版、公開範囲、`preview` の指す版。取得物を `tarballs/` に原本と同じファイル名で置く |
 | 別名への送信、タグ欠落など、既知の相違 | `mismatch` |
 
-例として `@accesskit/audit` の取得物は `accesskit-audit-0.1.0.tgz`。以下の例では2件目の結果をまだ判断できない。
+例として `@accesskit-js/audit` の取得物は `accesskit-js-audit-0.1.0.tgz`。以下の例では2件目の結果をまだ判断できない。
 
 ```text
-@accesskit/audit	published	https://registry.npmjs.org/	0.1.0	public	0.1.0
-@accesskit/core	unknown
-@accesskit/contract	unattempted
+@accesskit-js/audit	published	https://registry.npmjs.org/	0.1.0	public	0.1.0
+@accesskit-js/core	unknown
+@accesskit-js/contract	unattempted
 ```
 
 ```bash

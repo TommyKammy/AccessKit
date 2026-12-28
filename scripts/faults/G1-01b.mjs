@@ -1,5 +1,5 @@
 // G1-01b (docs/measurements/G1-01b-jose-verify.md): faults in the verification entry of
-// @accesskit/identity-jose (ADR-058 §2–§4, §5 "鍵の検査"; acceptance G01). The stage is the package's
+// @accesskit-js/identity-jose (ADR-058 §2–§4, §5 "鍵の検査"; acceptance G01). The stage is the package's
 // tests (synthetic keys and tokens). The package is TypeScript: the first stage builds it, and `after`
 // builds the restored sources again.
 

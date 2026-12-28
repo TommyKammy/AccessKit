@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
-import { compileDlpProfile, createScanner, DLP_LIMITS } from '@accesskit/dlp';
+import { compileDlpProfile, createScanner, DLP_LIMITS } from '@accesskit-js/dlp';
 import { profileDoc, profile, detector, finds } from './support.mjs';
 
 test('a valid profile compiles into a frozen profile; its classifications have their effects and nothing else', () => {

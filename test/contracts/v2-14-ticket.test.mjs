@@ -15,7 +15,7 @@ const read = ['id', 'title', 'status'];
 const write = ['title', 'status'];
 
 test('V2-14 uses the root generator and matches Ticket classification, mapping and independent catalog', () => {
-  assert.equal(realpathSync(new URL(import.meta.resolve('@accesskit/contract'))),
+  assert.equal(realpathSync(new URL(import.meta.resolve('@accesskit-js/contract'))),
     realpathSync(new URL('../../packages/contract/dist/index.js', import.meta.url)));
   assert.deepEqual([contract.name, contract.version, contract.tenantColumn, contract.versionColumn],
     ['Ticket', 'detail/1', 'tenant_id', 'version']);

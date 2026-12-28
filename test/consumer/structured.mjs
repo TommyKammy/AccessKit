@@ -1,10 +1,10 @@
 // Run the same synthetic fixture against the workspace and the installed tarballs.
 import assert from 'node:assert/strict';
 import { Type } from '@sinclair/typebox';
-import { akField, defineResourceContract } from '@accesskit/contract';
-import { compilePolicy, authorize } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile, protectRead } from '@accesskit/protector-json';
+import { akField, defineResourceContract } from '@accesskit-js/contract';
+import { compilePolicy, authorize } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile, protectRead } from '@accesskit-js/protector-json';
 
 const contact = defineResourceContract({
   name: 'Contact', version: '1', tenantColumn: 'tenant_id', versionColumn: 'revision',

@@ -1,6 +1,6 @@
 // G1-01d (docs/measurements/G1-01d-verify-signal.md): faults in the caller's signal of
-// JwksVerifier.verify and in giving up a JWKS body (@accesskit/identity-jose/jwks, ADR-058 §5), and in
-// the gateway's Bearer authentication passing the request's signal (@accesskit/gateway, ADR-059 §7).
+// JwksVerifier.verify and in giving up a JWKS body (@accesskit-js/identity-jose/jwks, ADR-058 §5), and in
+// the gateway's Bearer authentication passing the request's signal (@accesskit-js/gateway, ADR-059 §7).
 // The stages are the JWKS tests over loopback HTTP and the gateway's Bearer tests over loopback HTTP.
 // Both packages are TypeScript: the first stage builds them, and `after` builds the restored sources.
 

@@ -1,8 +1,8 @@
 // Shared pieces of the enforcement composition (E1-01, E1-02; 04 §4; ADR-028, ADR-029).
-import type { AuthorizationDecision, CompiledPolicy, PolicyRef, PrincipalSnapshot, ResourceSnapshot } from '@accesskit/core';
-import { authorize } from '@accesskit/core';
-import type { CompiledProtection } from '@accesskit/protector-json';
-import type { DlpScanner } from '@accesskit/dlp';
+import type { AuthorizationDecision, CompiledPolicy, PolicyRef, PrincipalSnapshot, ResourceSnapshot } from '@accesskit-js/core';
+import { authorize } from '@accesskit-js/core';
+import type { CompiledProtection } from '@accesskit-js/protector-json';
+import type { DlpScanner } from '@accesskit-js/dlp';
 import type { DlpBudget, OutputSealed } from './dlp.js';
 import { protectOutput } from './dlp.js';
 import type { AbortSignalLike } from './lifecycle.js';

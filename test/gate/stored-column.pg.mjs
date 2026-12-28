@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Type } from '@sinclair/typebox';
-import { akField, defineResourceContract } from '@accesskit/contract';
-import { compileProtectionProfile } from '@accesskit/protector-json';
+import { akField, defineResourceContract } from '@accesskit-js/contract';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
 import { createDatabase, createRole, connect } from '../../packages/plan-kysely/test/pg-support.mjs';
 import { installProject } from '../../examples/reference-host/db/project/schema.mjs';
 import { projectSettings } from '../../examples/reference-host/src/project/settings.mjs';

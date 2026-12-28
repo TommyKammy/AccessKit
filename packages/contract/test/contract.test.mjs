@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { akField, defineResourceContract, stripAkMeta } from '@accesskit/contract';
+import { akField, defineResourceContract, stripAkMeta } from '@accesskit-js/contract';
 
 const read = { sensitivity: 'INTERNAL' };
 const write = { ...read, writable: true };

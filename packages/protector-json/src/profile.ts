@@ -10,8 +10,8 @@
 // - mask only on string fields (a number or boolean is removed instead: 04 §2.3), never on a field
 //   a write action accepts (a client could write the mask back), and only with a mask text;
 // - options: maxOutputBytes is a positive safe integer up to MAX_OUTPUT_BYTES (04 §5).
-import type { CompiledPolicy } from '@accesskit/core';
-import { describeAction } from '@accesskit/core';
+import type { CompiledPolicy } from '@accesskit-js/core';
+import { describeAction } from '@accesskit-js/core';
 import { dataArray, dataRecord, LONE_SURROGATE } from './record.js';
 import type { OutputSchema, PropertySchema } from './schema.js';
 import { compileStructure, type ProtectionEffect, type Structure, type StructuredOptions } from './structure.js';

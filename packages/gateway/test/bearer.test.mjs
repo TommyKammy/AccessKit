@@ -1,13 +1,13 @@
 // G1-02c (ADR-059 §7) and G1-01d: Bearer authentication in front of the gateway's routes, with the real
-// verifier of @accesskit/identity-jose (createJwksVerifier, ADR-058) over loopback HTTP. Keys and
+// verifier of @accesskit-js/identity-jose (createJwksVerifier, ADR-058) over loopback HTTP. Keys and
 // tokens are synthetic, made here with Web Crypto (ES256); the JWKS comes from an injected fetch and
 // the time is the test's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { params } from '../../../test/support/runs.mjs';
-import { compileTokenProfiles } from '@accesskit/identity-jose';
-import { createJwksVerifier } from '@accesskit/identity-jose/jwks';
+import { compileTokenProfiles } from '@accesskit-js/identity-jose';
+import { createJwksVerifier } from '@accesskit-js/identity-jose/jwks';
 import { bearerToken, createBearerAuthenticator } from '../dist/index.js';
 import { createGateway, errorBody, raw, start } from './http.mjs';
 

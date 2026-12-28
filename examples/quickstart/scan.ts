@@ -1,5 +1,5 @@
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { emailDetector } from '@accesskit/dlp-detectors/email';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { emailDetector } from '@accesskit-js/dlp-detectors/email';
 
 const email = emailDetector();
 const config = compileDlpProfile({

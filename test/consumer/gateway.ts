@@ -1,12 +1,12 @@
-// G1-02b: type check of @accesskit/gateway inside the throwaway consumer of scripts/package-check.mjs
+// G1-02b: type check of @accesskit-js/gateway inside the throwaway consumer of scripts/package-check.mjs
 // (lib "dom" for Request and Response, as identity-jose.ts). Not executed. No Hono type is reachable.
 import {
   createBearerAuthenticator, createGateway, GATEWAY_LIMITS,
   type BearerAuthenticator, type VerifiedIdentity,
   type AnswerStatus, type AuthResult, type Gateway, type GatewayEvent, type GatewayRoute, type JsonValue, type RouteAnswer, type RouteInput,
-} from '@accesskit/gateway';
-import type { JwksVerifier } from '@accesskit/identity-jose/jwks';
-import { parseStrictJson, withinJsonLimits, type JsonLimits, type JsonResult } from '@accesskit/gateway/json';
+} from '@accesskit-js/gateway';
+import type { JwksVerifier } from '@accesskit-js/identity-jose/jwks';
+import { parseStrictJson, withinJsonLimits, type JsonLimits, type JsonResult } from '@accesskit-js/gateway/json';
 
 interface Principal { readonly id: string }
 const handwritten = {
@@ -69,7 +69,7 @@ void withBearer; void most; void claims;
 import {
   createUpstream, UPSTREAM_LIMITS, UNAVAILABLE_REASONS, USER_AGENT,
   type Upstream, type UpstreamEndpoint, type UpstreamEvent, type UpstreamResult, type UnavailableReason,
-} from '@accesskit/gateway/upstream';
+} from '@accesskit-js/gateway/upstream';
 const article: UpstreamEndpoint = { origin: 'https://articles.example', path: '/api/articles/:id', contentType: 'application/json', statuses: { 200: 'ok', 404: 'not_found' } };
 const upstream: Upstream = createUpstream({
   endpoints: { article },
@@ -92,15 +92,15 @@ const posting: UpstreamEndpoint = { ...article, method: 'POST' };
 const redirecting: UpstreamEndpoint = { ...article, statuses: { 302: 'follow' } };
 void readArticle; void posting; void redirecting; void UPSTREAM_LIMITS.deadlineMs; void UNAVAILABLE_REASONS; void USER_AGENT;
 
-// G1-03c: @accesskit/gateway/facade (ADR-060 §1-§3, §5) builds the routes createGateway takes; the gateway's
+// G1-03c: @accesskit-js/gateway/facade (ADR-060 §1-§3, §5) builds the routes createGateway takes; the gateway's
 // metrics hook (§6) has the MetricsPort shape.
 import {
   fixedRoute, readRoute, listRoute, receiptRoute, upstreamLoad, MAX_FIXED_BYTES, UPSTREAM_USES,
   type ReadOutcome, type ReadRequest, type ReadSetup, type UpstreamLoad, type UpstreamUse,
-} from '@accesskit/gateway/facade';
-import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit/core';
-import type { CompiledProtection } from '@accesskit/protector-json';
-import { UNMATCHED_ROUTE, type GatewayAnswerLabels, type GatewayMetricsPort } from '@accesskit/gateway';
+} from '@accesskit-js/gateway/facade';
+import type { CompiledPolicy, PrincipalSnapshot } from '@accesskit-js/core';
+import type { CompiledProtection } from '@accesskit-js/protector-json';
+import { UNMATCHED_ROUTE, type GatewayAnswerLabels, type GatewayMetricsPort } from '@accesskit-js/gateway';
 declare const compiled: CompiledPolicy;
 declare const protection: CompiledProtection;
 declare const snapshot: PrincipalSnapshot;
@@ -140,7 +140,7 @@ void unchecked; void composed; void MAX_FIXED_BYTES; void UPSTREAM_USES; void UN
 import {
   writeRoute, COMMIT_REJECTIONS,
   type CommitRejection, type PriorOperation, type WriteCommit, type WriteOutcome, type WriteRequest, type WriteSetup,
-} from '@accesskit/gateway/facade';
+} from '@accesskit-js/gateway/facade';
 const write: GatewayRoute<Principal> = writeRoute<Principal>({
   path: '/v1/articles/:id',
   prepare: (request: WriteRequest<Principal>): WriteSetup | undefined => (request.attempt === 2 && request.patch['title'] === undefined ? undefined : {
@@ -170,10 +170,10 @@ void createGateway({ routes: [read, write, health], authenticate }); void dupWit
 
 // ADR-070: the consumer cannot type against the old package or internal registry.
 // @ts-expect-error the original distribution unit was retired
-type OldFacade = typeof import('@accesskit/facade');
+type OldFacade = typeof import('@accesskit-js/facade');
 // @ts-expect-error no raw marker on the public route composers
-type RawMarker = typeof import('@accesskit/gateway/facade').markRoute;
+type RawMarker = typeof import('@accesskit-js/gateway/facade').markRoute;
 // @ts-expect-error the registry cannot be read through the gateway
-type CheckMark = typeof import('@accesskit/gateway').isMarked;
+type CheckMark = typeof import('@accesskit-js/gateway').isMarked;
 // @ts-expect-error the byte budget is private
-type ConsumeLength = typeof import('@accesskit/gateway').takeSealedLength;
+type ConsumeLength = typeof import('@accesskit-js/gateway').takeSealedLength;

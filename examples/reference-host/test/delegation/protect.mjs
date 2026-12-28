@@ -1,9 +1,9 @@
 // DEL-05. Test-only Case contract. No Ticket route or public SDK entry loads this module.
 import { Type } from '@sinclair/typebox';
-import { akField, defineResourceContract } from '@accesskit/contract';
-import { compileProtectionProfile, protectRead } from '@accesskit/protector-json';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { emailDetector } from '@accesskit/dlp-detectors/email';
+import { akField, defineResourceContract } from '@accesskit-js/contract';
+import { compileProtectionProfile, protectRead } from '@accesskit-js/protector-json';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { emailDetector } from '@accesskit-js/dlp-detectors/email';
 
 const contract = defineResourceContract({
   name: 'Case', version: 'm2', tenantColumn: 'tenant_id', versionColumn: 'revision',

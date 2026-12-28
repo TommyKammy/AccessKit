@@ -8,9 +8,9 @@ import { app, fromPackage, host, ticketReadContract } from './candidate.mjs';
 
 const { createMongoAbility, subject } = fromPackage('packages/provider-casl')('@casl/ability');
 const { getRequestListener } = app('@hono/node-server');
-const { withAuthzContext } = app('@accesskit/plan-kysely');
-const { issueCursor, findCursor } = app('@accesskit/plan-kysely/cursor');
-const { parseStrictJson } = app('@accesskit/gateway/json');
+const { withAuthzContext } = app('@accesskit-js/plan-kysely');
+const { issueCursor, findCursor } = app('@accesskit-js/plan-kysely/cursor');
+const { parseStrictJson } = app('@accesskit-js/gateway/json');
 const { pgOperations } = await host('src/ticket-detail/pg-operations.mjs');
 const { fingerprintOf, receiptOf } = await host('src/operation.mjs');
 const { ticketRulesHold, auditEventOf } = await host('src/write.mjs');

@@ -1,8 +1,8 @@
 // ADR-008 / ADR-064. Verification only, for a controlled English corpus.
 // Presidio never supplies output bytes. Its two services must agree on every replacement.
-import { DLP_LIMITS } from '@accesskit/dlp';
+import { DLP_LIMITS } from '@accesskit-js/dlp';
 import { codePointRangeToUtf16 } from '../../../test/support/offsets.ts';
-import { parseStrictJson } from '@accesskit/gateway/json';
+import { parseStrictJson } from '@accesskit-js/gateway/json';
 
 const classes = new Map([['PERSON', 'person.name'], ['EMAIL_ADDRESS', 'contact.email'], ['PHONE_NUMBER', 'contact.phone']]);
 const failure = status => ({ status, code: 'PRESIDIO_UNAVAILABLE' });

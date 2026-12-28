@@ -18,8 +18,8 @@
 //   response body is read only on success, as a stream up to 64 KiB (the backend's event ID and
 //   hash); no body, header value, error message or the token ever leaves the adapter.
 
-import { validateAuditEvent, type AuditEvent } from '@accesskit/audit';
-import type { AbortSignalLike, AuditDeliveryResult, AuditRetryReason, AuditSink } from '@accesskit/audit';
+import { validateAuditEvent, type AuditEvent } from '@accesskit-js/audit';
+import type { AbortSignalLike, AuditDeliveryResult, AuditRetryReason, AuditSink } from '@accesskit-js/audit';
 
 /** The Retraced API the adapter was written and contract-tested against. */
 export const RETRACED_API: Readonly<{ release: string; swaggerBlob: string }> = Object.freeze({

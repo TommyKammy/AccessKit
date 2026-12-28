@@ -19,9 +19,9 @@ const { consumerLock } = await import(pathToFileURL(join(root, 'scripts/consumer
 const { checkQuickstart } = await import(pathToFileURL(join(root, 'scripts/quickstart.mjs')));
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8' });
-const gateway = ['@accesskit/gateway', '@accesskit/identity-jose'];
+const gateway = ['@accesskit-js/gateway', '@accesskit-js/identity-jose'];
 const external = { kysely: '0.29.9', '@sinclair/typebox': '0.34.52', '@hono/node-server': '2.1.11' };
-const optional = ['@accesskit/core', '@accesskit/enforcement', '@accesskit/protector-json'];
+const optional = ['@accesskit-js/core', '@accesskit-js/enforcement', '@accesskit-js/protector-json'];
 
 // Use ESM conditions at each import site, including for dual-mode dependencies.
 function resolvePeers(dir, names) {
@@ -118,9 +118,9 @@ function consume(work, profile) {
   }
   if (minimal) {
     writeFileSync(join(dir, 'minimal.ts'), `
-      import { createGateway } from '@accesskit/gateway';
-      import { parseStrictJson } from '@accesskit/gateway/json';
-      import { createUpstream } from '@accesskit/gateway/upstream';
+      import { createGateway } from '@accesskit-js/gateway';
+      import { parseStrictJson } from '@accesskit-js/gateway/json';
+      import { createUpstream } from '@accesskit-js/gateway/upstream';
       for (const fn of [createGateway, parseStrictJson, createUpstream]) {
         if (typeof fn !== 'function') throw new Error('Missing gateway export');
       }
@@ -130,8 +130,8 @@ function consume(work, profile) {
     run(process.execPath, ['minimal.ts'], dir);
     run(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
-      await assert.rejects(import('@accesskit/gateway/facade'), {
-        code: 'ERR_MODULE_NOT_FOUND', message: /Cannot find package '@accesskit\\/(core|enforcement|protector-json)'/,
+      await assert.rejects(import('@accesskit-js/gateway/facade'), {
+        code: 'ERR_MODULE_NOT_FOUND', message: /Cannot find package '@accesskit-js\\/(core|enforcement|protector-json)'/,
       });
     `], dir);
   } else {

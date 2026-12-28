@@ -3,10 +3,10 @@
 // the parsed objects, so the host must make sure both describe the same document.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
-import { parseStrictJson } from '@accesskit/gateway/json';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
+import { parseStrictJson } from '@accesskit-js/gateway/json';
 
 const DOCUMENT_LIMITS = Object.freeze({ maxDepth: 64, maxNodes: 1000000 });
 

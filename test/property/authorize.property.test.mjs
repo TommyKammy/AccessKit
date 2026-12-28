@@ -7,8 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
 import { catalog, catalogRef, SEED, RUNS } from '../support/fixtures.mjs';
 import { referenceProvider } from '../support/reference-provider.mjs';
 import { referenceDecision } from '../support/reference-evaluator.mjs';

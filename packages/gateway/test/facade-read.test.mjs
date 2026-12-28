@@ -1,4 +1,4 @@
-// @accesskit/gateway/facade (G1-03c; ADR-060 §2, §3, §5; DOC-10 (a), (b); G04, G05): readRoute composes
+// @accesskit-js/gateway/facade (G1-03c; ADR-060 §2, §3, §5; DOC-10 (a), (b); G04, G05): readRoute composes
 // enforceRead into a marked Gateway route and answers from a closed table; upstreamLoad plans before it
 // calls a registered upstream; fixedRoute answers bytes fixed at registration.
 import { test, after } from 'node:test';
@@ -6,14 +6,14 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { createGateway } from '@accesskit/gateway';
-import { createUpstream } from '@accesskit/gateway/upstream';
-import * as facade from '@accesskit/gateway/facade';
-import { MAX_FIXED_BYTES, UPSTREAM_USES, fixedRoute, readRoute, upstreamLoad } from '@accesskit/gateway/facade';
+import { compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { createGateway } from '@accesskit-js/gateway';
+import { createUpstream } from '@accesskit-js/gateway/upstream';
+import * as facade from '@accesskit-js/gateway/facade';
+import { MAX_FIXED_BYTES, UPSTREAM_USES, fixedRoute, readRoute, upstreamLoad } from '@accesskit-js/gateway/facade';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
 const compiledOf = () => {

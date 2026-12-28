@@ -73,7 +73,7 @@ export function defineRowType({ type, table, selectName, attributes, fields }) {
   }
 
   /**
-   * The field values of the same row, for projectRead (@accesskit/protector-json, D1-01): every
+   * The field values of the same row, for projectRead (@accesskit-js/protector-json, D1-01): every
    * mapped column, NULL left out, under its catalog field name. Only catalog fields are passed; the
    * projection picks the allowed ones and checks their types (no DTO is built here).
    */

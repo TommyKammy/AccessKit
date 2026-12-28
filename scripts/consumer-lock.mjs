@@ -29,9 +29,9 @@ export function consumerLock({ root, dir, profile, manifests, run, prepare, offl
   const archives = new Map();
   const inputs = [read(join(root, 'pnpm-lock.yaml')), manifest, read(join(dir, 'pnpm-workspace.yaml')), read(join(dir, '.npmrc'))];
   for (const [name, spec] of Object.entries(manifest.dependencies)) {
-    if (!name.startsWith('@accesskit/')) continue;
+    if (!name.startsWith('@accesskit-js/')) continue;
     const file = spec.slice('file:../tarballs/'.length);
-    if (spec !== 'file:../tarballs/' + file || !/^accesskit-[\w.-]+\.tgz$/.test(file)) throw new Error('Invalid archive for ' + name);
+    if (spec !== 'file:../tarballs/' + file || !/^accesskit-js-[\w.-]+\.tgz$/.test(file)) throw new Error('Invalid archive for ' + name);
     inputs.push(manifests.get(name));
     archives.set(file, 'sha512-' + createHash('sha512').update(readFileSync(join(dir, '../tarballs', file))).digest('base64'));
   }

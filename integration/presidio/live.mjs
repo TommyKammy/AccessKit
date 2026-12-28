@@ -1,6 +1,6 @@
 // Real local services, synthetic English only. Aggregate counters only, never detector output.
 import assert from 'node:assert/strict';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
 import { fixedDetectors } from '../../examples/reference-host/src/dlp.mjs';
 import { newPresidioFixture } from './fixture.mjs';
 import { presidioDetector, ticketProvider } from '../../examples/reference-host/test/presidio-detector.mjs';

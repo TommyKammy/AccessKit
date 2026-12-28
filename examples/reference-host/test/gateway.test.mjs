@@ -1,5 +1,5 @@
-// G1-02d (ADR-059 §8, ADR-058 §3; G05): the tickets' single GET is served by @accesskit/gateway only,
-// with Bearer (JWT) verified by @accesskit/identity-jose, over real loopback HTTP and a real SQLite
+// G1-02d (ADR-059 §8, ADR-058 §3; G05): the tickets' single GET is served by @accesskit-js/gateway only,
+// with Bearer (JWT) verified by @accesskit-js/identity-jose, over real loopback HTTP and a real SQLite
 // file. The answers equal those of the node:http entry for the same type on another path (the direct
 // path the Gateway replaced), and no request reaches the ticket through the node:http entry. Synthetic
 // principals, tickets, keys and tokens only.

@@ -1,6 +1,6 @@
 // Build input only. The running host reads ticket-detail.generated.json.
 import { Type } from '@sinclair/typebox';
-import { akField, defineResourceContract } from '@accesskit/contract';
+import { akField, defineResourceContract } from '@accesskit-js/contract';
 
 // TypeBox counts UTF-16 units for maxLength, JSON Schema counts code points.
 // A pair is one character with or without the validator's Unicode flag.

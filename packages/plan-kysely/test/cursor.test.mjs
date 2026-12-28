@@ -1,4 +1,4 @@
-// I3-04a: the shared cursor store (@accesskit/plan-kysely/cursor) without a database (part of
+// I3-04a: the shared cursor store (@accesskit-js/plan-kysely/cursor) without a database (part of
 // `pnpm test`). The statements are compiled with Kysely's PostgreSQL compiler over a driver that never
 // connects and are captured from Kysely's log; the real-database behavior is list.pg.mjs (pnpm run
 // test:postgres).
@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import {
   checkCursorTable, cursorTableStatements, findCursor, forgetCursor, issueCursor, refusalAfterPlan, refusalBeforePlan, sweepExpired,
-} from '@accesskit/plan-kysely/cursor';
+} from '@accesskit-js/plan-kysely/cursor';
 
 const dialect = (Driver) => ({
   createAdapter: () => new PostgresAdapter(),

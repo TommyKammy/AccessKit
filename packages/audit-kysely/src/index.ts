@@ -3,7 +3,7 @@
 // with the same semantics; what the host chooses is passed in as checked names (the table, the
 // tenants table, the roles).
 //
-// - The write: enqueueAuditEvent validates the event (validateAuditEvent of @accesskit/audit) and
+// - The write: enqueueAuditEvent validates the event (validateAuditEvent of @accesskit-js/audit) and
 //   inserts it in the host's transaction, the one that changes the business row and writes the
 //   receipt (INV-15). An event that is not one is refused before any query (TypeError), so the host's
 //   transaction rolls back.
@@ -39,8 +39,8 @@
 // and the choice of sink. Privileges: the writing role needs INSERT only; the delivery role SELECT
 // and UPDATE of the delivery columns (outboxGrantStatements). Neither may delete, truncate or change
 // an event; the table's owner runs the statements of outboxTableStatements (the host's migration).
-import { validateAuditEvent } from '@accesskit/audit';
-import type { AuditEvent, AuditSink } from '@accesskit/audit';
+import { validateAuditEvent } from '@accesskit-js/audit';
+import type { AuditEvent, AuditSink } from '@accesskit-js/audit';
 import { sql } from 'kysely';
 import type { Kysely, RawBuilder } from 'kysely';
 

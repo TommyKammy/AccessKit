@@ -1,7 +1,7 @@
 // Only the short claim/settlement transactions touch the lease. Never hold
 // a transaction over the sink call. A lost worker's token cannot settle a
 // replacement's claim. The receiver deduplicates retries by the same eventId.
-import { withAuthzContext } from '@accesskit/plan-kysely';
+import { withAuthzContext } from '@accesskit-js/plan-kysely';
 
 const deliveryMs = 1000;
 const leaseMs = 5000;

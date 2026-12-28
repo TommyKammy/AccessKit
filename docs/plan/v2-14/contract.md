@@ -37,7 +37,7 @@ pnpm test
 
 `pattern` 付き項目の検証ノードは `[Kind] === 'Intersect'` で、文字列と正規表現の積になる。`pattern` なしでは `[Kind] === 'String'` になる。`readSchema` の型はオブジェクト、配列、nullableな共用体の内側まで両方の可能性を表し、`Static` の文字列型と省略可否を維持する。項目型には `index`、外部向け制約には `publicSchemas` を使う。
 
-`stripAkMeta` は元の `minLength`、`maxLength`、`pattern` を復元して分類を除く。`Type.Partial` や `Type.Required` の適用後も派生先の必須項目を維持する。同じ版の `@accesskit/contract` を別々に読み込んだ場合も、検証ノードに付けた共通のシンボルから文字列制約を取得する。内部SchemaのJSON化ではシンボルが失われるため、変換はシリアライズ前に行う。構造化読取で管理者指定の正規表現を実行しない制約は維持する。
+`stripAkMeta` は元の `minLength`、`maxLength`、`pattern` を復元して分類を除く。`Type.Partial` や `Type.Required` の適用後も派生先の必須項目を維持する。同じ版の `@accesskit-js/contract` を別々に読み込んだ場合も、検証ノードに付けた共通のシンボルから文字列制約を取得する。内部SchemaのJSON化ではシンボルが失われるため、変換はシリアライズ前に行う。構造化読取で管理者指定の正規表現を実行しない制約は維持する。
 
 #### 派生Schemaの扱い
 

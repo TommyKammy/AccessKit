@@ -1,16 +1,16 @@
 // ADR-067. The exact same synthetic inputs are consumed by Node and workerd.
 // Keep assertion diagnostics independent of credentials and resource values.
-import { compilePolicy, authorize } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { emailDetector, findEmails } from '@accesskit/dlp-detectors/email';
-import { phoneDetector, findPhones } from '@accesskit/dlp-detectors/phone';
-import { validateAuditEvent } from '@accesskit/audit';
-import { compileTokenProfiles } from '@accesskit/identity-jose';
-import { createJwksVerifier } from '@accesskit/identity-jose/jwks';
-import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
-import { readRoute } from '@accesskit/gateway/facade';
+import { compilePolicy, authorize } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { emailDetector, findEmails } from '@accesskit-js/dlp-detectors/email';
+import { phoneDetector, findPhones } from '@accesskit-js/dlp-detectors/phone';
+import { validateAuditEvent } from '@accesskit-js/audit';
+import { compileTokenProfiles } from '@accesskit-js/identity-jose';
+import { createJwksVerifier } from '@accesskit-js/identity-jose/jwks';
+import { createBearerAuthenticator, createGateway } from '@accesskit-js/gateway';
+import { readRoute } from '@accesskit-js/gateway/facade';
 import policy from './policy.example.json' with { type: 'json' };
 import catalog from './catalog.example.json' with { type: 'json' };
 import fixtures from './authorization-cases.json' with { type: 'json' };

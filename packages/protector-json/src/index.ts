@@ -1,4 +1,4 @@
-// @accesskit/protector-json public entry.
+// @accesskit-js/protector-json public entry.
 // D1-01: allow-list projection of flat DTOs and the output schema it conforms to.
 // D1-02: protection profiles (remove / fixed-string mask / block) and sealed UTF-8 responses
 // (contracts/11 §3 ProtectedResponse).

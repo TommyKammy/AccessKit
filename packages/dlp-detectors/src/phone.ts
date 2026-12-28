@@ -19,7 +19,7 @@
 // if none, it goes on from the next group (findings never overlap). The cheap check: with a `+`, 8-15 digits (E.164); without,
 // a leading 0, a non-zero second digit and 10 or 11 digits (Japanese national numbers). So the
 // library is called at most a few times per group: the work is linear in the text.
-import type { DetectionResult, DetectorContext, DetectorPort, Finding, RegisteredDetector } from '@accesskit/dlp';
+import type { DetectionResult, DetectorContext, DetectorPort, Finding, RegisteredDetector } from '@accesskit-js/dlp';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { isRangeOf, sameLength, widthFold } from './fold.js';
 

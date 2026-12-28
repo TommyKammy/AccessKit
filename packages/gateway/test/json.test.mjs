@@ -81,7 +81,7 @@ test('bytes that are not strict JSON are refused, and none of it throws', () => 
 });
 
 test('./json is the public entry (DOC-10 (c)): arguments of the wrong type are a TypeError, the limits are read once', async () => {
-  const entry = await import('@accesskit/gateway/json');
+  const entry = await import('@accesskit-js/gateway/json');
   assert.deepEqual(Object.keys(entry).sort(), ['parseStrictJson', 'withinJsonLimits']);
   assert.equal(entry.parseStrictJson, parseStrictJson);
   for (const bytes of ['{}', new ArrayBuffer(2), [0x7b, 0x7d], null, undefined]) {

@@ -1,7 +1,7 @@
 // R-02: test-only, private host journal. No body, credential, exception,
 // supplied attempt or free-form reason is ever copied from a failed request.
 import { sql } from 'kysely';
-import { withAuthzContext } from '@accesskit/plan-kysely';
+import { withAuthzContext } from '@accesskit-js/plan-kysely';
 
 export async function installRefusals(db, writer) {
   await sql`create table delegation_refusals (

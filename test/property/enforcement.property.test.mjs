@@ -14,10 +14,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile, protectRead, validateWrite } from '@accesskit/protector-json';
-import { enforceRead, enforceWrite } from '@accesskit/enforcement';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile, protectRead, validateWrite } from '@accesskit-js/protector-json';
+import { enforceRead, enforceWrite } from '@accesskit-js/enforcement';
 import { catalog, catalogRef, SEED, RUNS } from '../support/fixtures.mjs';
 import { validPolicy, request, TICKET } from '../support/arbitraries.mjs';
 import { writeCatalog, writeCatalogRef, writePolicy, writePolicyRef } from '../support/write-catalog.mjs';

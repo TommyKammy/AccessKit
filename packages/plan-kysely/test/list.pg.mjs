@@ -18,7 +18,7 @@
 //     statistics; the primary key under the database collation, or the indexes alone, do not;
 //   - I3-04b: checkListResource on the live database; the product's listPage on a table the host named
 //     with its own column names gives the same pages as on the tickets.
-//   - I3-04d (DOC-11): with @accesskit/enforcement's listPresenterOf, every item is the sealed bytes
+//   - I3-04d (DOC-11): with @accesskit-js/enforcement's listPresenterOf, every item is the sealed bytes
 //     enforceRead gives for that row (read profile and output DLP), a filter on a field the profile
 //     removes is filter_not_shown, a revocation committed while the presenter scans refuses the old
 //     decision, and the rows of a page share one DLP budget.
@@ -26,16 +26,16 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
-import { authorize, compilePolicy, planAccess } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile } from '@accesskit/protector-json';
-import { compileDlpProfile, createScanner } from '@accesskit/dlp';
-import { enforceRead, listPresenterOf } from '@accesskit/enforcement';
-import { attributesOf, pageOf, withAuthzContext } from '@accesskit/plan-kysely';
+import { authorize, compilePolicy, planAccess } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile } from '@accesskit-js/protector-json';
+import { compileDlpProfile, createScanner } from '@accesskit-js/dlp';
+import { enforceRead, listPresenterOf } from '@accesskit-js/enforcement';
+import { attributesOf, pageOf, withAuthzContext } from '@accesskit-js/plan-kysely';
 import { catalog, catalogRef, policy } from '../../../test/support/fixtures.mjs';
 import { CURSOR_SCHEMA, SCHEMA, TICKET_MAPPING, TICKET_PRINCIPALS, TICKET_RESOURCE, cursorGrantsTo, grantsTo, snapshotOf } from './pg-host.mjs';
-import { checkListResource, listPage as productListPage } from '@accesskit/plan-kysely/list';
-import { checkCursorTable, cursorTableStatements, findCursor, forgetCursor, issueCursor, sweepExpired } from '@accesskit/plan-kysely/cursor';
+import { checkListResource, listPage as productListPage } from '@accesskit-js/plan-kysely/list';
+import { checkCursorTable, cursorTableStatements, findCursor, forgetCursor, issueCursor, sweepExpired } from '@accesskit-js/plan-kysely/cursor';
 import { LIST_INDEXES, LIST_SCHEMA, LIST_STATISTICS, PLAIN_PRESENTER, listPage } from './pg-list.mjs';
 import { connect, createDatabase, createRole } from './pg-support.mjs';
 

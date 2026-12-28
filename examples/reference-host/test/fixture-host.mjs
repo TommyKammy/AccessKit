@@ -3,17 +3,17 @@
 // I0 reference host: GET /v1/tickets/:id (and, since I1-02, the list GET /v1/tickets) on a loopback-only Node HTTP server
 // (contracts/11 §4: "Hono導入前のI0/I1ではNodeの最小loopback hostでも可").
 //
-// G1-02d (ADR-059 §8; G05): GET /v1/tickets/:id is served by @accesskit/gateway only, with Bearer (JWT)
+// G1-02d (ADR-059 §8; G05): GET /v1/tickets/:id is served by @accesskit-js/gateway only, with Bearer (JWT)
 // verified by the host's `identity` (ADR-058) and bound to a principal in a tenant (directory.mjs). Every
 // GET under /v1/tickets/ goes there. The other routes stay here, with sessions (ADR-060 §7: the list,
 // receipts and the PAP stay on this entry in v0.1).
 //
-// G1-03c (ADR-060 §2, §3, §5, §6): the Gateway's routes are built by @accesskit/gateway/facade (readRoute), the
+// G1-03c (ADR-060 §2, §3, §5, §6): the Gateway's routes are built by @accesskit-js/gateway/facade (readRoute), the
 // only routes the Gateway accepts. The host prepares each request (the tenant's policy and read profile,
 // the type's output DLP, the request's snapshot, the row's load, the final check below, and for DLP that
 // could not run the same confirmation as before); enforceRead and the answer's status and ETag are the
 // facade's. The answers are those of G1-02d. With `upstreamResources`, a type read from a registered
-// upstream endpoint (upstreamLoad, @accesskit/gateway/upstream) is served at GET /v1/<path>/:id on the
+// upstream endpoint (upstreamLoad, @accesskit-js/gateway/upstream) is served at GET /v1/<path>/:id on the
 // Gateway too (G04, G05). The Gateway's answers are counted on the host port as gateway_answer.
 //
 // Request flow:
@@ -23,7 +23,7 @@
 //   2. Ticket row by (session tenant, id) in SQL (404 if none: same body as a deny). A row of
 //      another tenant is never read, so it is answered exactly like an ID that does not exist (I01).
 //   3. ResourceSnapshot from the row (snapshot.mjs); expectedAccessEpoch from the directory now.
-//   4-5. enforceRead (@accesskit/enforcement, E1-01) composes the rest in the order of 04 §4:
+//   4-5. enforceRead (@accesskit-js/enforcement, E1-01) composes the rest in the order of 04 §4:
 //      the row is loaded once (snapshot and field values), authorized with the tenant's
 //      CompiledPolicy (STALE_CONTEXT: the session's snapshot is refreshed from the directory and
 //      decided once more; never answered from the old snapshot), and sealed by protectRead
@@ -45,7 +45,7 @@
 //
 // I1-02: GET /v1/tickets?limit=N (1-100, default 20; no other query) lists the session's visible
 // tickets in ID order (ADR-007, ADR-038; 03 §5; INV-12):
-//   1. planAccess (@accesskit/core) gives the plan of the session's principal for the read profile's
+//   1. planAccess (@accesskit-js/core) gives the plan of the session's principal for the read profile's
 //      action; STALE_CONTEXT refreshes the session's snapshot once and plans again. A plan that is
 //      not ok (deny or error) is an empty page, its reason only in the log.
 //   2. The store applies the plan in SQL before ORDER BY and LIMIT (plan-sql.mjs): rows outside it
@@ -125,14 +125,14 @@
 //     principal was already allowed to read or write: a retry may succeed). The log and the metrics
 //     get the run's DLP record (outcome and reason code; no text, field or range).
 import { createServer } from 'node:http';
-import { createBearerAuthenticator, createGateway } from '@accesskit/gateway';
-import { readRoute, writeRoute } from '@accesskit/gateway/facade';
+import { createBearerAuthenticator, createGateway } from '@accesskit-js/gateway';
+import { readRoute, writeRoute } from '@accesskit-js/gateway/facade';
 import { getRequestListener } from '@hono/node-server';
 import { canonical, fingerprintOf, receiptOf } from '../src/operation.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { authorize, planAccess } from '@accesskit/core';
-import { enforceRead, enforceWrite } from '@accesskit/enforcement';
-import { protectedSchemaOf } from '@accesskit/protector-json';
+import { authorize, planAccess } from '@accesskit-js/core';
+import { enforceRead, enforceWrite } from '@accesskit-js/enforcement';
+import { protectedSchemaOf } from '@accesskit-js/protector-json';
 // I1-08c (05 §2; ADR-045): a type may carry the existing host's own authorization
 // (`hostAuthorization`, resources.mjs), composed with AccessKit's decision by AND: an answer only when
 // both allow, a deny or an error of either refuses, never OR. Where it is applied:
@@ -145,7 +145,7 @@ import { protectedSchemaOf } from '@accesskit/protector-json';
 // A difference between the two decisions is logged (`shadow_diff`: type, resource and principal
 // IDs, action, AccessKit's outcome or reason code, the host's outcome; never a value) for review.
 import { ACTIVATE_PURPOSE, PAP_ACTIVATE, PAP_PUBLISH, PUBLISH_PURPOSE, sameRef } from '../src/pap.mjs';
-import { parseStrictJson } from '@accesskit/gateway/json';
+import { parseStrictJson } from '@accesskit-js/gateway/json';
 import { sha256 } from '../src/policy.mjs';
 import { countingLog } from '../src/metrics.mjs';
 import { checkResource, ticketResource } from '../src/resources.mjs';
@@ -231,7 +231,7 @@ const receiptBody = (receipt, item) => Buffer.concat([
 ]);
 
 /** True if the parsed JSON value is within the DTO limits (04 §5: depth 16, 10,000 nodes). */
-// G1-02d (ADR-059 §5, DOC-10 (c)): the request bodies' JSON check is the Gateway's, @accesskit/gateway/json.
+// G1-02d (ADR-059 §5, DOC-10 (c)): the request bodies' JSON check is the Gateway's, @accesskit-js/gateway/json.
 const BODY_LIMITS = Object.freeze({ maxDepth: MAX_BODY_DEPTH, maxNodes: MAX_BODY_NODES });
 
 // D2-02c: DLP refusals that are not about the content (a detector failed, or the run was halted).
@@ -348,13 +348,13 @@ async function readActivateBody(req, signal) {
 
 /**
  * @param {object} deps
- * @param {Map<string, import('@accesskit/core').CompiledPolicy>} deps.policies tenantId -> compiled
- * @param {Map<string, import('@accesskit/protector-json').CompiledProtection>} deps.protections tenantId -> read profile
+ * @param {Map<string, import('@accesskit-js/core').CompiledPolicy>} deps.policies tenantId -> compiled
+ * @param {Map<string, import('@accesskit-js/protector-json').CompiledProtection>} deps.protections tenantId -> read profile
  * @param {ReturnType<typeof import('../src/db.mjs').openTicketStore>} deps.store
  * @param {ReturnType<typeof import('../src/directory.mjs').createDirectory>} deps.directory
  * @param {(entry: object) => void} [deps.log] structured host log (no request values)
  * @param {number} [deps.deadlineMs] the deadline of one request (E1-02)
- * @param {import('@accesskit/enforcement').MetricsPort} [deps.metrics] operational counters (E1-03, ADR-018)
+ * @param {import('@accesskit-js/enforcement').MetricsPort} [deps.metrics] operational counters (E1-03, ADR-018)
  * @param {number} [deps.maxPageBytes] the largest list page body (I1-02; 1 MiB, 04 §5; smaller only in tests)
  * @param {() => number} [deps.now] the clock of cursor expiry (I1-03; ms since the epoch)
  * @param {number} [deps.cursorTtlMs] how long a cursor lives (I1-03; 5 minutes, 04 §5)
@@ -528,7 +528,7 @@ export function createHost({
   };
 
   // G1-02d (ADR-059 §8, ADR-058 §3): the Gateway of the tickets' single GET; G1-03c: its routes are
-  // @accesskit/gateway/facade's (ADR-060 §2, §3), and each upstream type's single GET is one more route (§5).
+  // @accesskit-js/gateway/facade's (ADR-060 §2, §3), and each upstream type's single GET is one more route (§5).
   //   - authenticate: exactly one Authorization: Bearer <JWS> header, verified by `identity.verify`
   //     (createJwksVerifier(...).verify) at `identity.now()`; a token is never a session token. The
   //     verified identity must be bound to a principal in a tenant (directory.bindIdentity) that has a

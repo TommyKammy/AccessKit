@@ -2,7 +2,7 @@
 // sent, shared by the unit and property tests. Independent of the implementation: the allowed keys
 // and the expected decision record are written out here from the ADR.
 import assert from 'node:assert/strict';
-import { METRIC_NAMES } from '@accesskit/enforcement';
+import { METRIC_NAMES } from '@accesskit-js/enforcement';
 
 const READ_KEYS = ['operation', 'outcome', 'stage', 'reasonCode', 'retry', 'decision', 'protection', 'confirmedBy', 'metricsFailures'];
 const WRITE_KEYS = ['operation', 'outcome', 'stage', 'reasonCode', 'retry', 'decision', 'response', 'metricsFailures'];

@@ -3,9 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { compileProtectionProfile, MAX_OUTPUT_BYTES, projectRead, protectedSchemaOf, protectRead } from '@accesskit/protector-json';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { compileProtectionProfile, MAX_OUTPUT_BYTES, projectRead, protectedSchemaOf, protectRead } from '@accesskit-js/protector-json';
 import { typedCatalog, typedCatalogRef, typedPolicy, typedPolicyRef } from '../../../test/support/typed-catalog.mjs';
 
 const compileWith = (catalog, policyRef = typedPolicyRef) => {

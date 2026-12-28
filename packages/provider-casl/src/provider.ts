@@ -19,14 +19,14 @@
 //     same operator twice on one field cannot be expressed and is `unsupported` ($and is not used:
 //     CASL 7.1.3 evaluates it to false).
 import { createMongoAbility, subject as caslSubject } from '@casl/ability';
-import type { AuthorizationRequest, Condition, Rule, RuleMatchProvider, Scalar } from '@accesskit/core';
+import type { AuthorizationRequest, Condition, Rule, RuleMatchProvider, Scalar } from '@accesskit-js/core';
 
 /** The @casl/ability version this provider is built and tested against (exact pin). */
 export const CASL_VERSION: string = '7.1.3';
 /** This package's version (package.json). */
 export const PACKAGE_VERSION: string = '0.1.0';
 /** RuleMatchProvider.version: changes whenever this provider or the CASL version changes. */
-export const PROVIDER_VERSION: string = `@accesskit/provider-casl@${PACKAGE_VERSION}+@casl/ability@${CASL_VERSION}`;
+export const PROVIDER_VERSION: string = `@accesskit-js/provider-casl@${PACKAGE_VERSION}+@casl/ability@${CASL_VERSION}`;
 
 const ACTION = 'match';
 const SUBJECT_TYPE = 'AccessKitResource';

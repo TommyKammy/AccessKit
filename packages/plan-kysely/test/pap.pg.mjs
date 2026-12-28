@@ -13,7 +13,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
-import { validateAuditEvent } from '@accesskit/audit';
+import { validateAuditEvent } from '@accesskit-js/audit';
 import { SCHEMA, grantsTo, snapshotOf, updateTicket } from './pg-host.mjs';
 import { activate, activeOf, publicationKey, publish } from './pg-pap.mjs';
 import { backendPid, connect, createDatabase, createRole, gate, waitsOnLock } from './pg-support.mjs';

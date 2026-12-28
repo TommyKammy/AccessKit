@@ -22,9 +22,9 @@ import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import pg from 'pg';
 import { Kysely, PostgresDialect, sql } from 'kysely';
-import { authorize, compilePolicy, planAccess } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { attributesOf, checkMapping, pageOf, whereOf } from '@accesskit/plan-kysely';
+import { authorize, compilePolicy, planAccess } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { attributesOf, checkMapping, pageOf, whereOf } from '@accesskit-js/plan-kysely';
 import { catalog, catalogRef, SEED, RUNS } from '../../../test/support/fixtures.mjs';
 import { validPolicy, request } from '../../../test/support/arbitraries.mjs';
 

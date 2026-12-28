@@ -1,7 +1,7 @@
 // ADR-057/063. Open on a dedicated delivery connection, independently of
 // HTTP. The host schedules polling, observes dead letters and owns the sinks.
-import { checkOutboxTable, deliverOnce } from '@accesskit/audit-kysely';
-import { checkRls } from '@accesskit/plan-kysely';
+import { checkOutboxTable, deliverOnce } from '@accesskit-js/audit-kysely';
+import { checkRls } from '@accesskit-js/plan-kysely';
 import { pgDecisions } from './decisions.mjs';
 
 export async function openTicketDelivery(db) {

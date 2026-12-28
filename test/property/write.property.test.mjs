@@ -9,9 +9,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { authorize, compilePolicy } from '@accesskit/core';
-import { createCaslProvider } from '@accesskit/provider-casl';
-import { projectRead, validateWrite, WRITE_ERROR_CODES, writeSchemaOf } from '@accesskit/protector-json';
+import { authorize, compilePolicy } from '@accesskit-js/core';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
+import { projectRead, validateWrite, WRITE_ERROR_CODES, writeSchemaOf } from '@accesskit-js/protector-json';
 import { SEED, RUNS } from '../support/fixtures.mjs';
 import { writeCatalog, writeCatalogRef, writePolicy } from '../support/write-catalog.mjs';
 

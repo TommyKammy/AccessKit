@@ -1,6 +1,6 @@
 // The reference host's outbox delivery (I1-07; 05 §3; ADR-010, ADR-041, ADR-043). The update and PAP
 // transactions write each audit event to `audit_outbox` with the change (INV-15); this worker delivers
-// them to an AuditSink (@accesskit/audit) afterwards. A delivery failure never touches the committed
+// them to an AuditSink (@accesskit-js/audit) afterwards. A delivery failure never touches the committed
 // change: it only moves the event's delivery state.
 //
 // - At least once, with a fixed event ID: an event is claimed (attempts + 1, a lease), sent, then
@@ -16,7 +16,7 @@
 // - Logs carry the event ID, the result, the error class, the attempt and the next try: never the
 //   event's content, a response, a message or a credential (INV-14).
 import { Database } from 'node:sqlite';
-import { validateAuditEvent } from '@accesskit/audit';
+import { validateAuditEvent } from '@accesskit-js/audit';
 import { countingLog, setGauge } from './metrics.mjs';
 
 const RETRY_REASONS = new Set(['network', 'timeout', 'aborted', 'unavailable', 'rate_limited', 'unauthorized', 'not_found', 'unknown_response', 'sink_error']);
@@ -56,7 +56,7 @@ function resultOf(r) {
  *
  * @param {string} path
  * @param {object} o
- * @param {import('@accesskit/audit').AuditSink} o.sink
+ * @param {import('@accesskit-js/audit').AuditSink} o.sink
  * @param {() => number} [o.now] epoch milliseconds
  * @param {() => number} [o.random] in [0, 1), for the jitter
  * @param {number} [o.leaseMs] how long a claim keeps other workers off an event (longer than deliveryTimeoutMs)

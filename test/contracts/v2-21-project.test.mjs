@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fc from 'fast-check';
 import { params } from '../support/runs.mjs';
-import { authorize, planAccess } from '@accesskit/core';
-import { protectRead, validateWrite } from '@accesskit/protector-json';
+import { authorize, planAccess } from '@accesskit-js/core';
+import { protectRead, validateWrite } from '@accesskit-js/protector-json';
 import { projectDefinition } from '../../examples/reference-host/config/project-contract.mjs';
 import { projectSettings } from '../../examples/reference-host/src/project/settings.mjs';
 

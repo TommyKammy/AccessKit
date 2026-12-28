@@ -1,9 +1,9 @@
 // DEL-05. Only this test composition loads the private SDK and synthetic host together.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emailDetector } from '@accesskit/dlp-detectors/email';
+import { emailDetector } from '@accesskit-js/dlp-detectors/email';
 import { assessDelegatedRead, prepareDelegatedRead } from '../../packages/core/internal/delegated-read.ts';
-import { createCaslProvider } from '@accesskit/provider-casl';
+import { createCaslProvider } from '@accesskit-js/provider-casl';
 import { compile, compiled, fixture } from '../../packages/core/test/delegation/fixture.mjs';
 import { createReadHost } from '../../examples/reference-host/test/delegation/host.mjs';
 

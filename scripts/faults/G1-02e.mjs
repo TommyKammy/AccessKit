@@ -1,5 +1,5 @@
 // G1-02e (docs/measurements/G1-02e-gateway-decisions.md): faults in the request's deadline timer, in
-// the order of the answer's size check, in the answer's etag, in the error codes (@accesskit/gateway,
+// the order of the answer's size check, in the answer's etag, in the error codes (@accesskit-js/gateway,
 // ADR-059 §4, §6; DOC-09 H-2(2), M-2(1); DOC-10 (b), (d)) and in the ./json entry (DOC-10 (c)).
 // The stages are the answer tests and the strict JSON tests through fetch(Request) and the module,
 // and the gateway's tests over loopback HTTP. The package is TypeScript: the first stage builds it, and

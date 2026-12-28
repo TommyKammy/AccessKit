@@ -1,9 +1,9 @@
-// Runtime surface of @accesskit/core (A1-01): resolved through the package's own `exports`
+// Runtime surface of @accesskit-js/core (A1-01): resolved through the package's own `exports`
 // (self-reference to the built dist), so this is what a consumer imports.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import * as core from '@accesskit/core';
+import * as core from '@accesskit-js/core';
 import { CONTRACT_PATH, extractSection1 } from '../../../scripts/extract-contract-types.mjs';
 
 const contract = extractSection1(readFileSync(CONTRACT_PATH, 'utf8'));
@@ -55,9 +55,9 @@ test('exported lists are frozen', () => {
 
 test('only the declared entry points are exported', async () => {
   for (const internal of ['dist/constants.js', 'dist/compiled-registry.js', 'dist/authorize.js', 'dist/describe.js', 'dist/generated/schema-validators.js']) {
-    await assert.rejects(import(`@accesskit/core/${internal}`), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, internal);
+    await assert.rejects(import(`@accesskit-js/core/${internal}`), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, internal);
   }
-  const pkg = (await import('@accesskit/core/package.json', { with: { type: 'json' } })).default;
+  const pkg = (await import('@accesskit-js/core/package.json', { with: { type: 'json' } })).default;
   assert.deepEqual(Object.keys(pkg.exports), ['.', './package.json']);
   assert.deepEqual(pkg.files, ['dist']);
 });

@@ -14,7 +14,7 @@
  * cannot say (disabled, membership, epoch: ADR-058 §3). Its result is the gateway's AuthResult.
  * Nothing here reads a clock, the network or the token's claims: the result of verify is closed.
  */
-import type { VerifyResult } from '@accesskit/identity-jose';
+import type { VerifyResult } from '@accesskit-js/identity-jose';
 import type { AuthResult } from './route-types.js';
 
 /** What a verified token says, and all that resolve receives. */

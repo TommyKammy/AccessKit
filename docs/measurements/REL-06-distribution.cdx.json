@@ -13,19 +13,19 @@
   "components": [
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/audit-kysely@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/audit-kysely@0.1.0",
+      "group": "@accesskit-js",
       "name": "audit-kysely",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/audit-kysely@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/audit-kysely@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fe29290764f29e5c535126d0419e0bc1f918e42c12d82f972db2d066b7040b60"
+          "content": "68b407772ac9044642f48013df1346827cebe263f33569290ab2831bc7163040"
         },
         {
           "alg": "SHA-512",
-          "content": "ee499bf5111934436eaf0d1e1aa39d235af9511675fd6353ca8375c2329b45a7521c9a3ef8fbbae9b078c8e128d86ca3d520ea9d3b459bc52700462aa99e7df8"
+          "content": "b3884790a1c617822bffd8c47b93e1797a7301d07db08efb997c1183fbbaa39da1d5b4f992b824bba6575f550fbf8ce7dca07e855dc01f65553aa494c6cc5ea6"
         }
       ],
       "licenses": [
@@ -38,19 +38,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/audit@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/audit@0.1.0",
+      "group": "@accesskit-js",
       "name": "audit",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/audit@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/audit@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "00c7477b450fdcf3cbdd3d019cac2780932a8d49580259869ede356757d30af0"
+          "content": "a69209c10440a06d06acaa7f0269ae20e9a1dcd1aa8dfe00a955f1cf1297ef07"
         },
         {
           "alg": "SHA-512",
-          "content": "28f352be2ddc11530596fc8f272fa6f241e647e41e2ec54506d0ed677ee16e0c7fd204611e0a928d2a375ca3fb89361532ec859468a9db193882d33cfdb9b031"
+          "content": "187ffcc421b2e92ab53c09c1490a847b2bafe1bbf3e8b24761307ef7543ff96651f26a6287b0b41d8a005dc623cdea91eac0807808e641d3b93a9af41a4abbd1"
         }
       ],
       "licenses": [
@@ -63,19 +63,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/contract@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/contract@0.1.0",
+      "group": "@accesskit-js",
       "name": "contract",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/contract@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/contract@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a02e3c052c263e79a2f46f40cf7c02f11be020426bd3fff6fea7e563a30b937d"
+          "content": "818e55ab5c3f8a0b41c5f1d640ce5934e7f4648c6b8fc7d89da016ec74f23baf"
         },
         {
           "alg": "SHA-512",
-          "content": "86b5bb2d4b8fae67435cd1a8fb6cb0f8e53e77cda28a7d9c02cd27e78681e028bebe594a7a68ffa1e2b6a7673a2b8b77a8ec0649df20b2254eb47a5b1194c2fe"
+          "content": "1ae272009e579fb395919c487ab3beb432581944c69bea07c29d09a111d730a333d2d278f031175d9beba48a16b2af480432cc5cd26eecc6b17b872e6d63387b"
         }
       ],
       "licenses": [
@@ -88,19 +88,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/core@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/core@0.1.0",
+      "group": "@accesskit-js",
       "name": "core",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/core@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/core@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3dda237b813c10c6d1b27541afc1afd52f34004568f9988bccc6a2a6f11b03ba"
+          "content": "712d9a7414324784d16655a1a7495fc21ce1867b8c80a63335b0f815f5b8d2b2"
         },
         {
           "alg": "SHA-512",
-          "content": "b38eb926b298208173d04435703dbf8aa4b9795d0fcaa3d5804fd7c3db5dfdddd1ce2a3fb65229bb1be5c83829d81bd2be9c27fd705fccd8ed7bb48679d330fd"
+          "content": "ba15cbe456a669056b4d619aed09f7963eacce1fec1eede6b451514157ec1fa9c77ccc2925692fceb941b079b1677ed608080ad123013eea8e1a5ec4de448707"
         }
       ],
       "licenses": [
@@ -113,19 +113,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/dlp-detectors@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/dlp-detectors@0.1.0",
+      "group": "@accesskit-js",
       "name": "dlp-detectors",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/dlp-detectors@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/dlp-detectors@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c8250cb1197d235f700309aa7eacec5d78e8b84cf82b9d1d8244d4d96c306e42"
+          "content": "0d64c659b14da98b9c5ba319556d9b91e39daffe0bd6ba870ad5676af0527f8d"
         },
         {
           "alg": "SHA-512",
-          "content": "8b377e1452f219e0564f99ee9e99b564307572b7a32b28920aae0252571e1564f06d92682031e3ee3c1a8be8320e77ac44fb70540d3282a079b42ddcf5a1c244"
+          "content": "b92107af6f5761d79a6c2c649f98fcf5dda03967c5da5fcccfe75800fbb3a1cd34b6df8ea5dd245ca76673b2a1546a3196562fa8667567c61ca2aba3bd0716af"
         }
       ],
       "licenses": [
@@ -138,19 +138,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/dlp-secretlint@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.0",
+      "group": "@accesskit-js",
       "name": "dlp-secretlint",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/dlp-secretlint@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a6f66f2a90816bde4d49b55a217174bab350e5d0bef8faeab92e407e2647ae8a"
+          "content": "b0c71fd86950bdb3eb96d81e585a95316145cda5aae94ade267c627c3c86ba66"
         },
         {
           "alg": "SHA-512",
-          "content": "025baea4a8ce0315ed43795c05c98cf5c02b7fd29a5e1de5fe61fabc089431d7abdfb3384077e6994aa2304297bf055193447f24f4b62fc2faaa573a327ff7c3"
+          "content": "9429c7e633521b15fa55127010ec0ef4d1a765025d29c39d79cbd52403206493eaae61b810e0eb72cc07c8dc4a4ae20d08635ab7009feb4e2cd2d32c097436a5"
         }
       ],
       "licenses": [
@@ -163,19 +163,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/dlp@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/dlp@0.1.0",
+      "group": "@accesskit-js",
       "name": "dlp",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/dlp@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/dlp@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4ccaabe5375ae2a761f85954d91b78155016f7d50ba397f2e103231d60235f21"
+          "content": "757371ff02c467989696e91eb0eeb70e7294473bb7ca2dc28db6e0c5cd89d13e"
         },
         {
           "alg": "SHA-512",
-          "content": "33072b20f71a2ff7a53a26324dfb0310e22b996d09ed9910afa4cda92f018f948946f9aa51f8281d6f558be6db51e8f1901f00f9d340b984bd8ac71d6d0f4fe1"
+          "content": "fe26419762d1d88e2e06c9bec8c9480b17c4d6aa1832812589bc22ec28fb7b9ae2ad9bbdeb9d6744810db1a576b4dd92e810d333a522461fb7a51da676e1aef2"
         }
       ],
       "licenses": [
@@ -188,19 +188,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/enforcement@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/enforcement@0.1.0",
+      "group": "@accesskit-js",
       "name": "enforcement",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/enforcement@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/enforcement@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5c37c6489f5ffb2d1e4d05dd4e79d657c2b58de4e82308748ad5d3b8abb249b6"
+          "content": "44a78f24726545ea28417bb415384a3b341e93abf7341a596165307e58bb29bc"
         },
         {
           "alg": "SHA-512",
-          "content": "ef1ec04cdb242a3dda5cdf5e8650e89b140f4a77cd873cde8e59627236c30dcad7cc195301d2b98f730637618bbd9a18252f9de4ad62cf78a4cf6f6d939781ea"
+          "content": "3af35598cca800b6d34986bbf25e9b268500989c346dd6cd5715ca86a0b52d423ce965c01d9e090f092d330d28196c77be14be945273d66091db979b9c0a36a6"
         }
       ],
       "licenses": [
@@ -213,19 +213,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/gateway@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/gateway@0.1.0",
+      "group": "@accesskit-js",
       "name": "gateway",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/gateway@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/gateway@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a53c23fd165e9adf9b59d746cbbf1e1ece350e19939055c39c2633d8108fd744"
+          "content": "3088f9ed7a73ca8c8d9e333f0c8ef0bb9a17ff2fdc92904346fa873ace5c6d35"
         },
         {
           "alg": "SHA-512",
-          "content": "5a5c1dd12e7c1dad89d834eea46235b3dd2c63074053dc9d7fcd05d6f4ab138444aaea14b356ef52634f71667fab2f57df6d67f049e3d04bd7aab9d2bb289f32"
+          "content": "cee19cd610a726598616cb44ed1e61d98dea6ab93ca002932497e8e87c62a03196fac6b236942804ee8486b17899ce13b1f14b132ed65f8e8ee69e1c95ea1f93"
         }
       ],
       "licenses": [
@@ -238,19 +238,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/identity-jose@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
+      "group": "@accesskit-js",
       "name": "identity-jose",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/identity-jose@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "97501ce8321a9f4e6fc615e46f1443b67903c16a1f606a904692bdc02dbe0f1e"
+          "content": "f9dcaa3782860a160dfea0ed0fd86c0c7bf57043ca57d3d13d7daa74fe6d4cfe"
         },
         {
           "alg": "SHA-512",
-          "content": "965b87d27f80c7404bb9face3276607facd6250b5ca95202b2463f747b24e941c9ef8d62e6371419c075a78384bd39d97f8912bccf3876cbe8e11df66226206f"
+          "content": "7aa9c6fa9b6616750f1a635cadb40c216495a07f0c16876b541aef90f4d5dab32f35431af0a3229b961ef86c20f254feb020f27489b9ecf6ec1416dc7d81824f"
         }
       ],
       "licenses": [
@@ -263,19 +263,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/plan-kysely@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/plan-kysely@0.1.0",
+      "group": "@accesskit-js",
       "name": "plan-kysely",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/plan-kysely@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/plan-kysely@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d24830f6693af03cec5f41726d9e3afed2d24a140bc76c36c887f278d06f846c"
+          "content": "2e6fb684b2d6b981d54b258d413b65f2272889d2b69d83564230957eae00b5a6"
         },
         {
           "alg": "SHA-512",
-          "content": "d89ed2952643fc2fc4c354754b8cc9811b07f2d72f5fedb9430cb6a70762651992b4c0b4bf8bb3dba3fb5cc5ed024d43686e143fa2e3be730f43ba46c570455a"
+          "content": "fdff9997564ba01881408b33af13035e7b7aa30bc7881d9accfa80aab1acbde035010476582b7aa9e66c79b2b29ca8a8f0424a184a025e5db383f761fd3db412"
         }
       ],
       "licenses": [
@@ -288,19 +288,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/protector-json@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/protector-json@0.1.0",
+      "group": "@accesskit-js",
       "name": "protector-json",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/protector-json@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/protector-json@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "260b25fd50a280ad671ff50f57eeafda327d56b769a28073a4693fa46f30033b"
+          "content": "bdb77b8d8d6ea1ca0298cebceb5ec8ad34bb28d8df7a5b8aa0981fdd108c007f"
         },
         {
           "alg": "SHA-512",
-          "content": "74c072b02e496d33508856e6375f1a0294b9b9740c97d61a0940eb194760c1017da7746e3b44c750379605dfe10766e79c917635095eafdc66f37bd8dcf6f4ad"
+          "content": "a39ba8770f257eb9c05a2969b02ae2e8c323a8a5cd4d54da088eae8ce79f289aeb2e15c3a8df5af0b88bd64b691e2ff087837625ad4e411dd2e743254f25345b"
         }
       ],
       "licenses": [
@@ -313,19 +313,19 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40accesskit/provider-casl@0.1.0",
-      "group": "@accesskit",
+      "bom-ref": "pkg:npm/%40accesskit-js/provider-casl@0.1.0",
+      "group": "@accesskit-js",
       "name": "provider-casl",
       "version": "0.1.0",
-      "purl": "pkg:npm/%40accesskit/provider-casl@0.1.0",
+      "purl": "pkg:npm/%40accesskit-js/provider-casl@0.1.0",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "470ee6e651afe32fb87ff8d5ba6bbad582c59afd254e6fa78a0be6aebc8c99e2"
+          "content": "9a55bb2690842758c4a1b8c779d7a82b721e9d216604b0043f04b3b31b0c8a64"
         },
         {
           "alg": "SHA-512",
-          "content": "72b1424a4f70b12a348049263353c3fed62212d7eb79416b3b1648dd0b454fd7c4e8d88c4d71140dfb6b66893ad136af2ce5e5f633cfe970892268343a9ce548"
+          "content": "3b358583161aa81fb8b6582006fb6bec6258f99fafbaa016bd0d1d862846907254303c81092642d58ab639681aacb188ecdec0b54a11f6a430defb554029df07"
         }
       ],
       "licenses": [
@@ -588,14 +588,14 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/hono@4.13.23",
+      "bom-ref": "pkg:npm/hono@4.13.26",
       "name": "hono",
-      "version": "4.13.23",
-      "purl": "pkg:npm/hono@4.13.23",
+      "version": "4.13.26",
+      "purl": "pkg:npm/hono@4.13.26",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "392f74763edd72c7ed10458239e7fc8d16e71c4e656eb3aad21351aa34b23ec3a768666fbdfa1fd4a4b4e6140d6f89143827c3ab5986dcf987a17dfb0cc9c742"
+          "content": "54716b41f03af616b72746e9c59d0fd06828295bfabcc1fa9268580b98e659f46b0eddf3e46b2947b52b092c8301ceb7ade23d56fb1f756bcf5178f3354df161"
         }
       ],
       "licenses": [
@@ -731,101 +731,101 @@
     {
       "ref": "accesskit-preview",
       "dependsOn": [
-        "pkg:npm/%40accesskit/audit-kysely@0.1.0",
-        "pkg:npm/%40accesskit/audit@0.1.0",
-        "pkg:npm/%40accesskit/contract@0.1.0",
-        "pkg:npm/%40accesskit/core@0.1.0",
-        "pkg:npm/%40accesskit/dlp-detectors@0.1.0",
-        "pkg:npm/%40accesskit/dlp-secretlint@0.1.0",
-        "pkg:npm/%40accesskit/dlp@0.1.0",
-        "pkg:npm/%40accesskit/enforcement@0.1.0",
-        "pkg:npm/%40accesskit/gateway@0.1.0",
-        "pkg:npm/%40accesskit/identity-jose@0.1.0",
-        "pkg:npm/%40accesskit/plan-kysely@0.1.0",
-        "pkg:npm/%40accesskit/protector-json@0.1.0",
-        "pkg:npm/%40accesskit/provider-casl@0.1.0"
+        "pkg:npm/%40accesskit-js/audit-kysely@0.1.0",
+        "pkg:npm/%40accesskit-js/audit@0.1.0",
+        "pkg:npm/%40accesskit-js/contract@0.1.0",
+        "pkg:npm/%40accesskit-js/core@0.1.0",
+        "pkg:npm/%40accesskit-js/dlp-detectors@0.1.0",
+        "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.0",
+        "pkg:npm/%40accesskit-js/dlp@0.1.0",
+        "pkg:npm/%40accesskit-js/enforcement@0.1.0",
+        "pkg:npm/%40accesskit-js/gateway@0.1.0",
+        "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
+        "pkg:npm/%40accesskit-js/plan-kysely@0.1.0",
+        "pkg:npm/%40accesskit-js/protector-json@0.1.0",
+        "pkg:npm/%40accesskit-js/provider-casl@0.1.0"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/audit-kysely@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/audit-kysely@0.1.0",
       "dependsOn": [
-        "pkg:npm/%40accesskit/audit@0.1.0",
+        "pkg:npm/%40accesskit-js/audit@0.1.0",
         "pkg:npm/kysely@0.29.9"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/audit@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/audit@0.1.0",
       "dependsOn": []
     },
     {
-      "ref": "pkg:npm/%40accesskit/contract@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/contract@0.1.0",
       "dependsOn": [
         "pkg:npm/%40sinclair/typebox@0.34.52"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/core@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/core@0.1.0",
       "dependsOn": []
     },
     {
-      "ref": "pkg:npm/%40accesskit/dlp-detectors@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/dlp-detectors@0.1.0",
       "dependsOn": [
-        "pkg:npm/%40accesskit/dlp@0.1.0",
+        "pkg:npm/%40accesskit-js/dlp@0.1.0",
         "pkg:npm/libphonenumber-js@1.13.17"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/dlp-secretlint@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/dlp-secretlint@0.1.0",
       "dependsOn": [
-        "pkg:npm/%40accesskit/dlp@0.1.0",
+        "pkg:npm/%40accesskit-js/dlp@0.1.0",
         "pkg:npm/%40secretlint/core@14.1.0"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/dlp@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/dlp@0.1.0",
       "dependsOn": []
     },
     {
-      "ref": "pkg:npm/%40accesskit/enforcement@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/enforcement@0.1.0",
       "dependsOn": [
-        "pkg:npm/%40accesskit/core@0.1.0",
-        "pkg:npm/%40accesskit/dlp@0.1.0",
-        "pkg:npm/%40accesskit/protector-json@0.1.0"
+        "pkg:npm/%40accesskit-js/core@0.1.0",
+        "pkg:npm/%40accesskit-js/dlp@0.1.0",
+        "pkg:npm/%40accesskit-js/protector-json@0.1.0"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/gateway@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/gateway@0.1.0",
       "dependsOn": [
-        "pkg:npm/%40accesskit/core@0.1.0",
-        "pkg:npm/%40accesskit/enforcement@0.1.0",
-        "pkg:npm/%40accesskit/identity-jose@0.1.0",
-        "pkg:npm/%40accesskit/protector-json@0.1.0",
-        "pkg:npm/hono@4.13.23"
+        "pkg:npm/%40accesskit-js/core@0.1.0",
+        "pkg:npm/%40accesskit-js/enforcement@0.1.0",
+        "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
+        "pkg:npm/%40accesskit-js/protector-json@0.1.0",
+        "pkg:npm/hono@4.13.26"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/identity-jose@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/identity-jose@0.1.0",
       "dependsOn": [
         "pkg:npm/jose@6.2.19"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/plan-kysely@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/plan-kysely@0.1.0",
       "dependsOn": [
-        "pkg:npm/%40accesskit/core@0.1.0",
+        "pkg:npm/%40accesskit-js/core@0.1.0",
         "pkg:npm/kysely@0.29.9"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/protector-json@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/protector-json@0.1.0",
       "dependsOn": [
-        "pkg:npm/%40accesskit/core@0.1.0"
+        "pkg:npm/%40accesskit-js/core@0.1.0"
       ]
     },
     {
-      "ref": "pkg:npm/%40accesskit/provider-casl@0.1.0",
+      "ref": "pkg:npm/%40accesskit-js/provider-casl@0.1.0",
       "dependsOn": [
-        "pkg:npm/%40accesskit/core@0.1.0",
+        "pkg:npm/%40accesskit-js/core@0.1.0",
         "pkg:npm/%40casl/ability@7.1.3"
       ]
     },
@@ -897,7 +897,7 @@
       ]
     },
     {
-      "ref": "pkg:npm/hono@4.13.23",
+      "ref": "pkg:npm/hono@4.13.26",
       "dependsOn": []
     },
     {

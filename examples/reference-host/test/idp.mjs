@@ -1,9 +1,9 @@
 // G1-02d: a synthetic identity provider for the reference host's tests. One ES256 key (Web Crypto), one
-// token profile, and the real verifier of @accesskit/identity-jose (createJwksVerifier, ADR-058) over a
+// token profile, and the real verifier of @accesskit-js/identity-jose (createJwksVerifier, ADR-058) over a
 // JWKS that an injected fetch serves; nothing goes to the network. Tokens are made here and expire an
 // hour after they are made, by the test process's clock (the host's `identity.now`).
-import { compileTokenProfiles } from '@accesskit/identity-jose';
-import { createJwksVerifier } from '@accesskit/identity-jose/jwks';
+import { compileTokenProfiles } from '@accesskit-js/identity-jose';
+import { createJwksVerifier } from '@accesskit-js/identity-jose/jwks';
 
 export const ISSUER = 'https://idp.example.test/reference';
 export const AUDIENCE = 'https://api.example.test';

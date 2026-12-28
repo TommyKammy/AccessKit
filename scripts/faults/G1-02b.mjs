@@ -1,4 +1,4 @@
-// G1-02b (docs/measurements/G1-02b-gateway.md): faults in @accesskit/gateway (ADR-059 §3-§6;
+// G1-02b (docs/measurements/G1-02b-gateway.md): faults in @accesskit-js/gateway (ADR-059 §3-§6;
 // acceptance G03 and G06). The stages are the package's strict-JSON tests and its gateway tests over
 // loopback HTTP. The package is TypeScript: the first stage builds it, and `after` builds the restored
 // sources again.

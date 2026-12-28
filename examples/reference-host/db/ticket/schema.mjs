@@ -2,8 +2,8 @@
 // logins, seed data or access to the owner connection from the HTTP host.
 import { readFileSync } from 'node:fs';
 import { sql } from 'kysely';
-import { cursorTableStatements } from '@accesskit/plan-kysely/cursor';
-import { outboxTableStatements, outboxGrantStatements } from '@accesskit/audit-kysely';
+import { cursorTableStatements } from '@accesskit-js/plan-kysely/cursor';
+import { outboxTableStatements, outboxGrantStatements } from '@accesskit-js/audit-kysely';
 
 const ddl = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 function role(name) {

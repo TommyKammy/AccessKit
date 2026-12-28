@@ -16,10 +16,10 @@
 //   - bounded ID lists: counts are complete, each ID list holds at most `maxIds` IDs (`truncated`).
 // The report holds row and principal IDs, outcomes, reason codes and field names; never a value (INV-14).
 import { sql } from 'kysely';
-import { authorize, planAccess } from '@accesskit/core';
-import { attributesOf, whereOf, withAuthzContext } from '@accesskit/plan-kysely';
+import { authorize, planAccess } from '@accesskit-js/core';
+import { attributesOf, whereOf, withAuthzContext } from '@accesskit-js/plan-kysely';
 import { TICKET_MAPPING, snapshotOf } from './pg-host.mjs';
-import { policyHolds } from '@accesskit/plan-kysely/list';
+import { policyHolds } from '@accesskit-js/plan-kysely/list';
 
 const COLUMNS = ['tenant_id', 'id', 'version', 'owner_id', 'restricted', 'status', 'title', 'priority'];
 const columns = sql.join(COLUMNS.map((c) => sql.ref(c)));

@@ -2,7 +2,7 @@
 // previous run is detached before it is released; re-entrant claims and settles keep that.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createOwner } from '@accesskit/enforcement';
+import { createOwner } from '@accesskit-js/enforcement';
 
 test('E04: a new claim detaches the previous one first, then releases it', () => {
   const owner = createOwner();

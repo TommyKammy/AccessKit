@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, sql } from 'kysely';
-import { attributesOf, checkMapping, checkRls, pageOf, whereOf, withAuthzContext } from '@accesskit/plan-kysely';
+import { attributesOf, checkMapping, checkRls, pageOf, whereOf, withAuthzContext } from '@accesskit-js/plan-kysely';
 
 const db = new Kysely({
   dialect: {

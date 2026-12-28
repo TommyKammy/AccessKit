@@ -14,8 +14,8 @@
 // run's result and a withheld write response. Every label value is a fixed code, except
 // `profileId` (the host's profile configuration). A port that throws, returns a rejecting promise
 // or is not a port changes nothing in the result; such failures are only counted in the evidence.
-import type { AuthorizationDecision, CatalogRef, PolicyRef, PrincipalKind } from '@accesskit/core';
-import type { CompiledProtection, ProtectionErrorCode, ProtectionResult } from '@accesskit/protector-json';
+import type { AuthorizationDecision, CatalogRef, PolicyRef, PrincipalKind } from '@accesskit-js/core';
+import type { CompiledProtection, ProtectionErrorCode, ProtectionResult } from '@accesskit-js/protector-json';
 import type { DecisionReasonCode } from './common.js';
 
 /** The counters a run sends. contracts/11 §3's five names, and two of the composition (ADR-030). */

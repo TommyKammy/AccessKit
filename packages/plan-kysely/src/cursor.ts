@@ -29,7 +29,7 @@
 // Privileges: the serving role needs SELECT, INSERT and DELETE on the table (a record is never
 // changed); the role that sweeps needs SELECT and DELETE without the tenant policy limiting it. The
 // statements of cursorTableStatements run as the table's owner (the host's migration).
-import type { QueryPlan } from '@accesskit/core';
+import type { QueryPlan } from '@accesskit-js/core';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { checkRls } from './index.js';

@@ -1,5 +1,5 @@
 /**
- * @accesskit/gateway (G1-02b, ADR-059): the limited-API gateway. G1-02c: Bearer authentication
+ * @accesskit-js/gateway (G1-02b, ADR-059): the limited-API gateway. G1-02c: Bearer authentication
  * (createBearerAuthenticator, bearer.ts, ADR-059 §7) and the limit on concurrent requests (§4).
  *
  * createGateway({ routes, authenticate, log?, limits? }) returns { fetch(Request): Promise<Response> }.
@@ -31,11 +31,11 @@
  * are the reference host's (DOC-10 (d)). The host's log, if given, receives a closed kind and the
  * route's registered pattern only.
  *
- * The strict JSON check is also exported on its own, as @accesskit/gateway/json (DOC-10 (c)).
+ * The strict JSON check is also exported on its own, as @accesskit-js/gateway/json (DOC-10 (c)).
  *
  * G1-03c (ADR-060 §2, §6):
  *   - Every route must carry a private mark (ADR-070), which only the
- *     stage-composing layer (@accesskit/gateway/facade) applies; an unmarked route is a TypeError at construction.
+ *     stage-composing layer (@accesskit-js/gateway/facade) applies; an unmarked route is a TypeError at construction.
  *   - The optional `metrics` port gets one counter per answer, after the answer is made:
  *     gateway_answer { route, status }, the route's registered pattern (or "unmatched" before a route
  *     is known) and the status as a string. No ID, path or value; a port that throws or rejects changes
@@ -168,7 +168,7 @@ export interface GatewayMetricsPort {
 export interface GatewayOptions<P> {
   /** Host monotonic milliseconds for synchronous deadline checks in addition to the timer. */
   readonly monotonicNow?: () => number;
-  /** Routes built by @accesskit/gateway/facade; any other is a TypeError. */
+  /** Routes built by @accesskit-js/gateway/facade; any other is a TypeError. */
   readonly routes: readonly GatewayRoute<P>[];
   /** Every route authenticates first; it sees the request's headers only. */
   authenticate(headers: Headers, signal: AbortSignal): Promise<AuthResult<P>>;
@@ -260,7 +260,7 @@ function compileRoutes<P>(given: unknown): readonly Compiled<P>[] {
   const routes = given.map((r: unknown): Compiled<P> => {
     if (!isPlain(r)) throw new TypeError('a route must be a plain object');
     // ADR-060 §2: only a route the stage-composing layer built (and marked) is registered.
-    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit/gateway/facade');
+    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit-js/gateway/facade');
     const method = r.method;
     if (typeof method !== 'string' || !(METHODS as readonly string[]).includes(method)) throw new TypeError(`a route's method must be one of ${METHODS.join(', ')}`);
     const parts = compilePath(r.path);
@@ -507,7 +507,7 @@ export function createGateway<P>(options: GatewayOptions<P>): Gateway {
     }
     const deadline = new AbortController();
     // G1-02d: the deadline's reason is a TimeoutError, so a handler can tell it from the client going
-    // away (an AbortError): @accesskit/enforcement reports it as DEADLINE_EXCEEDED, not ABORTED.
+    // away (an AbortError): @accesskit-js/enforcement reports it as DEADLINE_EXCEEDED, not ABORTED.
     const timer = setTimeout(() => deadline.abort(new DOMException('The request deadline passed', 'TimeoutError')), limits.deadlineMs);
     try {
       const result = await steps(route, request, p, AbortSignal.any([request.signal, deadline.signal]), deadlineExpired);

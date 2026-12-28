@@ -1,7 +1,7 @@
 // ADR-036 / DEL-04. Private, non-shipping evaluator for the Case -> draftWorker profile.
 // The host supplies verified snapshots, never JWTs, queue messages or precomputed allow decisions.
-import { authorize, describeAction } from '@accesskit/core';
-import type { CatalogRef, CompiledPolicy, PolicyRef, PrincipalSnapshot, ResourceSnapshot } from '@accesskit/core';
+import { authorize, describeAction } from '@accesskit-js/core';
+import type { CatalogRef, CompiledPolicy, PolicyRef, PrincipalSnapshot, ResourceSnapshot } from '@accesskit-js/core';
 
 interface Versions {
   tenantPolicy: string;

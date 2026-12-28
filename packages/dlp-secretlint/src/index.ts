@@ -22,7 +22,7 @@
 // Each lint is synchronous work behind one promise: the host's signal is checked before, between and
 // after them, and a deadline that passes during one is the scanner's to enforce (ADR-049). Measured
 // in D2-02b on 64 KiB inputs, and again in RV-03 for the two lints.
-import type { RegisteredDetector } from '@accesskit/dlp';
+import type { RegisteredDetector } from '@accesskit-js/dlp';
 import { lintSource } from '@secretlint/core';
 import { getBuiltinRule } from '@secretlint/core/builtin';
 import { SECRETLINT_DETECTOR_ID, portOf } from './port.js';

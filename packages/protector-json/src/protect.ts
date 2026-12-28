@@ -26,7 +26,7 @@
 //   error   OUTPUT_INVALID    the protected object does not conform to the profile's schema
 //   error   LIMIT_EXCEEDED    the UTF-8 bytes exceed maxOutputBytes (counted before serializing, nothing truncated)
 //   protected                 the sealed response
-import type { AuthorizationDecision } from '@accesskit/core';
+import type { AuthorizationDecision } from '@accesskit-js/core';
 import type { CompiledProtection } from './profile.js';
 import type { ProtectionInternal } from './profile.js';
 import { MAX_MASK_LENGTH, protectionOf } from './profile.js';
@@ -106,7 +106,7 @@ interface InspectionResult {
 }
 
 export const MAX_DETECTOR_VERSIONS = 16;
-/** `<id>@<version>` with an ID and a version of up to 128 characters each (@accesskit/dlp's label limit). */
+/** `<id>@<version>` with an ID and a version of up to 128 characters each (@accesskit-js/dlp's label limit). */
 export const MAX_DETECTOR_VERSION_LENGTH: number = 128 + 1 + 128;
 
 interface DraftInternal {

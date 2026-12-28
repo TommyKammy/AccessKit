@@ -23,7 +23,7 @@
 //     no null, no conversion                                         INVALID_VALUE
 // The decision is made on the snapshot before the change. The host still checks the business rules
 // of the result, and re-checks epoch, version and permission in the same transaction (03 §4 更新).
-import type { AttributeType, AuthorizationDecision, CompiledPolicy } from '@accesskit/core';
+import type { AttributeType, AuthorizationDecision, CompiledPolicy } from '@accesskit-js/core';
 import { bindDecision } from './binding.js';
 import type { FlatDto } from './project.js';
 import { scalarOf } from './project.js';

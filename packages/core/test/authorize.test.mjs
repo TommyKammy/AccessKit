@@ -3,7 +3,7 @@
 // Runs against the built package through its own `exports`, as a consumer would.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorize, compilePolicy, REASON_CODES } from '@accesskit/core';
+import { authorize, compilePolicy, REASON_CODES } from '@accesskit-js/core';
 import { policy, catalog, policyRef, catalogRef, authzCases, prng, SEED, RUNS } from '../../../test/support/fixtures.mjs';
 import { referenceProvider } from '../../../test/support/reference-provider.mjs';
 import { referenceDecision } from '../../../test/support/reference-evaluator.mjs';

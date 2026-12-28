@@ -1,5 +1,5 @@
 // G1-03c (docs/measurements/G1-03c-facade.md): faults in the Gateway's route mark and metrics hook
-// (ADR-060 §2, §6), @accesskit/gateway/facade (readRoute's answer table, the required final check, upstreamLoad's
+// (ADR-060 §2, §6), @accesskit-js/gateway/facade (readRoute's answer table, the required final check, upstreamLoad's
 // planAccess before the call, fixedRoute; §3, §5), the reference host's Gateway routes and upstream type
 // (§5, §7; G04, G05), and the boundary rule on the mark's importers. The packages are TypeScript: the
 // first stage builds them, and `after` builds the restored sources. --test-timeout makes a fault that
@@ -28,7 +28,7 @@ export default {
   after: [build],
   faults: [
     // The Gateway: the mark (§2)
-    { name: "印のないrouteを受ける", edits: [{ file: GW, find: "    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit/gateway/facade');\n", replace: "" }] },
+    { name: "印のないrouteを受ける", edits: [{ file: GW, find: "    if (!isMarked(r)) throw new TypeError('a route must be built by @accesskit-js/gateway/facade');\n", replace: "" }] },
     { name: "markRouteが複製せず元のrouteに印を付ける", edits: [{ file: MARK, find: "  marked.add(frozen);\n  return frozen;", replace: "  void frozen;\n  marked.add(route);\n  return route;" }] },
     { name: "markRouteが知らない項目を通す", edits: [{ file: MARK, find: "  for (const key of Object.keys(route)) if (!ROUTE_KEYS.includes(key)) throw new TypeError(`markRoute: ${key} is not a route field`);\n", replace: "" }] },
     // The Gateway: the metrics hook (§6)
@@ -69,7 +69,7 @@ export default {
     { name: "チケットのDLPのconfirmを渡さない", edits: [{ file: HOST, find: "        confirm: (decision) => disclosableNow(resource, caller, tenantId, id, 'read', decision, decision.signal),\n", replace: "" }] },
     { name: "Gatewayの読取りでshadowの差を記録しない", edits: [{ file: HOST, find: "          if (resource.hostAuthorization !== undefined && evidence.outcome !== 'deliver') {\n", replace: "          if (false) {\n" }] },
     // The boundary rule (§2)
-    { name: "./routeのimportを境界で見ない", edits: [{ file: BOUNDARIES, find: "const reachesMark = (base, file, spec) => spec === '@accesskit/gateway/route' || ", replace: "const reachesMark = (base, file, spec) => " }] },
+    { name: "./routeのimportを境界で見ない", edits: [{ file: BOUNDARIES, find: "const reachesMark = (base, file, spec) => spec === '@accesskit-js/gateway/route' || ", replace: "const reachesMark = (base, file, spec) => " }] },
     { name: "packages/の下をすべて境界の外にする", edits: [{ file: BOUNDARIES, find: "      if (MARK_IMPORTERS.includes(rel)) continue;", replace: "      if (rel.startsWith('packages/')) continue;" }] },
   ],
 };

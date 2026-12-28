@@ -34,7 +34,7 @@ test('REL-06: every external archive matches the reviewed version, integrity, li
     read('docs/measurements/DEL-hono/dependencies.csv').trim().split('\n').slice(1).map(line => line.split(',')),
   );
   const notice = read('NOTICE');
-  const external = bom.components.filter(c => c.group !== '@accesskit');
+  const external = bom.components.filter(c => c.group !== '@accesskit-js');
   assert.equal(external.length, 19);
   for (const c of external) {
     const name = nameOf(c);

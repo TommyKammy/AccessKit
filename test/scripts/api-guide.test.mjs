@@ -14,7 +14,7 @@ test('REL-04: the API guide covers each entry once with public functions and typ
   for (const [pkg, { entries: paths }] of Object.entries(surface)) {
     for (const [key, exports] of Object.entries(paths)) entries.set(pkg + key.slice(1), exports);
   }
-  for (const line of guide.split('\n').filter(l => l.startsWith('| `@accesskit/'))) {
+  for (const line of guide.split('\n').filter(l => l.startsWith('| `@accesskit-js/'))) {
     const [, path, values, types] = line.split('|');
     const [entry] = names(path);
     const expected = entries.get(entry);

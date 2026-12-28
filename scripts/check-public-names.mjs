@@ -8,7 +8,7 @@ export function publicNames() {
   const seen = new Set();
   for (const name of names) {
     const normalized = name.replace(/[._-]/g, '');
-    if (!/^@accesskit\/[a-z0-9][a-z0-9-]*$/.test(name) || seen.has(normalized)) {
+    if (!/^@accesskit-js\/[a-z0-9][a-z0-9-]*$/.test(name) || seen.has(normalized)) {
       throw new Error('Review package name: ' + name);
     }
     seen.add(normalized);
